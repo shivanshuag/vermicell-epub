@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { item, itemsPage } from "../../test/items.ts";
+import { makePdf, readPages } from "../../test/pdf.ts";
+import type { ItemsPage } from "../types.ts";
+import { cleanRuns, cleanText, composeAccents, insertSpaces } from "./s2-characters.ts";
+
+describe("W-07 character cleanup", () => {
+  it("expands ligatures", () => {
+    expect(cleanText("ﬁnal ofﬁce ﬂow ﬀ ﬃ ﬄ ﬅ ﬆ")).toBe("final office flow ff ffi ffl st st");
+  });
+
+  it("folds exotic spaces and deletes control characters", () => {
+    expect(cleanText("a b\tc d\u0007e")).toBe("a b c de");
+  });
+
+  it("keeps only a trailing soft hyphen", () => {
+    expect(cleanText("co­op")).toBe("coop");
+    expect(cleanText("exam­")).toBe("exam­");
+  });
+
+  it("attaches a combining mark drawn on its own to the letter before it", () => {
+    const { runs } = cleanRuns(itemsPage([item("cafe", 50, 100), item("́", 68, 100)]));
+    expect(runs.map((r) => r.text)).toEqual(["café"]);
+  });
+});
+
+describe("W-04 rotated text", () => {
+  it("sets rotated text aside", async () => {
+    const pdf = await makePdf([
+      {
+        texts: [
+          { text: "Body text on the page", x: 50, y: 100 },
+          { text: "SPINE TEXT", x: 400, y: 500, rotate: 90 },
+        ],
+      },
+    ]);
+    const [page] = await readPages(pdf);
+    const clean = cleanRuns(page as ItemsPage);
+    expect(clean.runs.map((r) => r.text)).toEqual(["Body text on the page"]);
+    expect(clean.rotated.map((r) => r.text)).toEqual(["SPINE TEXT"]);
+  });
+});
+
+describe("W-06 overprints", () => {
+  it("keeps one copy of a heading drawn twice, marked bold", async () => {
+    const pdf = await makePdf([
+      {
+        texts: [
+          { text: "Chapter One", x: 50, y: 100, size: 18 },
+          { text: "Chapter One", x: 50.3, y: 100, size: 18 },
+          { text: "Plain words follow here", x: 50, y: 130 },
+        ],
+      },
+    ]);
+    const [page] = await readPages(pdf);
+    const { runs } = cleanRuns(page as ItemsPage);
+    expect(runs.map((r) => r.text)).toEqual(["Chapter One", "Plain words follow here"]);
+    expect(runs[0]).toMatchObject({ fakeBold: true, style: { bold: true } });
+    expect(runs[1]?.style.bold).toBe(false);
+  });
+
+  it("drops a single character re-drawn over the end of the run before it", () => {
+    const { runs } = cleanRuns(itemsPage([item("word", 50, 100), item("d", 65, 100)]));
+    expect(runs.map((r) => r.text)).toEqual(["word"]);
+    expect(runs[0]?.fakeBold).toBe(true);
+  });
+});
+
+describe("W-08 spaces", () => {
+  const run = (text: string, x: number, width: number) => ({
+    ...item(text, x, 100, { width }),
+    style: { bold: false, italic: false, mono: false, smallCaps: false, math: false },
+    order: 0,
+    dir: "ltr" as const,
+  });
+
+  it("measures gaps in em of the smaller size", () => {
+    const gaps = insertSpaces([
+      run("a", 0, 10),
+      run("b", 10.5, 10),
+      run("c", 22.5, 10),
+      run("d", 42.5, 10),
+    ]);
+    // 0.05 em: kerning; 0.2 em: a space; 1 em: a tab gap.
+    expect(gaps.map((g) => g.gapBefore)).toEqual(["none", "none", "space", "tab"]);
+  });
+
+  it("treats a wide gap that a drawn space fills as a word space (justified lines)", () => {
+    const spaces = [{ x: 10, y: 95, width: 20, height: 0 }];
+    const gaps = insertSpaces([run("Other", 0, 10), run("information", 30, 40)], false, spaces);
+    expect(gaps[1]?.gapBefore).toBe("space");
+  });
+
+  it("keeps a small sentence gap as a space, and a zero gap joined (changed in WP-H round)", () => {
+    // 0.05 em after "year." before "The": the producer's sentence space.
+    const a = insertSpaces([run("the year.", 0, 40), run("The", 40.5, 15)]);
+    expect(a[1]?.gapBefore).toBe("space");
+    const b = insertSpaces([run("requests.", 0, 40), run("HTTPError", 40, 40)]);
+    expect(b[1]?.gapBefore).toBe("none");
+    const c = insertSpaces([run("e.g", 0, 15), run("Then", 15.5, 15)]);
+    expect(c[1]?.gapBefore).toBe("none");
+  });
+
+  it("ends a sentence on a citation, a bracketed abbreviation or a number (changed in WP-M)", () => {
+    for (const end of ["spacecraft [1].", "orbit (LEO).", "Table 1."]) {
+      const g = insertSpaces([run(end, 0, 40), run("The", 40.5, 15)]);
+      expect(g[1]?.gapBefore).toBe("space");
+    }
+    // Still not joined code or a decimal: no gap, or no capital after.
+    expect(insertSpaces([run("[1].", 0, 20), run("The", 20, 15)])[1]?.gapBefore).toBe("none");
+    expect(insertSpaces([run("3.", 0, 10), run("5 m", 10.5, 15)])[1]?.gapBefore).toBe("none");
+  });
+
+  it("never inserts spaces next to CJK", () => {
+    const gaps = insertSpaces([run("漢字", 0, 20), run("かな", 23, 20)]);
+    expect(gaps[1]?.gapBefore).toBe("none");
+  });
+});
+
+describe("W-116 spacing accents (new in paper round)", () => {
+  it("composes a LaTeX spacing accent with the next letter", () => {
+    expect(composeAccents("Schr¨odinger")).toBe("Schrödinger");
+    expect(composeAccents("Bou´e")).toBe("Boué");
+    expect(composeAccents("´ecole")).toBe("école");
+    expect(composeAccents("na¨ıve")).toBe("naïve");
+    expect(composeAccents("Erd˝os")).toBe("Erdős");
+  });
+
+  it("leaves an accent with no precomposed letter alone", () => {
+    expect(composeAccents("´Td")).toBe("´Td");
+    expect(composeAccents("a ` b")).toBe("a ` b");
+  });
+});

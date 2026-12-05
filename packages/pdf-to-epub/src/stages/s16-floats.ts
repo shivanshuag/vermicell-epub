@@ -1,0 +1,5024 @@
+// W-114 float regions (changed in paper round), with the W-92 display-equation clause: the
+// parts of a page that are output as a picture of the page instead of as text. Runs per page
+// after S5 (furniture) and before S6, on the S3 lines, the extractor's images and its vector
+// paths. It finds:
+//   - figures: a cluster of painted paths and/or pictures, with the small text drawn inside it
+//     (tick labels, legends) and next to it (axis titles);
+//   - tables: a stack of rules (booktabs) or a ruled grid, or the rows of short cells under or
+//     over a "Table N" caption;
+//   - algorithm and listing boxes: a stack of rules with an "Algorithm N" caption;
+//   - display equations (W-92): an inset line (or a few close lines) mostly in maths fonts, with
+//     its printed number "(1.2)" at the margin kept as text.
+// The lines inside a region are marked `furniture: "float"` so no later stage reads them as
+// body text; the caption stays body text and S16 (s16-images.ts) attaches it to the picture.
+
+import {
+  CAPTION_MAX_GAP_LP,
+  DISPLAY_TYPE_RATIO,
+  EQUATION_JOIN_LP,
+  EQUATION_MATH_FRACTION,
+  EQUATION_MIN_INSET_EM,
+  FLOAT_AXIS_REACH_EM,
+  FLOAT_CLUSTER_GAP_EM,
+  FLOAT_EDGE_RULE_APART_LP,
+  FLOAT_GRID_EVEN_RATIO,
+  FLOAT_GRID_MIN_LINES,
+  FLOAT_LABEL_REACH_LP,
+  FLOAT_MAX_RENDER_PX,
+  FLOAT_MIN_HEIGHT_EM,
+  FLOAT_MIN_PATHS,
+  FLOAT_MIN_WIDTH_EM,
+  FLOAT_PAD_PT,
+  FLOAT_PROSE_MIN_WORDS,
+  FLOAT_RENDER_SCALE,
+  FLOAT_TINT_THIN_EM,
+  FLOAT_ZOOM_MAX_AREA,
+  FLOAT_ZOOM_PX,
+  HEADING_SIZE_RATIO,
+  INLINE_PIECE_GAP_EM,
+  MATH_CHAR_PAGE_FRACTION,
+  REPEAT_IMAGE_POS_TOL,
+  REPEAT_RULE_EDGE_SHARE,
+  REPEAT_RULE_MIN_PAGES,
+  RULE_MAX_THICK_PT,
+  RUN_ON_LEFT_EM,
+  RUN_ON_PITCH_LP,
+  RUN_ON_RIGHT_EM,
+  SPACE_MIN_EM,
+  TAB_GAP_EM,
+  TABLE_ALIGN_TOL,
+  TABLE_MIN_CELL_ROWS,
+  TABLE_MIN_ROWS,
+  TEXT_PANEL_MIN_SIZE,
+} from "../constants.ts";
+import type { EpubImage } from "../epub/model.ts";
+import { encodePng } from "../epub/png.ts";
+import type {
+  Block,
+  Box,
+  FigureBlock,
+  FloatRegion,
+  Inline,
+  Line,
+  LineRun,
+  PageLines,
+  PageRenderer,
+  ParagraphBlock,
+  PathBox,
+  VerseBlock,
+} from "../types.ts";
+import { baseFontName } from "./fonts.ts";
+import { lineText } from "./s2-characters.ts";
+import { hangs as hangingSign } from "./s3-lines.ts";
+import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
+import { isSmallType, smallTypeCut } from "./s7-statistics.ts";
+import { boxDiagrams, GRID_MIN_ROWS, textGrid } from "./s16-diagrams.ts";
+import { floatAlt } from "./s16-float-alt.ts";
+import { encodeImage } from "./s16-images.ts";
+import { sideCaptions } from "./s16-side-captions.ts";
+import { cellInlines, tableGrid } from "./s16-tables.ts";
+import { inlineText, linesToInlines } from "./s18-inlines.ts";
+
+export interface FloatMetrics {
+  /** B: the most common text size (by characters). */
+  bodySize: number;
+  /** LP: the most common baseline step of body-size lines. */
+  linePitch: number;
+  /** The largest size smaller than body type (smallTypeCut in S7). */
+  smallSize?: number;
+}
+
+export interface FloatsResult {
+  pages: PageLines[];
+  floats: FloatRegion[];
+  /**
+   * W-92 (changed in paper round): pages still maths-heavy with display equations taken out;
+   * (changed in WP-Q) counting only maths outside sentences (strayMathChars).
+   */
+  mathPages: number;
+  textPages: number;
+  /** W-181 (WP-P): stray maths characters over the book's body characters on text pages. */
+  strayShare: number;
+  rules: Record<string, number>;
+}
+
+/** W-940: a caption's next line within this many body line pitches (LP) is on the body's grid. */
+const CAPTION_GRID_SLACK = 1.05;
+/** W-940: only a caption in type at most this share of the body size runs on at the body's pitch. */
+const CAPTION_GRID_SMALL = 0.9;
+/** W-941: tiled cell fills cover at least this share of their grid's area. */
+const CELL_TILE_SHARE = 0.95;
+/** W-980: a label's title lies within this many of the larger size below the label's baseline. */
+const LABEL_TITLE_STEP = 2.2;
+/** W-981: a legend key is at most this many body sizes wide (a swatch, a line sample). */
+const LEGEND_KEY_MAX_EM = 3;
+/** W-981: keys in a column follow on within this many line pitches of the last. */
+const LEGEND_KEY_STEP_LP = 3;
+
+/**
+ * The caption words. W-861 (new in WP-AQ): those of other languages too ("Figura", "Abbildung",
+ * "Abb.", "Graphique", "Gráfico", "Grafik", "Schaubild", "Diagramm", "Tabla", "Tabelle",
+ * "Tableau", "Tabella", "Tabela", "Cuadro", "Quadro", "Ilustración", "Mapa", "Karte", "Carte").
+ */
+const CAPTION_WORD =
+  "fig(?:ure|ura|ur)?s?\\.?|tables?|tab\\.|algorithms?|alg\\.|listings?|scheme|chart|exhibit|plate|tab(?:la|ela|elle|leau|ella)s?|abb(?:ildung)?\\.?|graphiques?|gr[aá]fic[oa]s?|grafiken?|schaubild|diagramm|cuadros?|quadros?|ilustraci[oó]n|ilustra[cç][aã]o|illustration|mapa|karte|carte";
+const CAPTION_NUMBER = "(?:[A-Z]?\\.?\\d+[a-z]?(?:[.-]\\d+)*|[IVXLC]+)";
+/** "Figure 3:", "Fig. 3.", "Fig 3." (some journals), "Table 2:", "TABLE IV", "Algorithm 1", "Listing 2". */
+export const CAPTION_START = new RegExp(
+  `^(${CAPTION_WORD})\\s*${CAPTION_NUMBER}\\s*(?:[.:|—–-]|$)`,
+  "iu",
+);
+/**
+ * W-1146: a caption word and its number at the start, whatever follows or comes between
+ * ("Tab.: 8 Messmodell", "Abb. 3"), for lists of figures and tables.
+ */
+export const CAPTION_OPENS = new RegExp(`^(${CAPTION_WORD})[\\s.:]*${CAPTION_NUMBER}\\b`, "iu");
+/** "Figure 3", "Table 1" with nothing after the number: the label part of CAPTION_START. */
+const CAPTION_LABEL = new RegExp(`^(${CAPTION_WORD})\\s*${CAPTION_NUMBER}$`, "iu");
+/**
+ * W-114 (changed in WP-E): a caption whose label is set apart by its face alone, with no
+ * colon or stop after the number ("**Table 1** Conventional breast cancer ..."): the bold runs
+ * that start the line are the whole label, and plain text follows on the line. Prose that
+ * names a table ("Table 1 shows") is not set in bold.
+ */
+function boldLabel(l: Line): boolean {
+  const runs = l.runs.filter((r) => r.text.trim());
+  const k = runs.findIndex((r) => !r.style.bold);
+  if (k < 1) return false;
+  const label = runs
+    .slice(0, k)
+    .map((r) => r.text.trim())
+    .join(" ");
+  return (
+    CAPTION_LABEL.test(label) &&
+    /\p{L}/u.test(
+      runs
+        .slice(k)
+        .map((r) => r.text)
+        .join(""),
+    )
+  );
+}
+const KIND_OF_CAPTION = (text: string): FloatRegion["kind"] =>
+  /^(tab|cuadro|quadro)/i.test(text) ? "table" : /^(alg|list)/i.test(text) ? "algorithm" : "figure";
+
+/** Maths fonts (W-03) plus the MathType and Word equation fonts the garble test also knows. */
+const MATH_FONT =
+  /CMMI|CMSY|CMEX|CMBSY|MSAM|MSBM|EUFM|EUSM|rsfs|Symbol|STIX.*Math|Cambria ?Math|Math|MTMI|MTSY|MTEX|MT ?Extra|Euclid|LMMath|TeXGyre.*Math|NewCM.*Math|txsy|txex|pxsy|pxex|esint|wasy|stmary|bbm|dsrom/i;
+const MATH_SYMBOL = /[∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}±×÷=<>^|∼≈≤≥∑∏∫√∂∇]/u;
+const GREEK = /[Ͱ-Ͽ]/u;
+/** An equation number at the margin: "(1)", "(1.2)", "(A.3)", "(2a)", "(*)". */
+// MathType's private encoding draws the brackets as "ð" and "Þ" (W-92 garble, paper round).
+const EQ_NUMBER = /^[(ð]\s*((?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?|[ivx]+|\*+|[A-Z])\s*[)Þ]$/;
+
+const right = (b: Box) => b.x + b.width;
+const bottom = (b: Box) => b.y + b.height;
+const words = (t: string) => t.match(/\S+/g)?.length ?? 0;
+/** W-140 (WP-T3): a short table cell has at most this many words. */
+const TABLE_CELL_MAX_WORDS = 3;
+/** W-300: prose words a panel's caption holds after its label ("(a) Joint density …"). */
+const PANEL_CAPTION_MIN_WORDS = 2;
+/** W-302: a display row's pieces share its baseline within this × their size. */
+const ROW_MATE_BASELINE_EM = 0.15;
+/** W-262: a paragraph's first line starts this many ems (of the caption's size) right of the
+ * line under it; a caption's own lines start flush or hang the other way. */
+const CAPTION_INDENT_EM = 0.5;
+/** W-361: the width a drawn data line needs before a stack of rules reads as a chart. */
+const CHART_LINE_MIN_EM = 4;
+/** W-361: how near a stroke's edge must sit to a rule to be on it (a cell's frame). */
+const RULE_ON_TOL_PT = 1.5;
+/** W-822: a block of running text inside a figure has at least this many lines. */
+const SIDE_TEXT_MIN_LINES = 4;
+/** W-822: its lines' baselines are under this × their size apart (set solid to loose leading). */
+const SIDE_TEXT_PITCH = 1.6;
+/** W-822: its inner lines hold at least this many words of letters (a label holds fewer). */
+const SIDE_TEXT_LINE_WORDS = 3;
+/** W-1162: a paragraph space, in the line's size, a block's next paragraph sits within. */
+const SIDE_TEXT_PARA_GAP = 2.5;
+/** W-1161: a line pitch, in its size, within which a line carries on the one above. */
+const FLOW_PITCH = 1.6;
+
+interface Cell {
+  x0: number;
+  x1: number;
+  words: number;
+}
+
+/** W-140 (WP-T3): a line's cells, its runs split at gaps of TAB_GAP_EM or more. */
+function cellsOf(l: Line): Cell[] {
+  const out: Cell[] = [];
+  const runs = [...l.runs].sort((a, b) => a.x - b.x);
+  for (const u of runs) {
+    const last = out.at(-1);
+    const gap = last ? u.x - last.x1 : Number.POSITIVE_INFINITY;
+    // Runs that touch are one word ("0", ".", "85").
+    const own = words(u.text) - (gap < SPACE_MIN_EM * l.size && /^\S/.test(u.text) ? 1 : 0);
+    if (last && gap < TAB_GAP_EM * l.size) {
+      last.x1 = Math.max(last.x1, u.x + u.width);
+      last.words += own;
+    } else out.push({ x0: u.x, x1: u.x + u.width, words: words(u.text) });
+  }
+  return out;
+}
+/**
+ * The text's length without white space, as `t.replace(/\s/g, "").length` (speed round: no new
+ * string). Every character `\s` matches is one UTF-16 unit.
+ */
+export function nonSpace(t: string): number {
+  let n = 0;
+  for (let i = 0; i < t.length; i++) if (!isSpaceUnit(t.charCodeAt(i))) n++;
+  return n;
+}
+function isSpaceUnit(c: number): boolean {
+  return (
+    c === 0x20 ||
+    (c >= 0x09 && c <= 0x0d) ||
+    (c >= 0x80 &&
+      (c === 0xa0 ||
+        c === 0x1680 ||
+        (c >= 0x2000 && c <= 0x200a) ||
+        c === 0x2028 ||
+        c === 0x2029 ||
+        c === 0x202f ||
+        c === 0x205f ||
+        c === 0x3000 ||
+        c === 0xfeff))
+  );
+}
+
+export function union(boxes: Box[]): Box {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map(right)) - x,
+    height: Math.max(...boxes.map(bottom)) - y,
+  };
+}
+
+function near(a: Box, b: Box, gx: number, gy = gx): boolean {
+  return (
+    a.x - gx <= right(b) && b.x - gx <= right(a) && a.y - gy <= bottom(b) && b.y - gy <= bottom(a)
+  );
+}
+
+const centreIn = (l: Box, b: Box, tol = 1) => {
+  const cx = l.x + l.width / 2;
+  const cy = l.y + l.height / 2;
+  return cx >= b.x - tol && cx <= right(b) + tol && cy >= b.y - tol && cy <= bottom(b) + tol;
+};
+
+/** `a` holds `b` whole (within a point). */
+const holdsBox = (a: Box, b: Box) =>
+  a.x <= b.x + 1 && a.y <= b.y + 1 && right(a) >= right(b) - 1 && bottom(a) >= bottom(b) - 1;
+const xOverlap = (a: Box, b: Box) => Math.min(right(a), right(b)) - Math.max(a.x, b.x);
+const yOverlap = (a: Box, b: Box) => Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y);
+
+/** B and LP from the whole book, before S7 exists. */
+export function floatMetrics(pages: PageLines[]): FloatMetrics {
+  const sizes = new Map<number, number>();
+  const fine = new Map<number, number>();
+  for (const p of pages)
+    for (const l of p.lines) {
+      if (l.furniture) continue;
+      const k = Math.round(l.size * 2) / 2;
+      sizes.set(k, (sizes.get(k) ?? 0) + nonSpace(l.text));
+      const f = Math.round(l.size * 10) / 10;
+      fine.set(f, (fine.get(f) ?? 0) + nonSpace(l.text));
+    }
+  const bodySize = [...sizes].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 10;
+  const steps: number[] = [];
+  for (const p of pages) {
+    const body = p.lines
+      .filter((l) => !l.furniture && Math.abs(l.size - bodySize) < 0.6 && !l.tabBefore)
+      .sort((a, b) => a.baseline - b.baseline);
+    for (let i = 1; i < body.length; i++) {
+      const a = body[i - 1] as Line;
+      const b = body[i] as Line;
+      const step = b.baseline - a.baseline;
+      if (xOverlap(a.box, b.box) > 0 && step > 0.9 * bodySize && step < 2.5 * bodySize)
+        steps.push(Math.round(step * 4) / 4);
+    }
+  }
+  steps.sort((a, b) => a - b);
+  const linePitch = steps[Math.floor(steps.length / 2)] ?? bodySize * 1.2;
+  return { bodySize, linePitch, smallSize: smallTypeCut(fine, bodySize) };
+}
+
+function isMathRun(font: string, fonts: PageLines["fonts"], styleMath: boolean): boolean {
+  if (styleMath) return true;
+  const name = baseFontName(fonts[font]?.name ?? "");
+  return MATH_FONT.test(name);
+}
+
+/** W-03's maths-block characters, for the page count. */
+const MATH_BLOCK = /[∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}]/u;
+
+/**
+ * Characters of a line in maths fonts or maths symbols (W-03, W-92). `strict` counts W-03's
+ * signals only; otherwise Greek letters and operators such as = < > count too (displays).
+ */
+export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false): number {
+  let n = 0;
+  for (const r of line.runs) {
+    const m = isMathRun(r.font, fonts, r.style.math);
+    for (const ch of r.text) {
+      if (/\s/.test(ch)) continue;
+      if (m || (strict ? MATH_BLOCK.test(ch) : MATH_SYMBOL.test(ch) || GREEK.test(ch))) n++;
+    }
+  }
+  return n;
+}
+
+/** Column frames from the page's prose lines (long, body-size): [left, right] intervals. */
+export function frames(lines: Line[], m: FloatMetrics): Box[] {
+  const prose = lines.filter(
+    (l) => Math.abs(l.size - m.bodySize) < 1 && l.box.width >= 12 * m.bodySize && !l.tabBefore,
+  );
+  const out: Array<{ box: Box; n: number }> = [];
+  for (const l of prose) {
+    const f = out.find(
+      (o) =>
+        Math.abs(o.box.x - l.box.x) < 2 * m.bodySize &&
+        Math.abs(right(o.box) - right(l.box)) < 2 * m.bodySize,
+    );
+    if (f) {
+      f.n++;
+      f.box = union([f.box, l.box]);
+    } else out.push({ box: { ...l.box }, n: 1 });
+  }
+  // A column is many lines with one left and one right; paragraph-end lines are not.
+  const min = Math.max(3, 0.08 * prose.length);
+  const kept = out.filter((o) => o.n >= min);
+  // A narrower frame inside a fuller one is a run of short lines (list items, paragraph
+  // ends), not a column, unless a sibling column stands beside it.
+  return kept
+    .filter(
+      (f) =>
+        !kept.some(
+          (g) => g !== f && g.n > f.n && g.box.x <= f.box.x + 2 && right(g.box) >= right(f.box) - 2,
+        ) || kept.some((h) => h !== f && xOverlap(h.box, f.box) <= 0),
+    )
+    .map((o) => o.box);
+}
+
+/** The narrowest frame (column) holding x; else the page's text extent. */
+function frameAt(x: number, fs: Box[], lines: Line[]): { left: number; right: number } {
+  const holding = fs.filter((f) => x >= f.x - 2 && x <= right(f) + 2);
+  holding.sort((a, b) => a.width - b.width);
+  const f = holding[0];
+  if (f) return { left: f.x, right: right(f) };
+  const text = lines.length ? union(lines.map((l) => l.box)) : { x: 0, y: 0, width: 0, height: 0 };
+  return { left: text.x, right: right(text) };
+}
+
+/** W-270: the narrowest frame holding the whole box (± 2 pt); else the page's text extent. */
+function frameAround(box: Box, fs: Box[], lines: Line[]): { left: number; right: number } | null {
+  const holding = fs.filter((f) => box.x >= f.x - 2 && right(box) <= right(f) + 2);
+  holding.sort((a, b) => a.width - b.width);
+  const f = holding[0];
+  if (f) return { left: f.x, right: right(f) };
+  if (!lines.length) return null;
+  const text = union(lines.map((l) => l.box));
+  return { left: text.x, right: right(text) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Captions
+
+interface Caption {
+  lines: Line[];
+  box: Box;
+  kind: FloatRegion["kind"];
+  used?: boolean;
+}
+
+/** W-262: a line ends a sentence (a stop, maybe a closing quote or bracket after it). */
+const sentenceEnd = (t: string) => /[.!?]["')\]’”]?$/.test(t.trim());
+
+/**
+ * W-262 (WP-I): `n` is a paragraph's first line: the next line down at the same size and pitch,
+ * in its column, starts CAPTION_INDENT_EM or more left of it.
+ */
+function paragraphIndent(n: Line, sorted: Line[], size: number): boolean {
+  const under = sorted.find(
+    (o) =>
+      o !== n &&
+      o.baseline > n.baseline &&
+      o.baseline - n.baseline <= 1.6 * Math.max(n.size, o.size) &&
+      Math.abs(o.size - n.size) <= 0.6 &&
+      xOverlap(o.box, n.box) >= 0.5 * Math.min(o.box.width, n.box.width),
+  );
+  return under !== undefined && n.box.x - under.box.x >= CAPTION_INDENT_EM * size;
+}
+
+/**
+ * W-114 (changed in fix round): a rule between two lines (a table's top rule under its caption,
+ * at least as wide as the lines) parts them: the line under it is the table's ("IC SWE").
+ */
+function ruleBetween(a: Line, b: Line, rules: Box[]): boolean {
+  return rules.some(
+    (r) =>
+      r.y > a.baseline &&
+      r.y < b.box.y + 0.5 * b.box.height &&
+      xOverlap(r, b.box) > 0 &&
+      // A rule across the lines, not a link's underline under a word.
+      r.width >= 0.8 * Math.max(b.box.width, a.box.width),
+  );
+}
+
+/**
+ * W-980 (new in WP-AX): the title under a caption label set alone on its line. A report sets
+ * "Graphique 3.8" in small type and the chart's title under it in a larger one (or bold), a
+ * little more than a line apart, so the run-on's same-size test left the label a caption on its
+ * own and the title loose text (or pixels in the chart). The title is the first line below the
+ * label in its column: within LABEL_TITLE_STEP × the larger size, flush with the label or centred
+ * on it, in another size or weight, with words, no rule between, and no cell beside it on its row (a
+ * piece of TABLE_CELL_MAX_WORDS words or fewer within 4 em: a table's head row under a bare
+ * label is the table's; a column of prose beside the title is not its cell). Not when the label
+ * has a piece on its own line just right of it, and not a body-size plain line of running text.
+ */
+function labelTitle(l: Line, sorted: Line[], rules: Box[], B: number): Line | undefined {
+  // Alone on its line: nothing on its baseline just right of it ("Figure 10:" with its title
+  // set after a tab is no lone label).
+  if (
+    sorted.some(
+      (o) =>
+        o !== l &&
+        Math.abs(o.baseline - l.baseline) < 0.25 * l.size &&
+        o.box.x >= right(l.box) - 1 &&
+        o.box.x - right(l.box) < 4 * l.size,
+    )
+  )
+    return undefined;
+  const n = sorted.find(
+    (o) => o !== l && o.baseline > l.baseline + 0.5 * l.size && xOverlap(o.box, l.box) > 0,
+  );
+  if (!n) return undefined;
+  const em = Math.max(l.size, n.size);
+  const t = n.text.trim();
+  const centre = (b: Box) => b.x + b.width / 2;
+  if (
+    n.baseline - l.baseline > LABEL_TITLE_STEP * em ||
+    (Math.abs(n.box.x - l.box.x) > em && Math.abs(centre(n.box) - centre(l.box)) > em) ||
+    (Math.abs(n.size - l.size) <= 0.6 && boldLine(n) === boldLine(l)) ||
+    !/\p{L}{2}/u.test(t) ||
+    CAPTION_START.test(t) ||
+    ruleBetween(l, n, rules) ||
+    // nor a line of running text: body size, plain, FLOAT_PROSE_MIN_WORDS words or more
+    (Math.abs(n.size - B) < 0.5 && !boldLine(n) && words(t) >= FLOAT_PROSE_MIN_WORDS)
+  )
+    return undefined;
+  const mate = sorted.some(
+    (o) =>
+      o !== n &&
+      o.row === n.row &&
+      Math.abs(o.baseline - n.baseline) < 0.25 * n.size &&
+      words(o.text) <= TABLE_CELL_MAX_WORDS &&
+      ((o.box.x >= right(n.box) && o.box.x - right(n.box) < 4 * em) ||
+        (right(o.box) <= n.box.x && n.box.x - right(o.box) < 4 * em)),
+  );
+  return mate ? undefined : n;
+}
+
+const boldLine = (l: Line) => l.runs.some((r) => r.text.trim() && r.style.bold);
+
+function findCaptions(lines: Line[], m: FloatMetrics, rules: Box[] = []): Caption[] {
+  const out: Caption[] = [];
+  const sorted = [...lines].sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x);
+  const taken = new Set<Line>();
+  for (const l of sorted) {
+    if (taken.has(l)) continue;
+    const text = l.text.trim();
+    if (!CAPTION_START.test(text) && !boldLabel(l)) continue;
+    // The caption starts its row within its column: nothing just to its left on the row.
+    // (Changed in WP-O2) On its baseline: a column of text beside a figure's caption, its
+    // lines at their own pitch, may share the caption's S3 row without sharing its baseline.
+    const leftOf = lines.some(
+      (o) =>
+        o !== l &&
+        o.row === l.row &&
+        Math.abs(o.baseline - l.baseline) < 0.5 * l.size &&
+        right(o.box) <= l.box.x + 1 &&
+        l.box.x - right(o.box) < 1.5 * m.bodySize,
+    );
+    if (leftOf) continue;
+    const caption = [l];
+    taken.add(l);
+    let last = l;
+    // W-980 (new in WP-AX): a label alone on its line ("Graphique 3.8", "Abbildung 4") is set
+    // over the caption's title in a type of its own; the title's lines are the caption's.
+    let ref = l;
+    const title = CAPTION_LABEL.test(text.replace(/[.:]$/, ""))
+      ? labelTitle(l, sorted, rules, m.bodySize)
+      : undefined;
+    if (title) {
+      caption.push(title);
+      taken.add(title);
+      last = ref = title;
+    }
+    for (const n of sorted) {
+      if (taken.has(n) || n.baseline <= last.baseline) continue;
+      const step = n.baseline - last.baseline;
+      // W-940 (new in WP-AV): or within the body's line pitch: a small caption set on the
+      // body's grid (9 pt lines 15 pt apart beside 12 pt text) is one caption, not its first
+      // line alone with the rest woven into the text beside it. Only in type smaller than the
+      // body's (CAPTION_GRID_SMALL × B): a "caption" in body type may be a paragraph that starts
+      // with "Table 3 lists", and in double-spaced text it would run on through the paragraph.
+      const grid =
+        Math.max(last.size, n.size) <= CAPTION_GRID_SMALL * m.bodySize
+          ? CAPTION_GRID_SLACK * m.linePitch
+          : 0;
+      if (step > Math.max(1.6 * Math.max(last.size, n.size), grid)) break;
+      if (
+        Math.abs(n.size - ref.size) > 0.6 ||
+        xOverlap(n.box, ref.box) < 0.3 * Math.min(n.box.width, ref.box.width)
+      )
+        continue;
+      if (CAPTION_START.test(n.text.trim())) break;
+      // W-262 (WP-I): a paragraph starts after a sentence's end: the next line is indented
+      // from the one under it (a first-line indent), so the column's text resumes there.
+      if (sentenceEnd(last.text) && paragraphIndent(n, sorted, ref.size)) break;
+      // W-114 (changed in fix round): a rule between them (a table's top rule under its
+      // caption, at least as wide as the lines) ends the caption: the line under it is the
+      // table's ("IC SWE").
+      if (ruleBetween(last, n, rules)) break;
+      caption.push(n);
+      taken.add(n);
+      last = n;
+    }
+    // W-114 (changed in WP-E): pieces of the caption's rows that sit right after it (a tab gap
+    // inside the caption: "TABLE 4 | Univariate ..."). The reach is the one that keeps a
+    // caption from starting just right of other text above (1.5 em), so the two agree.
+    for (let k = 0; k < caption.length; k++) {
+      let at = caption[k] as Line;
+      for (;;) {
+        const next = lines
+          .filter(
+            (o) =>
+              !taken.has(o) &&
+              o.row === at.row &&
+              o.box.x >= right(at.box) - 1 &&
+              o.box.x - right(at.box) < 1.5 * m.bodySize &&
+              // (Changed in WP-R.) Not the next column's own caption, set beside this one
+              // across a gutter under 1.5 em ("Table III. …" | "Table IV. …").
+              !CAPTION_START.test(o.text.trim()) &&
+              // (Changed in WP-B.) A piece whose size S3 took from a script ("2+1⟩−⟨σ" sized
+              // as its subscript "2+1") is the row's when some run of it is the row's size.
+              // (Changed in WP-O2.) A piece in the caption's own size is on its baseline
+              // (within a quarter em, as W-24's shared baselines): the column of text beside a
+              // figure's caption, at its own pitch, shares its S3 rows but not its baselines.
+              ((Math.abs(o.size - at.size) <= 0.6 &&
+                Math.abs(o.baseline - at.baseline) < 0.25 * at.size) ||
+                (Math.abs(o.size - at.size) > 0.6 &&
+                  o.runs.some((r) => Math.abs(r.size - at.size) <= 0.6))),
+          )
+          .sort((a, b) => a.box.x - b.box.x)[0];
+        if (!next) break;
+        caption.splice(++k, 0, next);
+        taken.add(next);
+        at = next;
+      }
+    }
+    out.push({
+      lines: caption,
+      box: union(caption.map((c) => c.box)),
+      kind: KIND_OF_CAPTION(text),
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rules and graphics
+
+const isHRule = (p: PathBox, m: FloatMetrics) =>
+  p.box.height <= RULE_MAX_THICK_PT && p.box.width >= 3 * m.bodySize;
+const isVRule = (p: PathBox, m: FloatMetrics) =>
+  p.box.width <= RULE_MAX_THICK_PT && p.box.height >= m.bodySize;
+
+interface Candidate {
+  kind: FloatRegion["kind"];
+  box: Box;
+  caption?: Caption;
+  /** Found from drawn rules or graphics (true), or only from text (false). */
+  drawn: boolean;
+  raster?: boolean;
+  /** Its kind was guessed from its look (a ruled grid read as a table), not given by a caption. */
+  guessed?: boolean;
+  /** W-139: found by its geometry alone (no caption, no rules). */
+  geometric?: boolean;
+  /** W-872: rules over rows of text cells with nothing of a chart's among them. */
+  plain?: boolean;
+}
+
+/**
+ * W-361: the drawn data lines among a stack of rules: stroked paths inside it, neither level nor
+ * upright rules, at least CHART_LINE_MIN_EM wide and the stack's smallest rule gap tall. A
+ * stroke whose top and bottom both sit on the stack's rules is a cell's or the table's frame.
+ */
+export function chartLines(page: PageLines, box: Box, rules: Box[], m: FloatMetrics): number {
+  const ys = [...new Set(rules.map((r) => r.y))].sort((a, b) => a - b);
+  let gap = Number.POSITIVE_INFINITY;
+  for (let i = 1; i < ys.length; i++)
+    gap = Math.min(gap, (ys[i] as number) - (ys[i - 1] as number));
+  if (!Number.isFinite(gap)) return 0;
+  const onRule = (y: number) => rules.some((r) => Math.abs(r.y - y) <= RULE_ON_TOL_PT);
+  return (page.paths ?? []).filter(
+    (p) =>
+      p.stroke &&
+      !p.fill &&
+      !isHRule(p, m) &&
+      !isVRule(p, m) &&
+      p.box.width >= CHART_LINE_MIN_EM * m.bodySize &&
+      p.box.height >= gap &&
+      centreIn(p.box, box) &&
+      !(onRule(p.box.y) && onRule(bottom(p.box))),
+  ).length;
+}
+
+/** Rows (S3 `row`) that have two or more pieces, i.e. cells. */
+function cellRows(lines: Line[]): number {
+  const counts = new Map<number, number>();
+  for (const l of lines) counts.set(l.row, (counts.get(l.row) ?? 0) + 1);
+  return [...counts.values()].filter((n) => n >= 2).length;
+}
+
+function proseLines(lines: Line[], width: number, m: FloatMetrics): Line[] {
+  return lines.filter(
+    (l) =>
+      Math.abs(l.size - m.bodySize) < 0.8 &&
+      l.box.width >= 0.6 * width &&
+      words(l.text) >= FLOAT_PROSE_MIN_WORDS &&
+      cellGaps(l) < 2,
+  );
+}
+
+/**
+ * W-114 (changed in WP-F3): a line in display type, at least DISPLAY_TYPE_RATIO × the body
+ * size, with a word of three letters and more letters than digits (not a big figure or a
+ * percentage in an infographic).
+ */
+export function isDisplayType(l: Line, bodySize: number): boolean {
+  if (l.size < DISPLAY_TYPE_RATIO * bodySize) return false;
+  const letters = (l.text.match(/\p{L}/gu) ?? []).length;
+  const digits = (l.text.match(/\p{N}/gu) ?? []).length;
+  return /\p{L}{3}/u.test(l.text) && letters > digits;
+}
+
+/**
+ * W-114 (changed in fix round): the gaps of more than 1.5 em between a line's runs. A line
+ * with two or more is a row of cells ("8.0%   15.9%   23.9%   176"), never prose, however
+ * wide it is.
+ */
+function cellGaps(l: Line): number {
+  let n = 0;
+  for (let i = 1; i < l.runs.length; i++) {
+    const a = l.runs[i - 1] as Line["runs"][number];
+    const b = l.runs[i] as Line["runs"][number];
+    if (b.x - (a.x + a.width) > 1.5 * l.size) n++;
+  }
+  return n;
+}
+
+/** W-114 step 1: stacks of rules with the same extent (booktabs tables, algorithm boxes). */
+function ruleStacks(page: PageLines, lines: Line[], captions: Caption[], m: FloatMetrics) {
+  // A rule under a running head or over a footer belongs to the page furniture (W-17).
+  const furniture = page.lines.filter((l) => l.furniture && l.furniture !== "float");
+  const rules = (page.paths ?? [])
+    .filter((p) => isHRule(p, m))
+    .filter((p) => !furniture.some((f) => near(f.box, p.box, m.bodySize, 0.8 * m.linePitch)))
+    .map((p) => p.box);
+  // WP-E: a rule drawn in pieces, one under each column, end to end on one height, is one rule
+  // across the table: each piece alone would stack into a table one column wide.
+  rules.sort((a, b) => a.y - b.y || a.x - b.x);
+  for (let i = 0; i + 1 < rules.length; i++) {
+    const a = rules[i] as Box;
+    const b = rules[i + 1] as Box;
+    if (Math.abs(b.y - a.y) <= 1 && b.x >= a.x && b.x - right(a) <= 1) {
+      rules.splice(i, 2, union([a, b]));
+      i--;
+    }
+  }
+  const used = new Set<Box>();
+  const out: Candidate[] = [];
+  const tol = 3;
+  const fs = frames(lines, m);
+  for (const r of rules) {
+    if (used.has(r)) continue;
+    const stack = rules.filter(
+      (o) => !used.has(o) && Math.abs(o.x - r.x) <= tol && Math.abs(right(o) - right(r)) <= tol,
+    );
+    // Split the stack where prose runs between two rules.
+    let group: Box[] = [];
+    const flush = () => {
+      if (group.length >= 2) {
+        const box = union(group);
+        const inside = lines.filter((l) => centreIn(l.box, box, 0.5));
+        const cap = captions.find(
+          (c) =>
+            !c.used &&
+            xOverlap(c.box, box) > 0.3 * Math.min(c.box.width, box.width) &&
+            (centreIn(c.lines[0]?.box ?? c.box, box) ||
+              Math.abs(c.box.y - bottom(box)) < CAPTION_MAX_GAP_LP * m.linePitch ||
+              Math.abs(box.y - bottom(c.box)) < CAPTION_MAX_GAP_LP * m.linePitch),
+        );
+        const tableLike = cellRows(inside) >= TABLE_MIN_CELL_ROWS;
+        // Without a caption it takes three rules (top, head, foot) and no more than most of a
+        // page: two lone rules are a text frame's top and bottom.
+        const bare = !cap && (group.length < 3 || box.height > 0.6 * page.height);
+        // W-361: uncaptioned rules with a drawn data line among them (a stroke neither level
+        // nor upright, over a rule gap tall and CHART_LINE_MIN_EM wide) are a chart's
+        // gridlines, not a table's: the graphics clusters take each chart, with its tick labels.
+        const chart = !cap && chartLines(page, box, group, m) > 0;
+        if (inside.length && (cap || tableLike) && !bare && !chart) {
+          // A rule stack with an "Algorithm" caption inside its first gap is an algorithm box.
+          // W-872 (new in WP-AQ): rules over rows of text cells are a table whatever its caption
+          // calls it (a report may number its tables among its figures), when nothing drawn
+          // among them is a chart's: no data line, and no fill but bands across the rules (a
+          // shaded row, or its cells side by side), never a bar or a legend key. As a figure its
+          // cells were a picture.
+          const fills = (page.paths ?? []).filter((p) => p.fill && centreIn(p.box, box, 0));
+          const rowWidth = (p: PathBox) =>
+            fills
+              .filter(
+                (o) => Math.abs(o.box.y - p.box.y) < 1 && Math.abs(o.box.height - p.box.height) < 1,
+              )
+              .reduce((w, o) => w + o.box.width, 0);
+          const plain =
+            tableLike &&
+            chartLines(page, box, group, m) === 0 &&
+            fills.every((p) => rowWidth(p) >= 0.9 * box.width);
+          let kind: FloatRegion["kind"] = cap && !plain ? cap.kind : "table";
+          if (!cap && /^(algorithm|listing)\b/i.test(inside[0]?.text.trim() ?? ""))
+            kind = "algorithm";
+          out.push({
+            kind,
+            box,
+            caption: cap,
+            drawn: true,
+            ...(cap ? {} : { guessed: true }),
+            ...(plain ? { plain } : {}),
+          });
+          if (cap) cap.used = true;
+        }
+        for (const g of group) used.add(g);
+      }
+      group = [];
+    };
+    for (const o of stack) {
+      const prev = group[group.length - 1];
+      if (prev) {
+        const between = lines.filter(
+          (l) => l.box.y >= prev.y - 1 && bottom(l.box) <= o.y + 1 && xOverlap(l.box, r) > 0,
+        );
+        // W-114 (changed in WP-H2): prose is measured against its own column, not the rule:
+        // two columns of body text between the full-width rules of two tables (one at the
+        // top of the page, one at the foot) split the stack, so the text between them and
+        // its headings are not drawn into one page-high table.
+        // (Changed in WP-O) A line with a cell beside it on its row (a figure, a word or two)
+        // is a table's label, however much of its frame it fills: a ruled table's wrapped
+        // labels and sentences beside its figures do not split the stack into rows.
+        // The cell is measured against the label's frame: in two columns, the other column's
+        // lines may find no frame of their own and would be measured against the whole page.
+        const frameWidth = (l: Line) => {
+          const f = frameAt(l.box.x + l.box.width / 2, fs, lines);
+          return Math.min(r.width, f.right - f.left);
+        };
+        const proseIn = (l: Line, width: number) => proseLines([l], width, m).length > 0;
+        const proseOf = (l: Line) => proseIn(l, frameWidth(l));
+        // (Changed in WP-O2) A short line that starts where prose starts, on its size, is a
+        // column's line (a paragraph's last line, a heading), not a cell: two columns of text
+        // between two tables still split the stack.
+        const columnLine = (o: Line, l: Line) =>
+          between.some(
+            (q) =>
+              q !== o &&
+              Math.abs(q.box.x - o.box.x) < 0.5 * o.size &&
+              Math.abs(q.size - o.size) < 0.5 &&
+              xOverlap(q.box, l.box) <= 0 &&
+              proseIn(q, Math.min(frameWidth(q), frameWidth(l))),
+          );
+        const prose = between.filter(
+          (l) =>
+            proseOf(l) &&
+            !between.some(
+              (o) =>
+                o !== l &&
+                Math.abs(o.baseline - l.baseline) < 0.5 * l.size &&
+                xOverlap(o.box, l.box) <= 0 &&
+                !proseIn(o, Math.min(frameWidth(o), frameWidth(l))) &&
+                !columnLine(o, l),
+            ),
+        );
+        // W-444 (WP-U): so does a head: a line in heading type (HEADING_SIZE_RATIO × the body
+        // or more), alone on its row and set flush with the rules' left edge, between two
+        // tables ruled to one width is the next section's title, not a row of one long table.
+        // A centred title between rules is left alone: it is as often a table's own title.
+        const head = between.some(
+          (l) =>
+            l.size >= HEADING_SIZE_RATIO * m.bodySize &&
+            Math.abs(l.box.x - r.x) <= l.size &&
+            /\p{L}{2}/u.test(l.text) &&
+            !between.some((o) => o !== l && Math.abs(o.baseline - l.baseline) < 0.5 * l.size),
+        );
+        // W-875 (new in WP-AQ): and so does a caption's first line between the two rules: the
+        // rules on each side are two floats' (charts stacked in a column, each with a rule under
+        // its title), not one table's. As one stack they took the middle chart's caption and
+        // joined all of them into one picture whose crop kept only that chart.
+        // (Changed in WP-AQ, later.) Only when something is drawn under the rule below the
+        // caption before the first line of prose there: the caption heads that drawing. A rule
+        // with prose straight under it closes a ruled float's frame (its table, its caption, a
+        // closing rule), and the caption is that float's own. A boxed table's side edges may
+        // stand off the rule's ends by the stack's tolerance.
+        const proseBelow = lines
+          .filter((l) => l.box.y > o.y && xOverlap(l.box, r) > 0 && proseOf(l))
+          .reduce((y, l) => Math.min(y, l.box.y), page.height);
+        const follows = (page.paths ?? []).some(
+          (p) =>
+            p.box.y > o.y + 1 &&
+            p.box.y < proseBelow &&
+            p.box.x <= right(r) + tol &&
+            right(p.box) >= r.x - tol,
+        );
+        const caption =
+          follows &&
+          captions.some((c) => {
+            const f = c.lines[0];
+            return (
+              !!f && f.box.y >= prev.y - 1 && bottom(f.box) <= o.y + 1 && xOverlap(f.box, r) > 0
+            );
+          });
+        if (prose.length >= 2 || head || caption) flush();
+      }
+      group.push(o);
+    }
+    flush();
+  }
+  return out;
+}
+
+/**
+ * W-152 (new in WP-V): the Artifact lines S5 made furniture (W-05) that sit inside the page's
+ * middle, away from the outer ARTIFACT_EDGE_SHARE where running heads and letterheads are.
+ * Producers tag a drawn chart's tick labels, legend and axis titles as Artifact; these are
+ * the lines that can be such labels. Only a graphic cluster takes them, into its picture.
+ */
+function chartLabels(page: PageLines): Line[] {
+  return page.lines.filter(
+    (l) =>
+      l.furniture === "artifact" &&
+      l.furnitureRule === "W-05" &&
+      l.box.y >= ARTIFACT_EDGE_SHARE * page.height &&
+      bottom(l.box) <= (1 - ARTIFACT_EDGE_SHARE) * page.height,
+  );
+}
+
+/**
+ * W-864: the indexes of the level rules that make one chart grid each: FLOAT_GRID_MIN_LINES or
+ * more thin rules of one left edge and width, evenly spaced (the largest gap at most
+ * FLOAT_GRID_EVEN_RATIO times the smallest).
+ */
+export function chartGrids(paths: Array<PathBox | undefined>): number[][] {
+  const tol = REPEAT_IMAGE_POS_TOL;
+  const rules = paths.flatMap((p, i) =>
+    p && p.box.height <= 1.5 && p.box.width > 10 * Math.max(p.box.height, 1) ? [i] : [],
+  );
+  const out: number[][] = [];
+  const used = new Set<number>();
+  for (const i of rules) {
+    if (used.has(i)) continue;
+    const a = (paths[i] as PathBox).box;
+    const same = rules
+      .filter((k) => {
+        const b = (paths[k] as PathBox).box;
+        return Math.abs(b.x - a.x) <= tol && Math.abs(b.width - a.width) <= tol;
+      })
+      .sort((x, y) => (paths[x] as PathBox).box.y - (paths[y] as PathBox).box.y);
+    for (const k of same) used.add(k);
+    if (same.length < FLOAT_GRID_MIN_LINES) continue;
+    const ys = same.map((k) => (paths[k] as PathBox).box.y);
+    const gaps = ys.slice(1).map((y, k) => y - (ys[k] as number));
+    const lo = Math.min(...gaps);
+    if (lo <= tol || Math.max(...gaps) > FLOAT_GRID_EVEN_RATIO * lo) continue;
+    out.push(same);
+  }
+  return out;
+}
+
+/**
+ * W-941 (new in WP-AV): fills that tile a grid of cells: each fill (thicker than `thin` both
+ * ways) starts on one of a few column edges and row edges shared by all and ends where the next
+ * starts (or at the grid's edge), there are two columns and GRID_MIN_ROWS rows cut at every
+ * column edge or more, and the fills cover the whole grid
+ * (CELL_TILE_SHARE of its area): a table drawn as shaded cell blocks. Shapes of a diagram stand
+ * apart, or in one row or column.
+ */
+export function tiledCells(paths: PathBox[], thin: number): boolean {
+  const fills = paths.filter((p) => p.fill && p.box.width > thin && p.box.height > thin);
+  const edges = (vs: number[]) => {
+    const out: number[] = [];
+    for (const v of vs.sort((a, b) => a - b))
+      if (!out.some((o) => Math.abs(o - v) <= 1)) out.push(v);
+    return out;
+  };
+  const xs = edges(fills.map((p) => p.box.x));
+  const ys = edges(fills.map((p) => p.box.y));
+  if (xs.length < 2 || ys.length < GRID_MIN_ROWS) return false;
+  // GRID_MIN_ROWS rows or more are cut at every column edge.
+  const full = ys.filter((y) =>
+    xs.every((x) => fills.some((p) => Math.abs(p.box.y - y) <= 1 && Math.abs(p.box.x - x) <= 1)),
+  );
+  if (full.length < GRID_MIN_ROWS) return false;
+  const all = union(fills.map((p) => p.box));
+  // Each cell meets the next one, or the grid's edge: the boxes of a diagram keep a gap.
+  const meets = (v: number, starts: number[], end: number) =>
+    Math.abs(v - end) <= 1 || starts.some((o) => Math.abs(o - v) <= 1);
+  if (
+    !fills.every(
+      (p) => meets(right(p.box), xs, right(all)) && meets(p.box.y + p.box.height, ys, bottom(all)),
+    )
+  )
+    return false;
+  const area = fills.reduce((s, p) => s + p.box.width * p.box.height, 0);
+  // Cells do not overlap: their areas add up to the grid's, no more and not much less.
+  return area <= 1.02 * all.width * all.height && area >= CELL_TILE_SHARE * all.width * all.height;
+}
+
+/**
+ * W-862: marks the header and footer rules: a thin level rule a third of the page wide or
+ * more, in the page's outer REPEAT_RULE_EDGE_SHARE, at the same margins and the same distance
+ * from its edge (within REPEAT_IMAGE_POS_TOL) on REPEAT_RULE_MIN_PAGES pages or more.
+ */
+export function markRepeatedRules(pages: PageLines[]): number {
+  return repeatedRules(pages, false) + repeatedRules(pages, true);
+}
+
+/**
+ * W-873 (new in WP-AQ): with `upright`, the same test turned a quarter: a thin upright rule a
+ * third of the page tall or more, in the page's outer REPEAT_RULE_EDGE_SHARE of its width, at
+ * the same top and bottom margins and distance from its side on REPEAT_RULE_MIN_PAGES pages
+ * or more, is a side of a border drawn round every page.
+ */
+function repeatedRules(pages: PageLines[], upright: boolean): number {
+  const tol = REPEAT_IMAGE_POS_TOL;
+  type R = { page: number; p: PathBox; l: number; r: number; d: number; top: boolean };
+  const rs: R[] = [];
+  for (const page of pages)
+    for (const p of page.paths ?? []) {
+      // Upright, x and y swap: "level" reads "upright", "top" reads "left".
+      const b = p.box;
+      const [x, y, w, h, pw, ph] = upright
+        ? [b.y, b.x, b.height, b.width, page.height, page.width]
+        : [b.x, b.y, b.width, b.height, page.width, page.height];
+      if (h > 1.5 || w < pw / 3) continue;
+      const top = y < REPEAT_RULE_EDGE_SHARE * ph;
+      if (!top && y + h <= (1 - REPEAT_RULE_EDGE_SHARE) * ph) continue;
+      rs.push({ page: page.index, p, l: x, r: pw - (x + w), d: top ? y : ph - (y + h), top });
+    }
+  if (rs.length > 4000) return 0;
+  let n = 0;
+  for (const a of rs) {
+    const on = new Set<number>();
+    for (const b of rs)
+      if (
+        b.top === a.top &&
+        Math.abs(b.l - a.l) <= tol &&
+        Math.abs(b.r - a.r) <= tol &&
+        Math.abs(b.d - a.d) <= tol
+      )
+        on.add(b.page);
+    if (on.size >= REPEAT_RULE_MIN_PAGES) {
+      a.p.furniture = true;
+      n++;
+    }
+  }
+  return n;
+}
+
+/** W-114 step 2: clusters of painted paths and pictures. */
+function graphicClusters(
+  page: PageLines,
+  m: FloatMetrics,
+  lines: Line[],
+  captionLines: Set<Line>,
+  panels: Set<PathBox>,
+  repeated: ReadonlySet<string> = new Set(),
+): Array<{ box: Box; paths: PathBox[]; images: number; panel: boolean }> {
+  // W-152: an Artifact line inside the page's middle is not a running head; it may be a
+  // chart's label, and a chart's paths are not furniture for being beside it.
+  const labels = new Set(chartLabels(page));
+  const furniture = page.lines.filter(
+    (l) => l.furniture && l.furniture !== "float" && !labels.has(l),
+  );
+  const gap = FLOAT_CLUSTER_GAP_EM * m.bodySize;
+  type El = { box: Box; path?: PathBox; image?: boolean; grid?: number };
+  const els: El[] = [];
+  const tints = textTints(page, m, lines);
+  const tintThin = FLOAT_TINT_THIN_EM * m.bodySize;
+  // W-869: page-wide bands that touch make one section; it is a backdrop when text of the body's
+  // size (a caption, a title, a paragraph) sits on one of its bands. A section with only a
+  // chart's small type on it is the chart's own panel, which holds its pieces together.
+  const pageBands = (page.paths ?? []).filter(
+    (p) =>
+      p.fill &&
+      p.box.width > page.width * 0.98 &&
+      p.box.height > tintThin &&
+      p.box.height <= page.height * 0.98,
+  );
+  const backdrop = new Set<PathBox>();
+  const seen = new Set<PathBox>();
+  for (const b of pageBands) {
+    if (seen.has(b)) continue;
+    const group = [b];
+    seen.add(b);
+    for (const g of group)
+      for (const o of pageBands)
+        if (!seen.has(o) && o.box.y <= bottom(g.box) + 1 && bottom(o.box) >= g.box.y - 1) {
+          group.push(o);
+          seen.add(o);
+        }
+    const text = lines.some(
+      (l) => Math.abs(l.size - m.bodySize) < 0.8 && group.some((g) => centreIn(l.box, g.box, 0)),
+    );
+    if (text) for (const g of group) backdrop.add(g);
+  }
+  // W-874 (new in WP-AQ): on a page set on a photo that fills it (left out below), a shading
+  // is a light effect on the photo (a glow, a haze, a shadow), never a figure's piece.
+  const onPhoto = page.images.some(
+    (im) => im.box.width * im.box.height > 0.9 * page.width * page.height,
+  );
+  const cards = textCards(page, m, lines);
+  for (const p of page.paths ?? []) {
+    if (tints.has(p)) continue;
+    if (onPhoto && p.shading) continue;
+    // W-862 (new in WP-AQ): a header or footer rule repeated through the document.
+    if (p.furniture) continue;
+    // A rule beside a running head belongs to the page furniture (W-17).
+    if (furniture.some((f) => near(f.box, p.box, m.bodySize, 0.6 * m.linePitch))) continue;
+    if (p.box.width > page.width * 0.98 && p.box.height > page.height * 0.98) continue;
+    // W-869 (new in WP-AQ): a fill across the whole page's width is a backdrop band (a tinted
+    // section the text and a chart sit on), never a figure's piece: with it, the chart took
+    // the band's paragraphs and notes and was read as a sidebar, and its bars were lost.
+    if (backdrop.has(p)) continue;
+    if (cards.has(p)) continue;
+    els.push({ box: p.box, path: p });
+  }
+  for (const im of page.images) {
+    if (im.box.width < 4 || im.box.height < 4) continue;
+    if (im.box.width * im.box.height > 0.9 * page.width * page.height) continue;
+    // W-820 (new in WP-AO): an image S5 found repeated on many pages at one place (W-21: a
+    // running band, a logo) is the page's furniture, never part of a figure, so a caption
+    // near it is not given to it.
+    if (repeated.has(im.id)) continue;
+    els.push({ box: im.box, image: true });
+  }
+  // Union-find over boxes that come within `gap` of each other (a sweep in y).
+  const parent = els.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i] as number] as number;
+      i = parent[i] as number;
+    }
+    return i;
+  };
+  const order = els.map((_, i) => i).sort((a, b) => (els[a] as El).box.y - (els[b] as El).box.y);
+  const active: number[] = [];
+  for (const i of order) {
+    const a = (els[i] as El).box;
+    for (let k = active.length - 1; k >= 0; k--) {
+      const j = active[k] as number;
+      const b = (els[j] as El).box;
+      if (bottom(b) + gap < a.y) {
+        active.splice(k, 1);
+        continue;
+      }
+      if (near(a, b, gap)) parent[find(i)] = find(j);
+    }
+    active.push(i);
+  }
+  // W-864 (new in WP-AQ): a chart's grid is one piece. Rules of one extent, evenly spaced,
+  // join the cluster that holds any of them with a mark of its own: the outer grid lines, past
+  // the plotted marks by more than the gap, held the top and bottom ticks' labels.
+  // (Changed in WP-AQ.) The mark is an image or a piece that is no thin level rule (a bar, a
+  // plotted line, an axis): a contents page's link underlines, evenly spaced, are rules only.
+  for (const grid of chartGrids(els.map((e) => e.path))) {
+    const roots = new Set(grid.map((k) => find(k)));
+    const marked = [...roots].some((r) =>
+      els.some(
+        (e, i) =>
+          find(i) === r &&
+          !grid.includes(i) &&
+          (e.image || (e.path && e.box.height > Math.min(tintThin, e.box.width))),
+      ),
+    );
+    if (!marked) continue;
+    // (Changed in WP-AQ, later.) No caption's line between the grid's first and last rule:
+    // rules evenly spaced with captions between them are the title rules of charts stacked in
+    // a column, one under each caption, and as one grid they joined every chart in it.
+    const span = union(grid.map((k) => (els[k] as El).box));
+    const captioned = [...captionLines].some(
+      (l) => l.box.y > span.y && bottom(l.box) < bottom(span) && xOverlap(l.box, span) > 0,
+    );
+    if (captioned) continue;
+    for (const k of grid) parent[find(k)] = find(grid[0] as number);
+    for (const k of grid) (els[k] as El).grid = grid[0] as number;
+  }
+  const groups = new Map<number, El[]>();
+  els.forEach((e, i) => {
+    const r = find(i);
+    const g = groups.get(r) ?? [];
+    g.push(e);
+    groups.set(r, g);
+  });
+  const cluster = (g: El[], panel = false) => ({
+    box: union(g.map((e) => e.box)),
+    paths: g.flatMap((e) => (e.path ? [e.path] : [])),
+    images: g.filter((e) => e.image).length,
+    els: g,
+    panel,
+  });
+  // Pieces within the gap of each other, or overlapping, or of one chart grid, as groups.
+  const regroup = (list: El[]): El[][] => {
+    const g = [...list].sort((a, b) => a.box.y - b.box.y);
+    const up = g.map((_, i) => i);
+    const root = (i: number): number => {
+      while (up[i] !== i) i = up[i] as number;
+      return i;
+    };
+    const grids = new Map<number, number>();
+    for (let i = 0; i < g.length; i++) {
+      const a = g[i] as El;
+      if (a.grid !== undefined) {
+        const k = grids.get(a.grid);
+        if (k === undefined) grids.set(a.grid, i);
+        else up[root(i)] = root(k);
+      }
+      for (let j = i + 1; j < g.length; j++) {
+        const b = g[j] as El;
+        if (b.box.y > bottom(a.box) + gap) break;
+        if (near(a.box, b.box, gap)) up[root(i)] = root(j);
+      }
+    }
+    const out = new Map<number, El[]>();
+    g.forEach((e, i) => {
+      const r = root(i);
+      out.set(r, [...(out.get(r) ?? []), e]);
+    });
+    return [...out.values()];
+  };
+  let clusters = [...groups.values()].map((g) => cluster(g));
+  // Clusters whose boxes overlap are one figure (a frame drawn around a plot's parts).
+  for (let changed = true; changed; ) {
+    changed = false;
+    outer: for (let i = 0; i < clusters.length; i++)
+      for (let j = i + 1; j < clusters.length; j++) {
+        const a = clusters[i] as (typeof clusters)[number];
+        const b = clusters[j] as (typeof clusters)[number];
+        if (near(a.box, b.box, 0)) {
+          clusters[i] = cluster([...a.els, ...b.els]);
+          clusters.splice(j, 1);
+          changed = true;
+          break outer;
+        }
+      }
+  }
+  // W-681 (new in WP-AH): a figure does not grow over a filled panel of the page's own text
+  // (running text, or a row of table cells, at TEXT_PANEL_MIN_SIZE × B or more) beside it.
+  // The panel and its pieces leave the cluster and are judged as a cluster of their own, as
+  // they were with no figure beside them; the figure keeps its small labels.
+  if (panels.size)
+    clusters = clusters.flatMap((c) => {
+      const out = c.els.filter((e) => e.path && panels.has(e.path));
+      const rest = c.els.filter((e) => !(e.path && panels.has(e.path)));
+      const restPaths = rest.filter((e) => e.path).length;
+      if (!out.length || (!rest.some((e) => e.image) && restPaths < FLOAT_MIN_PATHS)) return [c];
+      return [cluster(rest), cluster(out, true)];
+    });
+  // A cluster with running prose across it (a figure, then text, then a table, all close)
+  // is cut at each prose line into bands, and each band is judged on its own.
+  clusters = clusters.flatMap((c) => {
+    // W-601 (new in WP-AD): a ruled grid of cells is a table whose cells may hold sentences;
+    // it is neither an aside's frame nor cut at its description lines, when its cells can be
+    // written as text. The test is step 2's, on the same lines (no captions, no picture), so
+    // a cluster kept whole here is a table there.
+    if (
+      !c.images &&
+      textGrid(
+        page,
+        c.paths,
+        lines.filter((l) => centreIn(l.box, c.box) && !captionLines.has(l)),
+        c.box,
+        tintThin,
+        m.bodySize,
+      )
+    )
+      return [c];
+    // W-27 (changed in WP-B): a frame of thin pieces only (a rounded box drawn as corner arcs
+    // and short side strokes) around prose is an aside as a whole. Cut into bands first, its
+    // top band (the corners and the first strokes) held the box's first lines as a "figure".
+    // A frame has upright and level pieces; level rules alone (a form's answer lines) are not one.
+    if (
+      !c.images &&
+      c.els.every((e) => slight(e.box, tintThin)) &&
+      c.els.some((e) => e.box.height > e.box.width) &&
+      c.els.some((e) => e.box.width > e.box.height)
+    ) {
+      const inside = lines.filter((l) => centreIn(l.box, c.box));
+      const prose = proseLines(inside, c.box.width, m);
+      if (prose.length >= 2 && prose.length >= 0.4 * inside.length) return [];
+    }
+    const within = lines.filter((l) => centreIn(l.box, c.box));
+    // W-210 (new in WP-D): a line of words in display type (a title) that touches none of the
+    // cluster's pieces cuts it too, as prose does: badges above a title and a rule under it
+    // made one "figure" whose picture held the title's lines.
+    const headings = within.filter(
+      (l) =>
+        isDisplayType(l, m.bodySize) &&
+        words(l.text) >= 2 &&
+        !c.els.some((e) => near(e.box, l.box, 0)),
+    );
+    // A heading cuts at its top: a piece beside it (a logo level with the title) is below the cut.
+    const prose = [
+      ...proseLines(within, Math.min(c.box.width, 30 * m.bodySize), m).map(
+        (l) => l.box.y + l.box.height / 2,
+      ),
+      ...headings.map((l) => l.box.y),
+    ];
+    if (!prose.length) return [c];
+    const bands = new Map<number, El[]>();
+    for (const e of c.els) {
+      const k = prose.filter((y) => y < e.box.y + e.box.height / 2).length;
+      const g = bands.get(k) ?? [];
+      g.push(e);
+      bands.set(k, g);
+    }
+    // W-1160 (new in WP-BH): a band is split again into the pieces that still come within the
+    // gap of each other. A piece the cut moved to another band (a page-tall decorative stroke,
+    // a frame) had chained unrelated pieces into one cluster: a portrait beside a title and a
+    // photo a column away made one "figure", and its picture held the title, the deck and the
+    // byline between them. Pieces of one chart grid (W-864) stay together. Only pictures are
+    // split apart so: a band is split when two or more of its groups hold an image of two em or more, and a
+    // drawing inside a frame of thin pieces stays with the frame.
+    if (bands.size < 2) return [c];
+    return [...bands.values()].flatMap((g) => {
+      const parts = regroup(g);
+      // An image under two em (an icon, a broken picture's placeholder) is no picture here.
+      const pictures = parts.filter((h) =>
+        h.some((e) => e.image && Math.max(e.box.width, e.box.height) >= 2 * m.bodySize),
+      ).length;
+      return (pictures >= 2 ? parts : [g]).map((h) => cluster(h, c.panel));
+    });
+  });
+  // W-863 (new in WP-AQ): a rule at a figure's top or bottom edge, apart from the rest of it
+  // and wider than it, is the page's (a rule over the notes or source lines), not the figure's.
+  clusters = clusters.map((c) => {
+    let els = c.els;
+    for (const top of [true, false]) {
+      if (els.length < 2) break;
+      const edge = top
+        ? Math.min(...els.map((e) => e.box.y))
+        : Math.max(...els.map((e) => bottom(e.box)));
+      const rule = els.find(
+        (e) =>
+          e.path && e.box.height <= tintThin && (top ? e.box.y === edge : bottom(e.box) === edge),
+      );
+      if (!rule) continue;
+      const rest = els.filter((e) => e !== rule);
+      const r = union(rest.map((e) => e.box));
+      const apart = top ? r.y - bottom(rule.box) : rule.box.y - bottom(r);
+      const wider = Math.max(r.x - rule.box.x, right(rule.box) - right(r));
+      if (apart >= FLOAT_EDGE_RULE_APART_LP * m.linePitch && wider >= m.bodySize) els = rest;
+    }
+    return els === c.els ? c : cluster(els, c.panel);
+  });
+  clusters = clusters.filter(
+    (c) =>
+      (c.paths.length >= FLOAT_MIN_PATHS || c.images > 0) &&
+      c.box.width >= FLOAT_MIN_WIDTH_EM * m.bodySize &&
+      c.box.height >= FLOAT_MIN_HEIGHT_EM * m.bodySize,
+  );
+  return clusters;
+}
+
+/**
+ * W-114 (changed in WP-B): a tint behind text (a banner behind "Research article", a shaded
+ * heading bar, a shaded box of prose) is not a picture's part. It is a filled path at least a
+ * prose line wide (12 em, as `frames`) with text lines of words centred on it, no row of cells
+ * among them (a table's header row keeps its tint), and nothing else on it but thin pieces
+ * (its border, corner marks: under FLOAT_TINT_THIN_EM thick). The tint and those pieces leave
+ * the clusters; before, they joined a logo or a panel near them into a "figure" whose box
+ * took in the text lines between them (a title's first line, a box's first item).
+ * These stay as they were (each seen to harm when dropped): a fill banded with another of the
+ * same edges just above or below (a table's shaded rows: a journal paper's tables became body
+ * text and its body size dropped, so its columns merged); one with three or more pieces on one
+ * baseline (a table's header row); one an image touches (a photo's name bar); one bled off the
+ * page; one with text level with it outside it (a shaded sidebar beside the columns).
+ */
+function textTints(page: PageLines, m: FloatMetrics, lines: Line[]): Set<PathBox> {
+  const out = new Set<PathBox>();
+  const paths = page.paths ?? [];
+  const thin = FLOAT_TINT_THIN_EM * m.bodySize;
+  const isThin = (b: Box) => slight(b, thin);
+  // A band bled off the page edge is page design, left as it was (W-114's off-page test).
+  const onPage = (b: Box) =>
+    b.x >= -2 && b.y >= -2 && right(b) <= page.width + 2 && bottom(b) <= page.height + 2;
+  for (const p of paths) {
+    if (!p.fill || p.box.width < 12 * m.bodySize || isThin(p.box) || !onPage(p.box)) continue;
+    const on = lines.filter((l) => centreIn(l.box, p.box, 0));
+    if (!on.length) continue;
+    if (!on.some((l) => words(l.text) >= 1) || on.some((l) => cellGaps(l) >= 2)) continue;
+    // Three or more separate pieces on one baseline: a table's header row.
+    const row = (l: Line) => on.filter((o) => Math.abs(o.baseline - l.baseline) < 0.5 * m.bodySize);
+    if (on.some((l) => row(l).length >= 3)) continue;
+    const pieces = paths.filter((q) => q !== p && centreIn(q.box, p.box, 0));
+    if (pieces.some((q) => !isThin(q.box) && !sameBox(q.box, p.box))) continue;
+    // An image on it or touching it: the fill is a picture's label bar or backdrop.
+    if (page.images.some((im) => centreIn(im.box, p.box, 0) || near(im.box, p.box, 1, 1))) continue;
+    if (paths.some((q) => q !== p && stripeOf(q, p, thin, m.linePitch))) continue;
+    // Text level with it outside it: a shaded sidebar beside the columns, whose lines would
+    // mix with theirs if read as text, stays as it was.
+    const level = (l: Line) => {
+      const cy = l.box.y + l.box.height / 2;
+      return (
+        cy > p.box.y && cy < bottom(p.box) && (right(l.box) < p.box.x || l.box.x > right(p.box))
+      );
+    };
+    if (lines.some(level)) continue;
+    out.add(p);
+    for (const q of pieces) out.add(q);
+  }
+  // Its border may lie just outside it (a frame drawn around the fill).
+  if (out.size)
+    for (const q of paths)
+      if (!out.has(q) && isThin(q.box))
+        for (const t of out)
+          if (t.fill && !isThin(t.box) && near(q.box, t.box, thin, thin)) {
+            out.add(q);
+            break;
+          }
+  return out;
+}
+
+/**
+ * W-681 (new in WP-AH): filled panels of the page's own text. A panel is a fill at least a
+ * prose line wide (12 B, as `textTints`), on the page, with no picture on or touching it,
+ * whose lines of words at TEXT_PANEL_MIN_SIZE × B or more are either text of its own (three or
+ * more such lines holding FLOAT_PROSE_MIN_WORDS words or more: running text, or a list of
+ * names and roles) or a row of table cells (three or more such pieces on one baseline). Nothing else lies on it but thin pieces (borders,
+ * cell rules) and fills that carry its own lines (a header row) or run across it as bars no
+ * taller than 1.5 LP (a label bar). A plot's
+ * backdrop holds its marks and a legend its swatches, so neither is a panel. Returns the
+ * panels with those pieces.
+ */
+function textPanels(page: PageLines, m: FloatMetrics, lines: Line[]): Set<PathBox> {
+  const out = new Set<PathBox>();
+  const paths = page.paths ?? [];
+  const thin = FLOAT_TINT_THIN_EM * m.bodySize;
+  const minSize = TEXT_PANEL_MIN_SIZE * m.bodySize;
+  const onPage = (b: Box) =>
+    b.x >= -2 && b.y >= -2 && right(b) <= page.width + 2 && bottom(b) <= page.height + 2;
+  for (const p of paths) {
+    if (!p.fill || p.box.width < 12 * m.bodySize || slight(p.box, thin) || !onPage(p.box)) continue;
+    const on = lines.filter((l) => centreIn(l.box, p.box, 0));
+    const text = on.filter((l) => l.size >= minSize && words(l.text) >= 1);
+    if (!text.length) continue;
+    const cells = text.filter((l) => /\p{L}/u.test(l.text));
+    const running =
+      cells.length >= 3 && cells.reduce((n, l) => n + words(l.text), 0) >= FLOAT_PROSE_MIN_WORDS;
+    const row = cells.some(
+      (l) => cells.filter((o) => Math.abs(o.baseline - l.baseline) < 0.5 * m.bodySize).length >= 3,
+    );
+    if (!running && !row) continue;
+    if (page.images.some((im) => centreIn(im.box, p.box, 0) || near(im.box, p.box, 1, 1))) continue;
+    const pieces = paths.filter((q) => q !== p && centreIn(q.box, p.box, 0));
+    const own = (q: PathBox) =>
+      slight(q.box, thin) ||
+      sameBox(q.box, p.box) ||
+      (q.fill === true &&
+        (on.some((l) => centreIn(l.box, q.box, 0)) ||
+          // a label bar across the panel, its label set a little off it
+          (q.box.height <= 1.5 * m.linePitch &&
+            Math.abs(q.box.x - p.box.x) < m.bodySize &&
+            Math.abs(right(q.box) - right(p.box)) < m.bodySize)));
+    if (!pieces.every(own)) continue;
+    out.add(p);
+    for (const q of pieces) out.add(q);
+  }
+  return out;
+}
+
+/**
+ * W-1163 (new in WP-BH): a card that holds both a photo and running text (a tinted box with
+ * a photo and paragraphs beside or under it, a row of portraits over their quotes) is a
+ * backdrop, not the picture's piece. A card is a fill at least a prose line wide (12 B, as
+ * `textTints`), on the page and not the page itself, with an image on it, and running text of
+ * its own on it: SIDE_TEXT_MIN_LINES lines or more at TEXT_PANEL_MIN_SIZE × B or more, of
+ * FLOAT_PROSE_MIN_WORDS × 2 words in all, over no image and no other fill or drawing (only the
+ * card under them). It is a box among the page's text, not the page's backdrop: as much
+ * running text lies off it as on it. Its outline and the long rules on it go with it. With
+ * the card, the photos and the text between them were one "figure" whose picture held the
+ * paragraphs.
+ */
+function textCards(page: PageLines, m: FloatMetrics, lines: Line[]): Set<PathBox> {
+  const out = new Set<PathBox>();
+  const paths = page.paths ?? [];
+  const thin = FLOAT_TINT_THIN_EM * m.bodySize;
+  const minSize = TEXT_PANEL_MIN_SIZE * m.bodySize;
+  const onPage = (b: Box) =>
+    b.x >= -2 && b.y >= -2 && right(b) <= page.width + 2 && bottom(b) <= page.height + 2;
+  const letters = (l: Line) => (l.text.match(/\p{L}{2,}/gu) ?? []).length;
+  // The lines at `min` points or more on fill `p` over none of its ink (its images, its other
+  // fills and drawings), when it holds an image; null when it holds none.
+  const freeOn = (p: PathBox, min: number): Line[] | null => {
+    // A fill the card lies on (a box around it) is no ink on it, even with its centre on it.
+    const others = paths.filter(
+      (q) =>
+        q !== p &&
+        !slight(q.box, thin) &&
+        !sameBox(q.box, p.box) &&
+        !holdsBox(q.box, p.box) &&
+        centreIn(q.box, p.box, 0),
+    );
+    const pics = page.images.filter((im) => centreIn(im.box, p.box, 0));
+    if (!pics.length) return null;
+    const ink = [...others.map((q) => q.box), ...pics.map((im) => im.box)];
+    return lines.filter(
+      (l) =>
+        !l.furniture &&
+        l.size >= min &&
+        letters(l) >= 2 &&
+        centreIn(l.box, p.box, 0) &&
+        !ink.some((b) => xOverlap(b, l.box) > 0.5 && yOverlap(b, l.box) > 0.5),
+    );
+  };
+  for (const p of paths) {
+    if (!p.fill || p.box.width < 12 * m.bodySize || slight(p.box, thin) || !onPage(p.box)) continue;
+    if (p.box.width > 0.98 * page.width && p.box.height > 0.98 * page.height) continue;
+    const free = freeOn(p, minSize);
+    if (!free) continue;
+    const total = free.reduce((n, l) => n + letters(l), 0);
+    if (free.length < SIDE_TEXT_MIN_LINES || total < 2 * FLOAT_PROSE_MIN_WORDS) continue;
+    // The lines must be running text, not a chart's labels: most hold three words or more.
+    if (free.filter((l) => letters(l) >= SIDE_TEXT_LINE_WORDS).length < 0.6 * free.length) continue;
+    // A box among the page's text, not the page's own backdrop: as much running text lies
+    // off it as on it (a tint under a whole article keeps to W-27 and W-80).
+    const off = lines.filter(
+      (l) =>
+        !l.furniture &&
+        l.size >= minSize &&
+        letters(l) >= SIDE_TEXT_LINE_WORDS &&
+        !centreIn(l.box, p.box, 0),
+    );
+    if (off.reduce((n, l) => n + letters(l), 0) < total) continue;
+    out.add(p);
+    // Its outline, and a rule on it over half its height or width (an edge, a timeline beside
+    // its steps), drawn as paths of their own, go with it.
+    const b = p.box;
+    const edge = (q: Box) =>
+      sameBox(q, b) ||
+      (holdsBox(b, q) && slight(q, thin) && (q.height > 0.5 * b.height || q.width > 0.5 * b.width));
+    for (const q of paths) if (q !== p && edge(q.box)) out.add(q);
+    // A card on it that holds a photo and a line of running text of its own, in any size (a
+    // dark panel with photos over their small caption, a slide's thumbnail over its title),
+    // goes with it too: left alone, it and its photos were the new "figure", and its picture
+    // held that text.
+    for (const q of paths) {
+      if (q === p || out.has(q) || !q.fill || slight(q.box, thin) || !holdsBox(b, q.box)) continue;
+      const own = freeOn(q, 0);
+      if (own?.some((l) => letters(l) >= SIDE_TEXT_LINE_WORDS)) out.add(q);
+    }
+  }
+  return out;
+}
+
+/**
+ * Another fill with the same left and right edges just above or below (within the taller
+ * one's height and a line pitch): `p` is one of a table's banded rows, not a text tint.
+ */
+const stripeOf = (q: PathBox, p: PathBox, thin: number, lp: number) =>
+  q.fill === true &&
+  !slight(q.box, thin) &&
+  !sameBox(q.box, p.box) &&
+  Math.abs(q.box.x - p.box.x) < 2 &&
+  Math.abs(q.box.x + q.box.width - (p.box.x + p.box.width)) < 2 &&
+  Math.max(q.box.y - (p.box.y + p.box.height), p.box.y - (q.box.y + q.box.height)) <=
+    Math.max(q.box.height, p.box.height) + lp;
+
+/** A border stroke (under `thin` thick) or a corner arc (under twice that both ways). */
+const slight = (b: Box, thin: number) =>
+  Math.min(b.width, b.height) <= thin || Math.max(b.width, b.height) <= 2 * thin;
+
+const sameBox = (a: Box, b: Box) =>
+  Math.abs(a.x - b.x) < 0.5 &&
+  Math.abs(a.y - b.y) < 0.5 &&
+  Math.abs(a.width - b.width) < 0.5 &&
+  Math.abs(a.height - b.height) < 0.5;
+
+/** W-865: a source or notes line, in the languages of the caption words (W-861). */
+const SOURCE_LINE =
+  /^(?:sources?|notes?|fuentes?|notas?|fontes?|quellen?|anmerkungen?|anm\.|fonti|remarques?)\s*:/iu;
+
+/** W-867: a tick label: a number alone ("25.0", "1,5", "−10", "40%"). */
+const TICK_LABEL = /^[-−–+]?[$€£¥]?\d[\d.,\s]*%?$/u;
+
+/**
+ * W-867 (new in WP-AQ): a chart's value axis. A column of FLOAT_GRID_MIN_LINES or more tick
+ * labels (numbers alone, one size), lined up on one edge, evenly spaced (W-864's ratio), beside
+ * the box within FLOAT_AXIS_REACH_EM × B and level with it, is the chart's: the box takes the
+ * whole column, unless prose would come inside. The labels sat further from the plot than a
+ * label's reach, and stayed as a run of loose numbers after the picture.
+ */
+function axisColumn(box: Box, lines: Line[], captionLines: Set<Line>, m: FloatMetrics): Box {
+  const reach = FLOAT_AXIS_REACH_EM * m.bodySize;
+  let b = box;
+  for (const left of [true, false]) {
+    const ticks = lines.filter(
+      (l) =>
+        !captionLines.has(l) &&
+        !centreIn(l.box, b) &&
+        TICK_LABEL.test(l.text.trim()) &&
+        (left
+          ? right(l.box) <= b.x + 1 && b.x - right(l.box) <= reach
+          : l.box.x >= right(b) - 1 && l.box.x - right(b) <= reach),
+    );
+    const edge = (l: Line) => (left ? right(l.box) : l.box.x);
+    for (const t of ticks) {
+      const col = ticks
+        .filter((o) => Math.abs(edge(o) - edge(t)) <= 2 && Math.abs(o.size - t.size) < 0.5)
+        .sort((x, y) => x.baseline - y.baseline);
+      if (col.length < FLOAT_GRID_MIN_LINES || col[0] !== t) continue;
+      const gaps = col.slice(1).map((o, k) => o.baseline - (col[k] as Line).baseline);
+      const lo = Math.min(...gaps);
+      if (lo < 0.8 * t.size || Math.max(...gaps) > FLOAT_GRID_EVEN_RATIO * lo) continue;
+      if (!col.some((o) => o.box.y < bottom(b) && bottom(o.box) > b.y)) continue;
+      const grown = union([b, ...col.map((o) => o.box)]);
+      const newly = lines.filter(
+        (o) => !col.includes(o) && centreIn(o.box, grown) && !centreIn(o.box, b),
+      );
+      if (proseLines(newly, grown.width, m).length) continue;
+      b = grown;
+      break;
+    }
+  }
+  return b;
+}
+
+/** Grows a figure's box over the small labels just outside it (axis titles, legends). */
+function growOverLabels(
+  box: Box,
+  lines: Line[],
+  captionLines: Set<Line>,
+  m: FloatMetrics,
+  notes = false,
+): Box {
+  let b = notes ? box : axisColumn(box, lines, captionLines, m);
+  for (let pass = 0; pass < 4; pass++) {
+    const reachY = FLOAT_LABEL_REACH_LP * m.linePitch;
+    const add = lines.filter((l) => {
+      if (captionLines.has(l) || centreIn(l.box, b)) return false;
+      // WP-E: a drawn table takes in only its notes: small type set under its last rule (the
+      // source line "https://doi.org/…", "Abbreviations: …").
+      if (notes && (l.size >= 0.95 * m.bodySize || l.box.y < bottom(b) - 1)) return false;
+      // W-865 (new in WP-AQ): a figure's source or note line ("Source: …", "Fuente: …") is
+      // set below it as text: grown into the picture, its words were pixels only.
+      if (!notes && SOURCE_LINE.test(l.text)) return false;
+      const label =
+        l.size < 0.95 * m.bodySize || words(l.text) <= 4 || l.box.width < 0.35 * b.width;
+      if (!label || l.box.width > 1.05 * b.width) return false;
+      // W-866 (new in WP-AQ): nor is the last line of a title or sentence that is no label: a
+      // line of its size and face just above, outside the figure, carries on into it (a chart
+      // title over two lines kept its first line as text and its second as pixels).
+      // (Changed in WP-AV, W-942.) Not under a row of numbers alone.
+      if (
+        lines.some(
+          (o) =>
+            o !== l &&
+            !captionLines.has(o) &&
+            !centreIn(o.box, b) &&
+            Math.abs(o.size - l.size) < 0.5 &&
+            o.baseline < l.baseline &&
+            l.baseline - o.baseline <= 1.6 * l.size &&
+            xOverlap(o.box, l.box) > 0 &&
+            o.size >= 0.95 * m.bodySize &&
+            words(o.text) > 4 &&
+            // W-942 (new in WP-AV): a row of numbers alone (an axis's tick labels) is a chart's
+            // labels, not a title's line: the axis title under it is a label too.
+            !o.text
+              .trim()
+              .split(/\s+/)
+              .every((w) => TICK_LABEL.test(w)) &&
+            o.box.width >= 0.35 * b.width &&
+            o.runs.some((r) => r.text.trim() && r.style.bold) ===
+              l.runs.some((r) => r.text.trim() && r.style.bold),
+        )
+      )
+        return false;
+      // W-441 (WP-U): nor is a head: a line in heading type (HEADING_SIZE_RATIO × the body or
+      // more, or all bold at body size) with a line of prose under it, within two line
+      // pitches and at its left edge, is the title of that prose ("Purpose" under a boxed
+      // callout), not a label of the figure above it.
+      const bold = l.runs.every((r) => !r.text.trim() || r.style.bold);
+      if (
+        (l.size >= HEADING_SIZE_RATIO * m.bodySize || (bold && l.size >= 0.95 * m.bodySize)) &&
+        lines.some(
+          (o) =>
+            o !== l &&
+            !captionLines.has(o) &&
+            !centreIn(o.box, b) &&
+            o.baseline > l.baseline &&
+            o.baseline - l.baseline <= 2 * m.linePitch + l.size &&
+            Math.abs(o.box.x - l.box.x) < m.bodySize &&
+            proseLines([o], 0, m).length > 0,
+        ) &&
+        // A display line the figure already holds, just above at the same left, carries on
+        // into this one (a two-line title set over a photo): they go together.
+        !lines.some(
+          (q) =>
+            q !== l &&
+            centreIn(q.box, b) &&
+            q.size >= HEADING_SIZE_RATIO * m.bodySize &&
+            q.baseline < l.baseline &&
+            l.baseline - q.baseline <= 1.5 * Math.max(q.size, l.size) &&
+            Math.abs(q.box.x - l.box.x) < m.bodySize,
+        )
+      )
+        return false;
+      // (Changed in WP-O2) Nor is a paragraph's last line: a short line under a line of a
+      // column (12 em wide, as `frames`), at its left edge and a line pitch down.
+      if (
+        lines.some(
+          (o) =>
+            o !== l &&
+            !captionLines.has(o) &&
+            Math.abs(o.box.x - l.box.x) < 1 &&
+            Math.abs(o.size - l.size) < 0.5 &&
+            o.baseline < l.baseline &&
+            l.baseline - o.baseline <= 1.6 * m.linePitch &&
+            o.box.width >= 12 * m.bodySize,
+        )
+      )
+        return false;
+      const vertical = xOverlap(l.box, b) > 0.5 * l.box.width && near(l.box, b, 0, reachY);
+      const side =
+        !notes && l.box.y < bottom(b) && bottom(l.box) > b.y && near(l.box, b, 0.8 * m.bodySize, 0);
+      if (!(vertical || side)) return false;
+      // WP-E: a label never stretches the box onto prose (a figure set beside the text, an
+      // equation above it reaching into the next column): the prose would go into the picture.
+      const grown = union([b, l.box]);
+      return !lines.some(
+        (o) =>
+          o !== l &&
+          !captionLines.has(o) &&
+          !centreIn(o.box, b) &&
+          xOverlap(o.box, grown) > 0 &&
+          yOverlap(o.box, grown) > 0 &&
+          proseLines([o], 0, m).length > 0,
+      );
+    });
+    if (!add.length) break;
+    b = union([b, ...add.map((l) => l.box)]);
+  }
+  return b;
+}
+
+/**
+ * W-981 (new in WP-AX): a chart's legend comes whole. A key is a small drawn mark (at most
+ * LEGEND_KEY_MAX_EM × B wide and 1.5 × B tall: a colour swatch, a line sample) with a line of
+ * words starting just right of it (within 1.5 × B), level with it. When the figure holds a key,
+ * the keys of the same size in its column (one left edge) or its row (one level) that follow on
+ * from it outside the figure, each within LEGEND_KEY_STEP_LP line pitches of the last (in a
+ * row: within 3 × B of the last one's words), are the figure's too, with their lines, unless a
+ * line of prose or a caption would come inside. The label reach took a legend's first entry, or
+ * the entries level with the plot, and left the rest as loose lines after the picture.
+ */
+function legendKeys(
+  page: PageLines,
+  box: Box,
+  lines: Line[],
+  captionLines: Set<Line>,
+  m: FloatMetrics,
+): Box {
+  const B = m.bodySize;
+  const cy = (b: Box) => b.y + b.height / 2;
+  const words = (k: Box) =>
+    lines.find(
+      (l) =>
+        !captionLines.has(l) &&
+        l.box.x >= right(k) - 1 &&
+        l.box.x - right(k) <= 1.5 * B &&
+        Math.abs(cy(l.box) - cy(k)) <= 0.6 * l.size &&
+        /\p{L}{2}/u.test(l.text),
+    );
+  const keys = (page.paths ?? [])
+    .filter(
+      (p) =>
+        !p.furniture &&
+        p.box.width <= LEGEND_KEY_MAX_EM * B &&
+        p.box.height <= 1.5 * B &&
+        Math.max(p.box.width, p.box.height) >= 0.2 * B &&
+        // (Changed in WP-AX) a swatch or a line key, never a sliver taller than it is wide:
+        // that is a table's column rule beside a cell's first word.
+        (p.box.width >= 0.2 * B || p.box.height <= p.box.width),
+    )
+    .flatMap((p) => {
+      const l = words(p.box);
+      return l ? [{ box: p.box, line: l }] : [];
+    });
+  const seeds = keys.filter((k) => centreIn(k.box, box));
+  if (!seeds.length) return box;
+  const same = (a: Box, b: Box) =>
+    Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1;
+  const add = new Set<(typeof keys)[number]>();
+  for (const seed of seeds) {
+    const kin = keys.filter((k) => k !== seed && same(k.box, seed.box) && !centreIn(k.box, box));
+    // A column: one left edge, chained down and up from the seed.
+    for (const dir of [1, -1]) {
+      let at = seed;
+      for (;;) {
+        const next = kin
+          .filter(
+            (k) =>
+              Math.abs(k.box.x - at.box.x) <= 1 &&
+              dir * (k.box.y - at.box.y) > 0.5 * at.box.height &&
+              dir * (k.box.y - at.box.y) <= LEGEND_KEY_STEP_LP * m.linePitch,
+          )
+          .sort((a, b) => dir * (a.box.y - b.box.y))[0];
+        if (!next || add.has(next)) break;
+        add.add(next);
+        at = next;
+      }
+    }
+    // A row: one level, chained right and left from the seed.
+    for (const dir of [1, -1]) {
+      let at = seed;
+      for (;;) {
+        const next = kin
+          .filter(
+            (k) =>
+              Math.abs(cy(k.box) - cy(at.box)) <= 1 &&
+              (dir > 0
+                ? k.box.x > right(at.line.box) - 1 && k.box.x - right(at.line.box) <= 3 * B
+                : right(k.line.box) < at.box.x + 1 && at.box.x - right(k.line.box) <= 3 * B),
+          )
+          .sort((a, b) => dir * (a.box.x - b.box.x))[0];
+        if (!next || add.has(next)) break;
+        add.add(next);
+        at = next;
+      }
+    }
+  }
+  if (!add.size) return box;
+  const grown = union([box, ...[...add].flatMap((k) => [k.box, k.line.box])]);
+  const blocked = lines.some(
+    (o) =>
+      !centreIn(o.box, box) &&
+      centreIn(o.box, grown) &&
+      (captionLines.has(o) || proseLines([o], 0, m).length > 0),
+  );
+  return blocked ? box : grown;
+}
+
+/**
+ * W-1161 (new in WP-BH): a figure's lines that carry on the column's running text. A seed is
+ * a prose line outside the figure (FLOAT_PROSE_MIN_WORDS words or more, body size, not set
+ * aside by an earlier stage); a figure line joins when it is within half a point of the size
+ * of the line it follows, as bold or not, its baseline under FLOW_PITCH × its size from that
+ * line's, the two overlapping across half the narrower one's width or more, with no other line between them in that span, and it
+ * has words (two of two letters or more, a tick row or numbers alone never), and it runs out
+ * past the figure's ink (its drawn pieces' box) by half an em on one side, as a line wrapped
+ * round a drawing does (a line inside a frame does not). The walk goes
+ * both ways from each seed, line by line, and on through the column's other lines outside
+ * the figure (a short line, a paragraph's last), which carry it but seed nothing.
+ */
+function flowLines(inside: Line[], page: PageLines, B: number, drawn: Box): Line[] {
+  const letters = (l: Line) => (l.text.match(/\p{L}{2,}/gu) ?? []).length;
+  const bold = (l: Line) => l.runs.some((r) => r.text.trim() && r.style.bold);
+  const body = (l: Line) => Math.abs(l.size - B) < 0.8;
+  // Wrapped round the drawing: the line runs out past its ink on one side.
+  const pastInk = (l: Line) => l.box.x < drawn.x - 0.5 * B || right(l.box) > right(drawn) + 0.5 * B;
+  const cand = inside.filter((l) => !l.furniture && body(l) && letters(l) >= 2 && pastInk(l));
+  if (!cand.length) return [];
+  const all = page.lines.filter((l) => !l.furniture || inside.includes(l));
+  const seeds = page.lines.filter(
+    (l) =>
+      !l.furniture &&
+      !inside.includes(l) &&
+      body(l) &&
+      words(l.text) >= FLOAT_PROSE_MIN_WORDS &&
+      letters(l) >= FLOAT_PROSE_MIN_WORDS - 2,
+  );
+  // The column's other text lines outside the figure carry the walk on (a short line, a
+  // paragraph's last), though they are no seeds.
+  const outside = page.lines.filter(
+    (l) => !l.furniture && !inside.includes(l) && body(l) && letters(l) >= 1,
+  );
+  const out = new Set<Line>();
+  const seen = new Set<Line>(seeds);
+  const follows = (a: Line, o: Line) => {
+    const [hi, lo] = a.baseline < o.baseline ? [a, o] : [o, a];
+    const step = lo.baseline - hi.baseline;
+    if (step <= 0.5 * a.size || step > FLOW_PITCH * a.size) return false;
+    if (Math.abs(a.size - o.size) > 0.5 || bold(a) !== bold(o)) return false;
+    // Over the narrower line's width: a line of the next column (or a table row reaching
+    // under it) that only touches it at an edge carries nothing on.
+    if (xOverlap(a.box, o.box) < 0.5 * Math.min(a.box.width, o.box.width)) return false;
+    const span = union([a.box, o.box]);
+    return !all.some(
+      (q) =>
+        q !== a &&
+        q !== o &&
+        q.baseline > hi.baseline + 0.5 &&
+        q.baseline < lo.baseline - 0.5 &&
+        xOverlap(q.box, span) > 0,
+    );
+  };
+  for (const seed of seeds) {
+    const queue = [seed];
+    while (queue.length) {
+      const a = queue.pop() as Line;
+      for (const o of cand) {
+        if (out.has(o) || !follows(a, o)) continue;
+        out.add(o);
+        queue.push(o);
+      }
+      for (const o of outside) {
+        if (seen.has(o) || !follows(a, o)) continue;
+        seen.add(o);
+        queue.push(o);
+      }
+    }
+  }
+  return [...out];
+}
+
+/**
+ * W-822 (new in WP-AO): the lines of a figure that are running text, not labels: a block of
+ * SIDE_TEXT_MIN_LINES or more lines in one size, most flush at one left edge (the others
+ * paragraphs' first lines, indented up to 2 em), a steady line apart (under SIDE_TEXT_PITCH ×
+ * their size between baselines), every line but the first and last (a label, a paragraph's
+ * short end) with SIDE_TEXT_LINE_WORDS words or more unless the next line is indented, and
+ * FLOAT_PROSE_MIN_WORDS × 2 words in all, over which nothing is drawn: no
+ * path or image of the page crosses the block, other than one that holds the whole block or
+ * the whole figure (a panel or tint the text and drawing sit on).
+ */
+const SIDE_LINES = new WeakSet<Line>();
+
+function sideText(inside: Line[], page: PageLines, area: Box, overPictures = false): Line[] {
+  const out: Line[] = [];
+  const ink = [
+    ...(page.paths ?? []).map((p) => p.box),
+    ...(overPictures ? [] : page.images.map((im) => im.box)),
+  ];
+  const holds = holdsBox;
+  const letters = (l: Line) => (l.text.match(/\p{L}{2,}/gu) ?? []).length;
+  const left = new Set<Line>();
+  // Only lines that are still the page's text: one an earlier stage marked (furniture) would
+  // be dropped, not read, once out of the figure.
+  const sorted = inside.filter((l) => !l.furniture).sort((a, b) => a.baseline - b.baseline);
+  for (const l of sorted) {
+    if (left.has(l)) continue;
+    const run = [l];
+    left.add(l);
+    // The column's left edge; a paragraph's first line may be indented up to 2 em from it.
+    let edge = l.box.x;
+    for (const o of sorted) {
+      const last = run[run.length - 1] as Line;
+      if (left.has(o) || o.baseline <= last.baseline) continue;
+      if (Math.abs(o.box.x - edge) > 2 * l.size || Math.abs(o.size - l.size) > 0.5) continue;
+      if (o.baseline - last.baseline > SIDE_TEXT_PITCH * l.size) break;
+      // a line between the two in the same column ends the run
+      if (
+        inside.some(
+          (q) =>
+            q !== o &&
+            q !== last &&
+            q.baseline > last.baseline &&
+            q.baseline < o.baseline &&
+            xOverlap(q.box, union([o.box, last.box])) > 0,
+        )
+      )
+        break;
+      run.push(o);
+      left.add(o);
+      edge = Math.min(edge, o.box.x);
+    }
+    if (run.length < SIDE_TEXT_MIN_LINES) continue;
+    // A listing in a monospaced face is code shown in a panel, not running text: W-114 keeps it.
+    if (run.filter((x) => x.runs.every((r) => r.style?.mono)).length * 2 > run.length) continue;
+    // Flush: most lines start at the edge (the rest are paragraphs' indented first lines).
+    if (run.filter((x) => x.box.x - edge <= 1).length < 0.5 * run.length) continue;
+    const total = run.reduce((n, x) => n + letters(x), 0);
+    // A short line inside the block ends a paragraph: the next line is indented.
+    const short = run.some(
+      (x, i) =>
+        i > 0 &&
+        i < run.length - 1 &&
+        letters(x) < SIDE_TEXT_LINE_WORDS &&
+        (run[i + 1] as Line).box.x - edge <= 0.5 * x.size,
+    );
+    if (short || total < 2 * FLOAT_PROSE_MIN_WORDS) continue;
+    const block = union(run.map((x) => x.box));
+    const drawn = ink.some(
+      (b) =>
+        xOverlap(b, block) > 0.5 && yOverlap(b, block) > 0.5 && !holds(b, block) && !holds(b, area),
+    );
+    // Nor may another of the figure's lines lie over it (a big quote mark): the mask could
+    // not white the text out under the glyphs the picture keeps.
+    const overlaid = inside.some(
+      (q) => !run.includes(q) && xOverlap(q.box, block) > 0.5 && yOverlap(q.box, block) > 0.5,
+    );
+    if (!drawn && !overlaid) out.push(...run);
+  }
+  // W-1162 (new in WP-BH): a block's next paragraph, too short to be a block itself (two
+  // lines after a paragraph space), carries on the block: a line of the block's size at its
+  // left edge, under SIDE_TEXT_PARA_GAP × its size below the block's last line, with words,
+  // no line between and nothing drawn over it, is running text too.
+  for (let grew = out.length > 0; grew; ) {
+    grew = false;
+    for (const o of sorted) {
+      if (out.includes(o) || letters(o) < 2) continue;
+      const prev = out.find(
+        (l) =>
+          Math.abs(l.size - o.size) <= 0.5 &&
+          Math.abs(l.box.x - o.box.x) <= 1 &&
+          o.baseline > l.baseline &&
+          o.baseline - l.baseline <= SIDE_TEXT_PARA_GAP * l.size &&
+          !inside.some(
+            (q) =>
+              q !== o &&
+              q !== l &&
+              q.baseline > l.baseline + 0.5 &&
+              q.baseline < o.baseline - 0.5 &&
+              xOverlap(q.box, union([o.box, l.box])) > 0,
+          ),
+      );
+      if (!prev) continue;
+      const drawn = ink.some(
+        (b) =>
+          xOverlap(b, o.box) > 0.5 &&
+          yOverlap(b, o.box) > 0.5 &&
+          !holds(b, o.box) &&
+          !holds(b, area),
+      );
+      const overlaid = inside.some(
+        (q) => q !== o && xOverlap(q.box, o.box) > 0.5 && yOverlap(q.box, o.box) > 0.5,
+      );
+      if (drawn || overlaid) continue;
+      out.push(o);
+      grew = true;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// W-92: display equations
+
+interface Segment {
+  pieces: Line[];
+  box: Box;
+  /** The pieces without the equation number. */
+  body: Line[];
+  number?: Line;
+  math: number;
+  chars: number;
+}
+
+function segments(lines: Line[], fs: Box[], all: Line[]): Segment[] {
+  const byRow = new Map<string, Line[]>();
+  for (const l of lines) {
+    const f = frameAt(l.box.x + l.box.width / 2, fs, all);
+    const k = `${l.row}:${Math.round(f.left)}:${Math.round(f.right)}`;
+    const g = byRow.get(k) ?? [];
+    g.push(l);
+    byRow.set(k, g);
+  }
+  const out: Segment[] = [];
+  for (const pieces of byRow.values()) {
+    pieces.sort((a, b) => a.box.x - b.box.x);
+    out.push({ pieces, box: union(pieces.map((p) => p.box)), body: pieces, math: 0, chars: 0 });
+  }
+  return out;
+}
+
+function equations(
+  page: PageLines,
+  lines: Line[],
+  m: FloatMetrics,
+  taken: Set<Line>,
+): Array<{ box: Box; lines: Line[]; number?: string; numberLine?: Line }> {
+  const B = m.bodySize;
+  const free = lines.filter((l) => !taken.has(l));
+  const fs = frames(lines, m);
+  const segs = segments(free, fs, lines);
+  for (const s of segs) {
+    const last = s.pieces[s.pieces.length - 1] as Line;
+    const first = s.pieces[0] as Line;
+    if (s.pieces.length > 1 && EQ_NUMBER.test(last.text.trim())) {
+      s.number = last;
+      s.body = s.pieces.slice(0, -1);
+    } else if (s.pieces.length > 1 && EQ_NUMBER.test(first.text.trim())) {
+      s.number = first;
+      s.body = s.pieces.slice(1);
+    }
+    s.chars = s.body.reduce((n, l) => n + nonSpace(l.text), 0);
+    s.math = s.body.reduce((n, l) => n + mathChars(l, page.fonts), 0);
+  }
+  const first = (s: Segment) => s.pieces[0] as Line;
+  const display = (s: Segment) => {
+    if (!s.body.length || s.chars === 0) return false;
+    const box = union(s.body.map((l) => l.box));
+    // W-270: a row that sticks out of the frame at its middle on both sides is not in that
+    // frame (a stack of displays of body size can make a frame of its own); it is measured
+    // against the narrowest frame that holds it whole.
+    const at = frameAt(box.x + box.width / 2, fs, lines);
+    const f =
+      box.x < at.left - B && right(box) > at.right + B ? (frameAround(box, fs, lines) ?? at) : at;
+    const width = f.right - f.left;
+    if (width <= 0) return false;
+    const inset = box.x >= f.left + EQUATION_MIN_INSET_EM * B;
+    const narrow = box.width <= 0.9 * width;
+    const share = s.math / s.chars;
+    if (!narrow) return false;
+    // W-92 (changed in fix round): a number on its own row level with the display (beside a
+    // fraction, "ð14Þ" a few points under "fsw < fr < 5fsw/6") counts as its number here too.
+    const numbered =
+      s.number ||
+      free.some(
+        (l) =>
+          EQ_NUMBER.test(l.text.trim()) &&
+          l.row !== first(s).row &&
+          l.box.x > right(box) + B &&
+          right(l.box) <= f.right + B &&
+          l.box.y + l.box.height / 2 >= box.y - 0.5 * B &&
+          l.box.y + l.box.height / 2 <= bottom(box) + 0.5 * B,
+      );
+    if (numbered && (share >= 0.1 || /[=<>≤≥∈]/.test(s.body.map((l) => l.text).join(" "))))
+      return inset || box.x >= f.left + 0.5 * B;
+    return (
+      inset && share > EQUATION_MATH_FRACTION && words(s.body.map((l) => l.text).join(" ")) <= 25
+    );
+  };
+  const displays = segs.filter(display);
+  // W-92 (changed in X4 round): words of running text ("is the limit of"), or a piece of a row
+  // that runs on as prose, are never drawn into a display's picture; nor is a tall inline sign
+  // (an integral in the line "for any K, where ∫ :u²: dx is …") that stands in a prose row.
+  // W-92: a word as prose writes it, lower case after at most a capital ("RiRm" is maths), and
+  // not in Greek letters ("ρi" is a variable).
+  const plainWords = (l: Line, least = 2) =>
+    l.text
+      .split(/\s+/u)
+      .filter(
+        (w) =>
+          new RegExp(`^[(“"‘']?\\p{Lu}?\\p{Ll}{${least},}[)”"’',.;:]*$`, "u").test(w) &&
+          !/\p{Script=Greek}/u.test(w) &&
+          !MATH_WORDS.test(w.replace(/[^\p{L}]/gu, "")),
+      ).length;
+  const proseWords = (l: Line) => {
+    const ws = l.text.split(/\s+/u).filter(Boolean).length;
+    const plain = plainWords(l);
+    return ws >= 3 && plain >= 2 && plain >= 0.5 * ws;
+  };
+  // W-92 (changed in X4 round, third pass): the row is followed through its neighbours, so an
+  // inline formula in the middle of a sentence ("such that E|F| < ∞ and E|e^F| < ∞ for some p,
+  // q. Then,") counts as prose even where the words are a few pieces away.
+  // Rows are compared by their main baselines (a big bracket's line box spans three rows), and
+  // with the line the row starts from, so a stack of brace pieces does not climb the page.
+  // A lone big sign (an inline integral; not a letter, nor a bracket or bar that may span
+  // rows) stands in the row whose baseline its middle holds.
+  const holds = (s: Line, l: Line) =>
+    l.baseline > s.box.y + 0.2 * s.box.height &&
+    l.baseline < bottom(s.box) - 0.2 * s.box.height &&
+    loneSign(s);
+  const level = (o: Line, l: Line) => {
+    if (holds(o, l) || holds(l, o)) return true;
+    const top = Math.max(o.baseline - 0.75 * o.size, l.baseline - 0.75 * l.size);
+    const low = Math.min(o.baseline + 0.2 * o.size, l.baseline + 0.2 * l.size);
+    return low - top >= 0.5 * 0.95 * Math.min(o.size, l.size);
+  };
+  // W-92 (changed in WP-Q): a row runs on within its own column only. A display's number at
+  // its column's right edge, a gutter (under 1.5 B) from the next column's text, is not in
+  // that text's row; nor is the display.
+  // Both lie inside one of their frames (± 1 B): frames found from a piece's centre differ
+  // inside one column (a binomial in "into (n−2 k−1) w(G), we obtain"), so equal frames are
+  // not asked for.
+  const sameColumn = (o: Line, l: Line) => {
+    const u = union([o.box, l.box]);
+    return [o, l].some((x) => {
+      const f = frameAt(x.box.x + x.box.width / 2, fs, lines);
+      return u.x >= f.left - B && right(u) <= f.right + B;
+    });
+  };
+  const adjoins = (o: Line, l: Line) =>
+    Math.max(o.box.x - right(l.box), l.box.x - right(o.box)) <= 1.5 * B && sameColumn(o, l);
+  const inProseRow = (l: Line, group: Line[]) => {
+    const row = [l];
+    for (let i = 0; i < row.length; i++)
+      for (const o of free)
+        if (!row.includes(o) && !group.includes(o) && level(o, l) && adjoins(o, row[i] as Line)) {
+          if (proseWords(o)) return true;
+          row.push(o);
+        }
+    // A row that starts within an em of its column's left edge and has two words of prose (three letters
+    // or more: "mi" is a variable) between its formulas is a line of text, however much of it
+    // is maths.
+    const f = frameAt(l.box.x, fs, lines);
+    const startsLeft = row.some((o) => o.box.x <= f.left + B);
+    // W-92 (changed in X4 round, fourth pass): and the text runs on past the formula (words to
+    // its right, or the row fills the column); the words themselves are text. A short row that
+    // ends in the formula ("3: Compute
+    // L2 norm: N2(∆) ← ‖∆i‖2", a step of an algorithm) keeps its formula as a picture.
+    const runsOn =
+      plainWords(l, 3) > 0 ||
+      row.some((o) => o.box.x >= right(l.box) - 0.2 * B && plainWords(o, 3) > 0) ||
+      Math.max(...row.map((o) => right(o.box))) >= f.right - B;
+    return startsLeft && runsOn && row.reduce((n, o) => n + plainWords(o, 3), 0) >= 2;
+  };
+  // W-92 (changed in X4 round, fourth pass): a piece of a row of text a full row under or over
+  // the display's rows (the end of a footnote's line, "taking the value λ.", that S4 put in the
+  // display's segment) leaves the display: it does not make the whole display a line of text.
+  for (const s of displays) {
+    const strays = s.body.filter((p) => {
+      const rest = s.body.filter((o) => o !== p).map((o) => o.baseline);
+      if (!rest.length) return false;
+      const off = p.baseline > Math.max(...rest) + B || p.baseline < Math.min(...rest) - B;
+      return off && inProseRow(p, s.pieces);
+    });
+    if (!strays.length || strays.length === s.body.length) continue;
+    s.pieces = s.pieces.filter((p) => !strays.includes(p));
+    s.body = s.body.filter((p) => !strays.includes(p));
+    s.box = union(s.pieces.map((p) => p.box));
+    s.chars = s.body.reduce((n, l) => n + nonSpace(l.text), 0);
+    s.math = s.body.reduce((n, l) => n + mathChars(l, page.fonts), 0);
+  }
+  const cand = displays.filter((s) => !s.pieces.some((p) => inProseRow(p, s.pieces)));
+  const small = (s: Segment) =>
+    !cand.includes(s) &&
+    !s.pieces.some((p) => inProseRow(p, s.pieces)) &&
+    s.chars > 0 &&
+    s.chars <= 24 &&
+    (s.box.height < 0.95 * B || s.math / s.chars >= 0.5 || s.pieces.every((p) => p.size < 0.9 * B));
+  const joinGap = (EQUATION_JOIN_LP - 1) * m.linePitch + 0.35 * B;
+  const vGap = (a: Box, b: Box) => Math.max(a.y - bottom(b), b.y - bottom(a));
+  // W-92 (changed in X4 round, fourth pass): a numbered row flush with the column, a short
+  // left-hand side ("PairAcc(p, S)  (1)"), directly over a display that opens with a relation
+  // ("= 1/|S| Σ …") starts that display: its number and its left-hand side go with the picture.
+  for (const s of segs) {
+    if (!s.number || cand.includes(s) || s.chars > 24) continue;
+    if (s.body.some((p) => plainWords(p, 3) > 0)) continue;
+    const opens = cand.some((c) => {
+      if (c.number || c.box.y < bottom(s.box) - 0.2 * B || c.box.y - bottom(s.box) > joinGap)
+        return false;
+      // Its first piece: the leftmost one level with it (the "=" may sit on the fraction bar,
+      // below the numerator's row).
+      const lead = free
+        .filter((l) => {
+          const cy = l.box.y + l.box.height / 2;
+          return cy >= c.box.y && cy <= bottom(c.box) + 1.5 * B && xOverlap(l.box, c.box) > -B;
+        })
+        .sort((a, b) => a.box.x - b.box.x)[0];
+      return !!lead && lead.box.x > s.box.x && /^[=<>≤≥≈∼≡]/u.test(lead.text.trim());
+    });
+    if (opens) cand.push(s);
+  }
+  // W-92 (changed in X4 round): a row of short maths fragments between two display rows (a
+  // MathType numerator, "1 b1 1  Li þ Lg  2Migþ Ls", above the bar of eq. 13) is not "small"
+  // by size or font, yet belongs to the display: inset, narrow, a few words and no prose word,
+  // and touching another display row the group has not reached yet.
+  const bridge = (o: Segment, g: Segment[]) => {
+    if (o.chars === 0 || o.number) return false;
+    const text = o.body.map((l) => l.text).join(" ");
+    if (words(text) > 12 || /\p{Ll}{5,}/u.test(text)) return false;
+    const f = frameAt(o.box.x + o.box.width / 2, fs, lines);
+    if (o.box.x < f.left + EQUATION_MIN_INSET_EM * B || o.box.width > 0.9 * (f.right - f.left))
+      return false;
+    return cand.some(
+      (c) =>
+        !g.includes(c) && c !== o && vGap(c.box, o.box) <= joinGap && xOverlap(c.box, o.box) > 0,
+    );
+  };
+  // W-92 (changed in X4 round, third pass): a maths row next to a display, even one set in less
+  // than the display inset (the rows of a multi-line derivation start at the "=" sign), is part
+  // of it: mostly maths, no prose word, off the column's left and narrower than the column
+  // (or reached into by the display's rows: then it may fill the column, flush left).
+  const mathRow = (o: Segment, box: Box, g: Segment[]) => {
+    if (o.chars === 0 || o.number || o.math / o.chars <= EQUATION_MATH_FRACTION) return false;
+    if (o.pieces.some((p) => proseWords(p) || inProseRow(p, o.pieces))) return false;
+    if (words(o.body.map((l) => l.text).join(" ")) > 25) return false;
+    const f = frameAt(o.box.x + o.box.width / 2, fs, lines);
+    // A row the display's own rows reach into (its limits, its fractions) may fill the column.
+    // (Changed in X4 round, fourth pass: measured against each row of the group, not their
+    // union, which a left-hand side over the display made taller.)
+    const into = [box, ...g.map((x) => x.box)].some(
+      (b) =>
+        Math.min(bottom(o.box), bottom(b)) - Math.max(o.box.y, b.y) >=
+        0.3 * Math.min(o.box.height, b.height),
+    );
+    if (into) return true;
+    return o.box.x >= f.left + 0.5 * B && o.box.width <= 0.9 * (f.right - f.left);
+  };
+  // Group display rows with the limits, fraction parts and continuation rows next to them.
+  const groups: Segment[][] = [];
+  const used = new Set<Segment>();
+  const sorted = [...cand].sort((a, b) => a.box.y - b.box.y);
+  for (const s of sorted) {
+    if (used.has(s)) continue;
+    const g = [s];
+    used.add(s);
+    let box = s.box;
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const o of segs) {
+        if (used.has(o)) continue;
+        // A short piece under or over the display, within its width (a denominator, a limit).
+        const gapV = Math.max(o.box.y - bottom(box), box.y - bottom(o.box));
+        // W-92 (changed in X4 round, third pass): or a longer one touching it (a numerator in a
+        // text font, "ig(s)  a2s2 + 1"), when it has no word of prose.
+        const tucked =
+          o.chars > 0 &&
+          (o.chars <= 6 ||
+            (gapV <= 0.2 * B &&
+              words(o.body.map((l) => l.text).join(" ")) <= 6 &&
+              o.pieces.every((p) => plainWords(p, 3) === 0))) &&
+          o.box.x >= box.x - B &&
+          right(o.box) <= right(box) + B &&
+          !o.pieces.some((p) => inProseRow(p, o.pieces));
+        if (gapV > joinGap) continue;
+        if (!(cand.includes(o) || small(o) || tucked || bridge(o, g) || mathRow(o, box, g)))
+          continue;
+        if (xOverlap(o.box, box) <= 0) continue;
+        g.push(o);
+        used.add(o);
+        box = union([box, o.box]);
+        grew = true;
+      }
+    }
+    groups.push(g);
+  }
+  const out: Array<{ box: Box; lines: Line[]; number?: string; numberLine?: Line }> = [];
+  // Lines a display already holds (W-92, changed in WP-E: one may reach into the next group).
+  const claimed = new Set<Line>();
+  for (const g of groups) {
+    g.sort((a, b) => a.box.y - b.box.y);
+    const numbered = g.filter((s) => s.number);
+    const parts: Segment[][] =
+      numbered.length <= 1
+        ? [g]
+        : numbered.map((n) =>
+            g.filter((s) => {
+              const cy = s.box.y + s.box.height / 2;
+              const dist = (x: Segment) => Math.abs(x.box.y + x.box.height / 2 - cy);
+              return numbered.reduce((best, x) => (dist(x) < dist(best) ? x : best)) === n;
+            }),
+          );
+    for (const part of parts) {
+      const body = part.flatMap((s) => s.body).filter((l) => !claimed.has(l));
+      if (!body.length) continue;
+      let box = union(body.map((l) => l.box));
+      // Fraction bars and big delimiters drawn as paths inside the display.
+      for (const p of page.paths ?? []) {
+        if (p.box.height > RULE_MAX_THICK_PT * 2 && p.box.width > RULE_MAX_THICK_PT * 2) continue;
+        if (near(p.box, box, 0, 0.3 * B) && xOverlap(p.box, box) > 0.5 * p.box.width)
+          box = union([box, p.box]);
+      }
+      let num = part.find((s) => s.number)?.number;
+      // A number set on its own baseline beside a fraction ("(1)" level with the bar) is the
+      // display's number too: alone on its row, to the right, level with the display.
+      if (!num) {
+        const f = frameAt(box.x + box.width / 2, fs, lines);
+        num = free.find(
+          (l) =>
+            EQ_NUMBER.test(l.text.trim()) &&
+            l.box.x > right(box) + B &&
+            right(l.box) <= f.right + B &&
+            l.box.y + l.box.height / 2 >= box.y - 0.3 * B &&
+            l.box.y + l.box.height / 2 <= bottom(box) + 0.3 * B &&
+            !free.some(
+              (o) =>
+                o !== l &&
+                o.row === l.row &&
+                o.box.x < f.right &&
+                right(o.box) > f.left &&
+                !centreIn(o.box, box, 0.5),
+            ),
+        );
+      }
+      // Every other piece drawn inside the display (big brackets, limits) is part of it.
+      // W-92 (changed in X4 round): so is a lone sign just beside it, level with it (a big
+      // integral S3 kept apart).
+      const beside = (l: Line) =>
+        nonSpace(l.text) <= 2 &&
+        !/\p{L}{2}/u.test(l.text) &&
+        Math.min(bottom(l.box), bottom(box)) - Math.max(l.box.y, box.y) >= 0.5 * l.box.height &&
+        l.box.x < box.x &&
+        box.x - right(l.box) <= 1.5 * B;
+      // And a last row that hangs half out of it (the denominator under the bottom row).
+      const hangs = (l: Line) =>
+        l.box.x >= box.x - 0.5 * B &&
+        right(l.box) <= right(box) + 0.5 * B &&
+        l.box.y > box.y &&
+        l.box.y < bottom(box) - 0.2 * l.box.height;
+      // W-92 (changed in X4 round, third pass): punctuation set right after a line of text
+      // outside the display (the full stop of "for any N ≥ M.") ends that line.
+      const closes = (l: Line, own: Line[]) =>
+        /^\p{P}+$/u.test(l.text.trim()) &&
+        free.some(
+          (o) =>
+            o !== l &&
+            !own.includes(o) &&
+            !centreIn(o.box, box, 0.5) &&
+            Math.abs(o.baseline - l.baseline) < 0.2 * B &&
+            Math.abs(l.box.x - right(o.box)) < 0.3 * B,
+        );
+      for (const l of free)
+        if (
+          !body.includes(l) &&
+          l !== num &&
+          (centreIn(l.box, box, 0.5) || beside(l) || hangs(l)) &&
+          !EQ_NUMBER.test(l.text.trim()) &&
+          !proseWords(l) &&
+          !inProseRow(l, body) &&
+          !closes(l, body)
+        )
+          body.push(l);
+      if (body.length) box = union([box, ...body.map((l) => l.box)]);
+      // W-92 (changed in WP-E): a line whose ink overlaps the display's own ink (the glyph boxes
+      // the crop clips by, 0.76 em above to 0.22 em below each run's baseline) is drawn with it.
+      // A piece with no text in it is the display's: a row S4 cut in three ("(1.3) mdt + …",
+      // the display, "∂Ω x × …") is one picture, not a picture cut off at a neighbour's middle.
+      // A line of text there means the "display" is the scripts of an inline formula (a
+      // subscript "q,R" under "∥F∥" in "where 1 < q < ∞ and that ∥F∥"): without a number it
+      // stays text, as no crop can show it without the words.
+      // W-92 (changed in WP-M): for a line of text (`text`), the display's hanging signs (W-11:
+      // a big bracket or operator, whose ink is not where 0.76 em over its baseline puts it)
+      // are left out: such a sign is the display's own, never an inline formula's script.
+      // Before WP-M S5 took most of them for marks, and they joined the picture after this test.
+      const touches = (l: Line, own: Line[], row = false, text = false) => {
+        const a = [tightBox(l, 0.76, 0.22)];
+        const hair = 0.05 * l.size;
+        return own.some(
+          (o) =>
+            // The next piece of the same row, within a space of 1 em (the row went on past a
+            // big sign S3 set on a baseline of its own).
+            (row &&
+              Math.abs(o.baseline - l.baseline) < 0.3 * l.size &&
+              Math.max(l.box.x - right(o.box), o.box.x - right(l.box)) < l.size) ||
+            o.runs.some((r) => {
+              if (text && hangingSign(r)) return false;
+              const b = tightBox({ ...o, runs: [r] }, 0.76, 0.22);
+              return a.some((c) => xOverlap(b, c) > hair && yOverlap(b, c) > hair);
+            }),
+        );
+      };
+      const isText = (l: Line) => proseWords(l) || inProseRow(l, body) || closes(l, body);
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const l of free) {
+          if (body.includes(l) || l === num || claimed.has(l)) continue;
+          if (EQ_NUMBER.test(l.text.trim()) || isText(l)) continue;
+          if (!touches(l, body, true) && !rowMate(l, body, box, B)) continue;
+          body.push(l);
+          box = union([box, l.box]);
+          grew = true;
+        }
+      }
+      const words3 = (l: Line) =>
+        !l.furniture && !lines.includes(l) && !taken.has(l) && plainWords(l, 3) >= 2;
+      if (
+        !num &&
+        [...free, ...page.lines.filter(words3)].some(
+          (l) =>
+            !body.includes(l) &&
+            !claimed.has(l) &&
+            (words3(l) || isText(l)) &&
+            touches(l, body, false, true),
+        )
+      ) {
+        // WP-E: its scripts set on lines of their own (the "2" of ∆i², over the ∆i piece) go
+        // back onto the line they sit on, so the text keeps them in place.
+        attachScripts(page, body, m);
+        continue;
+      }
+      // A lone small mark (a footnote's superscript, a stray symbol) is not a display.
+      if (!num && box.width < 2 * B && box.height < 1.5 * B) continue;
+      // W-92 (changed in X4 round, third pass): nor is a sliver of scripts alone (the exponents
+      // over a footnote's line, a limit whose operator stayed in the text): it stays text.
+      // (Changed in WP-M: was 0.8 × B.) Scripts are smaller than body type.
+      if (!num && box.height < B && body.every((l) => isSmallType(l.size, m))) continue;
+      // Pieces S5 took for marks (a big integral read as a watermark) belong in the picture.
+      for (const w of page.lines)
+        if (
+          w.furniture === "watermark" &&
+          near(w.box, box, 0.5 * B, 0) &&
+          w.box.width < 4 * B &&
+          // W-92 (changed in X4 round): level with this display, not the one below it.
+          w.box.y + w.box.height / 2 >= box.y - 0.5 * B &&
+          w.box.y + w.box.height / 2 <= bottom(box) + 0.5 * B
+        ) {
+          box = union([box, w.box]);
+          // (Changed in X4 round, third pass.) It is drawn by this display: another display's
+          // picture masks it out.
+          body.push(w);
+        }
+      const numText = num ? EQ_NUMBER.exec(num.text.trim())?.[1] : undefined;
+      for (const l of body) claimed.add(l);
+      out.push({
+        box,
+        lines: [...body, ...(num ? [num] : [])],
+        number: numText,
+        numberLine: num,
+      });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The page
+
+/**
+ * W-92 (changed in X4 round): a display set on one line with its number ("… Wk−1.   (2)") is
+ * one S3 line. When the line ends in an equation number at least an em after the maths, the
+ * number becomes a line of its own, so the display can keep it as text beside its picture.
+ */
+export function splitEquationNumbers(page: PageLines, B: number): void {
+  const out: Line[] = [];
+  for (const l of page.lines) out.push(...splitNumber(l, page.fonts, B));
+  if (out.length !== page.lines.length) page.lines = out;
+}
+
+function splitNumber(l: Line, fonts: PageLines["fonts"], B: number): Line[] {
+  if (l.furniture || l.runs.length === 0 || !/\)\s*$/.test(l.text)) return [l];
+  const cut = cutTrailing(l, "(");
+  if (!cut || !EQ_NUMBER.test(cut.right.text)) return [l];
+  const { left: body, right: number } = cut;
+  const leftEnd = Math.max(...body.runs.filter((x) => x.text.trim()).map((x) => x.x + x.width));
+  if (number.box.x - leftEnd < B) return [l];
+  // Only a line that reads as maths: a few words, some of them maths.
+  const math = mathChars(body, fonts);
+  if (math < 0.1 * nonSpace(body.text) && !/[=<>≤≥∈∑∫]/u.test(body.text)) return [l];
+  if (words(body.text) > 25) return [l];
+  return [body, number];
+}
+
+/**
+ * Cuts a line before the last `open` character: the left part keeps the line's runs up to it,
+ * the right part the rest (positions inside a run are shared out evenly by character).
+ */
+function cutTrailing(l: Line, open: string): { left: Line; right: Line } | undefined {
+  let r = l.runs.length - 1;
+  while (r >= 0 && !(l.runs[r] as LineRun).text.includes(open)) r--;
+  if (r < 0) return undefined;
+  const run = l.runs[r] as LineRun;
+  const at = run.text.lastIndexOf(open);
+  const cw = run.text.length ? run.width / run.text.length : 0;
+  const head = run.text.slice(0, at).trimEnd();
+  const leftRuns: LineRun[] = l.runs.slice(0, r);
+  if (head.trim()) leftRuns.push({ ...run, text: head, width: cw * head.length });
+  const rightRuns: LineRun[] = [
+    { ...run, text: run.text.slice(at), x: run.x + cw * at, width: run.width - cw * at },
+    ...l.runs.slice(r + 1),
+  ];
+  if (!leftRuns.some((x) => x.text.trim())) return undefined;
+  const textAt = l.text.lastIndexOf(open);
+  if (textAt < 0) return undefined;
+  return {
+    left: { ...l, runs: leftRuns, text: l.text.slice(0, textAt).trimEnd(), box: runsBox(leftRuns) },
+    right: {
+      ...l,
+      runs: rightRuns,
+      text: l.text.slice(textAt).trim(),
+      box: runsBox(rightRuns),
+      tabBefore: true,
+    },
+  };
+}
+
+/** Short lower-case words that are maths, not prose ("dx", "log", "lim"). */
+const MATH_WORDS =
+  /^(?:d[a-z]|log|ln|lg|exp|sin|cos|tan|sinh|cosh|tanh|min|max|lim|liminf|limsup|inf|sup|det|mod|arg|argmin|argmax|ker|dim|deg|gcd|lcm|hom|tr|div|grad|curl|sgn|Pr|Var|Cov|diag|rank|span|supp)$/u;
+
+/** A citation that closes a sentence ("[14].", "[3, 7]"). */
+const CITATION_TAIL = /^\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\][.,;:]?$/u;
+
+/**
+ * W-92 (changed in X4 round): an equation's last line ending in a citation ("… Wk [14].")
+ * gives the citation back as a line of its own, kept as text after the picture.
+ */
+function splitCitation(page: PageLines, e: { lines: Line[]; numberLine?: Line }): Line[] {
+  const tails: Line[] = [];
+  for (const l of e.lines.slice()) {
+    if (l === e.numberLine || !/\][.,;:]?\s*$/.test(l.text)) continue;
+    const cut = cutTrailing(l, "[");
+    if (!cut || !CITATION_TAIL.test(cut.right.text)) continue;
+    // Only the rightmost piece of the display.
+    if (e.lines.some((o) => o !== l && o !== e.numberLine && o.box.x > l.box.x)) continue;
+    e.lines.splice(e.lines.indexOf(l), 1, cut.left);
+    page.lines.splice(page.lines.indexOf(l), 1, cut.left, cut.right);
+    tails.push(cut.right);
+  }
+  return tails;
+}
+
+/**
+ * W-92 (new in WP-Q): a short wordless maths piece inside the display's box or touching its top
+ * or bottom within its width ± 1 B (a limit "k ≥ 1", a script "i" or "N" past a sum the row grouping
+ * left out) is the display's: left as text, it read as a stray glyph beside the picture. Not a
+ * piece on a line of words outside the display (within 1 B of it, sharing over half its height):
+ * that is inline maths of the sentence under the display, an integral "∫ ... dx" in a maths paper.
+ */
+function takeStrays(e: { box: Box; lines: Line[] }, free: Line[], B: number) {
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const l of free) {
+      if (e.lines.includes(l) || l.furniture) continue;
+      if (nonSpace(l.text) > 4) continue;
+      if (l.runs.some((r) => !r.style.math && /\p{L}{2,}/u.test(r.text))) continue;
+      if (!(l.size < 0.9 * B || l.runs.every((r) => r.style.math || !/\p{L}/u.test(r.text))))
+        continue;
+      if (l.box.x < e.box.x - B || right(l.box) > right(e.box) + B) continue;
+      if (l.box.y >= bottom(e.box) + 0.3 * B || bottom(l.box) <= e.box.y - 0.3 * B) continue;
+      const onSentence = free.some(
+        (o) =>
+          o !== l &&
+          !o.furniture &&
+          !e.lines.includes(o) &&
+          /\p{L}{2,}/u.test(o.text) &&
+          Math.min(bottom(o.box), bottom(l.box)) - Math.max(o.box.y, l.box.y) >
+            0.5 * Math.min(o.box.height, l.box.height) &&
+          Math.max(o.box.x - right(l.box), l.box.x - right(o.box)) < B,
+      );
+      if (onSentence) continue;
+      e.lines.push(l);
+      e.box = union([e.box, l.box]);
+      grew = true;
+    }
+  }
+}
+
+/**
+ * W-92 (changed in X4 round): an accent or script drawn on the display's first letter but read
+ * into the prose line beside it (the tilde and the "k" of "B̃k" at the end of "… boundary matrix
+ * ˜ k") goes back into the display: the short runs at that line's end that reach the display.
+ */
+function pullMarks(page: PageLines, e: { box: Box; lines: Line[] }, free: Line[], B: number) {
+  for (const l of free) {
+    if (e.lines.includes(l) || l.furniture) continue;
+    const ov = Math.min(bottom(l.box), bottom(e.box)) - Math.max(l.box.y, e.box.y);
+    if (ov < 0.5 * Math.min(l.box.height, e.box.height)) continue;
+    if (right(l.box) < e.box.x - 0.3 * B || l.box.x >= e.box.x) continue;
+    let k = l.runs.length;
+    while (k > 0) {
+      const r = l.runs[k - 1] as LineRun;
+      const t = r.text.trim();
+      if (t.length > 2 || r.x + r.width < e.box.x - 0.5 * B) break;
+      if (t && !/^[\p{M}\p{Sk}~˜ˆ^¯´`'′″·.\p{L}\p{N}*]+$/u.test(t)) break;
+      k--;
+    }
+    const marks = l.runs.slice(k);
+    // An accent drawn as the last character of a word run ("… matrix ˜") is split off it.
+    const last = l.runs[k - 1] as LineRun | undefined;
+    const accent = last ? /\s([\p{Sk}\p{M}~]+)$/u.exec(last.text) : null;
+    if (last && accent && last.x + last.width > e.box.x) {
+      const n = (accent[1] as string).length;
+      const cw = last.width / Math.max(1, last.text.length);
+      const keep = last.text.slice(0, accent.index).trimEnd();
+      const from = last.x + last.width - cw * n;
+      l.runs = [
+        ...l.runs.slice(0, k - 1),
+        { ...last, text: keep, width: Math.max(0, from - last.x - cw) },
+        { ...last, text: accent[1] as string, x: from, width: cw * n, gapBefore: last.gapBefore },
+        ...marks,
+      ];
+      k = l.runs.length - marks.length - 1;
+      marks.unshift(l.runs[k] as LineRun);
+    }
+    if (k === 0 || !marks.some((r) => r.text.trim())) continue;
+    // A letter or digit pulled back must be a script or a maths letter, never a word's end.
+    if (
+      marks.some(
+        (r) =>
+          /\p{L}|\p{N}/u.test(r.text) &&
+          !r.script &&
+          !r.style.math &&
+          !/[\u{1D400}-\u{1D7FF}]/u.test(r.text),
+      )
+    )
+      continue;
+    const head = l.runs.slice(0, k);
+    const headText = head
+      .map((r) => r.text)
+      .join("")
+      .trimEnd();
+    const markText = marks
+      .map((r) => r.text)
+      .join("")
+      .trim();
+    const left: Line = { ...l, runs: head, text: headText, box: runsBox(head) };
+    const piece: Line = { ...l, runs: marks, text: markText, box: runsBox(marks) };
+    page.lines.splice(page.lines.indexOf(l), 1, left, piece);
+    free.splice(free.indexOf(l), 1, left);
+    e.lines.push(piece);
+    e.box = union([e.box, piece.box]);
+  }
+}
+
+/**
+ * W-92 (changed in X4 round): the area drawn for a region is its box with FLOAT_PAD_PT around
+ * it, but the padding stops at the nearest line of prose (or caption) above, below and beside,
+ * so a picture never shows part of the text around it.
+ */
+/** A line's box from its baselines (a run's own box is its font's full height). */
+function tightBox(l: Line, up = 0.85, down = 0.25): Box {
+  return union(
+    l.runs.map((r) => ({
+      x: r.x,
+      y: r.baseline - up * r.size,
+      width: r.width,
+      height: (up + down) * r.size,
+    })),
+  );
+}
+
+/**
+ * W-92 (X4 round, third pass): a lone big sign, an integral S3 kept apart: a character or two,
+ * its line box far taller than its size, not a letter, nor a bracket or bar (those may span
+ * rows).
+ */
+function loneSign(l: Line): boolean {
+  return (
+    l.box.height > 1.6 * l.size &&
+    nonSpace(l.text) <= 2 &&
+    !/[\p{L}\p{N}\p{Ps}\p{Pe}|∣‖⎛-⎿]/u.test(l.text)
+  );
+}
+
+/** A box widened by `d` each side (a slanted big sign overhangs its advance). */
+function padX(b: Box, d: number): Box {
+  return { ...b, x: b.x - d, width: b.width + 2 * d };
+}
+
+/**
+ * W-92: the parts of prose lines (and kept-as-text citations) inside a region's crop, and
+ * (changed in X4 round, third pass) of other regions' lines: the top of the next display's
+ * integral is not this display's ink. Their big signs reach past the usual ink box, so theirs
+ * is taken generously; a lone big sign's (in prose too) is its whole line box.
+ */
+function isOwnNumber(f: FloatRegion, l: Line): boolean {
+  return (
+    f.kind === "equation" &&
+    f.number !== undefined &&
+    l.float === f.id &&
+    EQ_NUMBER.exec(l.text.trim())?.[1] === f.number
+  );
+}
+
+export function proseInside(f: FloatRegion, c: Box, page: PageLines): Box[] {
+  const out: Box[] = [];
+  for (const l of page.lines) {
+    const other = l.float !== undefined && l.float !== f.id;
+    // W-92 (changed in check round): the display's own number, when the crop could not cut it
+    // off (it sits over the display's width, level with its first row), is masked: it is
+    // shown once, as text beside the picture.
+    const ownNumber = isOwnNumber(f, l);
+    if (l.furniture && !l.floatTail && !other && !ownNumber) continue;
+    // A lone big sign (an integral S3 kept apart) is drawn over its whole line box.
+    const sign = l.box.height > 1.6 * l.size && nonSpace(l.text) <= 2;
+    // Another display's big operator reaches well past its em, whatever its box says.
+    const big = other && /[∫∑∏∮⋃⋂]/u.test(l.text);
+    const b = sign
+      ? union([l.box, tightBox(l)])
+      : big
+        ? padX(tightBox(l, 1.6, 0.7), 0.5 * l.size)
+        : other
+          ? tightBox(l, 1.1, 0.45)
+          : tightBox(l);
+    const x = Math.max(b.x, c.x);
+    const y = Math.max(b.y, c.y);
+    const w = Math.min(right(b), right(c)) - x;
+    const h = Math.min(bottom(b), bottom(c)) - y;
+    if (w > 0.5 && h > 0.5) out.push({ x, y, width: w, height: h });
+  }
+  return out;
+}
+
+/**
+ * W-92: cuts a picture down to its ink (anything not near-white) plus `pad` points, and returns
+ * the box in page points that the cut shows. A blank picture is returned as it is.
+ */
+export function trimWhite(px: RgbaPixels, area: Box, pad: number): { px: RgbaPixels; box: Box } {
+  const { width: w, height: h, data } = px;
+  const ink = (i: number) =>
+    (data[i + 3] as number) > 16 &&
+    ((data[i] as number) < 235 || (data[i + 1] as number) < 235 || (data[i + 2] as number) < 235);
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (ink((y * w + x) * 4)) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  if (x1 < 0) return { px, box: area };
+  const sx = w / area.width;
+  const sy = h / area.height;
+  x0 = Math.max(0, x0 - Math.round(pad * sx));
+  y0 = Math.max(0, y0 - Math.round(pad * sy));
+  x1 = Math.min(w - 1, x1 + Math.round(pad * sx));
+  y1 = Math.min(h - 1, y1 + Math.round(pad * sy));
+  const box: Box = {
+    x: area.x + x0 / sx,
+    y: area.y + y0 / sy,
+    width: (x1 - x0 + 1) / sx,
+    height: (y1 - y0 + 1) / sy,
+  };
+  const cut = crop(px, area, box);
+  return cut ? { px: cut, box } : { px, box: area };
+}
+
+/**
+ * W-92: paints the masked parts of a region's picture (never its own lines' boxes). W-870 (new
+ * in WP-AQ): in the colour around each masked box, not white: the commonest colour on a ring
+ * two pixels outside it, as drawn before any box is painted. Text freed from a tinted panel in
+ * a diagram (W-822) left white bars on the panel.
+ */
+export function applyMask(px: RgbaPixels, area: Box, mask: Box[], keep: Box[]): void {
+  const sx = px.width / area.width;
+  const sy = px.height / area.height;
+  const span = (m: Box) => ({
+    x0: Math.max(0, Math.floor((m.x - area.x) * sx)),
+    x1: Math.min(px.width, Math.ceil((right(m) - area.x) * sx)),
+    y0: Math.max(0, Math.floor((m.y - area.y) * sy)),
+    y1: Math.min(px.height, Math.ceil((bottom(m) - area.y) * sy)),
+  });
+  const ground = mask.map((m) => {
+    const { x0, x1, y0, y1 } = span(m);
+    const seen = new Map<number, number>();
+    const at = (x: number, y: number) => {
+      if (x < 0 || y < 0 || x >= px.width || y >= px.height) return;
+      const i = (y * px.width + x) * 4;
+      const k =
+        ((px.data[i] as number) << 16) |
+        ((px.data[i + 1] as number) << 8) |
+        (px.data[i + 2] as number);
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    };
+    for (let x = x0 - 2; x <= x1 + 1; x++) {
+      at(x, y0 - 2);
+      at(x, y1 + 1);
+    }
+    for (let y = y0 - 2; y <= y1 + 1; y++) {
+      at(x0 - 2, y);
+      at(x1 + 1, y);
+    }
+    let best = 0xffffff;
+    let most = 0;
+    for (const [k, n] of seen) if (n > most) [best, most] = [k, n];
+    return best;
+  });
+  mask.forEach((m, j) => {
+    const { x0, x1, y0, y1 } = span(m);
+    const c = ground[j] as number;
+    for (let y = y0; y < y1; y++) {
+      const py = area.y + (y + 0.5) / sy;
+      for (let x = x0; x < x1; x++) {
+        const qx = area.x + (x + 0.5) / sx;
+        if (keep.some((k) => qx >= k.x && qx <= right(k) && py >= k.y && py <= bottom(k))) continue;
+        const i = (y * px.width + x) * 4;
+        px.data[i] = (c >> 16) & 255;
+        px.data[i + 1] = (c >> 8) & 255;
+        px.data[i + 2] = c & 255;
+        px.data[i + 3] = 255;
+      }
+    }
+  });
+}
+
+/**
+ * W-1046: the crop cut short of the region's lines that lie wholly under (or over) all it
+ * draws, from the first of them that is prose (FLOAT_PROSE_MIN_WORDS words of letters or
+ * more) on, away from the drawing. Nothing
+ * drawn (a picture of words alone) or a drawing under every line: the crop as it was.
+ */
+export function cutProseOff(f: FloatRegion, crop: Box, page: PageLines): Box {
+  const ink = [
+    ...(page.paths ?? []).filter((p) => !p.furniture).map((p) => p.box),
+    ...page.images.map((im) => im.box),
+  ]
+    .filter((b) => xOverlap(b, crop) > 0 && yOverlap(b, crop) > 0)
+    .map((b) => {
+      const y = Math.max(b.y, crop.y);
+      return { ...b, y, height: Math.min(bottom(b), bottom(crop)) - y };
+    });
+  if (!ink.length) return crop;
+  const inkTop = Math.min(...ink.map((b) => b.y));
+  const inkEnd = Math.max(...ink.map(bottom));
+  const mine = page.lines.filter((l) => l.float === f.id && centreIn(l.box, crop, 0));
+  const prose = (l: Line) => (l.text.match(/\p{L}{2,}/gu) ?? []).length >= FLOAT_PROSE_MIN_WORDS;
+  const under = mine.filter((l) => tightBox(l).y >= inkEnd);
+  const over = mine.filter((l) => bottom(tightBox(l)) <= inkTop);
+  let { y, height } = crop;
+  let end = bottom(crop);
+  // From the first prose line on (an axis title between it and the drawing stays drawn).
+  const firstUnder = under.filter(prose).map((l) => tightBox(l).y);
+  const lastOver = over.filter(prose).map((l) => bottom(tightBox(l)));
+  if (firstUnder.length) end = Math.max(inkEnd, Math.min(...firstUnder) - 0.5);
+  if (lastOver.length) y = Math.min(inkTop, Math.max(...lastOver) + 0.5);
+  height = end - y;
+  return height > 0 ? { ...crop, y, height } : crop;
+}
+
+/** W-1044: the lines of words a region took whose centre its crop leaves out. */
+const meets = (a: Box, b: Box) =>
+  Math.min(right(a), right(b)) > Math.max(a.x, b.x) &&
+  Math.min(bottom(a), bottom(b)) > Math.max(a.y, b.y);
+
+export function outsideCrop(f: FloatRegion, page: PageLines): Line[] {
+  // Not an equation's: its crop is cut to its ink later, and a big bracket's pieces (their
+  // boxes the font's full height) have their centres outside it while drawn inside.
+  if (f.kind === "equation") return [];
+  const crop = f.crop ?? f.box;
+  return page.lines.filter(
+    (l) =>
+      l.float === f.id &&
+      !centreIn(l.box, crop, 0) &&
+      // nor a line whose letters the crop still cuts into (a badge's top line over a photo's
+      // edge): drawn in the picture, it was printed twice (bleed); it is the picture's
+      !meets(tightBox(l), crop) &&
+      /[\p{L}\p{N}]/u.test(l.text) &&
+      // nor a scrap of two characters or fewer (a symbol S3 set apart from its caption line):
+      // alone it is no paragraph, and written as one it cut the caption it belongs to in two
+      nonSpace(l.text) > 2 &&
+      // a display's number is set beside the crop on purpose: the EPUB prints it as text
+      !(f.number && l.text.replace(/[\s()[\]]/g, "") === f.number),
+  );
+}
+
+export function cropBox(f: FloatRegion, page: PageLines, B = 0): Box {
+  // An equation is cut to its ink afterwards, so it is drawn with room around it: a big
+  // bracket or a closing parenthesis drawn as a path can stand outside its lines' boxes.
+  const own =
+    f.kind === "equation" && B > 0
+      ? {
+          x: f.box.x - 1.5 * B,
+          y: f.box.y - 0.6 * B,
+          width: f.box.width + 3 * B,
+          height: f.box.height + 1.2 * B,
+        }
+      : padBox(f.box);
+  // Its own glyphs' extent (line boxes are as tall as the font's tallest glyph, and the
+  // displays of one stack overlap by them): how far a neighbour may cut in.
+  const mine = page.lines.filter((l) => l.float === f.id);
+  const ink = f.kind === "equation" && mine.length ? union(mine.map((l) => tightBox(l))) : f.box;
+  let top = own.y;
+  let bot = bottom(own);
+  let left = own.x;
+  let rt = right(own);
+  for (const l of page.lines) {
+    // Prose, captions, citations kept as text, and the region's own number beside it.
+    const number = l.float === f.id && !centreIn(l.box, f.box) && EQ_NUMBER.test(l.text.trim());
+    // Another region's lines stop the padding only, never cut into this region's own box.
+    const other = l.float !== undefined && l.float !== f.id;
+    if (l.furniture && !l.floatTail && !number && !other) continue;
+    // A stray scrap (a lone script letter S3 left over) is masked, not a reason to cut.
+    if (!number && !other && nonSpace(l.text) <= 2) continue;
+    // W-822: nor is running text set in the figure's own area with nothing drawn under it.
+    if (SIDE_LINES.has(l)) continue;
+    // From the baseline (a line's box is as tall as its font's tallest glyph): capitals and
+    // ascenders reach about 0.75 em above it, descenders 0.22 em below.
+    const b = tightBox(l, 0.76, 0.22);
+    const xo = Math.min(right(b), rt) - Math.max(b.x, left);
+    const yo = Math.min(bottom(b), bot) - Math.max(b.y, top);
+    if (xo <= 0 || yo <= 0) continue;
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    const fy = f.box.y + f.box.height / 2;
+    if (other) {
+      if (cx < ink.x) left = Math.max(left, Math.min(right(b), ink.x));
+      else if (cx > right(ink)) rt = Math.min(rt, Math.max(b.x, right(ink)));
+      else if (cy < fy) top = Math.max(top, Math.min(bottom(b), ink.y));
+      else bot = Math.min(bot, Math.max(b.y, bottom(ink)));
+      continue;
+    }
+    // Beside the region (sharing its rows): clip left or right; else above or below.
+    if (cx < f.box.x || cx > right(f.box)) {
+      // (Changed in X4 round, third pass) or level with one of its own rows: a tall display's
+      // first-row number is beside it too.
+      const level = mine.some((o) => o !== l && Math.abs(o.baseline - l.baseline) < 0.3 * l.size);
+      if (
+        level ||
+        (b.y < bottom(f.box) - 0.2 * f.box.height && bottom(b) > f.box.y + 0.2 * f.box.height)
+      ) {
+        // A little past the last glyph too: its anti-aliased edge (and italic overhang).
+        const pad = 0.12 * l.size;
+        if (cx < f.box.x) left = Math.max(left, Math.min(right(b) + pad, f.box.x));
+        else rt = Math.min(rt, Math.max(b.x - pad, right(f.box)));
+        continue;
+      }
+    }
+    // A little past the line's box: anti-aliased ascenders and descenders reach its edge.
+    const inset = 0.05 * b.height;
+    if (cy < fy) top = Math.max(top, Math.min(bottom(b) + inset, fy));
+    else bot = Math.min(bot, Math.max(b.y - inset, fy));
+  }
+  return { x: left, y: top, width: Math.max(1, rt - left), height: Math.max(1, bot - top) };
+}
+
+function runsBox(runs: LineRun[]): Box {
+  return union(runs.map((x) => ({ x: x.x, y: x.y, width: x.width, height: x.height })));
+}
+
+/**
+ * W-92 (changed in WP-E): an inline formula left as text keeps its scripts. Each small-type
+ * line among its pieces, alone on its baseline, joins the full-size piece it rides on (over or
+ * under that piece's end, less than its size from its baseline) as a superscript or subscript.
+ */
+export function attachScripts(page: PageLines, pieces: Line[], m: FloatMetrics): void {
+  for (const s of pieces) {
+    if (!isSmallType(s.size, m) || s.furniture) continue;
+    const host = pieces.find(
+      (h) =>
+        h !== s &&
+        !h.furniture &&
+        !isSmallType(h.size, m) &&
+        Math.abs(h.baseline - s.baseline) < h.size &&
+        Math.abs(h.baseline - s.baseline) > 0.15 * h.size &&
+        s.box.x >= h.box.x &&
+        s.box.x <= right(h.box) + 0.5 * h.size,
+    );
+    if (!host) continue;
+    const script = s.baseline < host.baseline ? ("sup" as const) : ("sub" as const);
+    // W-212 (new in WP-D): the script's runs stay together, after the host's run its centre is
+    // under: a limit wider than its "max" no longer splits around it ("[u,v max]∈P").
+    const runs = s.runs.map((r, i) => ({
+      ...r,
+      script,
+      gapBefore: i ? r.gapBefore : ("none" as const),
+    }));
+    // Only when a host run starts inside the script's span (by more than a point of position
+    // noise: a script and its host can start at the same x); otherwise the runs keep x order,
+    // which later steps (W-92's split of a line holding two displays) rely on.
+    const split = host.runs.some((r) => r.x > s.box.x + 1 && r.x < s.box.x + s.box.width - 1);
+    const at = host.runs.filter((r) => r.x <= s.box.x + s.box.width / 2).length;
+    host.runs = split
+      ? [...host.runs.slice(0, at), ...runs, ...host.runs.slice(at)]
+      : [...host.runs, ...runs].sort((a, b) => a.x - b.x);
+    host.text = lineText(host.runs);
+    host.box = union([host.box, s.box]);
+    page.lines = page.lines.filter((l) => l !== s);
+  }
+}
+
+/**
+ * W-212 (new in WP-D): a formula's scripts left as a line of their own in the text (the
+ * "[u,v]∈P" under an inline "max", the limits of a sum set in a sentence) go back onto the line
+ * they ride on, as attachScripts does for a formula's pieces. A loose script is small type,
+ * alone on its row, with no word of three letters and a maths sign or a digit in it.
+ */
+function looseScripts(page: PageLines, m: FloatMetrics): void {
+  const text = page.lines.filter((l) => !l.furniture);
+  const loose = text.filter(
+    (l) =>
+      isSmallType(l.size, m) &&
+      !/\p{L}{3}/u.test(l.text) &&
+      /[=<>≤≥∈∉⊂⊆→∞+−\-\d]/u.test(l.text) &&
+      !text.some((o) => o !== l && o.row === l.row),
+  );
+  if (!loose.length) return;
+  attachScripts(page, [...loose, ...text.filter((l) => !isSmallType(l.size, m))], m);
+}
+
+/**
+ * W-92 (changed in X4 round, third pass): a line S5 took for a mark may hold the pieces of two
+ * displays (one display's big integral, the next one's limit): its runs on different baselines
+ * become lines of their own, so each joins the display it is level with.
+ */
+function splitMarks(page: PageLines): void {
+  if (!page.lines.some((l) => l.furniture === "watermark" && l.runs.length > 1)) return;
+  page.lines = page.lines.flatMap((l) => {
+    if (l.furniture !== "watermark" || l.runs.length < 2) return [l];
+    if (l.runs.every((r) => Math.abs(r.baseline - l.baseline) < 0.3 * l.size)) return [l];
+    return l.runs.map((r) => ({
+      ...l,
+      runs: [r],
+      text: r.text,
+      box: runsBox([r]),
+      baseline: r.baseline,
+      size: r.size,
+    }));
+  });
+}
+
+/** W-114 on one page. Marks the lines inside regions and returns the regions. */
+export function detectPageFloats(
+  page: PageLines,
+  m: FloatMetrics,
+  repeated: ReadonlySet<string> = new Set(),
+): FloatRegion[] {
+  splitEquationNumbers(page, m.bodySize);
+  splitMarks(page);
+  // W-862 (new in WP-AQ): the lines between a header or footer rule and the page's edge (a
+  // running foot S5 did not know, the section's name) are no figure's labels.
+  const edgeRules = (page.paths ?? []).filter((p) => p.furniture && p.box.width > p.box.height);
+  const lines = page.lines.filter(
+    (l) =>
+      !l.furniture &&
+      !edgeRules.some((p) =>
+        p.box.y < page.height / 2 ? bottom(l.box) <= p.box.y + 1 : l.box.y >= bottom(p.box) - 1,
+      ),
+  );
+  if (!lines.length && !(page.paths?.length || page.images.length)) return [];
+  const B = m.bodySize;
+  const captions = findCaptions(
+    lines,
+    m,
+    (page.paths ?? []).filter((p) => isHRule(p, m)).map((p) => p.box),
+  );
+  const captionLines = new Set(captions.flatMap((c) => c.lines));
+  const cands: Candidate[] = ruleStacks(page, lines, captions, m);
+
+  // Step 2: graphics clusters (figures, and ruled grids).
+  const stacks = new Set(cands);
+  const panels = textPanels(page, m, lines);
+  for (const c of graphicClusters(page, m, lines, captionLines, panels, repeated)) {
+    // W-681: a text panel taken off a figure is the page's text, never a picture of it.
+    if (c.panel) continue;
+    const inside = lines.filter((l) => centreIn(l.box, c.box) && !captionLines.has(l));
+    // W-601: a ruled grid's cells may hold sentences; it is a table all the same. It knows its
+    // own edges: a table's rule stack from step 1 (which may run on into the next table or
+    // the notes under it) gives way to it, and hands it its caption.
+    const grid =
+      !c.images && textGrid(page, c.paths, inside, c.box, FLOAT_TINT_THIN_EM * m.bodySize, B);
+    const covers = (o: Candidate) =>
+      near(o.box, c.box, 0) && xOverlap(o.box, c.box) > 0.5 * c.box.width;
+    let held: Caption | undefined;
+    if (grid)
+      for (const o of cands.filter((x) => stacks.has(x) && x.kind === "table" && covers(x))) {
+        held ??= o.caption;
+        cands.splice(cands.indexOf(o), 1);
+      }
+    if (cands.some(covers)) {
+      // Part of a rule stack already found: widen it.
+      const o = cands.find((x) => near(x.box, c.box, 0)) as Candidate;
+      o.box = union([o.box, c.box]);
+      continue;
+    }
+    const prose = proseLines(inside, c.box.width, m);
+    const onlyRules = c.paths.every((p) => isHRule(p, m) || isVRule(p, m));
+    const hasV = c.paths.some((p) => isVRule(p, m));
+    // A box or tint behind prose is an aside, not a picture (W-27).
+    if (!grid && prose.length >= 2 && prose.length >= 0.4 * inside.length) continue;
+    const cap = held ?? nearestCaption(c.box, captions, m);
+    // Uncaptioned, a cluster full of words is a sidebar or a boxed note, which reads as text.
+    // W-868 (new in WP-AQ): only when some of its lines run across it, in any size, or it holds a
+    // picture; words in short labels on the drawn shapes of a diagram (none a line of the
+    // cluster's measure) are its labels.
+    // W-941 (new in WP-AV): nor when its fills tile it as a grid of cells: a table drawn as
+    // shaded cell blocks has no line across it either, and as a "diagram" it became a picture
+    // (or a strip of one column, the other columns loose text).
+    const insideWords = inside.reduce((n, l) => n + words(l.text), 0);
+    const across =
+      tiledCells(c.paths, FLOAT_TINT_THIN_EM * m.bodySize) ||
+      inside.some(
+        (l) =>
+          l.box.width >= 0.6 * c.box.width &&
+          words(l.text) >= FLOAT_PROSE_MIN_WORDS &&
+          cellGaps(l) < 2,
+      );
+    if (
+      !grid &&
+      !cap &&
+      (across || c.images > 0) &&
+      insideWords > 60 &&
+      insideWords > 4 * Math.max(1, c.paths.length + c.images)
+    )
+      continue;
+    // W-1164 (new in WP-BH): photos with running text set over them or between them (a
+    // caption block laid on a photo, a quote on a picture banner, a feature's text over a
+    // full-bleed photo), and no drawing among them: when blocks of running text (W-822's, over
+    // the pictures as well) hold half its words or more, and FLOAT_PROSE_MIN_WORDS × 2 words in
+    // all, the cluster is not made. The text stays text, and S16 places the images themselves
+    // (W-80), which hold none of it; a crop could not mask the words out of a photo, and held
+    // them only as pixels. Not on a scan, whose text layer is hidden and drawn in its image.
+    const drawsText = (page.triage?.kind ?? "text") === "text" && page.triage?.drawnText !== false;
+    if (!cap && c.images > 0 && inside.length && drawsText) {
+      const thin = FLOAT_TINT_THIN_EM * B;
+      const pics = page.images.filter((im) => centreIn(im.box, c.box, 1)).map((im) => im.box);
+      const drawing = c.paths.some(
+        (p) =>
+          !slight(p.box, thin) &&
+          !pics.some((b) => sameBox(b, p.box) || holdsBox(p.box, b) || holdsBox(b, p.box)),
+      );
+      if (!drawing) {
+        const runs = sideText(inside, page, c.box, true);
+        const runWords = runs.reduce((n, l) => n + words(l.text), 0);
+        // A picture with labels on it (a map's names, a diagram's step numbers and codes, a
+        // chart's panel titles) is no photo with text laid over it: SIDE_TEXT_MIN_LINES lines
+        // or more over the pictures, outside the running text, hold under two words each, and
+        // they are half the lines there or more.
+        const over = inside.filter(
+          (l) => !runs.includes(l) && pics.some((b) => centreIn(l.box, b, 0)),
+        );
+        const labels = over.filter((l) => (l.text.match(/\p{L}{2,}/gu) ?? []).length < 2);
+        const labelled = labels.length >= SIDE_TEXT_MIN_LINES && 2 * labels.length >= over.length;
+        if (!labelled && runWords >= 2 * FLOAT_PROSE_MIN_WORDS && runWords >= 0.5 * insideWords)
+          continue;
+      }
+    }
+    if (!cap && (c.box.x < -2 || right(c.box) > page.width + 2)) continue; // bleeds off the page
+    if (onlyRules && !hasV && !cap) continue; // loose rules: separators, underlines
+    if (
+      !cap &&
+      c.images === 0 &&
+      inside.length === 0 &&
+      c.box.width < 10 * B &&
+      c.box.height < 6 * B
+    )
+      continue; // a small vector ornament stays out (W-69)
+    if (!cap && c.images > 0 && inside.length === 0 && c.paths.length < FLOAT_MIN_PATHS) continue; // a plain picture: S16 places the image itself (W-80)
+    let kind: FloatRegion["kind"] = cap ? cap.kind : "figure";
+    let guessed = false;
+    if (!cap && (grid || (onlyRules && cellRows(inside) >= TABLE_MIN_CELL_ROWS))) {
+      kind = "table";
+      guessed = true;
+    }
+    cands.push({
+      kind,
+      box: c.box,
+      caption: cap,
+      drawn: true,
+      raster: c.images > 0,
+      ...(guessed ? { guessed } : {}),
+    });
+    if (cap) cap.used = true;
+  }
+
+  // W-600 (new in WP-AD): a diagram of text boxes (a flow chart) is a figure, though its boxes
+  // are text tints that step 2 leaves out of its clusters.
+  for (const box of boxDiagrams(page, lines, B)) {
+    const cap = nearestCaption(box, captions, m);
+    cands.push({ kind: "figure", box, caption: cap, drawn: true });
+    if (cap) cap.used = true;
+  }
+
+  // Figures take in their labels; captions that ended up inside a box are not.
+  // W-152: a drawn figure's labels may be Artifact lines (S5's furniture): it takes them too.
+  const artLabels = chartLabels(page);
+  const withLabels = artLabels.length ? [...lines, ...artLabels] : lines;
+  // W-681 (new in WP-AH): nor the lines of a text panel beside it; those it already holds stay.
+  const panelBoxes = [...panels].filter((p) => p.fill).map((p) => p.box);
+  const onPanel = (l: Line) => panelBoxes.some((p) => centreIn(l.box, p, 0));
+  for (const c of cands)
+    if (c.kind === "figure") {
+      const all = c.drawn ? withLabels : lines;
+      const from = panelBoxes.length
+        ? all.filter((l) => !onPanel(l) || centreIn(l.box, c.box))
+        : all;
+      c.box = growOverLabels(c.box, from, captionLines, m);
+      // W-981 (new in WP-AX): and the rest of a legend it holds a key of.
+      if (c.drawn) {
+        const keyed = legendKeys(page, c.box, from, captionLines, m);
+        if (keyed !== c.box) {
+          const before = c.box;
+          c.box = growOverLabels(keyed, from, captionLines, m);
+          // W-1000 (new in WP-AY): the lines the legend brought in still count for the column
+          // grid (W-117): a legend set in a column shows where that column runs.
+          for (const l of from)
+            if (!captionLines.has(l) && centreIn(l.box, c.box) && !centreIn(l.box, before))
+              l.legend = true;
+        }
+      }
+    } else if (c.kind === "table" && c.caption)
+      c.box = growOverLabels(c.box, lines, captionLines, m, true);
+
+  // Step 3: tables with no rules, under or over their caption.
+  for (const cap of captions) {
+    if (cap.used || cap.kind !== "table") continue;
+    const t = cellTable(cap, lines, captionLines, m);
+    if (t) {
+      cands.push({ kind: "table", box: t, caption: cap, drawn: false });
+      cap.used = true;
+    }
+  }
+
+  // W-139 (new in WP-T): tables found by their geometry alone.
+  for (const box of geometricTables(
+    lines.filter((l) => !captionLines.has(l)),
+    cands.map((c) => c.box),
+    m,
+    [...captionLines],
+  ))
+    cands.push({ kind: "table", box, drawn: false, guessed: true, geometric: true });
+  // W-240 (new in WP-G2): and tables of wrapped cells, found by how their rows start.
+  for (const box of wrappedTables(
+    lines.filter((l) => !captionLines.has(l)),
+    cands.map((c) => c.box),
+    m,
+    [...captionLines],
+  ))
+    cands.push({ kind: "table", box, drawn: false, guessed: true, geometric: true });
+
+  // Overlapping candidates merge (the larger kind wins: table over figure).
+  merge(
+    cands,
+    lines.filter((l) => !captionLines.has(l)),
+    m,
+  );
+
+  // Leftover captions attach to the nearest region of their kind.
+  for (const c of cands) {
+    if (c.caption) continue;
+    let cap = nearestCaption(c.box, captions, m);
+    // W-114 (changed in fix round): a grid only guessed to be a table (a chart's gridlines)
+    // reaches its figure caption past its own labels (axis title, "(d) …"): it is that figure.
+    // W-872: not a plain table of cells, which a figure caption near it does not make a chart.
+    if (!cap && c.kind === "table" && c.guessed && !c.plain) {
+      const grown = growOverLabels(c.box, lines, captionLines, m);
+      const fig = nearestCaption(grown, captions, m);
+      if (fig?.kind === "figure") {
+        cap = fig;
+        c.kind = "figure";
+        c.box = grown;
+      }
+    }
+    if (cap) {
+      c.caption = cap;
+      cap.used = true;
+      if (cap.kind !== "figure") c.kind = cap.kind;
+    }
+  }
+
+  // Sub-figures: an uncaptioned figure beside or above a captioned one is one figure with it
+  // (panels "(a)" and "(b)" share the caption under them), unless prose sits between them.
+  // W-114 (changed in fix round): so is a panel whose grid lines made it look like a table
+  // (a chart's gridlines), when nothing but its look said so; the whole figure then takes in
+  // the panels' labels (axis numbers, "(c) …" under a panel).
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const c of cands) {
+      if (c.caption || !(c.kind === "figure" || (c.kind === "table" && c.guessed))) continue;
+      const d = cands.find(
+        (o) => o !== c && o.kind === "figure" && near(o.box, c.box, 3 * B, 1.5 * m.linePitch),
+      );
+      if (!d) continue;
+      const box = union([c.box, d.box]);
+      const between = lines.filter(
+        (l) =>
+          centreIn(l.box, box) &&
+          !centreIn(l.box, c.box) &&
+          !centreIn(l.box, d.box) &&
+          !captionLines.has(l),
+      );
+      if (proseLines(between, box.width / 2, m).length) continue;
+      d.box = c.kind === "figure" ? box : growOverLabels(box, lines, captionLines, m);
+      d.raster = d.raster || c.raster;
+      cands.splice(cands.indexOf(c), 1);
+      changed = true;
+      break;
+    }
+  }
+
+  // W-140 (new in WP-T): a table takes in the rest of its rows.
+  for (const c of cands) if (c.kind === "table") growTable(c, lines, captionLines, m);
+  merge(
+    cands,
+    lines.filter((l) => !captionLines.has(l)),
+    m,
+  );
+
+  const taken = new Set<Line>();
+  // W-821: what each taken line was before (an Artifact label keeps its kind if let go).
+  const was = new Map<Line, Line["furniture"]>();
+  const regions: FloatRegion[] = [];
+  const geometricIds = new Set<string>();
+  const make = (
+    kind: FloatRegion["kind"],
+    box: Box,
+    inside: Line[],
+    extra: Partial<FloatRegion> = {},
+  ) => {
+    const id = `float-p${page.index + 1}-${regions.length + 1}`;
+    for (const l of inside) {
+      was.set(l, l.furniture);
+      l.furniture = "float";
+      l.float = id;
+      taken.add(l);
+    }
+    const text = inside
+      .slice()
+      .sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x)
+      .map((l) => l.text)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const fsAll = frames(lines, m);
+    const spanning =
+      fsAll.length > 1 &&
+      fsAll.some((f) => f.width < 0.7 * union(fsAll).width && right(f) < box.x + box.width / 2) &&
+      box.width > 0.7 * union(fsAll).width;
+    const region: FloatRegion = { id, pageIndex: page.index, kind, box, text, ...extra };
+    for (const l of extra.caption ?? []) l.caption = id;
+    if (spanning) region.spanning = true;
+    regions.push(region);
+  };
+  for (const c of cands) {
+    let inside = (c.kind === "figure" && c.drawn ? withLabels : lines).filter(
+      (l) => !taken.has(l) && !captionLines.has(l) && centreIn(l.box, c.box, 1),
+    );
+    // (Changed in check round) A numbered bold section head at the region's top edge
+    // ("A.6. Task Curation Criteria" above a figure) is the text's, not the picture's.
+    const head = inside.reduce<Line | undefined>(
+      (a, l) => (!a || l.baseline < a.baseline ? l : a),
+      undefined,
+    );
+    if (
+      head &&
+      head.box.y - c.box.y < m.linePitch &&
+      SECTION_HEAD.test(head.text) &&
+      head.runs.every((r) => r.style.bold || !r.text.trim()) &&
+      !inside.some((l) => l !== head && Math.abs(l.baseline - head.baseline) < 0.5 * B)
+    ) {
+      inside = inside.filter((l) => l !== head);
+      const top = bottom(head.box);
+      c.box = { ...c.box, y: top, height: bottom(c.box) - top };
+    }
+    // W-114 (changed in WP-F3): display type over a backdrop. In an uncaptioned figure, a
+    // line of words set at DISPLAY_TYPE_RATIO × B or more is a heading laid over a banner,
+    // a tint or a photo (a chapter opener), not one of the picture's labels: it stays text.
+    // A figure left with no text and no picture is only that backdrop, and is not made.
+    // Otherwise the heading must sit above all the picture's labels, and the figure starts
+    // below it, so its crop neither holds nor cuts the heading; a photo under the heading
+    // (a raster) or a heading among the labels keeps the old reading, all of it pictured.
+    if (c.kind === "figure" && !c.caption) {
+      const display = inside.filter((l) => isDisplayType(l, B));
+      const rest = inside.filter((l) => !display.includes(l));
+      if (display.length && !rest.length && !c.raster) continue;
+      const low = Math.max(...display.map((l) => bottom(l.box)));
+      if (display.length && !c.raster && rest.every((l) => l.box.y >= low) && bottom(c.box) > low) {
+        inside = rest;
+        c.box = {
+          ...c.box,
+          y: Math.max(c.box.y, low),
+          height: bottom(c.box) - Math.max(c.box.y, low),
+        };
+      }
+    }
+    // W-262 (WP-I): a figure whose caption sits under it ends at that caption: prose lines
+    // below the caption (the column's text resuming) stay text, and the picture stops there.
+    if (c.kind === "figure" && c.caption && c.caption.box.y > c.box.y) {
+      const capEnd = bottom(c.caption.box);
+      const after = inside.filter(
+        (l) =>
+          l.box.y >= capEnd - 1 &&
+          Math.abs(l.size - B) < 0.8 &&
+          words(l.text) >= FLOAT_PROSE_MIN_WORDS,
+      );
+      if (after.length) {
+        const top = Math.min(...after.map((l) => l.box.y));
+        inside = inside.filter((l) => l.box.y + l.box.height <= top);
+        c.box = { ...c.box, height: Math.max(0, Math.min(bottom(c.box), top) - c.box.y) };
+      }
+    }
+    // W-300 (WP-L): a panel's own caption on the figure's bottom row ("(a) Joint density … for
+    // the first model.") is text the reader must be able to read, not a label of the picture:
+    // the row stays text and the picture ends above it.
+    if (c.kind === "figure") {
+      const row = panelCaptionRow(inside, page, B);
+      if (row.length) {
+        const top = Math.min(...row.map((l) => l.box.y));
+        if (top - c.box.y > 2 * B) {
+          inside = inside.filter((l) => !row.includes(l));
+          c.box = { ...c.box, height: Math.min(bottom(c.box), top) - c.box.y };
+        }
+      }
+    }
+    // W-871 (new in WP-AQ): a notes or source block at the figure's foot ("Notes: …",
+    // "Source: …" and the lines after it), with no drawing under it but a frame or tint that
+    // holds it whole, is text: the picture ends above it, as W-300 does for a panel caption.
+    if (c.kind === "figure") {
+      const sorted = [...inside].sort((a, b) => a.baseline - b.baseline);
+      const first = sorted.find((l) => SOURCE_LINE.test(l.text));
+      if (first) {
+        const block = sorted.filter((l) => l.baseline >= first.baseline);
+        const sb = union(block.map((l) => l.box));
+        const holds = (a: Box, b: Box) =>
+          a.x <= b.x + 1 &&
+          a.y <= b.y + 1 &&
+          right(a) >= right(b) - 1 &&
+          bottom(a) >= bottom(b) - 1;
+        const ink = [...(page.paths ?? []).map((p) => p.box), ...page.images.map((im) => im.box)];
+        const clear = ink.every(
+          (b) => xOverlap(b, sb) <= 0.5 || yOverlap(b, sb) <= 0.5 || holds(b, sb),
+        );
+        if (clear && sb.y - c.box.y > 2 * B && block.every((l) => l.size <= first.size + 0.5)) {
+          inside = inside.filter((l) => !block.includes(l));
+          c.box = { ...c.box, height: Math.min(bottom(c.box), sb.y) - c.box.y };
+        }
+      }
+    }
+    // W-822 (new in WP-AO): a block of running text set in the figure's area with no drawing
+    // under it (a side caption, an explainer beside a diagram) is the page's text: it stays
+    // text, and the picture masks it out rather than holding the words only as pixels.
+    if (c.kind === "figure") {
+      const side = sideText(inside, page, c.box);
+      for (const l of side) SIDE_LINES.add(l);
+      if (side.length) inside = inside.filter((l) => !side.includes(l));
+      // All its lines were running text and all its drawing lies under them (a tint or
+      // highlight behind the text): there is no picture left, only the text.
+      if (side.length && !inside.length) {
+        const sb = union(side.map((l) => l.box));
+        const crosses = (b: Box, o: Box) => xOverlap(b, o) > 0.5 && yOverlap(b, o) > 0.5;
+        const ink = [...(page.paths ?? []).map((p) => p.box), ...page.images.map((im) => im.box)];
+        if (ink.every((b) => !crosses(b, c.box) || crosses(b, sb))) continue;
+      }
+    }
+    // W-1161 (new in WP-BH): the column's running text wrapped around a drawing (a round
+    // illustration set into the column, the lines ragged along its edge) is the page's text.
+    // A line in the figure carries on a prose line outside it when it is of that line's size
+    // and face weight, a line pitch above or below it and over its width; the lines it reaches
+    // so, one after another, leave the figure: they stay text, the picture ends at its own
+    // ink and masks out any of them its crop still holds (as W-822's: they do not cut it).
+    if (c.kind === "figure" && !c.caption && !c.raster) {
+      const ink = [
+        ...(page.paths ?? []).map((p) => p.box),
+        ...page.images.map((im) => im.box),
+      ].filter((b) => centreIn(b, c.box));
+      const flow = ink.length ? flowLines(inside, page, B, union(ink)) : [];
+      if (flow.length) {
+        for (const l of flow) SIDE_LINES.add(l);
+        inside = inside.filter((l) => !flow.includes(l));
+        // All its ink is its lines' own marks (a list's bullets, its links' underlines): no
+        // picture is left, only text.
+        const lined = page.lines.filter(
+          (l) => !l.furniture && xOverlap(l.box, c.box) > 0 && yOverlap(l.box, c.box) > 0,
+        );
+        const mark = (b: Box) =>
+          lined.some(
+            (l) =>
+              (b.height <= 0.2 * l.size &&
+                xOverlap(b, l.box) >= 0.9 * b.width &&
+                b.y >= l.baseline - 0.2 * l.size &&
+                b.y <= l.baseline + 0.5 * l.size) ||
+              (b.width <= 0.5 * l.size &&
+                b.height <= 0.5 * l.size &&
+                right(b) <= l.box.x + 0.5 &&
+                l.box.x - right(b) <= 1.5 * l.size &&
+                b.y + b.height / 2 > l.box.y &&
+                b.y + b.height / 2 < l.baseline),
+          );
+        const pics = page.images.some((im) => centreIn(im.box, c.box));
+        if (!pics && ink.every(mark)) continue;
+        const own = [...ink, ...inside.map((l) => l.box)];
+        if (!own.length) continue;
+        const u = union(own);
+        const x = Math.max(c.box.x, u.x);
+        const y = Math.max(c.box.y, u.y);
+        c.box = {
+          x,
+          y,
+          width: Math.min(right(c.box), right(u)) - x,
+          height: Math.min(bottom(c.box), bottom(u)) - y,
+        };
+      }
+    }
+    const box = union([c.box, ...inside.map((l) => l.box)]);
+    make(c.kind, box, inside, {
+      ...(c.caption ? { caption: c.caption.lines } : {}),
+      ...(c.raster ? { raster: true } : {}),
+    });
+    if (c.geometric && !c.caption) geometricIds.add(regions.at(-1)?.id as string);
+  }
+
+  // Step 4 (W-92): display equations among the lines left.
+  const eqLines = lines.filter((l) => !taken.has(l) && !captionLines.has(l));
+  const made = new Map<string, { lines: Line[]; numberLine?: Line }>();
+  const eqs = equations(page, eqLines, m, taken);
+  // W-92 (X4 round, third pass): a limit or subscript hanging below a display's last row (its
+  // top above that display's bottom, under its extent) is that display's, not the next one's.
+  for (const a of eqs)
+    for (const b of eqs) {
+      if (a === b || b.box.y <= a.box.y) continue;
+      const rows = (e: typeof a) =>
+        e.lines.filter((l) => l !== e.numberLine && l.size >= 0.8 * B).map((l) => l.baseline);
+      const aBase = Math.max(...rows(a));
+      const bBase = Math.min(...rows(b));
+      if (!Number.isFinite(aBase) || !Number.isFinite(bBase) || bBase <= aBase) continue;
+      const hangs = b.lines.filter(
+        (l) =>
+          l !== b.numberLine &&
+          l.size < 0.8 * B &&
+          l.box.y < Math.max(bottom(a.box), aBase + 0.5 * B) &&
+          l.baseline > aBase &&
+          l.baseline - aBase < bBase - l.baseline &&
+          l.box.x >= a.box.x - B &&
+          right(l.box) <= right(a.box) + B,
+      );
+      if (!hangs.length || b.lines.every((l) => hangs.includes(l) || l === b.numberLine)) continue;
+      b.lines = b.lines.filter((l) => !hangs.includes(l));
+      a.lines.push(...hangs);
+      a.box = union([a.box, ...hangs.map((l) => l.box)]);
+      b.box = union(b.lines.filter((l) => l !== b.numberLine).map((l) => l.box));
+    }
+  // W-92 (new in WP-Q): two displays side by side, sharing a row (overlapping over half the
+  // shorter's height) in one column with under 1.5 B between them, are one display: a
+  // left-hand side ("m(Fk(G)) =") found apart from the binomial and fraction on its right
+  // was drawn as its own picture, under the other one, so the equation read backwards. Two
+  // numbered displays stay apart.
+  const eqFrames = frames(lines, m);
+  const sameCol = (a: Box, b: Box) => {
+    const u = union([a, b]);
+    return [a, b].some((x) => {
+      const f = frameAt(x.x + x.width / 2, eqFrames, lines);
+      return u.x >= f.left - B && right(u) <= f.right + B;
+    });
+  };
+  for (let i = 0; i < eqs.length; i++)
+    for (let j = eqs.length - 1; j > i; j--) {
+      const a = eqs[i] as (typeof eqs)[number];
+      const b = eqs[j] as (typeof eqs)[number];
+      if (a.number && b.number) continue;
+      const overlap = Math.min(bottom(a.box), bottom(b.box)) - Math.max(a.box.y, b.box.y);
+      if (overlap < 0.5 * Math.min(a.box.height, b.box.height)) continue;
+      if (Math.max(a.box.x - right(b.box), b.box.x - right(a.box)) > 1.5 * B) continue;
+      if (!sameCol(a.box, b.box)) continue;
+      a.lines.push(...b.lines);
+      a.box = union([a.box, b.box]);
+      if (b.number) {
+        a.number = b.number;
+        a.numberLine = b.numberLine;
+      }
+      eqs.splice(j, 1);
+    }
+  for (const e of eqs) {
+    // A box narrower than two em holds a stray mark, not a display: its lines stay text.
+    if (e.box.width < 2 * m.bodySize) continue;
+    const tail = splitCitation(page, e);
+    const body = e.lines.filter((l) => l !== e.numberLine);
+    if (tail.length) e.box = union(body.map((l) => l.box));
+    const free = lines.filter((l) => !taken.has(l) && !e.lines.includes(l));
+    takeStrays(e, free, B);
+    pullMarks(page, e, free, B);
+    make("equation", e.box, e.lines, {
+      ...(e.number ? { number: e.number } : {}),
+      ...(tail.length ? { tail } : {}),
+    });
+    const id = regions.at(-1)?.id as string;
+    made.set(id, { lines: e.lines, numberLine: e.numberLine });
+    for (const t of tail) {
+      t.furniture = "float";
+      t.floatTail = id;
+    }
+    // The number is kept as text by S16 beside the picture, so it is not drawn into it.
+  }
+  // W-92 (X4 round, third pass): a display whose every line a later, overlapping display took
+  // is no display: an empty picture is never made. What it kept (its number) goes with
+  // its lines to the display that took them.
+  for (const [id, e] of made) {
+    if (e.lines.some((l) => l.float === id && l !== e.numberLine)) continue;
+    const thief = regions.find((r) => r.id !== id && e.lines.some((l) => l.float === r.id));
+    for (const l of e.lines) {
+      if (l.float !== id) continue;
+      if (thief) {
+        l.float = thief.id;
+        thief.box = union([thief.box, l.box]);
+      } else {
+        l.furniture = undefined;
+        l.float = undefined;
+      }
+    }
+    regions.splice(
+      regions.findIndex((r) => r.id === id),
+      1,
+    );
+  }
+  looseScripts(page, m);
+  for (const f of [...regions]) {
+    // W-130: a table of real text keeps its cells.
+    if (f.kind === "table") {
+      const grid = tableGrid(page, f.id, f.box, B);
+      if (grid) f.grid = grid;
+      // W-139 (new in WP-T): a table found by its geometry alone whose cells do not make a
+      // grid is drawn only when most of its pieces are numbers; words (a grid of teasers in
+      // narrow columns, set with no word spaces) stay text rather than become a picture.
+      else if (geometricIds.has(f.id)) {
+        const mine = page.lines.filter((l) => l.float === f.id);
+        if (mine.filter((l) => NUMERIC_CELL.test(l.text.trim())).length <= 0.5 * mine.length) {
+          for (const l of mine) {
+            l.furniture = undefined;
+            l.float = undefined;
+          }
+          regions.splice(regions.indexOf(f), 1);
+          continue;
+        }
+      }
+    }
+    f.crop = cropBox(f, page, B);
+    // W-1046 (new in WP-BA): lines of prose wholly under (or over) everything the picture
+    // draws (a chart's notes, a source line under a photo) are cut off its crop: W-1044 gives
+    // them back to the text.
+    // Not below a figure's least size: W-821 would drop the drawing with the words.
+    if (f.kind !== "equation" && !f.grid) {
+      const cut = cutProseOff(f, f.crop, page);
+      if (cut.width >= FLOAT_MIN_WIDTH_EM * B && cut.height >= FLOAT_MIN_HEIGHT_EM * B)
+        f.crop = cut;
+    }
+    // W-821 (new in WP-AO): a figure whose crop the page's text cuts down to less than a
+    // figure's least size (FLOAT_MIN_WIDTH_EM × B wide, FLOAT_MIN_HEIGHT_EM × B tall) lies
+    // behind that text (a photo the column is set over): its picture would be a strip of
+    // backdrop, and the words it took a picture of nothing. It is not made; its lines and
+    // caption are the page's text again.
+    if (
+      f.kind === "figure" &&
+      (f.crop.width < FLOAT_MIN_WIDTH_EM * B || f.crop.height < FLOAT_MIN_HEIGHT_EM * B)
+    ) {
+      for (const l of page.lines) {
+        if (l.float === f.id) {
+          l.furniture = was.get(l);
+          l.float = undefined;
+        }
+        if (l.caption === f.id) l.caption = undefined;
+      }
+      regions.splice(regions.indexOf(f), 1);
+      continue;
+    }
+    // W-1044 (new in WP-BA): a line the region took that its crop leaves out (the page's text
+    // or a caption between it and the rest cut the crop short: a table's rows and notes above
+    // a chart's caption, in one box with the chart) is in no picture and was in no text: it is
+    // the page's text again. A table written as cells keeps its lines; they are its cells.
+    if (!f.grid)
+      for (const l of outsideCrop(f, page)) {
+        l.furniture = was.get(l);
+        l.float = undefined;
+      }
+    floatHints(f, page);
+    const mask = proseInside(f, f.crop, page);
+    if (mask.length) {
+      f.mask = mask;
+      // A run's box is its font's full height (40 pt for a big delimiter's font); what it
+      // draws inside a prose line's box is kept only near its own baseline.
+      // (Changed in X4 round, third pass.) Run by run, so the gaps between a line's runs are
+      // not kept.
+      // A lone big sign of its own (an integral S3 kept apart) is kept whole.
+      f.keep = page.lines
+        .filter((l) => l.float === f.id && !isOwnNumber(f, l))
+        .flatMap((l) => (loneSign(l) ? [l.box] : l.runs.map((r) => tightBox({ ...l, runs: [r] }))));
+    }
+  }
+  page.floats = regions;
+  return regions;
+}
+
+/**
+ * W-131 (new in fix round): what a float's own text says about it, for the hints written on
+ * its picture: the median size of its letters, whether it is a plot (three or more lines of
+ * bare numbers), and for a display equation, where it may be split.
+ */
+function floatHints(f: FloatRegion, page: PageLines): void {
+  const mine = page.lines.filter((l) => l.float === f.id && !isOwnNumber(f, l));
+  const sizes = mine
+    .flatMap((l) => l.runs.filter((r) => /\p{L}|\d/u.test(r.text) && !r.script).map((r) => r.size))
+    .sort((a, b) => a - b);
+  if (sizes.length)
+    f.textPt = Math.round((sizes[Math.floor(sizes.length / 2)] as number) * 10) / 10;
+  if (f.kind === "figure" && !f.raster) {
+    const numeric = mine.filter((l) =>
+      /^[-−+]?\d+([.,]\d+)?%?(\s+[-−+]?\d+([.,]\d+)?%?)*$/u.test(l.text.trim()),
+    );
+    if (numeric.length >= 3) f.chart = true;
+  }
+  if (f.kind === "equation") f.breaks = equationBreaks(mine);
+}
+
+/**
+ * W-131: the page x of each =, + or − set between terms on an equation's main line (its
+ * widest), not inside brackets, a fraction or a script (no other line of it stacked over that
+ * point), and not at either end.
+ */
+export function equationBreaks(lines: Line[]): number[] {
+  const main = [...lines].sort((a, b) => b.box.width - a.box.width)[0];
+  if (!main) return [];
+  const others = lines.filter((l) => l !== main && l.row !== main.row);
+  const out: number[] = [];
+  // Inside brackets is not between terms ("(I − P)").
+  let depth = 0;
+  let prev = "(";
+  for (const r of [...main.runs].sort((a, b) => a.x - b.x)) {
+    const chars = [...r.text];
+    chars.forEach((ch, i) => {
+      if (/[([{⟨]/u.test(ch)) depth++;
+      else if (/[)\]}⟩]/u.test(ch)) depth = Math.max(0, depth - 1);
+      // A sign right after another (the minus in "= −1/N") is the term's own, not a break.
+      const unary = /[=+−<>≤≥,(]/u.test(prev);
+      if (ch.trim()) prev = ch;
+      if (r.script || depth > 0 || unary || !/[=+−]/u.test(ch)) return;
+      const x = r.x + (r.width * i) / Math.max(1, chars.length);
+      if (x - main.box.x < 0.1 * main.box.width || right(main.box) - x < 0.1 * main.box.width)
+        return;
+      if (others.some((o) => o.box.x < x && right(o.box) > x)) return;
+      out.push(Math.round(x * 10) / 10);
+    });
+  }
+  return out;
+}
+
+function nearestCaption(box: Box, captions: Caption[], m: FloatMetrics): Caption | undefined {
+  const reach = CAPTION_MAX_GAP_LP * m.linePitch + m.bodySize;
+  let best: { c: Caption; d: number } | undefined;
+  for (const c of captions) {
+    if (c.used) continue;
+    if (xOverlap(c.box, box) < 0.3 * Math.min(c.box.width, box.width)) continue;
+    const below = c.box.y - bottom(box);
+    const above = box.y - bottom(c.box);
+    // Figures read their caption below, tables above; either is accepted when close.
+    let d = Number.POSITIVE_INFINITY;
+    if (below >= -m.bodySize && below <= reach) d = below + (c.kind === "table" ? m.bodySize : 0);
+    if (above >= -m.bodySize && above <= reach)
+      d = Math.min(d, above + (c.kind === "figure" ? m.bodySize : 0));
+    if (centreIn(c.lines[0]?.box ?? c.box, box)) d = 0;
+    if (d < (best?.d ?? Number.POSITIVE_INFINITY)) best = { c, d };
+  }
+  return best?.c;
+}
+
+/** Rows of short cells right below (or above) a "Table N" caption. */
+function cellTable(
+  cap: Caption,
+  lines: Line[],
+  captionLines: Set<Line>,
+  m: FloatMetrics,
+): Box | undefined {
+  const rowsOf = new Map<number, Line[]>();
+  // W-139 (changed in WP-R): the next column's text on the table's rows is not a cell.
+  const free = lines.filter((l) => !captionLines.has(l));
+  const beside = columnTextBeside(free, frames(free, m), m).lines;
+  for (const l of lines) {
+    if (captionLines.has(l) || beside.has(l)) continue;
+    const g = rowsOf.get(l.row) ?? [];
+    g.push(l);
+    rowsOf.set(l.row, g);
+  }
+  const rows = [...rowsOf.values()].map((r) => ({ lines: r, box: union(r.map((l) => l.box)) }));
+  // A row under the caption, or (WP-E) under the rows taken so far: a table wider than its
+  // caption has rows whose only words sit right of the caption's end (a cell's third line).
+  const under = (r: (typeof rows)[number], over: Box) =>
+    xOverlap(r.box, over) > 0.3 * Math.min(r.box.width, over.width);
+  const tryDir = (down: boolean): Box | undefined => {
+    const ordered = rows
+      .filter((r) => (down ? r.box.y > cap.box.y : bottom(r.box) < bottom(cap.box)))
+      .sort((a, b) => (down ? a.box.y - b.box.y : b.box.y - a.box.y));
+    const got: typeof rows = [];
+    let edge = down ? bottom(cap.box) : cap.box.y;
+    let over = cap.box;
+    for (const r of ordered) {
+      if (!under(r, cap.box) && !(got.length && under(r, over))) continue;
+      const gap = down ? r.box.y - edge : edge - bottom(r.box);
+      if (gap > (got.length ? 1.6 : CAPTION_MAX_GAP_LP) * m.linePitch) break;
+      const cells = r.lines.length >= 2;
+      const short = r.lines.every((l) => words(l.text) <= 6) && r.box.width < 0.8 * cap.box.width;
+      const prose = r.lines.length === 1 && words(r.lines[0]?.text ?? "") >= FLOAT_PROSE_MIN_WORDS;
+      if (prose || CAPTION_START.test(r.lines[0]?.text.trim() ?? "")) break;
+      if (!cells && !short) break;
+      got.push(r);
+      if (r.lines.length >= 2) over = union([over, r.box]);
+      edge = down ? bottom(r.box) : r.box.y;
+    }
+    const withCells = got.filter((r) => r.lines.length >= 2).length;
+    return withCells >= TABLE_MIN_CELL_ROWS ? union(got.map((r) => r.box)) : undefined;
+  };
+  return tryDir(true) ?? tryDir(false);
+}
+
+/**
+ * W-139 (changed in WP-R): the text of one column that shares S3 rows with a table set in the
+ * column beside it (a paragraph's last line, a heading, on the table's rows by chance). A piece
+ * is that column's when the page has columns side by side, the piece lies in one of them while
+ * the rest of its row lies wholly outside it, its size is not the size of the rest of the row,
+ * and it sits within two line pitches of prose in its own column, or of another such piece
+ * (a heading over a paragraph's first line). A table set across the columns keeps one size
+ * in its rows and is not touched.
+ */
+export function columnTextBeside(
+  lines: Line[],
+  fs: Box[],
+  m: FloatMetrics,
+): { lines: Set<Line>; cols: Box[] } {
+  const out = new Set<Line>();
+  const cols = fs.filter((f) => fs.some((g) => g !== f && xOverlap(f, g) <= 0));
+  if (cols.length < 2) return { lines: out, cols: [] };
+  const B = m.bodySize;
+  const colOf = (l: Line) => cols.find((f) => l.box.x >= f.x - B && right(l.box) <= right(f) + B);
+  const median = (xs: number[]) => xs.sort((a, b) => a - b)[xs.length >> 1] as number;
+  const cand: Line[] = [];
+  for (const r of rowsOf(lines)) {
+    if (r.length < 2) continue;
+    for (const f of new Set(r.map(colOf))) {
+      if (!f) continue;
+      const mine = r.filter((l) => colOf(l) === f);
+      const rest = r.filter((l) => !mine.includes(l));
+      if (!rest.length || rest.some((o) => xOverlap(o.box, f) > 0)) continue;
+      const a = median(mine.map((l) => l.size));
+      const b = median(rest.map((l) => l.size));
+      if (Math.abs(a - b) <= 0.6) continue;
+      cand.push(...mine);
+    }
+  }
+  if (!cand.length) return { lines: out, cols: [] };
+  const reach = 2 * m.linePitch;
+  const prose = lines.filter((l) => !cand.includes(l) && proseInFrame(l, fs, lines, m));
+  const close = (l: Line, o: Line) =>
+    o !== l && colOf(o) === colOf(l) && Math.abs(o.baseline - l.baseline) <= reach;
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const l of cand) {
+      if (out.has(l)) continue;
+      if (prose.some((o) => close(l, o)) || [...out].some((o) => close(l, o))) {
+        out.add(l);
+        changed = true;
+      }
+    }
+  }
+  return { lines: out, cols: cols.filter((f) => [...out].some((l) => colOf(l) === f)) };
+}
+
+/** S3 rows of the given lines, top to bottom, each row's pieces left to right. */
+function rowsOf(lines: Line[]): Line[][] {
+  const by = new Map<number, Line[]>();
+  for (const l of lines) by.set(l.row, [...(by.get(l.row) ?? []), l]);
+  return [...by.values()]
+    .map((r) => r.sort((a, b) => a.box.x - b.box.x))
+    .sort((a, b) => (a[0] as Line).baseline - (b[0] as Line).baseline);
+}
+
+/**
+ * A line that reads as prose in its own column (W-114's measure, column by column; WP-T: at
+ * any size).
+ */
+const ownFrames = new WeakMap<Line[], Map<number, Box[]>>();
+function proseInFrame(l: Line, fs: Box[], lines: Line[], m: FloatMetrics): boolean {
+  const f = frameAt(l.box.x + l.box.width / 2, fs, lines);
+  if (proseLines([l], f.right - f.left, m).length > 0) return true;
+  // Small print set in columns (references, notes) is prose too, measured against the
+  // columns its own size makes.
+  // A line that fills its own column (a justified line of a narrow column) is prose at
+  // half that many words.
+  const n = words(l.text);
+  if (n < FLOAT_PROSE_MIN_WORDS / 2 || cellGaps(l) >= 2) return false;
+  const bySize = ownFrames.get(lines) ?? new Map<number, Box[]>();
+  ownFrames.set(lines, bySize);
+  const own = bySize.get(l.size) ?? frames(lines, { ...m, bodySize: l.size });
+  bySize.set(l.size, own);
+  const g = frameAt(l.box.x + l.box.width / 2, own.length ? own : fs, lines);
+  const w = Math.min(f.right - f.left, g.right - g.left);
+  return l.box.width >= (n >= FLOAT_PROSE_MIN_WORDS ? 0.6 : 0.85) * w;
+}
+
+/** A cell of numbers: digits with only signs, stops, brackets and units around them. */
+const NUMERIC_CELL = /^[-+−–±<>=≤≥~*()[\]$€£%.,:/\d\s]*\d[-+−–±<>=≤≥~*()[\]$€£%.,:/\d\s]*$/;
+/** An index entry ("Darwin, 12, 45–47"): words, then a list of page numbers. */
+const INDEX_ENTRY = /\p{L}.*,\s*\d+(?:\s*[-–]\s*\d+)?\s*$/u;
+
+/**
+ * W-139 (new in WP-T): a table with no caption and no rules, found by its geometry: at least
+ * TABLE_MIN_ROWS rows in a run of three or more pieces each (S3 splits a row at its tab
+ * gaps), none of them prose in its own column, whose edges line up (left or right, within
+ * TABLE_ALIGN_TOL em) with edges that half the run's rows share, at least two per row. Rows
+ * in between with fewer pieces (a group label, a cell's second line) stay in it when they
+ * keep to the columns' extent; the run ends at a gap of more than twice the run's own row
+ * pitch. Contents pages (a last column of ascending whole numbers) and index pages (most
+ * pieces end in page numbers) are not tables.
+ */
+function geometricTables(
+  lines: Line[],
+  taken: Box[],
+  m: FloatMetrics,
+  captions: Line[] = [],
+): Box[] {
+  const B = m.bodySize;
+  const fs = frames(lines, m);
+  const beside = columnTextBeside(lines, fs, m);
+  const free = lines.filter(
+    (l) => !taken.some((b) => centreIn(l.box, b, 1)) && !beside.lines.has(l),
+  );
+  // A row wholly in such a column, clear of the run, is that column's text: the run goes on.
+  const besideRow = (r: Line[], extent: Box) =>
+    r.every(
+      (l) =>
+        xOverlap(l.box, extent) <= 0 &&
+        beside.cols.some((f) => l.box.x >= f.x - B && right(l.box) <= right(f) + B),
+    );
+  const rows = rowsOf(free);
+  const tol = TABLE_ALIGN_TOL * B;
+  const cellRow = (r: Line[]) =>
+    r.length >= 3 &&
+    r.every((l) => !proseInFrame(l, fs, lines, m)) &&
+    // Cells stand apart by a tab gap (1.5 em, W-114's cell gap), not the wider word space of a
+    // justified line that S3 cut into pieces.
+    r.every((l, i) => {
+      const p = r[i - 1];
+      return !p || l.box.x - right(p.box) >= 1.5 * Math.max(l.size, p.size);
+    });
+  const out: Box[] = [];
+  let i = 0;
+  while (i < rows.length) {
+    if (!cellRow(rows[i] as Line[])) {
+      i++;
+      continue;
+    }
+    // Grow a run from this cell row.
+    const run: Line[][] = [rows[i] as Line[]];
+    let extent = union((rows[i] as Line[]).map((l) => l.box));
+    let j = i + 1;
+    let pending: Line[][] = [];
+    for (; j < rows.length; j++) {
+      const r = rows[j] as Line[];
+      if (besideRow(r, extent)) continue;
+      const last = (pending.at(-1) ?? run.at(-1)) as Line[];
+      const step = (r[0] as Line).baseline - (last[0] as Line).baseline;
+      const pitch = Math.max(...r.map((l) => l.size), ...last.map((l) => l.size));
+      if (step > 2.5 * pitch) break;
+      const lb = (last[0] as Line).baseline;
+      const nb = (r[0] as Line).baseline;
+      if (captions.some((l) => l.baseline > lb && l.baseline < nb)) break;
+      if (cellRow(r)) {
+        run.push(...pending, r);
+        pending = [];
+        extent = union([extent, ...r.map((l) => l.box)]);
+        continue;
+      }
+      const inside = r.every(
+        (l) => l.box.x >= extent.x - tol && right(l.box) <= right(extent) + tol,
+      );
+      if (!inside || r.some((l) => proseInFrame(l, fs, lines, m))) break;
+      if (r.some((l) => CAPTION_START.test(l.text.trim()))) break;
+      pending.push(r);
+    }
+    const cells = run.filter(cellRow);
+    i = Math.max(j - pending.length, i + 1);
+    if (cells.length < TABLE_MIN_ROWS) continue;
+    // Column edges: left and right edges that half the cell rows share.
+    const edges: number[] = cells.flatMap((r) => r.flatMap((l) => [l.box.x, right(l.box)]));
+    const shared = (e: number) =>
+      cells.filter((r) =>
+        r.some((l) => Math.abs(l.box.x - e) <= tol || Math.abs(right(l.box) - e) <= tol),
+      ).length >= Math.max(TABLE_MIN_ROWS, 0.5 * cells.length);
+    const stops = edges.filter(shared);
+    const aligned = cells.filter(
+      (r) =>
+        r.filter((l) =>
+          stops.some((e) => Math.abs(l.box.x - e) <= tol || Math.abs(right(l.box) - e) <= tol),
+        ).length >= 2,
+    );
+    if (aligned.length < TABLE_MIN_ROWS) continue;
+    // (Changed in WP-T3.) Rows of a page's running columns: the row just above or below the
+    // run, at the text's own pitch, holds full lines of words in two or more of the run's
+    // columns (three columns of text the table test took on a few rows where no piece ran long
+    // enough for the prose test).
+    const first = run[0] as Line[];
+    const lastRow = run.at(-1) as Line[];
+    const runningOn = (r: Line[] | undefined, edge: Line[]) => {
+      if (!r) return false;
+      const size = Math.max(...edge.map((l) => l.size));
+      if (Math.abs((r[0] as Line).baseline - (edge[0] as Line).baseline) > 1.5 * size) return false;
+      // A column's measure: the widest piece of the run that starts at the line's left.
+      const measure = (l: Line) =>
+        Math.max(
+          0,
+          ...run
+            .flat()
+            .filter((k) => Math.abs(k.box.x - l.box.x) <= tol)
+            .map((k) => k.box.width),
+        );
+      return (
+        r.filter(
+          (l) =>
+            words(l.text) >= FLOAT_PROSE_MIN_WORDS / 2 &&
+            measure(l) > 0 &&
+            l.box.width >= 0.85 * measure(l),
+        ).length >= 2
+      );
+    };
+    const above = rows[rows.indexOf(first) - 1];
+    const below = rows[rows.indexOf(lastRow) + 1];
+    if (runningOn(above, first) || runningOn(below, lastRow)) continue;
+    const all = run.flat();
+    // An index page's columns: most pieces end in page numbers.
+    if (all.filter((l) => INDEX_ENTRY.test(l.text.trim())).length > 0.5 * all.length) continue;
+    // A contents page: the last pieces are whole numbers that go up.
+    const lastNums = cells.map((r) => (r.at(-1) as Line).text.trim());
+    if (lastNums.every((t) => /^\d+$/.test(t))) {
+      const n = lastNums.map(Number);
+      if (n.every((v, k) => k === 0 || v >= (n[k - 1] as number))) continue;
+    }
+    const box = union(all.map((l) => l.box));
+    // Rows reaching into a float already found (its unfound rows, or a table beside it) are
+    // that float's to take in (W-140), never a second table merged into it.
+    if (taken.some((b) => near(b, box, -1))) continue;
+    out.push(box);
+  }
+  return out;
+}
+
+/** W-240: a cell starts after a blank this many times its column's own line step. */
+const WRAP_START_STEP = 1.3;
+/** W-240: at least this share of the rows between the first and last cell-start rows are short of cells. */
+const WRAP_SHORT_ROW_SHARE = 0.25;
+
+/**
+ * W-240 (new in WP-G2): a table of wrapped cells with no rules and no caption. W-139's prose
+ * test turns down its pieces (each cell's lines fill its column like a column of text), so it
+ * is found by how its rows start instead: a run of S3 rows under a first row of three or more
+ * pieces (a tab gap apart), whose lines keep to those pieces' columns (none crosses a column's
+ * left edge unless a run of it starts there), in which at least TABLE_MIN_ROWS rows start a
+ * cell in three or more columns at once. A piece starts a cell when its column has no line
+ * just above it: the step from the line above is WRAP_START_STEP times the column's own step,
+ * or the line above hangs an em right of it (an id column's wrapped lines). Columns of text
+ * start a paragraph in three columns on one baseline only by chance; a table's rows do so on
+ * every row. Its cells wrap to different depths, so WRAP_SHORT_ROW_SHARE of the rows in
+ * between hold fewer pieces than the first row. A run ends at a blank of more than 2.5 line
+ * steps, a line across a column edge, a caption, or a line of another size.
+ */
+export function wrappedTables(
+  lines: Line[],
+  taken: Box[],
+  m: FloatMetrics,
+  captions: Line[] = [],
+): Box[] {
+  const B = m.bodySize;
+  const tol = TABLE_ALIGN_TOL * B;
+  const free = lines.filter((l) => !taken.some((b) => centreIn(l.box, b, 1)));
+  const rows = rowsOf(free);
+  const spaced = (r: Line[]) =>
+    r.length >= 3 &&
+    r.every((l, i) => {
+      const p = r[i - 1];
+      return !p || l.box.x - right(p.box) >= 1.5 * Math.max(l.size, p.size);
+    });
+  const out: Box[] = [];
+  let i = 0;
+  while (i < rows.length) {
+    const head = rows[i] as Line[];
+    if (!spaced(head)) {
+      i++;
+      continue;
+    }
+    const size = Math.max(...head.map((l) => l.size));
+    const edges = head.map((l) => l.box.x);
+    const colOf = (x: number) => {
+      let k = -1;
+      for (let e = 0; e < edges.length; e++) if (x >= (edges[e] as number) - tol) k = e;
+      return k;
+    };
+    const run: Line[][] = [head];
+    let j = i + 1;
+    for (; j < rows.length; j++) {
+      const r = rows[j] as Line[];
+      const prev = run.at(-1) as Line[];
+      if ((r[0] as Line).baseline - (prev[0] as Line).baseline > 2.5 * size * 1.2) break;
+      const lb = (prev[0] as Line).baseline;
+      const nb = (r[0] as Line).baseline;
+      if (captions.some((l) => l.baseline > lb && l.baseline < nb)) break;
+      const fits = r.every(
+        (l) =>
+          Math.abs(l.size - size) <= 0.6 &&
+          l.box.x >= (edges[0] as number) - tol &&
+          !CAPTION_START.test(l.text.trim()) &&
+          edges.every(
+            (e, k) =>
+              k === 0 ||
+              !(l.box.x < e - tol && right(l.box) > e + tol) ||
+              l.runs.some((u) => Math.abs(u.x - e) <= tol),
+          ),
+      );
+      if (!fits) break;
+      run.push(r);
+    }
+    // Each column's lines, top to bottom (a line goes to the column it starts in).
+    const cols = edges.map(() => [] as Line[]);
+    for (const l of run.flat()) cols[colOf(l.box.x)]?.push(l);
+    const ownStep = cols.map((c) => {
+      const steps = c
+        .slice(1)
+        .map((l, k) => l.baseline - (c[k] as Line).baseline)
+        .filter((s) => s > 0.5 * size);
+      return steps.length ? Math.min(...steps) : Infinity;
+    });
+    const startsCell = (l: Line) => {
+      const k = colOf(l.box.x);
+      const c = cols[k] as Line[];
+      const above = c[c.indexOf(l) - 1];
+      if (!above) return true;
+      if (Math.abs(l.box.x - (edges[k] as number)) > tol) return false;
+      return (
+        l.baseline - above.baseline >= WRAP_START_STEP * (ownStep[k] as number) ||
+        above.box.x >= l.box.x + l.size
+      );
+    };
+    const starts = run.filter(
+      (r) => new Set(r.filter(startsCell).map((l) => colOf(l.box.x))).size >= 3,
+    );
+    const first = run.indexOf(starts[0] as Line[]);
+    const last = run.indexOf(starts.at(-1) as Line[]);
+    const between = run.slice(first, last + 1);
+    const short = between.filter((r) => r.length < head.length).length;
+    const all = run.flat();
+    const ok =
+      starts.length >= TABLE_MIN_ROWS &&
+      short >= WRAP_SHORT_ROW_SHARE * between.length &&
+      // Not an index page's columns (pieces ending in page numbers).
+      all.filter((l) => INDEX_ENTRY.test(l.text.trim())).length <= 0.5 * all.length;
+    if (!ok) {
+      i++;
+      continue;
+    }
+    const box = union(all.map((l) => l.box));
+    i = j;
+    if (taken.some((b) => near(b, box, -1))) continue;
+    out.push(box);
+  }
+  return out;
+}
+
+/**
+ * W-140 (new in WP-T): a table region found from a caption, its rules or its geometry takes in
+ * the rest of its rows: the pieces on an S3 row it holds a piece of (a row of numbers S3 kept
+ * as one line, its centre outside a box that held only the row labels), and the rows that go
+ * on just above or below it (within twice the table's own row pitch), within the extent of the
+ * table and its caption, that are not prose in their own column and do not start a caption. A
+ * row of one piece (a group label, a footnote) is taken only when a row of two or more follows.
+ */
+function growTable(c: Candidate, lines: Line[], captionLines: Set<Line>, m: FloatMetrics): void {
+  const B = m.bodySize;
+  const fs = frames(lines, m);
+  const span = union([c.box, ...(c.caption ? [c.caption.box] : [])]);
+  // A header wider than its column's cells ("p-value" over "ns") still sits over the table.
+  const within = (l: Line) => {
+    const cx = l.box.x + l.box.width / 2;
+    return (
+      cx >= span.x - 2 * B &&
+      cx <= right(span) + 2 * B &&
+      l.box.x >= span.x - 3 * B &&
+      right(l.box) <= right(span) + 3 * B
+    );
+  };
+  const free = lines.filter((l) => !captionLines.has(l));
+  const inBox = (l: Line) => centreIn(l.box, c.box, 1);
+  const rows = rowsOf(free);
+  const held = new Set(free.filter(inBox).map((l) => l.row));
+  // (Changed in WP-T3.) Under its "Table N" caption, a box drawn round the header row alone
+  // (between a top and a mid rule) is the table's start too.
+  if (held.size < (c.caption ? 1 : TABLE_MIN_CELL_ROWS)) return;
+  const mine = rows.filter((r) => held.has((r[0] as Line).row));
+  const mates = mine.flat().filter((l) => {
+    const cx = l.box.x + l.box.width / 2;
+    return !inBox(l) && cx >= span.x && cx <= right(span) && !proseInFrame(l, fs, lines, m);
+  });
+  let box = union([c.box, ...mates.map((l) => l.box)]);
+  const steps = mine
+    .slice(1)
+    .map((r, k) => (r[0] as Line).baseline - ((mine[k] as Line[])[0] as Line).baseline);
+  const pitch = steps.length
+    ? (steps.sort((a, b) => a - b)[steps.length >> 1] as number)
+    : m.linePitch;
+  const reach = 2 * Math.max(pitch, m.linePitch);
+  const tol = TABLE_ALIGN_TOL * B;
+  for (const dir of [1, -1]) {
+    const order = dir > 0 ? rows : [...rows].reverse();
+    let edge =
+      dir > 0
+        ? Math.max(...mine.flat().map((l) => l.baseline))
+        : Math.min(...mine.flat().map((l) => l.baseline));
+    const pending: Line[][] = [];
+    // The cell edges of the rows held so far (W-140's row test, changed in WP-T3).
+    const edgesOf = (ls: Line[]) => ls.flatMap(cellsOf).map((c) => [c.x0, c.x1] as const);
+    const edges = edgesOf(mine.flat());
+    for (const r of order) {
+      const base = (r[0] as Line).baseline;
+      if (dir > 0 ? base <= edge : base >= edge) continue;
+      if (held.has((r[0] as Line).row)) continue;
+      if (Math.abs(base - edge) > reach) break;
+      // Never across another caption (the next table's).
+      if (
+        [...captionLines].some(
+          (l) =>
+            l.baseline > Math.min(edge, base) &&
+            l.baseline < Math.max(edge, base) &&
+            xOverlap(l.box, span) > 0,
+        )
+      )
+        break;
+      // Not past its own caption.
+      if (
+        c.caption &&
+        (dir > 0
+          ? base > c.caption.box.y && c.caption.box.y > c.box.y
+          : base < bottom(c.caption.box) && c.caption.box.y < c.box.y)
+      ) {
+        // What lies between a table and its caption is the table's (a header line).
+        box = union([box, ...pending.flat().map((l) => l.box)]);
+        break;
+      }
+      // (Changed in WP-T3.) A row whose cells (split at tab gaps) are at least three, and half,
+      // short and lined up with the table's own cells, is a table row: a wide cell (a
+      // description) may fill a column like a line of prose.
+      const cs = r.flatMap(cellsOf);
+      const lined = (c: Cell) =>
+        c.words <= TABLE_CELL_MAX_WORDS &&
+        edges.some(([x0, x1]) => Math.abs(x0 - c.x0) <= tol || Math.abs(x1 - c.x1) <= tol);
+      const n = cs.filter(lined).length;
+      const cells = n >= 3 && 2 * n >= cs.length;
+      const ok =
+        r.every(within) &&
+        (cells || !r.some((l) => proseInFrame(l, fs, lines, m))) &&
+        !r.some((l) => CAPTION_START.test(l.text.trim()));
+      if (!ok) break;
+      edge = base;
+      edges.push(...edgesOf(r));
+      if (r.length < 2) {
+        pending.push(r);
+        continue;
+      }
+      box = union([box, ...pending.flat().map((l) => l.box), ...r.map((l) => l.box)]);
+      pending.length = 0;
+    }
+    if (c.caption && (dir > 0 ? c.caption.box.y > c.box.y : c.caption.box.y < c.box.y))
+      box = union([box, ...pending.flat().map((l) => l.box)]);
+  }
+  c.box = box;
+}
+
+function merge(cands: Candidate[], lines: Line[] = [], m?: FloatMetrics) {
+  const rank = { table: 3, algorithm: 3, figure: 2, equation: 1 } as const;
+  // W-1165 (new in WP-BH): two figures that only overlap at an edge (photos set corner to
+  // corner across a spread) stay apart when running text lies between them: two prose lines
+  // or more (body size, FLOAT_PROSE_MIN_WORDS words or more) in the box of both and in
+  // neither. As one, their picture held the columns of text around them.
+  const apart = (a: Candidate, b: Candidate) => {
+    if (!m || a.kind !== "figure" || b.kind !== "figure") return false;
+    const u = union([a.box, b.box]);
+    return (
+      lines.filter(
+        (l) =>
+          centreIn(l.box, u) &&
+          !centreIn(l.box, a.box) &&
+          !centreIn(l.box, b.box) &&
+          Math.abs(l.size - m.bodySize) < 0.8 &&
+          words(l.text) >= FLOAT_PROSE_MIN_WORDS &&
+          cellGaps(l) < 2,
+      ).length >= 2
+    );
+  };
+  for (let changed = true; changed; ) {
+    changed = false;
+    outer: for (let i = 0; i < cands.length; i++)
+      for (let j = i + 1; j < cands.length; j++) {
+        const a = cands[i] as Candidate;
+        const b = cands[j] as Candidate;
+        if (!near(a.box, b.box, -1)) continue;
+        if (apart(a, b)) continue;
+        // WP-E: a table only guessed from its rules takes in an uncaptioned figure on the terms
+        // step 2 widens a rule stack by: the figure lies mostly over it. An encyclopedia infobox's
+        // ruled rows met a cluster reaching across the page by the link underlines in the prose.
+        const [t, f] = a.kind === "table" ? [a, b] : [b, a];
+        if (
+          t.kind === "table" &&
+          t.guessed &&
+          f.kind === "figure" &&
+          !f.caption &&
+          xOverlap(t.box, f.box) <= 0.5 * f.box.width
+        )
+          continue;
+        // W-139 (new in WP-T): a table found by geometry alone over a figure is the figure's
+        // labels (axis ticks in rows): the figure stays a figure.
+        const geo = (x: Candidate, y: Candidate) => x.geometric && y.kind === "figure";
+        const keep = geo(a, b) ? b : geo(b, a) ? a : rank[a.kind] >= rank[b.kind] ? a : b;
+        const cap = a.caption ?? b.caption;
+        cands[i] = {
+          ...keep,
+          box: union([a.box, b.box]),
+          caption: cap,
+          drawn: a.drawn || b.drawn,
+          raster: a.raster || b.raster,
+        };
+        if (cap && !keep.caption) cands[i] = { ...(cands[i] as Candidate), kind: cap.kind };
+        cands.splice(j, 1);
+        changed = true;
+        break outer;
+      }
+  }
+}
+
+/**
+ * W-114 over the book: metrics first, then every page. Also recounts W-92's maths-heavy pages
+ * with the display equations (now pictures) left out (changed in paper round), counting only
+ * maths outside sentences (changed in WP-Q).
+ */
+export function detectFloats(
+  pages: PageLines[],
+  options: { render: boolean; repeated?: Record<number, string[]> },
+): FloatsResult {
+  const m = floatMetrics(pages);
+  const floats: FloatRegion[] = [];
+  const rules: Record<string, number> = {};
+  let mathPages = 0;
+  let textPages = 0;
+  let strayAll = 0;
+  let charsAll = 0;
+  // W-862 (new in WP-AQ): header and footer rules are no part of a figure.
+  if (options.render) {
+    const marked = markRepeatedRules(pages);
+    if (marked) rules["W-862"] = marked;
+  }
+  for (const page of pages) {
+    if (options.render) {
+      try {
+        floats.push(...detectPageFloats(page, m, new Set(options.repeated?.[page.index] ?? [])));
+      } catch {
+        page.floats = [];
+      }
+    }
+    // W-05 (changed in WP-K2): the Artifact sentences S5 held as furniture that no float took,
+    // nor sits inside, are the page's text.
+    for (const l of page.lines)
+      if (
+        l.artifactSentence &&
+        l.furniture === "artifact" &&
+        !(page.floats ?? []).some((f) => centreIn(l.box, f.box))
+      ) {
+        l.furniture = undefined;
+        l.furnitureRule = undefined;
+      }
+    // W-261 (WP-I): a short caption beside the text is tied to its picture.
+    const sides = sideCaptions(page);
+    if (sides) rules["W-261"] = (rules["W-261"] ?? 0) + sides;
+    const body = page.lines.filter((l) => !l.furniture);
+    const chars = body.reduce((n, l) => n + nonSpace(l.text), 0);
+    if (page.triage.kind !== "text" || chars === 0) continue;
+    textPages++;
+    const stray = pageStrayMath(page, m);
+    strayAll += stray;
+    charsAll += chars;
+    if (stray / chars > MATH_CHAR_PAGE_FRACTION) mathPages++;
+  }
+  for (const f of floats) {
+    const k = f.kind === "equation" ? "W-92" : "W-114";
+    rules[k] = (rules[k] ?? 0) + 1;
+  }
+  return {
+    pages,
+    floats,
+    mathPages,
+    textPages,
+    strayShare: charsAll ? strayAll / charsAll : 0,
+    rules,
+  };
+}
+
+/** W-92 (WP-Q): a word of prose: letters only, two or more, trailing punctuation allowed. */
+const PROSE_WORD = /^\p{L}{2,}[.,;:!?…)\]’”"']*$/u;
+
+/**
+ * W-92 (changed in WP-Q): the maths characters of a body line that is not a sentence, for the
+ * maths-heavy page count once display equations are pictures. A line is a sentence when its
+ * text-font runs (not maths fonts) hold at least two prose words: its inline maths reads well
+ * enough as text, with scripts kept (S11). A line without them is maths left standing alone:
+ * a display, or a piece of one (a sum's limits, an integral's bounds), the crop path missed.
+ * W-03's strict signals are counted, as before.
+ */
+export function strayMathChars(line: Line, fonts: PageLines["fonts"]): number {
+  const math = mathChars(line, fonts, true);
+  if (!math) return 0;
+  let prose = 0;
+  for (const r of line.runs) {
+    if (isMathRun(r.font, fonts, r.style.math)) continue;
+    for (const w of r.text.split(/\s+/)) if (PROSE_WORD.test(w) && ++prose >= 2) return 0;
+  }
+  return math;
+}
+
+/**
+ * W-92 (changed in WP-M): a page's stray maths characters (strayMathChars), leaving out lines
+ * that run on in a paragraph. A line runs on when it fills its column frame, left edge within
+ * RUN_ON_LEFT_EM and right edge within RUN_ON_RIGHT_EM of the frame's, and the body line just
+ * above or below it in its column (within RUN_ON_PITCH_LP line pitches) is a sentence that
+ * starts at the frame's left too. Such a line is inline
+ * maths set in the flow of a justified paragraph ("space U = Hk(T3, R), Y0 = φ(·), …"), which
+ * reads as text; a display stands apart, centred or indented, with space around it.
+ */
+export function pageStrayMath(page: PageLines, m: FloatMetrics): number {
+  const body = page.lines.filter((l) => !l.furniture).sort((a, b) => a.baseline - b.baseline);
+  const fs = frames(body, m);
+  const B = m.bodySize;
+  const stray = body.map((l) => strayMathChars(l, page.fonts));
+  const sentence = (l: Line, i: number) => stray[i] === 0 && proseWords(l, page.fonts) >= 2;
+  // W-180 (WP-P): a piece drawn inside a sentence's row (an accent or script of inline maths,
+  // "b" over θ, set as a line of its own) is part of that sentence: its box meets the
+  // sentence's box in height, and it lies on the sentence's span or within
+  // INLINE_PIECE_GAP_EM of it, in the same column frame.
+  const inSentenceRow = (l: Line, i: number) => {
+    const fl = frameAt(l.box.x + l.box.width / 2, fs, body);
+    return body.some((o, j) => {
+      if (j === i || !sentence(o, j)) return false;
+      const dy = Math.min(bottom(l.box), bottom(o.box)) - Math.max(l.box.y, o.box.y);
+      if (dy <= 0) return false;
+      const gap = Math.max(o.box.x - right(l.box), l.box.x - right(o.box));
+      if (gap > INLINE_PIECE_GAP_EM * B) return false;
+      const fo = frameAt(o.box.x + o.box.width / 2, fs, body);
+      return Math.abs(fo.left - fl.left) < B && Math.abs(fo.right - fl.right) < B;
+    });
+  };
+  let n = 0;
+  for (const [i, l] of body.entries()) {
+    const s = stray[i] ?? 0;
+    if (!s) continue;
+    const f = fs.find(
+      (f) =>
+        Math.abs(l.box.x - f.x) <= RUN_ON_LEFT_EM * B &&
+        Math.abs(right(l.box) - right(f)) <= RUN_ON_RIGHT_EM * B,
+    );
+    // The sentence is set in the same frame: it starts at the frame's left (or its indent).
+    const near = (j: number) => {
+      const o = body[j];
+      return (
+        o !== undefined &&
+        f !== undefined &&
+        Math.abs(o.box.x - f.x) <= RUN_ON_LEFT_EM * B &&
+        sentence(o, j)
+      );
+    };
+    const inCol = (j: number, step: number) => {
+      // The nearest body line above or below in the same column (two-column rows interleave).
+      for (let k = j + step; k >= 0 && k < body.length; k += step) {
+        const o = body[k] as Line;
+        if (Math.abs(o.baseline - l.baseline) > RUN_ON_PITCH_LP * m.linePitch) return -1;
+        if (xOverlap(o.box, l.box) > 0) return k;
+      }
+      return -1;
+    };
+    if (f && (near(inCol(i, -1)) || near(inCol(i, 1)))) continue;
+    if (inSentenceRow(l, i)) continue;
+    n += s;
+  }
+  return n;
+}
+
+function proseWords(line: Line, fonts: PageLines["fonts"]): number {
+  let prose = 0;
+  for (const r of line.runs) {
+    if (isMathRun(r.font, fonts, r.style.math)) continue;
+    for (const w of r.text.split(/\s+/)) if (PROSE_WORD.test(w)) prose++;
+  }
+  return prose;
+}
+
+// ---------------------------------------------------------------------------------------------
+// S16 placement (W-114, W-81, W-92): each region becomes a picture in the stream.
+
+export interface PlaceFloatsInput {
+  blocks: Block[];
+  floats: FloatRegion[];
+  render?: PageRenderer;
+  /** B, for widths in em. */
+  bodySize: number;
+  /** The width of the column holding a box (W-80). */
+  columnWidth: (pageIndex: number, box: Box) => number;
+}
+
+export interface PlaceFloatsResult {
+  blocks: Block[];
+  images: Record<string, EpubImage>;
+  placed: number;
+  captions: number;
+  /** Bytes of the pictures, for the report. */
+  bytes: number;
+  warnings: string[];
+}
+
+export function padBox(b: Box, by = FLOAT_PAD_PT): Box {
+  return { x: b.x - by, y: b.y - by, width: b.width + 2 * by, height: b.height + 2 * by };
+}
+
+/** Raw images inside a float are part of its picture; S16 does not place them again. */
+export function outsideFloats<T extends { box: Box }>(
+  images: T[],
+  floats: FloatRegion[] | undefined,
+): T[] {
+  if (!floats?.length) return images;
+  return images.filter((im) => !floats.some((f) => centreIn(im.box, padBox(f.box, 2))));
+}
+
+/** W-943: a verse block's rows as one paragraph, a space between rows. */
+function verseAsParagraph(v: VerseBlock): ParagraphBlock {
+  // Its page markers go in as inlines, where the caption's markers are looked for.
+  const markers = (v.pageMarkers ?? []).map(
+    (m): Inline => ({ kind: "page", pageIndex: m.pageIndex, label: m.label }) as Inline,
+  );
+  const content = v.rows.flatMap((r, k): Inline[] =>
+    k ? [{ kind: "text", text: " " } as Inline, ...r] : r,
+  );
+  return {
+    kind: "paragraph",
+    id: v.id,
+    pageIndex: v.pageIndex,
+    box: v.box,
+    lines: v.lines,
+    content: [...markers, ...content],
+  };
+}
+
+function blockHoldsLine(b: Block, line: Line): boolean {
+  // WP-E: each line's own page is checked, not the block's first page: a paragraph that
+  // turned a page holds the next page's caption too.
+  return b.lines?.some((l) => sameLine(l, line)) ?? false;
+}
+
+/** The same line, or S9's line built from the same row start (W-81). */
+function sameLine(l: Line, line: Line): boolean {
+  return (
+    l === line ||
+    (l.pageIndex === line.pageIndex &&
+      Math.abs(l.box.y - line.box.y) < 0.5 &&
+      Math.abs(l.box.x - line.box.x) < 0.5)
+  );
+}
+
+/** Column-aware W-80: before the first block of the page, in the float's column, below its top. */
+export function insertAt(blocks: Block[], f: FloatRegion): number {
+  // W-80 (changed in round A): a short line left of a centred equation ("and", "where"),
+  // narrower than its gap to it, is in its column too when no column starts between them; by its box alone it was in none, and the
+  // equations under it went to the page's end.
+  const starts = blocks
+    .filter((b) => b.pageIndex === f.pageIndex && b.box && b.kind !== "note" && b.kind !== "figure")
+    .map((b) => (b.box as Box).x);
+  const inColumn = (b: Block) =>
+    b.pageIndex === f.pageIndex &&
+    b.kind !== "note" &&
+    b.box !== undefined &&
+    (xOverlap(b.box, f.box) > 0 ||
+      (right(b.box) <= f.box.x &&
+        // Short: narrower than its gap to the float; prose beside a float is not.
+        // W-80 (changed in WP-Q): nor is a line wholly above or below it ("Then for all α > 0,"
+        // under a centred display, ending left of it): it was in no column, so the display
+        // went after it and the next paragraph, out of the sentence it belongs to.
+        (b.box.width < f.box.x - right(b.box) ||
+          b.box.y >= bottom(f.box) ||
+          bottom(b.box) <= f.box.y) &&
+        !starts.some((x) => x > right(b.box as Box) && x <= f.box.x)));
+  // W-80 (changed in round A): a paragraph that turns the column (W-49) is measured by its lines
+  // in the float's column, not its box: the box reached the next column's top, so an equation
+  // under the turn's first half was read as above the paragraph and went to the page's end.
+  const topIn = (b: Block): number => {
+    // The block's lines on the page, cut where the reading goes back up (a column turn); the
+    // part read in the float's column is the one that starts furthest right at or left of it.
+    const parts: Line[][] = [];
+    for (const l of b.lines ?? []) {
+      if (l.pageIndex !== f.pageIndex) continue;
+      const last = parts.at(-1)?.at(-1);
+      if (!last || l.box.y < last.box.y - 1) parts.push([l]);
+      else parts.at(-1)?.push(l);
+    }
+    if (parts.length < 2) return (b.box as Box).y;
+    const left = (ls: Line[]) => Math.min(...ls.map((l) => l.box.x));
+    const own = parts.filter((ls) => left(ls) <= f.box.x + 1).sort((a, c) => left(c) - left(a))[0];
+    return own ? Math.min(...own.map((l) => l.box.y)) : (b.box as Box).y;
+  };
+  const below = blocks.findIndex((b) => inColumn(b) && topIn(b) > f.box.y);
+  if (below >= 0) {
+    // A block on the same page that starts higher in an earlier column comes first already.
+    return below;
+  }
+  // W-80 (changed in round A): nothing below it in its column (an equation at a column's
+  // foot): it follows the column's last block, before the next column, not the page's end.
+  const inCol = blocks.findLastIndex(inColumn);
+  if (inCol >= 0) return inCol + 1;
+  let at = -1;
+  blocks.forEach((b, i) => {
+    if (b.pageIndex === f.pageIndex) at = i;
+  });
+  if (at >= 0) return at + 1;
+  let after = 0;
+  blocks.forEach((b, i) => {
+    if (b.pageIndex <= f.pageIndex) after = i + 1;
+  });
+  return after;
+}
+
+export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsResult> {
+  const result: PlaceFloatsResult = {
+    blocks: input.blocks,
+    images: {},
+    placed: 0,
+    captions: 0,
+    bytes: 0,
+    warnings: [],
+  };
+  if (!input.render || !input.floats.length) return result;
+  let blocks = input.blocks.slice();
+  const B = Math.max(1, input.bodySize);
+  const ordered = [...input.floats].sort(
+    (a, b) => a.pageIndex - b.pageIndex || a.box.y - b.box.y || a.box.x - b.box.x,
+  );
+  // Several line-art floats on one page are cut out of one render of the area they share,
+  // which costs one drawing of the page instead of one per float.
+  const shared = new Map<number, { box: Box; scale: number; pixels?: RgbaPixels }>();
+  const byPage = new Map<number, FloatRegion[]>();
+  for (const f of ordered) {
+    if (f.raster) continue;
+    const g = byPage.get(f.pageIndex) ?? [];
+    g.push(f);
+    byPage.set(f.pageIndex, g);
+  }
+  for (const [pageIndex, group] of byPage) {
+    if (group.length < 2) continue;
+    const box = union(group.map((f) => f.crop ?? padBox(f.box)));
+    const scale = Math.min(
+      FLOAT_RENDER_SCALE,
+      FLOAT_MAX_RENDER_PX / Math.max(box.width, box.height, 1),
+    );
+    shared.set(pageIndex, { box, scale });
+  }
+  for (const [n, f] of ordered.entries()) {
+    let box = f.crop ?? padBox(f.box);
+    // W-130: a table read as a grid is written as a table, not drawn.
+    const grid = f.grid
+      ? {
+          head: f.grid.head,
+          ...(f.grid.notes?.length ? { notes: cellInlines(f.grid.notes) } : {}),
+          ...(f.grid.lead?.length ? { lead: cellInlines(f.grid.lead) } : {}),
+          rows: f.grid.rows.map((row) =>
+            row.map((c) => ({
+              content: cellInlines(c.lines),
+              ...(c.span ? { span: c.span } : {}),
+            })),
+          ),
+        }
+      : undefined;
+    const side = Math.max(box.width, box.height, 1);
+    // A photo gains nothing from the line-art scale: its pixels are the PDF's own (W-114).
+    const base = FLOAT_RENDER_SCALE * (f.raster ? 2 / 3 : 1);
+    // W-114 (changed in X4 round, fourth pass): a figure or table is drawn about twice as wide
+    // as a reader shows it (FLOAT_ZOOM_PX for the full text width), so the reader's image zoom
+    // shows its small labels legibly; a wide, thin diagram (a page-wide pipeline) at the base
+    // scale was under 1000 px across. The long side stays capped.
+    const shown = Math.min(1, box.width / Math.max(1, input.columnWidth(f.pageIndex, f.box)));
+    // The extra pixels are bounded by area (FLOAT_ZOOM_MAX_AREA): a big plot is legible zoomed
+    // at the base scale already, and doubling every figure doubled a paper's size.
+    const zoom =
+      f.kind === "figure" || f.kind === "table"
+        ? Math.min(
+            (FLOAT_ZOOM_PX * shown) / box.width,
+            Math.sqrt(FLOAT_ZOOM_MAX_AREA / (box.width * box.height)),
+          )
+        : 0;
+    const scale = Math.min(Math.max(base, zoom), FLOAT_MAX_RENDER_PX / side);
+    // Line art and text are PNG (sharp edges); a float holding a photo is JPEG (W-114).
+    const format = f.raster && f.kind === "figure" ? "jpeg" : "png";
+    let encoded: ReturnType<typeof encodeImage>;
+    const shared0 = f.raster ? undefined : shared.get(f.pageIndex);
+    const area = !grid && shared0 && shared0.scale >= scale - 1e-6 ? shared0 : undefined;
+    if (area) {
+      if (!area.pixels) {
+        const raw = await input
+          .render(f.pageIndex, { box: area.box, scale: area.scale, raw: true })
+          .catch(() => undefined);
+        area.pixels = raw?.rgba ?? { data: new Uint8ClampedArray(0), width: 0, height: 0 };
+      }
+      let cut = crop(area.pixels, area.box, box);
+      if (cut && f.mask) applyMask(cut, box, f.mask, f.keep ?? []);
+      if (cut && f.kind === "equation") ({ px: cut, box } = trimWhite(cut, box, FLOAT_PAD_PT));
+      if (cut)
+        encoded = {
+          bytes: encodePng(cut.data, cut.width, cut.height),
+          mediaType: "image/png",
+          ...cut,
+        };
+    }
+    // W-92 (changed in X4 round): an equation is drawn, its prose masked, and cut to its ink.
+    if (!grid && !encoded && (f.mask || f.kind === "equation") && format === "png") {
+      const raw = await input.render(f.pageIndex, { box, scale, raw: true }).catch(() => undefined);
+      if (raw?.rgba?.width) {
+        let px: RgbaPixels = raw.rgba;
+        if (f.mask) applyMask(px, box, f.mask, f.keep ?? []);
+        if (f.kind === "equation") ({ px, box } = trimWhite(px, box, FLOAT_PAD_PT));
+        encoded = {
+          bytes: encodePng(px.data, px.width, px.height),
+          mediaType: "image/png",
+          ...px,
+        };
+      }
+    }
+    if (!grid && !encoded) {
+      const rendered: Awaited<ReturnType<typeof input.render>> | undefined = await input
+        .render(f.pageIndex, { box, scale, format })
+        .catch(() => undefined);
+      encoded = rendered ? encodeImage(rendered, FLOAT_MAX_RENDER_PX) : undefined;
+    }
+    // (Speed round) The shared render is let go after the page's last float (floats are in page
+    // order): kept for the whole book, a solution manual's renders held 2 GB.
+    if (ordered[n + 1]?.pageIndex !== f.pageIndex) {
+      const done = shared.get(f.pageIndex);
+      if (done) done.pixels = undefined;
+    }
+    if (!grid && !encoded) {
+      result.warnings.push(
+        `float-unrendered: ${f.kind} on page ${f.pageIndex + 1} kept out (no picture)`,
+      );
+      continue;
+    }
+    const imageId = encoded ? f.id : "";
+    if (encoded) {
+      result.images[imageId] = {
+        href: `images/${imageId}.${encoded.mediaType === "image/png" ? "png" : "jpg"}`,
+        mediaType: encoded.mediaType,
+        bytes: encoded.bytes,
+      };
+      result.bytes += encoded.bytes.length;
+    }
+    const column = Math.max(1, input.columnWidth(f.pageIndex, f.box));
+    const share = Math.min(1, box.width / column);
+    const figure: FigureBlock = {
+      kind: "figure",
+      id: f.id,
+      pageIndex: f.pageIndex,
+      box: f.box,
+      imageId,
+      // Figures keep their share of the column (W-80); text-like floats are sized in em so
+      // their letters match the body text.
+      width: share < 0.5 ? Math.max(0.05, share) : 1,
+      // W-124: "Equation (n): …"; a caption, when there is one, replaces it below.
+      alt: floatAlt({ kind: f.kind, text: f.text, number: f.number }),
+      float: f.kind,
+    };
+    if (f.kind !== "figure") figure.widthEm = box.width / B;
+    // W-131: hints for a later pass on the picture's markup.
+    const pxPerPt = encoded ? encoded.width / Math.max(1, box.width) : undefined;
+    const hintKind = grid
+      ? ("table" as const)
+      : f.kind === "equation"
+        ? ("equation" as const)
+        : f.kind === "table"
+          ? ("table-image" as const)
+          : f.raster && f.kind === "figure"
+            ? undefined // a picture from the PDF: a photo or a plot, we cannot tell
+            : f.chart
+              ? ("chart" as const)
+              : ("diagram" as const);
+    const breaks =
+      pxPerPt && f.breaks?.length
+        ? f.breaks
+            .map((x) => Math.round((x - box.x) * pxPerPt))
+            .filter((x) => x > 0 && encoded && x < encoded.width)
+        : [];
+    figure.hints = {
+      ...(hintKind ? { kind: hintKind } : {}),
+      ...(f.textPt ? { textPt: f.textPt } : {}),
+      ...(pxPerPt ? { pxPerPt: Math.round(pxPerPt * 100) / 100 } : {}),
+      ...(breaks.length ? { breaks } : {}),
+    };
+    if (f.number) figure.number = f.number;
+    if (f.tail?.length) figure.tail = linesToInlines(f.tail);
+    if (f.kind === "table") figure.table = true;
+    if (grid) figure.grid = grid;
+    // W-81: the caption stays text; the block that holds it becomes the figure.
+    let at = -1;
+    const first = f.caption?.[0];
+    if (first) {
+      // W-943 (new in WP-AV): a caption S9 set as centred verse (short centred lines, "Figure 4 –
+      // …" over "Source: …") is still the caption: its rows are read as one paragraph.
+      const v = blocks.findIndex(
+        (b) =>
+          b.kind === "verse" &&
+          blockHoldsLine(b, first) &&
+          (b.lines ?? []).every((l) => (f.caption ?? []).some((c) => sameLine(l, c))),
+      );
+      if (v >= 0) blocks[v] = verseAsParagraph(blocks[v] as VerseBlock);
+      at = blocks.findIndex((b) => b.kind === "paragraph" && blockHoldsLine(b, first));
+      if (at >= 0) {
+        // A paragraph that ran prose into the caption (a column turn, W-49) gives the caption
+        // up and keeps the rest.
+        const held = blocks[at] as ParagraphBlock;
+        const parts = cutCaption(held, f.caption ?? []);
+        if (parts) {
+          blocks.splice(at, 1, ...parts.keep);
+          at = parts.at === "after" ? at + parts.keep.length : at;
+          blocks.splice(at, 0, {
+            ...held,
+            id: `${f.id}-cap`,
+            content: parts.caption,
+            lines: f.caption,
+          });
+        }
+        const cap = blocks[at] as ParagraphBlock;
+        const markers: Array<{ pageIndex: number; label: string }> = [];
+        for (const i of cap.content)
+          if (i.kind === "page") markers.push({ pageIndex: i.pageIndex, label: i.label });
+        if (markers.length) figure.pageMarkers = markers;
+        figure.caption = cap.content.filter((i): i is Inline => i.kind !== "page");
+        figure.alt = floatAlt({ kind: f.kind, caption: inlineText(figure.caption) });
+        blocks.splice(at, 1);
+        // A caption S9 cut in two (a size change, a column turn) goes in whole.
+        const rest = (f.caption ?? []).slice(1);
+        while (at < blocks.length) {
+          const next = blocks[at] as Block;
+          if (
+            next.kind !== "paragraph" ||
+            !next.lines?.length ||
+            !next.lines.every((l) => rest.some((r) => r === l))
+          )
+            break;
+          figure.caption = [
+            ...figure.caption,
+            { kind: "text", text: " " } as Inline,
+            ...next.content.filter((i): i is Inline => i.kind !== "page"),
+          ];
+          blocks.splice(at, 1);
+        }
+        result.captions++;
+        // Tables read their caption above the picture; figures below. Place the picture where
+        // the caption was in either case: the figcaption order is fixed by the CSS (W-81).
+      }
+    }
+    if (at < 0) at = insertAt(blocks, f);
+    blocks = [...blocks.slice(0, at), figure, ...blocks.slice(at)];
+    result.placed++;
+  }
+  // W-70 (changed in X4 round): a gap scene break next to a placed float was the float's space
+  // (in this column or the one it was moved from), not a break in the story.
+  const isFloat = (b: Block | undefined) => b?.kind === "figure" && b.float !== undefined;
+  blocks = blocks.filter(
+    (b, i) => b.kind !== "scene-gap" || !(isFloat(blocks[i - 1]) || isFloat(blocks[i + 1])),
+  );
+  result.blocks = blocks;
+  return result;
+}
+
+type RgbaPixels = { data: Uint8ClampedArray; width: number; height: number };
+
+/** The pixels of `box` out of a render of `area` (both in page points). */
+function crop(pixels: RgbaPixels, area: Box, box: Box): RgbaPixels | undefined {
+  if (!pixels.width || !pixels.height) return undefined;
+  const sx = pixels.width / area.width;
+  const sy = pixels.height / area.height;
+  const x0 = Math.max(0, Math.round((box.x - area.x) * sx));
+  const y0 = Math.max(0, Math.round((box.y - area.y) * sy));
+  const x1 = Math.min(pixels.width, Math.round((box.x + box.width - area.x) * sx));
+  const y1 = Math.min(pixels.height, Math.round((box.y + box.height - area.y) * sy));
+  const width = x1 - x0;
+  const height = y1 - y0;
+  if (width <= 0 || height <= 0) return undefined;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const from = ((y0 + y) * pixels.width + x0) * 4;
+    data.set(pixels.data.subarray(from, from + width * 4), y * width * 4);
+  }
+  return { data, width, height };
+}
+
+/** A numbered section head: "3.1 Results", "A.6. Task Curation Criteria". */
+const SECTION_HEAD = /^\s*(?:[A-Z]|\d{1,2})(?:\.\d{1,2}){0,3}\.?\s+\p{Lu}/u;
+
+/**
+ * W-302 (WP-L): a piece set on the baseline of one of a display's body-size rows (within
+ * ROW_MATE_BASELINE_EM of the size), inside the display's width give or take an em, is the rest
+ * of that row however far along it sits: a long row's last term ("+ 12 (27/64)^k") a few ems
+ * from the term before it. Left out, it stayed text inside the picture's crop.
+ */
+export function rowMate(l: Line, own: Line[], b: Box, B: number): boolean {
+  return (
+    l.box.x >= b.x - B &&
+    right(l.box) <= right(b) + B &&
+    own.some(
+      (o) =>
+        o.size >= 0.8 * B &&
+        Math.abs(o.baseline - l.baseline) <= ROW_MATE_BASELINE_EM * Math.max(o.size, l.size),
+    )
+  );
+}
+
+/** W-300: a panel label in brackets starting a line: "(a) ", "(iv) ". */
+const PANEL_LABEL = /^\s*\((?:[a-z]|[ivx]{1,4})\)\s+\S/;
+
+/**
+ * W-300 (WP-L): the lines of a figure's bottom row when that row is a panel's own caption: a
+ * line starting with a panel label, with PANEL_CAPTION_MIN_WORDS prose words or more after it,
+ * every other line of the figure above it, set no larger than the body, and not drawn over a
+ * picture (text on a photo or a chart's raster is the picture's own). The row is every line of
+ * the figure that meets the caption line's height (its maths pieces, set on their own lines).
+ */
+export function panelCaptionRow(inside: Line[], page: PageLines, B: number): Line[] {
+  const labels = inside.filter(
+    (l) =>
+      PANEL_LABEL.test(l.text) &&
+      l.size <= B + 0.5 &&
+      proseWords(l, page.fonts) >= PANEL_CAPTION_MIN_WORDS,
+  );
+  const low = labels.reduce<Line | undefined>(
+    (a, l) => (!a || bottom(l.box) > bottom(a.box) ? l : a),
+    undefined,
+  );
+  if (!low) return [];
+  const row = inside.filter((l) => yOverlap(l.box, low.box) > 0);
+  const rest = inside.filter((l) => !row.includes(l));
+  if (rest.some((l) => l.box.y + l.box.height / 2 > low.box.y)) return [];
+  const rowBox = union(row.map((l) => l.box));
+  if (page.images.some((im) => xOverlap(im.box, rowBox) > 0 && yOverlap(im.box, rowBox) > 0))
+    return [];
+  return row;
+}
+
+/** Splits inlines at a character offset of their text. */
+function splitInlines(list: Inline[], offset: number): [Inline[], Inline[]] {
+  const a: Inline[] = [];
+  const b: Inline[] = [];
+  let pos = 0;
+  for (const i of list) {
+    if (i.kind !== "text") {
+      (pos < offset ? a : b).push(i);
+      continue;
+    }
+    const end = pos + i.text.length;
+    if (end <= offset) a.push(i);
+    else if (pos >= offset) b.push(i);
+    else {
+      a.push({ ...i, text: i.text.slice(0, offset - pos) });
+      b.push({ ...i, text: i.text.slice(offset - pos) });
+    }
+    pos = end;
+  }
+  return [a, b];
+}
+
+/**
+ * W-81: when a paragraph holds lines besides its float's caption, cut the caption's text out.
+ * Returns the paragraph's remaining parts and the caption inlines, or undefined when the
+ * paragraph is the caption alone (or the caption cannot be found in its text).
+ */
+function cutCaption(
+  block: ParagraphBlock,
+  caption: Line[],
+): { keep: ParagraphBlock[]; caption: Inline[]; at: "before" | "after" } | undefined {
+  const lines = block.lines ?? [];
+  if (!lines.length || lines.every((l) => caption.some((c) => sameLine(l, c)))) return undefined;
+  const text = block.content.map((i) => (i.kind === "text" ? i.text : "")).join("");
+  const head = (caption[0]?.text ?? "").trim().slice(0, 24);
+  const tail = (caption[caption.length - 1]?.text ?? "").trim().slice(-16);
+  const start = head ? text.indexOf(head) : -1;
+  if (start < 0) return undefined;
+  const tailAt = tail ? text.indexOf(tail, start) : -1;
+  const end = tailAt >= 0 ? tailAt + tail.length : text.length;
+  const [before, rest] = splitInlines(block.content, start);
+  const [middle, after] = splitInlines(rest, end - start);
+  const keep: ParagraphBlock[] = [];
+  const has = (l: Inline[]) => l.some((i) => i.kind === "text" && i.text.trim());
+  if (has(before))
+    keep.push({
+      ...block,
+      content: before,
+      lines: lines.filter((l) => !caption.some((c) => sameLine(l, c))),
+    });
+  if (has(after)) {
+    const joined = keep[0] ? (keep.pop() as ParagraphBlock) : undefined;
+    if (joined) keep.push({ ...joined, content: [...joined.content, ...after] });
+    else keep.push({ ...block, id: `${block.id}-r`, content: after });
+  }
+  return { keep, caption: middle, at: has(before) ? "after" : "before" };
+}
+
+/**
+ * W-114 (changed in X4 round): a contents entry whose block is gone after S16 (a heading drawn
+ * inside a float, a gap break W-70 dropped) points at the next block that is still there, in
+ * the order before S16.
+ */
+export function retargetNav<T extends { target: string; children: T[] }>(
+  nav: T[],
+  before: string[],
+  after: Block[],
+): T[] {
+  // Built once for the whole tree (WP-P): a set per entry made long contents slow.
+  const kept = new Set(after.map((b) => b.id));
+  const index = new Map<string, number>();
+  before.forEach((id, i) => {
+    if (!index.has(id)) index.set(id, i);
+  });
+  const next = (id: string) => {
+    const i = index.get(id);
+    if (i === undefined) return id;
+    for (let j = i + 1; j < before.length; j++)
+      if (kept.has(before[j] as string)) return before[j] as string;
+    return id;
+  };
+  const walk = (entries: T[]): T[] =>
+    entries.map((e) => {
+      const target = kept.has(e.target) ? e.target : next(e.target);
+      const children = walk(e.children);
+      return target === e.target && children.every((c, k) => c === e.children[k])
+        ? e
+        : { ...e, target, children };
+    });
+  return walk(nav);
+}

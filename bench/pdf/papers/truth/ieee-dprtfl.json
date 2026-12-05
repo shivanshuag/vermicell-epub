@@ -1,0 +1,270 @@
+{
+  "id": "ieee-dprtfl",
+  "title": "DP-RTFL: Differentially Private Resilient Temporal Federated Learning for Trustworthy AI in Regulated Industries",
+  "source": "https://arxiv.org/abs/2505.23813v1",
+  "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "style": "IEEEtran conference, two columns",
+  "method": "drafted by a script from the arXiv LaTeX source, every text sample checked against the PDF text layer (pdftotext); finalised by finalize-truth.py with hand-checked additions (headings as printed, running heads, equations, references)",
+  "conventions": "chapters: level 1 = section, 2 = subsection, 3 = subsubsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "No display equations (the paper's maths is inline). Abstract and Index Terms are run-in heads ('Abstract—').",
+  "titleBlock": {
+    "title": "DP-RTFL: Differentially Private Resilient Temporal Federated Learning for Trustworthy AI in Regulated Industries",
+    "authors": ["Abhijit Talluri"]
+  },
+  "abstract": {
+    "start": "Federated Learning (FL) has emerged as a critical paradigm for",
+    "end": "of the DP-RTFL framework is available as open-source .",
+    "words": 178
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "I"
+    },
+    {
+      "title": "Related Work",
+      "level": 1,
+      "label": "II"
+    },
+    {
+      "title": "The DP-RTFL Framework",
+      "level": 1,
+      "label": "III"
+    },
+    {
+      "title": "Local Differential Privacy (LDP)",
+      "level": 2,
+      "label": "A"
+    },
+    {
+      "title": "Temporal Checkpoint Manifold (TCM)",
+      "level": 2,
+      "label": "B"
+    },
+    {
+      "title": "Differential State Synchronization (DSS)",
+      "level": 2,
+      "label": "C"
+    },
+    {
+      "title": "Adaptive Role Reassignment Protocol (ARRP)",
+      "level": 2,
+      "label": "D"
+    },
+    {
+      "title": "Zero-Knowledge Integrity Proofs (ZKIP)",
+      "level": 2,
+      "label": "E"
+    },
+    {
+      "title": "Entropy-Based Corruption Detection (EBCD)",
+      "level": 2,
+      "label": "F"
+    },
+    {
+      "title": "Early Stopping",
+      "level": 2,
+      "label": "G"
+    },
+    {
+      "title": "Threat Model and Assumptions",
+      "level": 1,
+      "label": "IV"
+    },
+    {
+      "title": "System Architecture",
+      "level": 1,
+      "label": "V"
+    },
+    {
+      "title": "Methodology and Experimental Setup",
+      "level": 1,
+      "label": "VI"
+    },
+    {
+      "title": "Data Preparation and Distribution",
+      "level": 2,
+      "label": "A"
+    },
+    {
+      "title": "Federated Training and Simulation",
+      "level": 2,
+      "label": "B"
+    },
+    {
+      "title": "Evaluation Metrics and Expected Results",
+      "level": 1,
+      "label": "VII"
+    },
+    {
+      "title": "Privacy-Utility Trade-off",
+      "level": 2,
+      "label": "A"
+    },
+    {
+      "title": "Resilience and Recovery Precision",
+      "level": 2,
+      "label": "B"
+    },
+    {
+      "title": "Communication, Integrity, and Anomaly Detection",
+      "level": 2,
+      "label": "C"
+    },
+    {
+      "title": "Training Stability and Auditability",
+      "level": 2,
+      "label": "D"
+    },
+    {
+      "title": "Limitations",
+      "level": 1,
+      "label": "VIII"
+    },
+    {
+      "title": "Ethical Considerations",
+      "level": 1,
+      "label": "IX"
+    },
+    {
+      "title": "Conclusion",
+      "level": 1,
+      "label": "X"
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    }
+  ],
+  "labelStyle": "IEEE: level 1 'I. INTRODUCTION' (roman, small caps), level 2 'A. Local Differential Privacy (LDP)'",
+  "figures": {
+    "count": 10,
+    "captions": [
+      "DP-RTFL Conceptual System Diagram. This diagram visually represents the architecture",
+      "Global Model Metrics (Accuracy, F1, AUC) per Round. Expected to",
+      "DP Noise Scale (Mean Stddev) per Round. Expected to correlate",
+      "Server Status and Coordinator ID per Round. Expected to show",
+      "TCM State Count per Round. Expected to show steady accumulation",
+      "Aggregated Delta Norm (L2) per Round. Reflects the magnitude of",
+      "ZKIP Proof Failures per Round. Expected to be low, indicating",
+      "EBCD Statistics (Variance, Kurtosis, Skewness) per Round. Monitors global model",
+      "EBCD Alerts per Round. Indicates rounds where potential anomalies were",
+      "Early Stopping: Best Server Validation Accuracy per Round. Shows effectiveness"
+    ]
+  },
+  "tables": {
+    "count": 0,
+    "captions": []
+  },
+  "footnotes": {
+    "count": 0,
+    "thanks": 0,
+    "samples": []
+  },
+  "references": {
+    "count": 17,
+    "starts": ["[1] A. Talluri", "[17]"]
+  },
+  "displayEquations": {
+    "count": 0,
+    "samples": []
+  },
+  "theorems": 0,
+  "runningHeads": {
+    "present": false,
+    "texts": [],
+    "pageNumbers": "none"
+  },
+  "arxivStamp": "arXiv:2505.23813v1",
+  "paragraphs": [
+    {
+      "start": "The need for privacy in FL has led to the integration of",
+      "end": "integration by carefully calibrating noise and combining it with other protective measures.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Resilience and fault tolerance are critical for enterprise FL deployments. While some",
+      "end": "as a manifold in FL, as in TCM, is a nuanced contribution.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Anomaly detection using statistical properties, such as EBCD's use of variance, kurtosis,",
+      "end": "model parameter distributions in DP-FL is a specific challenge that EBCD addresses.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "The framework's design emphasizes training continuity, precise state recovery, and formal data",
+      "end": "adoption for high-stakes applications by satisfying regulatory compliance and reducing operational risks.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Future work will focus on extending LDP schemes and exploring advanced privacy",
+      "end": "complexities and advanced adversarial scenarios, will be key to maturing the framework.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    }
+  ],
+  "hyphens": [
+    {
+      "lineEnd": "commit-",
+      "nextLineStart": "ments",
+      "correct": "commitments",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "coordi-",
+      "nextLineStart": "nation",
+      "correct": "coordination",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "comprehen-",
+      "nextLineStart": "sive",
+      "correct": "comprehensive",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "simula-",
+      "nextLineStart": "tion,",
+      "correct": "simulation",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "com-",
+      "nextLineStart": "pleteness",
+      "correct": "completeness",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "ren-",
+      "nextLineStart": "dering",
+      "correct": "rendering",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "high-",
+      "nextLineStart": "dimensional",
+      "correct": "high-dimensional",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "hash-",
+      "nextLineStart": "based",
+      "correct": "hash-based",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "ARRP-",
+      "nextLineStart": "elected",
+      "correct": "ARRP-elected",
+      "kind": "keep"
+    }
+  ],
+  "columns": 2
+}

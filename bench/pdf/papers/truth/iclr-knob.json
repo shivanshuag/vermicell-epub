@@ -1,0 +1,323 @@
+{
+  "id": "iclr-knob",
+  "title": "Controllable Context Sensitivity and the Knob Behind It",
+  "source": "https://arxiv.org/abs/2411.07404v4",
+  "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "style": "ICLR 2025 conference, single column, long appendix",
+  "method": "drafted by a script from the arXiv LaTeX source, every text sample checked against the PDF text layer (pdftotext); finalised by finalize-truth.py with hand-checked additions (headings as printed, running heads, equations, references)",
+  "conventions": "chapters: level 1 = section, 2 = subsection, 3 = subsubsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "Headings 4.3.1/4.3.2 contain inline maths; their titles are checked by key only.",
+  "titleBlock": {
+    "title": "Controllable Context Sensitivity and the Knob Behind It",
+    "authors": [
+      "Julian Minder",
+      "Kevin Du",
+      "Niklas Stoehr",
+      "Giovanni Monea",
+      "Chris Wendler",
+      "Robert West",
+      "Ryan Cotterell"
+    ]
+  },
+  "abstract": {
+    "start": "When making predictions, a language model must trade off how",
+    "end": "the model chooses between context and prior knowledge.",
+    "words": 281
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "1"
+    },
+    {
+      "title": "Related Work",
+      "level": 1,
+      "label": "2"
+    },
+    {
+      "title": "How to Find the Knob Behind Context Sensitivity",
+      "level": 1,
+      "label": "3"
+    },
+    {
+      "title": "Designing the Task",
+      "level": 2,
+      "label": "3.1"
+    },
+    {
+      "title": "Identifying Model Behavior",
+      "level": 2,
+      "label": "3.2"
+    },
+    {
+      "title": "Identifying Important Layers",
+      "level": 2,
+      "label": "3.3"
+    },
+    {
+      "title": "Identifying the context-controllability subspace feature",
+      "level": 2,
+      "label": "3.4"
+    },
+    {
+      "title": "Case Study: Llama-3.1 8B",
+      "level": 1,
+      "label": "4"
+    },
+    {
+      "title": "Task Setup",
+      "level": 2,
+      "label": "4.1"
+    },
+    {
+      "title": "Adapting Models to the Task",
+      "level": 2,
+      "label": "4.2"
+    },
+    {
+      "title": "Identifying Important Components",
+      "level": 2,
+      "label": "4.3"
+    },
+    {
+      "title": "Where is w computed?",
+      "level": 3,
+      "label": "4.3.1"
+    },
+    {
+      "title": "Where are a_p and a_w computed?",
+      "level": 3,
+      "label": "4.3.2"
+    },
+    {
+      "title": "Identifying the Context-Controllability Subspace",
+      "level": 2,
+      "label": "4.4"
+    },
+    {
+      "title": "A Fundamental Subspace for Controllable Context Sensitivity",
+      "level": 1,
+      "label": "5"
+    },
+    {
+      "title": "Discussion, Limitations, and Future Work",
+      "level": 1,
+      "label": "6"
+    },
+    {
+      "title": "Contributions",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Ethics Statement",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Reproducibility Statement",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Acknowledgements",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Searching for Important Layers",
+      "level": 1,
+      "label": "A",
+      "appendix": true
+    },
+    {
+      "title": "Algorithm",
+      "level": 2,
+      "label": "A.1",
+      "appendix": true
+    },
+    {
+      "title": "Ablations in Searching for Important Layers (Llama-3.1)",
+      "level": 2,
+      "label": "A.2",
+      "appendix": true
+    },
+    {
+      "title": "MLP Discussion",
+      "level": 1,
+      "label": "B",
+      "appendix": true
+    },
+    {
+      "title": "Patching the residual stream",
+      "level": 1,
+      "label": "C",
+      "appendix": true
+    },
+    {
+      "title": "Training Parameters",
+      "level": 1,
+      "label": "D",
+      "appendix": true
+    },
+    {
+      "title": "Adapting Models to the Task (Additional Models)",
+      "level": 1,
+      "label": "E",
+      "appendix": true
+    },
+    {
+      "title": "Parametrization of the orthogonal projection matrix",
+      "level": 1,
+      "label": "F",
+      "appendix": true
+    },
+    {
+      "title": "Vector Space Decomposition: A Primer",
+      "level": 1,
+      "label": "G",
+      "appendix": true
+    },
+    {
+      "title": "Subspace Intervention for Additional Models",
+      "level": 1,
+      "label": "H",
+      "appendix": true
+    },
+    {
+      "title": "Prompt Examples",
+      "level": 1,
+      "label": "I",
+      "appendix": true
+    }
+  ],
+  "labelStyle": "ICLR: upper-case headings '1 INTRODUCTION', '3.1 DESIGNING THE TASK'",
+  "figures": {
+    "count": 17,
+    "captions": [
+      "The baseline ( c4yellow) reflects the PairAcc of a model",
+      "Llama 3.1: Other Datasets",
+      "Subspace value distributions of different model configurations (left) and baseline",
+      "of patching all MLP outputs on Llama 3.1 Instruct FT",
+      "This figure visually illustrates how a model's representation in the",
+      "Mistral-v0.3 7B: The baseline accuracy ( c4yellow) reflects the model's",
+      "Mistral-v0.3 7B: Subspace value distributions of different model configurations (left)",
+      "Gemma-2 9B: The baseline accuracy ( c4yellow) reflects the model's",
+      "Gemma-2 9B: Subspace value distributions of different model configurations (left)",
+      "Mistral-v0.3 7B: Other Datasets"
+    ]
+  },
+  "tables": {
+    "count": 3,
+    "captions": [
+      "Patching Setup: To investigate the model's internal mechanisms, we use",
+      "ZS Prompt Examples for Llama-3.1: Zero-shot prompt examples using the",
+      "ICL Prompt Example for Llama-3.1 : 5-shot prompt example using"
+    ]
+  },
+  "footnotes": {
+    "count": 4,
+    "thanks": 0,
+    "samples": [
+      "interprets the information in a model's residual stream",
+      "We have previously reported slightly different layers for",
+      "Note that although the function is named orthogonal,"
+    ]
+  },
+  "references": {
+    "count": 70,
+    "starts": []
+  },
+  "displayEquations": {
+    "count": 4,
+    "samples": [
+      {
+        "before": "given a language model p and dataset S, with greedy",
+        "after": "IDENTIFYING IMPORTANT LAYERS",
+        "tag": "(1)",
+        "want": "PairAcc(p, S) = 1/|S| Σ(q,c)∈S 1{greedy p(a | F(q, c, ctx)) = a(q, c)} 1{greedy p(a | F(q, c, pri)) = a(q, ε)}"
+      }
+    ]
+  },
+  "theorems": 0,
+  "runningHeads": {
+    "present": true,
+    "texts": ["Published as a conference paper at ICLR 2025"],
+    "pageNumbers": "centred footer"
+  },
+  "arxivStamp": "arXiv:2411.07404v4",
+  "paragraphs": [
+    {
+      "start": "Furthermore, we show strong evidence that for models good at the CCS",
+      "end": "at a mechanistic level can yield high-quality interventions to control their behavior.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "We aim to identify where the model initially incorporates information about the",
+      "end": "of the context answer until after layer 24, supporting the latter hypothesis.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    }
+  ],
+  "hyphens": [
+    {
+      "lineEnd": "An-",
+      "nextLineStart": "swering",
+      "correct": "Answering",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "rela-",
+      "nextLineStart": "tionship",
+      "correct": "relationship",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "repre-",
+      "nextLineStart": "senting",
+      "correct": "representing",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "behav-",
+      "nextLineStart": "iors",
+      "correct": "behaviors",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "Steer-",
+      "nextLineStart": "ing",
+      "correct": "Steering",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "Repre-",
+      "nextLineStart": "sentations,",
+      "correct": "Representations",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "in-",
+      "nextLineStart": "context",
+      "correct": "in-context",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "fine-",
+      "nextLineStart": "tuned",
+      "correct": "fine-tuned",
+      "kind": "keep"
+    }
+  ],
+  "columns": 1
+}

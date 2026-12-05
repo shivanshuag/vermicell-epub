@@ -1,0 +1,356 @@
+{
+  "id": "arxiv-bambidrop",
+  "title": "BAmbiDrop: Array-Agnostic Speech Enhancement with Zero-Shot binaural Reproduction using Multi-center Ambisonics Encoding",
+  "author": "Michael Tatarjitzky, Vladimir Tourbabin, Boaz Rafaely",
+  "method": "hand-written from a careful reading of the PDF (pdftotext and pdftohtml -xml: text, positions, outline); each paragraph sample was checked sentence by sentence against the text layer; hyphen join/keep decided by hand (TeX only breaks a whole word at an explicit hyphen, so 'microphone-' + 'aligned' keeps it)",
+  "conventions": "page = 1-based physical PDF page; text exact as printed (∆ is U+2206); paragraph start/end are the first/last 12 words; reference markers like [1] are part of the text",
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "page": 1,
+      "note": "printed 'ABSTRACT'; not in the PDF outline"
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "1",
+      "page": 1
+    },
+    {
+      "title": "Background",
+      "level": 1,
+      "label": "2",
+      "page": 1
+    },
+    {
+      "title": "Array Signal Model",
+      "level": 2,
+      "label": "2.1",
+      "page": 2
+    },
+    {
+      "title": "Ambisonics Encoding and ASM",
+      "level": 2,
+      "label": "2.2",
+      "page": 2
+    },
+    {
+      "title": "Binaural Reproduction With BSM",
+      "level": 2,
+      "label": "2.3",
+      "page": 2
+    },
+    {
+      "title": "Speech Enhancement With AmbiDrop",
+      "level": 2,
+      "label": "2.4",
+      "page": 2
+    },
+    {
+      "title": "Proposed Method",
+      "level": 1,
+      "label": "3",
+      "page": 2
+    },
+    {
+      "title": "BAmbiDrop",
+      "level": 2,
+      "label": "3.1",
+      "page": 2
+    },
+    {
+      "title": "Variations of the Proposed Method",
+      "level": 2,
+      "label": "3.2",
+      "page": 3
+    },
+    {
+      "title": "Baselines",
+      "level": 2,
+      "label": "3.3",
+      "page": 3
+    },
+    {
+      "title": "Experiment",
+      "level": 1,
+      "label": "4",
+      "page": 3
+    },
+    {
+      "title": "Setup",
+      "level": 2,
+      "label": "4.1",
+      "page": 3
+    },
+    {
+      "title": "Methodology and Metrics",
+      "level": 2,
+      "label": "4.2",
+      "page": 3
+    },
+    {
+      "title": "Results",
+      "level": 2,
+      "label": "4.3",
+      "page": 4
+    },
+    {
+      "title": "Conclusions",
+      "level": 1,
+      "label": "5",
+      "page": 4
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": "6",
+      "page": 4
+    }
+  ],
+  "chaptersNote": "Printed headings: '1. INTRODUCTION' (upper case) for level 1, '2.1. Array Signal Model' for level 2. A converter may make the whole paper one chapter; the scored thing is that headings are headings, in this order",
+  "titleBlock": {
+    "title": "BAMBIDROP: ARRAY-AGNOSTIC SPEECH ENHANCEMENT WITH ZERO-SHOT BINAURAL REPRODUCTION USING MULTI-CENTER AMBISONICS ENCODING",
+    "authors": ["Michael Tatarjitzky", "Vladimir Tourbabin", "Boaz Rafaely"],
+    "affiliations": [
+      "School of Electrical and Computer Engineering, Ben Gurion University of the Negev, Beer-Sheva, Israel.",
+      "Reality Labs Research at Meta, Redmond, WA, USA."
+    ],
+    "note": "spans both columns; affiliation superscripts 1 and 2 must not be glued to the names as text ('Tatarjitzky1')"
+  },
+  "runningHeads": {
+    "present": false,
+    "texts": [],
+    "marginStamp": "arXiv:2611.10561v1 [eess.AS] 7 Nov 2026",
+    "rule": "no running heads or page numbers; page 1 has the arXiv identifier rotated in the left margin, which must not land inside a paragraph"
+  },
+  "pageNumbers": {
+    "style": "none",
+    "pageLabels": false
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "columns": 2,
+  "figures": [
+    {
+      "label": "Fig. 1",
+      "page": 3,
+      "caption_start": "Fig. 1: The BAmbiDrop pipeline (Sec. 3). The microphone array feeds D microphone-aligned ASM encoders"
+    }
+  ],
+  "tables": [
+    {
+      "label": "Table 1",
+      "page": 4,
+      "caption_start": "Table 1: Mean performance of each method over all 21 arrays, with metrics defined in Sec. 4.2."
+    }
+  ],
+  "references": {
+    "count": 33,
+    "format": "[n] Author, “Title,” venue, year."
+  },
+  "paragraphs": [
+    {
+      "page": 1,
+      "start": "Array-agnostic enhancement networks generalize across microphone geometries but produce a single channel,",
+      "end": "microphone independently degrades the latter without a consistent gain in the former.",
+      "words": 122,
+      "why": "abstract"
+    },
+    {
+      "page": 1,
+      "start": "Capturing an acoustic scene with a microphone array and reproducing it for",
+      "end": "Achieving high performance on both operations may therefore impose a challenge [1].",
+      "words": 93,
+      "why": "first paragraph of section 1"
+    },
+    {
+      "page": 1,
+      "start": "Systems that address both objectives differ mainly in the domain in which",
+      "end": "may not always be available. This shortcoming has motivated array-agnostic processing approaches.",
+      "words": 198,
+      "why": "crosses the column break (left -> right column, page 1)"
+    },
+    {
+      "page": 1,
+      "start": "We propose BAmbiDrop to bridge this gap. The proposed method applies the",
+      "end": "accurate binaural signal as it reduces inter-channel variability compared to microphone-dependent masks.",
+      "words": 102,
+      "why": "spread"
+    },
+    {
+      "page": 3,
+      "start": "Simulated acoustics scenes are generated with a target speaker and five interfering",
+      "end": "examples per array, and is disjoint from the training and validation sets.",
+      "words": 122,
+      "why": "spread"
+    },
+    {
+      "page": 4,
+      "start": "Table 1 reports the mean over the 100 examples of each array.",
+      "end": "averaging the Per-Mic masks is slightly better than using one central mask.",
+      "words": 86,
+      "why": "follows Table 1 in reading order"
+    },
+    {
+      "page": 4,
+      "start": "Table 1 also includes the two baselines of Sec. 3.3, trained on",
+      "end": "way the array-agnostic Ambisonics-domain design does, as was already shown in [14].",
+      "words": 72,
+      "why": "crosses the column break (left -> right column, page 4)"
+    },
+    {
+      "page": 4,
+      "start": "BAmbiDrop extends array-agnostic single-channel speech enhancement to binaural reproduction. Relocating the Ambisonics",
+      "end": "off-axis and dynamic target speaker, improving the practical aspects of the method.",
+      "words": 100,
+      "why": "section 5"
+    }
+  ],
+  "hyphens": [
+    {
+      "page": 1,
+      "lineEnd": "simultane-",
+      "nextLineStart": "ously,",
+      "correct": "simultaneously",
+      "kind": "join"
+    },
+    {
+      "page": 1,
+      "lineEnd": "in-",
+      "nextLineStart": "telligible",
+      "correct": "intelligible",
+      "kind": "join"
+    },
+    {
+      "page": 2,
+      "lineEnd": "omnidirec-",
+      "nextLineStart": "tional",
+      "correct": "omnidirectional",
+      "kind": "join"
+    },
+    {
+      "page": 3,
+      "lineEnd": "volu-",
+      "nextLineStart": "metric",
+      "correct": "volumetric",
+      "kind": "join"
+    },
+    {
+      "page": 4,
+      "lineEnd": "Fu-",
+      "nextLineStart": "sion",
+      "correct": "Fusion",
+      "kind": "join"
+    },
+    {
+      "page": 1,
+      "lineEnd": "Ambisonics-",
+      "nextLineStart": "to-Ambisonics",
+      "correct": "Ambisonics-to-Ambisonics",
+      "kind": "keep"
+    },
+    {
+      "page": 1,
+      "lineEnd": "cue-",
+      "nextLineStart": "preservation",
+      "correct": "cue-preservation",
+      "kind": "keep"
+    },
+    {
+      "page": 2,
+      "lineEnd": "single-channel-",
+      "nextLineStart": "output",
+      "correct": "single-channel-output",
+      "kind": "keep"
+    },
+    {
+      "page": 3,
+      "lineEnd": "microphone-",
+      "nextLineStart": "aligned",
+      "correct": "microphone-aligned",
+      "kind": "keep"
+    },
+    {
+      "page": 4,
+      "lineEnd": "SI-",
+      "nextLineStart": "SDR-Dir,",
+      "correct": "SI-SDR-Dir",
+      "kind": "keep"
+    }
+  ],
+  "hyphensNote": "pdftotext's own dehyphenation gets the keep cases wrong ('Ambisonicsto-Ambisonics', 'cuepreservation', 'SISDR-Dir')",
+  "verse": [],
+  "maths": "numbered display equations (1)-(n) and inline symbols (θ, ϕ, σ, ∀, ≤); characters must survive, layout may not",
+  "bookmarks": [
+    {
+      "page": 1,
+      "title": "Introduction"
+    },
+    {
+      "page": 1,
+      "title": "Background"
+    },
+    {
+      "page": 2,
+      "title": "Array Signal Model"
+    },
+    {
+      "page": 2,
+      "title": "Ambisonics Encoding and ASM"
+    },
+    {
+      "page": 2,
+      "title": "Binaural Reproduction With BSM"
+    },
+    {
+      "page": 2,
+      "title": "Speech Enhancement With AmbiDrop"
+    },
+    {
+      "page": 2,
+      "title": "Proposed Method"
+    },
+    {
+      "page": 2,
+      "title": "BAmbiDrop"
+    },
+    {
+      "page": 3,
+      "title": "Variations of the Proposed Method"
+    },
+    {
+      "page": 3,
+      "title": "Baselines"
+    },
+    {
+      "page": 3,
+      "title": "Experiment"
+    },
+    {
+      "page": 3,
+      "title": "Setup"
+    },
+    {
+      "page": 3,
+      "title": "Methodology and Metrics"
+    },
+    {
+      "page": 4,
+      "title": "Results"
+    },
+    {
+      "page": 4,
+      "title": "Conclusions"
+    },
+    {
+      "page": 4,
+      "title": "References"
+    }
+  ],
+  "bookmarksNote": "outline is nested (sections > subsections) like the headings; entries are not numbered",
+  "printedContents": false,
+  "cover": false,
+  "giveUp": false
+}

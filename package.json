@@ -1,0 +1,32 @@
+{
+  "name": "vermicell-epub",
+  "private": true,
+  "description": "Vermicell EPUB converters: PDFs and web articles to reflowable EPUB 3 for e-readers.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivanshuag/vermicell-epub.git"
+  },
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "check-licences": "pnpm -r check-licences",
+    "bench:corpus": "bash bench/fetch-epubcheck.sh && bash bench/pdf/build-corpus.sh && bash bench/pdf/papers/fetch.sh && bash bench/pdf/langs/build-langs.sh",
+    "bench:articles": "NODE_OPTIONS=--conditions=vermicell-source node bench/articles/run.mts --offline && node bench/articles/score.mts",
+    "bench:quick": "NODE_OPTIONS=--conditions=vermicell-source node bench/pdf/scoreboard.mts --convert --quick --jobs 2",
+    "bench": "NODE_OPTIONS=--conditions=vermicell-source node bench/pdf/scoreboard.mts --convert --jobs 2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.6",
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

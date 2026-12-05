@@ -1,0 +1,198 @@
+// Parsing and small DOM helpers. Only standard DOM calls are used, so the same code runs on
+// the browser's DOMParser and on linkedom in Node.
+
+export const ELEMENT = 1;
+export const TEXT = 3;
+
+/** Parses HTML with the browser's DOMParser, or linkedom where there is none (Node). */
+export async function parseHtml(html: string): Promise<Document> {
+  const native = (globalThis as { DOMParser?: typeof DOMParser }).DOMParser;
+  if (native) return new native().parseFromString(html, "text/html");
+  const { DOMParser: Linkedom } = await import("linkedom");
+  const doc = new Linkedom().parseFromString(html, "text/html") as unknown as Document;
+  // linkedom keeps attribute case as written (srcSet, onClick); the HTML parser in browsers
+  // lowercases them. Do the same so both give the same document.
+  for (const el of Array.from(doc.querySelectorAll("*"))) {
+    for (const name of el.getAttributeNames()) {
+      const lower = name.toLowerCase();
+      if (lower === name) continue;
+      const value = el.getAttribute(name) ?? "";
+      el.removeAttribute(name);
+      if (!el.hasAttribute(lower)) el.setAttribute(lower, value);
+    }
+  }
+  normaliseDocument(doc);
+  return doc;
+}
+
+const HEAD_TAGS = new Set([
+  "meta",
+  "title",
+  "style",
+  "link",
+  "base",
+  "script",
+  "noscript",
+  "template",
+]);
+const DOCTYPE = 10;
+const COMMENT = 8;
+/** Elements that make a head element (an unclosed `<noscript>`, say) hold page content. */
+const CONTENT = "p, div, article, main, section, h1, h2, h3, h4, h5, h6, ul, ol, table, pre";
+
+/**
+ * Gives every parsed page the shape the HTML parser in browsers gives it: one `<html>` root
+ * holding `<head>` then `<body>`, with all page content inside the body. linkedom keeps what it
+ * is given, so a fragment, a page without `<body>` or `<html>`, text outside the root, content
+ * inside `<head>` (an element browsers would end the head at), a second `<body>`, a nested
+ * `<html>` or a frameset's `<noframes>` text would otherwise lie outside the body, where
+ * Readability (which walks up to BODY) fails on it.
+ */
+export function normaliseDocument(doc: Document): void {
+  let html = doc.firstElementChild;
+  const loose = Array.from(doc.childNodes).filter(
+    (n) => n !== html && n.nodeType !== DOCTYPE && n.nodeType !== COMMENT,
+  );
+  if (!html || tag(html) !== "html" || loose.length) {
+    const root = html && tag(html) === "html" ? html : doc.createElement("html");
+    const first = root.firstChild;
+    let passed = !root.parentNode;
+    for (const n of Array.from(doc.childNodes)) {
+      if (n === root) passed = true;
+      else if (n.nodeType !== DOCTYPE && n.nodeType !== COMMENT)
+        passed ? root.appendChild(n) : root.insertBefore(n, first);
+    }
+    if (!root.parentNode) doc.appendChild(root);
+    html = root;
+  }
+  const kids = Array.from(html.children);
+  const head = kids.find((k) => tag(k) === "head") ?? doc.createElement("head");
+  const bodies = kids.filter((k) => tag(k) === "body");
+  const body = bodies[0] ?? doc.createElement("body");
+  // A body after other content: what comes before it goes to its start, the rest to its end.
+  const before: Node[] = [];
+  const after: Node[] = [];
+  let seenBody = false;
+  let inBody = false;
+  for (const n of Array.from(html.childNodes)) {
+    if (n === head) continue;
+    if (n === body) {
+      seenBody = true;
+      continue;
+    }
+    if (isElement(n) && tag(n) === "body") {
+      after.push(...Array.from(n.childNodes));
+      n.remove();
+      continue;
+    }
+    if (isElement(n) && tag(n) === "frameset") {
+      // A frameset page reads as its <noframes> text, if any.
+      for (const nf of all(n, "noframes")) (seenBody ? after : before).push(...nf.childNodes);
+      n.remove();
+      continue;
+    }
+    if (!inBody && !seenBody && n.nodeType !== TEXT && !startsBody(n)) {
+      head.appendChild(n);
+      continue;
+    }
+    if (n.nodeType === TEXT && !n.textContent?.trim() && !inBody && !seenBody) {
+      head.appendChild(n);
+      continue;
+    }
+    inBody = true;
+    (seenBody ? after : before).push(n);
+  }
+  // Content in the head: the body starts at the first element browsers would end the head at.
+  const headKids = Array.from(head.childNodes);
+  // (An empty element there, a script's mount point, ends nothing: it holds no text.)
+  const cut = headKids.findIndex(
+    (n) => !!n.textContent?.trim() && (n.nodeType === TEXT || startsBody(n)),
+  );
+  if (cut >= 0) before.unshift(...headKids.slice(cut));
+  html.insertBefore(head, html.firstChild);
+  html.insertBefore(body, head.nextSibling);
+  body.prepend(...before);
+  body.append(...after);
+  // Nested <html>, <head> and <body> tags inside the body: browsers drop the tags, not the text.
+  for (const el of all(body, "html, head, body, frameset").reverse())
+    if (tag(el) === "frameset")
+      el.replaceWith(...all(el, "noframes").flatMap((nf) => [...nf.childNodes]));
+    else unwrap(el);
+}
+
+function startsBody(n: Node): boolean {
+  if (!isElement(n)) return false;
+  return !HEAD_TAGS.has(tag(n)) || !!n.querySelector(CONTENT);
+}
+
+export function isElement(n: Node | null | undefined): n is Element {
+  return !!n && n.nodeType === ELEMENT;
+}
+
+export function tag(n: Node): string {
+  return isElement(n) ? (n.localName || n.nodeName).toLowerCase() : "";
+}
+
+export function all(root: ParentNode, selector: string): Element[] {
+  return Array.from(root.querySelectorAll(selector));
+}
+
+/** Collapsed, trimmed text. */
+export function textOf(n: Node | null | undefined): string {
+  return (n?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+export function classAndId(el: Element): string {
+  return `${el.getAttribute("class") ?? ""} ${el.getAttribute("id") ?? ""}`;
+}
+
+/** Share of an element's text that sits inside links. */
+export function linkDensity(el: Element): number {
+  const total = textOf(el).length;
+  if (!total) return 0;
+  return Math.min(1, linkedLength(el) / total);
+}
+
+/**
+ * Characters of text inside links: `<a href>` only (a named anchor, `<a id=x>`, is not a link,
+ * and an unclosed one can hold the rest of the page), each counted once when links nest.
+ */
+export function linkedLength(el: Element): number {
+  let linked = 0;
+  for (const a of all(el, "a[href]")) {
+    const outer = a.parentElement?.closest("a[href]");
+    if (!outer || !el.contains(outer)) linked += textOf(a).length;
+  }
+  return linked;
+}
+
+export function remove(n: Node): void {
+  n.parentNode?.removeChild(n);
+}
+
+/** Replaces an element by its children. */
+export function unwrap(el: Element): void {
+  const parent = el.parentNode;
+  if (!parent) return;
+  while (el.firstChild) parent.insertBefore(el.firstChild, el);
+  parent.removeChild(el);
+}
+
+export function resolveUrl(href: string, base: string): string | undefined {
+  try {
+    return new URL(href.trim(), base).href;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The URL without its fragment, for comparing pages. */
+export function pageKey(url: string): string {
+  try {
+    const u = new URL(url);
+    u.hash = "";
+    return u.href.replace(/\/$/, "");
+  } catch {
+    return url;
+  }
+}

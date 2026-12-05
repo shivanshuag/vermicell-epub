@@ -1,0 +1,114 @@
+{
+  "id": "ja-vertical",
+  "title": "夢十夜（第一夜〜第四夜）",
+  "author": "夏目漱石",
+  "language": "ja",
+  "method": "derived by make-truth-langs.py from body.json (the typesetting source)",
+  "conventions": "text is NFC; paragraph start/end are the first/last 12 characters (zh, ja) or 8 words; textFidelity entries are exact substrings in logical order (whitespace-insensitive for CJK)",
+  "chapters": [
+    {
+      "title": "第一夜",
+      "level": 1
+    },
+    {
+      "title": "第二夜",
+      "level": 1
+    },
+    {
+      "title": "第三夜",
+      "level": 1
+    },
+    {
+      "title": "第四夜",
+      "level": 1
+    }
+  ],
+  "sections": {
+    "count": 0,
+    "note": "numbered section breaks (h2) inside chapters"
+  },
+  "runningHeads": {
+    "present": true,
+    "texts": ["夢十夜（第一夜〜第四夜）", "第一夜", "第二夜", "第三夜", "第四夜"]
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "paragraphs": [
+    {
+      "start": "腕組をして枕元に坐ってい",
+      "end": "の姿が鮮に浮かんでいる。"
+    },
+    {
+      "start": "「日が出るでしょう。それ",
+      "end": "た、待っていられますか」"
+    },
+    {
+      "start": "自分は苔の上に坐った。こ",
+      "end": "。一つと自分は勘定した。"
+    },
+    {
+      "start": "和尚の室を退がって、廊下",
+      "end": "がぱっと明かるくなった。"
+    },
+    {
+      "start": "お前は侍である。侍なら悟",
+      "end": "向をむいた。怪しからん。"
+    },
+    {
+      "start": "短刀を鞘へ収めて右脇へ引",
+      "end": "糞坊主めとはがみをした。"
+    },
+    {
+      "start": "それでも我慢してじっと坐",
+      "end": "残刻極まる状態であった。"
+    },
+    {
+      "start": "自分は黙って森を目標にあ",
+      "end": "立って、ちょっと休んだ。"
+    },
+    {
+      "start": "「負ぶって貰ってすまない",
+      "end": "鹿にされるからいけない」"
+    },
+    {
+      "start": "雨の中で小僧の声は判然聞",
+      "end": "云う通り杉の木と見えた。"
+    },
+    {
+      "start": "爺さんは酒の加減でなかな",
+      "end": "、前垂で手を拭きながら、"
+    },
+    {
+      "start": "爺さんが表へ出た。自分も",
+      "end": "った足袋のように見えた。"
+    },
+    {
+      "start": "やがて爺さんは笛をぴたり",
+      "end": "んで、ぽっと放り込んだ。"
+    },
+    {
+      "start": "自分は爺さんが向岸へ上が",
+      "end": "とう上がって来なかった。"
+    }
+  ],
+  "textFidelity": [
+    "、もう死にますと判然云った。",
+    "写る影を乱したように、流れ出",
+    "いて、灯心を掻き立てたとき、",
+    "て、殺気を一点に籠めている。",
+    "って無はちっとも現前しない。",
+    "せに何でも知ってるなと考えな",
+    "つしか森の中へ這入っていた。",
+    "んの家はどこかね」と聞いた。",
+    "輪の上をぐるぐる廻り出した。",
+    "た一人いつまでも待っていた。"
+  ],
+  "printedContents": false,
+  "cover": false,
+  "giveUp": true,
+  "giveUpRule": "vertical (tategaki) text: the converter must give up (rules.md W-03/W-92) rather than write columns as lines; an EPUB counts as a failure for ours, and is scored for text only",
+  "pageNumbers": {
+    "style": "Arabic digits at the foot"
+  }
+}

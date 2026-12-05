@@ -1,0 +1,107 @@
+{
+  "id": "zh-gb1-cmap",
+  "title": "呐喊（选）",
+  "author": "鲁迅",
+  "language": "zh",
+  "method": "derived by make-truth-langs.py from body.json; the PDF's text layer is UCS-2 codes through the predefined CMap UniGB-UCS2-H (Adobe-GB1) with a non-embedded STSong-Light and no ToUnicode, so the text is only recoverable with the Adobe CMaps",
+  "conventions": "text is NFC; paragraph start/end are the first/last 12 characters (zh, ja) or 8 words; textFidelity entries are exact substrings in logical order (whitespace-insensitive for CJK)",
+  "chapters": [
+    {
+      "title": "狂人日记",
+      "level": 1,
+      "label": "第一篇"
+    },
+    {
+      "title": "孔乙己",
+      "level": 1,
+      "label": "第二篇"
+    }
+  ],
+  "sections": {
+    "count": 13,
+    "note": "numbered section breaks (h2) inside chapters"
+  },
+  "runningHeads": {
+    "present": true,
+    "texts": ["呐喊（选）", "狂人日记", "孔乙己"]
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "paragraphs": [
+    {
+      "start": "我不见他，已是三十多年；",
+      "end": "家的狗，何以看我两眼呢？"
+    },
+    {
+      "start": "我想：我同赵贵翁有什么仇",
+      "end": "我怕，教我纳罕而且伤心。"
+    },
+    {
+      "start": "前几天，狼子村的佃户来告",
+      "end": "同外面的那伙人一模一样。"
+    },
+    {
+      "start": "凡事总须研究，才会明白，",
+      "end": "都写着两个字是『吃人』！"
+    },
+    {
+      "start": "不要乱想，静静的养！养肥",
+      "end": "被我这勇气正气镇压住了。"
+    },
+    {
+      "start": "至于我家大哥，也毫不冤枉",
+      "end": "且心里满装着吃人的意思。"
+    },
+    {
+      "start": "忽然来了一个人；年纪不过",
+      "end": "便自勇气百倍，偏要问他。"
+    },
+    {
+      "start": "大清早，去寻我大哥；他立",
+      "end": "沈静，格外和气的对他说："
+    },
+    {
+      "start": "当初，他还只是冷笑，随后",
+      "end": "愤不过，可是抿着嘴冷笑。"
+    },
+    {
+      "start": "那一伙人，都被陈老五赶走",
+      "end": "，就大起来，堆在我身上。"
+    },
+    {
+      "start": "四千年来时时吃人的地方，",
+      "end": "在饭菜里，暗暗给我们吃。"
+    },
+    {
+      "start": "孔乙己是站着喝酒而穿长衫",
+      "end": "店内外充满了快活的空气。"
+    },
+    {
+      "start": "有几回，邻舍孩子听得笑声",
+      "end": "群孩子都在笑声里走散了。"
+    },
+    {
+      "start": "自此以后，又长久没有看见",
+      "end": "，再到年关也没有看见他。"
+    }
+  ],
+  "textFidelity": [
+    "爽快。才知道以前的三十多年，",
+    "，也全同别人一样。进了书房，",
+    "鱼的眼睛，白而且硬，张着嘴，",
+    "说吃心肝的事，他也毫不奇怪，",
+    "我大哥小得远，居然也是一伙；",
+    "到易牙的儿子；从易牙的儿子，",
+    "生得多，也会给真的人除灭了，",
+    "中混了多年；大哥正管着家务，",
+    "人和书籍纸张笔砚，一齐失踪。",
+    "九个钱呢！』到第二年的端午，"
+  ],
+  "printedContents": false,
+  "cover": false,
+  "giveUp": false,
+  "pageNumbers": {
+    "style": "full-width digits"
+  }
+}

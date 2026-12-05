@@ -1,0 +1,25 @@
+pdf-to-epub
+Copyright 2026 Vermicell
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party files under their own licences:
+
+assets/pdfjs/
+  Data files copied unchanged from the pdfjs-dist package (Mozilla, https://github.com/mozilla/pdf.js),
+  each folder with its licence files:
+  - cmaps/          Adobe CMap resources, Copyright 1990-2009 Adobe Systems Incorporated,
+                    BSD-style licence (cmaps/LICENSE)
+  - standard_fonts/ Foxit fonts from PDFium, Copyright 2014 PDFium Authors,
+                    BSD-style licence (standard_fonts/LICENSE_FOXIT)
+  - wasm/           image and colour decoders compiled to WebAssembly: OpenJPEG (BSD-2-Clause),
+                    the PDFium JBIG2 decoder (BSD-style), qcms (MIT), QuickJS (MIT), with
+                    Mozilla's wrappers (Apache-2.0, BSD-2-Clause, MIT); see wasm/LICENSE_*
+
+src/stages/s2-glyphs.ts
+  A short subset of the glyph-name to Unicode mappings of the Adobe Glyph List
+  (https://github.com/adobe-type-tools/agl-aglfn), Copyright 2002-2019 Adobe,
+  BSD-3-Clause licence.
+
+Its dependencies (pdfjs-dist, Apache-2.0; fflate, MIT) are installed separately and keep their
+own licences.

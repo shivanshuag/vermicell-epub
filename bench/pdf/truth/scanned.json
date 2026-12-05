@@ -1,0 +1,30 @@
+{
+  "id": "scanned",
+  "title": "Frankenstein (scanned pages)",
+  "author": "Mary Wollstonecraft Shelley",
+  "method": "by construction: pages 1-10 of frankenstein.pdf rasterised to 150 dpi greyscale JPEG with no text layer; checked with pdftotext (no text)",
+  "conventions": "see frankenstein.json; these are its PDF pages 1-10",
+  "giveUp": true,
+  "giveUpRule": "the converter must detect that there is no text layer and refuse (the host app keeps the PDF and shows it as-is); an EPUB of page images or an empty EPUB counts as a failure",
+  "textLayer": false,
+  "chapters": [],
+  "runningHeads": {
+    "present": false,
+    "texts": [],
+    "note": "the page images show 'Frankenstein; or, The modern Prometheus — …' heads, but there is no text"
+  },
+  "pageNumbers": {
+    "style": "none in the text layer",
+    "pageLabels": false
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "paragraphs": [],
+  "hyphens": [],
+  "verse": [],
+  "bookmarks": [],
+  "printedContents": false,
+  "cover": false,
+  "coverNote": "no cover is expected because no EPUB is expected"
+}

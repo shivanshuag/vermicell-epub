@@ -1,0 +1,307 @@
+import { describe, expect, it } from "vitest";
+import { hasCorpus, realPages, truth } from "../../test/corpus.ts";
+import {
+  first,
+  full,
+  line,
+  region,
+  short,
+  stack,
+  stats,
+  words,
+} from "../../test/synthetic-lines.ts";
+import type { PageZones } from "../types.ts";
+import { findNoteZone } from "./s8-footnote-zones.ts";
+import {
+  buildParagraphs,
+  codeLike,
+  contentsEntry,
+  endsSentenceText,
+  hadRoom,
+  listMarker,
+  regionFrame,
+  sceneSymbol,
+} from "./s9-paragraphs.ts";
+
+const zonesOf = (lines: ReturnType<typeof stack>): PageZones => ({
+  pageIndex: 0,
+  regions: [region(lines)],
+  notes: [],
+  continuesNote: false,
+});
+const paras = (items: Parameters<typeof stack>[0], opts?: Parameters<typeof stack>[1]) =>
+  buildParagraphs(zonesOf(stack(items, opts)), stats());
+const texts = (ps: ReturnType<typeof paras>) => ps.map((p) => p.lines.map((l) => l.text).join(" "));
+
+describe("S9 helpers", () => {
+  it("W-34: room is the next line's first word plus slack", () => {
+    const s = stats();
+    const frame = regionFrame(region(stack([full(words(60)), short("short line")])), s);
+    const l1 = line("ends here at 250", { x: 50 }); // 16 chars → right 130
+    expect(hadRoom(l1, line("word"), frame)).toBe(true);
+    const l2 = line(words(58), { x: 50 });
+    expect(hadRoom(l2, line("someverylongword"), frame)).toBe(false);
+  });
+  it("W-1080: a line that reads as code", () => {
+    expect(codeLike("ls | xargs mv -t ../d --")).toBe(true);
+    expect(codeLike("wget [option]... [URL]...")).toBe(true);
+    expect(codeLike("$ make")).toBe(true);
+    expect(codeLike("ISBN 978-1-23456-789-7")).toBe(false);
+    expect(codeLike("{ann, bob}@example.edu")).toBe(false);
+    expect(codeLike("make check")).toBe(false);
+    expect(codeLike(">>> import math")).toBe(true);
+    expect(codeLike("gnuplot> set key off")).toBe(true);
+    expect(codeLike("CHAPTER 1 – THE SILENCE / 36")).toBe(false);
+    expect(codeLike("book) whether")).toBe(false);
+  });
+  it("W-35: sentence ends, with closers and abbreviations", () => {
+    expect(endsSentenceText("He left.")).toBe(true);
+    expect(endsSentenceText("“Go!”")).toBe(true);
+    expect(endsSentenceText("and then,")).toBe(false);
+  });
+  it("W-62: list markers", () => {
+    expect(listMarker(line("• apples"))?.family).toBe("bullet");
+    expect(listMarker(line("2. pears"))?.family).toBe("digit");
+    expect(listMarker(line("(iv) plums"))?.family).toBe("roman");
+    expect(listMarker(line("plain text"))).toBeUndefined();
+    // W-1081: the dingbat bullets S2 writes as their own characters.
+    expect(listMarker(line("❒ Get away from windows"))?.family).toBe("bullet");
+    expect(listMarker(line("❖ Item"))?.family).toBe("bullet");
+    // Changed in WP-H round: a year at a line start is not a marker.
+    expect(listMarker(line("(2022) offers a way to"))).toBeUndefined();
+    expect(listMarker(line("2019. Title of the work"))).toBeUndefined();
+  });
+  it("W-68 and W-66 symbols and entries", () => {
+    expect(sceneSymbol("* * *")).toBeTruthy();
+    expect(sceneSymbol("Hello")).toBeUndefined();
+    expect(contentsEntry(line("Down the Rabbit-Hole . . . . . 12"))).toEqual({
+      title: "Down the Rabbit-Hole",
+      page: "12",
+    });
+  });
+});
+
+describe("S9 paragraphs", () => {
+  it("splits indented paragraphs at the indent", () => {
+    const ps = paras([
+      first(words(56)),
+      full(words(60)),
+      short("and stopped."),
+      first(words(56)),
+      short("the end."),
+    ]);
+    expect(ps).toHaveLength(2);
+    expect(ps.map((p) => p.kind)).toEqual(["prose", "prose"]);
+    expect(ps[0]?.attrs.indented).toBe(true);
+  });
+
+  it("splits block paragraphs at a gap (W-36 a)", () => {
+    const lines = stack([full(words(60)), short("ends here.")]);
+    const more = stack([full(words(60)), short("and here.")], { y: 100 + 2 * 12 + 18 });
+    const ps = buildParagraphs(zonesOf([...lines, ...more]), stats());
+    expect(ps).toHaveLength(2);
+  });
+
+  it("joins a short comma line whose next word would not fit (W-38 fixture)", () => {
+    // The line ends 40 pt short but the next word is longer than that.
+    const ps = paras([
+      first(words(56)),
+      { c: `${words(50)},`, s: {} },
+      full(`${"incomprehensibilities".repeat(2)} ${words(15)}`),
+      short("done."),
+    ]);
+    expect(ps).toHaveLength(1);
+  });
+
+  it("splits after a sentence end with room (W-36 e)", () => {
+    const ps = paras([full(words(60)), short("It ended."), full(words(60)), short("Again.")]);
+    expect(texts(ps)).toHaveLength(2);
+  });
+
+  it("does not take a numbered paragraph for a list item", () => {
+    const ps = paras([
+      first(`1. Moral philosophy, or the science of human nature, may be treated`),
+      full(words(60)),
+      short("the end."),
+    ]);
+    expect(ps).toHaveLength(1);
+    expect(ps[0]?.item).toBeUndefined();
+  });
+
+  it("marks list items (W-62)", () => {
+    const ps = paras(["• apples", "• pears", "• plums"]);
+    expect(ps).toHaveLength(3);
+    expect(ps.every((p) => p.item?.family === "bullet")).toBe(true);
+  });
+
+  it("never takes a title in display type for verse (W-38, changed in WP-F3)", () => {
+    const lines = stack(
+      [
+        { c: "On Reform", s: { x: 50, size: 30, y: 100 } },
+        { c: "Spaces and Pathways", s: { x: 50, size: 30, y: 136 } },
+        full(words(60), { y: 200 }),
+        full(words(60), { y: 214 }),
+        short("the end.", { y: 228 }),
+      ],
+      { lp: 14 },
+    );
+    const r = region(lines);
+    const ps = buildParagraphs(
+      { pageIndex: 0, regions: [r], notes: [], continuesNote: false },
+      stats(),
+    );
+    expect(ps.map((p) => p.kind)).not.toContain("verse");
+    expect(texts(ps)[0]).toBe("On Reform Spaces and Pathways");
+  });
+
+  it("keeps verse lines (W-38): short lines starting with capitals", () => {
+    const lines = stack(
+      [
+        { c: "Success is counted sweetest", s: { x: 100 } },
+        { c: "By those who ne'er succeed.", s: { x: 100 } },
+        { c: "To comprehend a nectar", s: { x: 100 } },
+        { c: "Requires sorest need.", s: { x: 100 } },
+      ],
+      { lp: 14 },
+    );
+    // The page's text block (S6), not just the poem's own box.
+    const r = { ...region(lines), box: { x: 50, y: 90, width: 300, height: 60 } };
+    const ps = buildParagraphs(
+      { pageIndex: 0, regions: [r], notes: [], continuesNote: false },
+      stats(),
+    );
+    expect(ps.map((p) => p.kind)).toEqual(["verse"]);
+    expect(ps[0]?.lines).toHaveLength(4);
+  });
+
+  it("makes a monospace run a code block (W-41)", () => {
+    const ps = paras([
+      full(words(60)),
+      short("Run this:"),
+      [{ text: "const a = 1;", mono: true }],
+      [{ text: "  return a;", mono: true }],
+    ]);
+    expect(ps.at(-1)?.kind).toBe("code");
+    expect(ps.at(-1)?.lines).toHaveLength(2);
+  });
+
+  it("makes a lone mono line between prose a code block (W-1080)", () => {
+    const ps = paras([
+      full(words(60)),
+      short("For example, run this:"),
+      [{ text: "ls | xargs mv -t ../d --", mono: true }],
+      full(words(60)),
+      short("The end of it."),
+    ]);
+    const lone = ps.find((p) => p.lines[0]?.text.startsWith("ls |"));
+    expect(lone?.kind).toBe("code");
+    expect(lone?.lines).toHaveLength(1);
+    // A wholly bold mono line is a head in a typewriter face, not code.
+    const bold = paras([
+      full(words(60)),
+      short("The end of it."),
+      [{ text: "Options", mono: true, bold: true }],
+      full(words(60)),
+    ]);
+    expect(bold.find((p) => p.lines[0]?.text === "Options")?.kind).toBe("prose");
+    // A line of one token (a URL, an address, a number) belongs to what is around it.
+    for (const t of [
+      "https://example.org/a/b",
+      "help@example.org",
+      "7171",
+      "framework-beta.",
+      "ISBN 978-1-23456-789-7",
+      "These pictures were taken by the probe’s (second) camera on the way",
+    ]) {
+      const ps2 = paras([
+        full(words(60)),
+        short("The end of it."),
+        [{ text: t, mono: true }],
+        full(words(60)),
+      ]);
+      expect(ps2.find((p) => p.lines[0]?.text === t)?.kind).toBe("prose");
+    }
+  });
+
+  it("marks a centred line (W-39)", () => {
+    const ps = paras([full(words(60)), short("The end of it."), { c: "Chapter 2", s: { x: 178 } }]);
+    expect(ps.at(-1)?.attrs.align).toBe("center");
+  });
+});
+
+// Real books, through the real S1–S7 (test/corpus.ts). A few pages each.
+const norm = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+
+describe.skipIf(!hasCorpus("frankenstein"))("S9 on frankenstein", () => {
+  it("keeps the first sample paragraph of Letter 1 whole across its pages", async () => {
+    const { pages, stats: st } = await realPages("frankenstein", 7, 9);
+    const ps = pages.flatMap((p) => buildParagraphs(findNoteZone(p.page.index, p.regions, st), st));
+    const sample = truth("frankenstein").paragraphs[0];
+    const all = ps.map((p) => norm(p.lines.map((l) => l.text).join(" ")));
+    const at = all.findIndex((t) => t.startsWith(norm(sample.start)));
+    expect(at).toBeGreaterThanOrEqual(0);
+    // Continued only by the first paragraph of the next page (S12 joins those), never split.
+    let text = all[at] as string;
+    let k = at;
+    while (!text.endsWith(norm(sample.end)) && k + 1 < ps.length) {
+      k++;
+      expect(ps[k]?.pageIndex).not.toBe(ps[k - 1]?.pageIndex);
+      text += all[k];
+    }
+    expect(text.endsWith(norm(sample.end))).toBe(true);
+  });
+});
+
+describe.skipIf(!hasCorpus("dickinson"))("S9 on dickinson", () => {
+  it("keeps the first poem's lines separate", async () => {
+    const { pages, stats: st } = await realPages("dickinson", 0, 12);
+    const ps = pages.flatMap((p) => buildParagraphs(findNoteZone(p.page.index, p.regions, st), st));
+    const rows = new Set(
+      ps.filter((p) => p.kind === "verse").flatMap((p) => p.lines.map((l) => norm(l.text))),
+    );
+    for (const l of truth("dickinson").verse[0].lines) expect(rows.has(norm(l))).toBe(true);
+  });
+});
+
+describe("W-38 flush-right lines are not verse (changed in paper round)", () => {
+  it("reads short lines that all end at the same right edge as prose", () => {
+    const lines = stack(
+      [
+        { c: "Abstract. We study the", s: { x: 100, right: 260 } },
+        { c: "Gibbs measure of a", s: { x: 100, right: 260 } },
+        { c: "Hamiltonian system and", s: { x: 100, right: 260 } },
+        { c: "Prove it is unique.", s: { x: 100 } },
+      ],
+      { lp: 14 },
+    );
+    const r = { ...region(lines), box: { x: 50, y: 90, width: 300, height: 60 } };
+    const ps = buildParagraphs(
+      { pageIndex: 0, regions: [r], notes: [], continuesNote: false },
+      stats(),
+    );
+    expect(ps.map((p) => p.kind)).not.toContain("verse");
+  });
+});
+
+describe("W-383 flush-right blocks", () => {
+  it("a ragged-left block set flush right is one paragraph", () => {
+    const rows = [
+      "A big year for the",
+      "society: after many",
+      "decades of its own work,",
+      "a mission is set.",
+    ];
+    const lefts = [260, 250, 230, 255];
+    const lines = stack(rows.map((t, i) => ({ c: t, s: { x: lefts[i], right: 350 } })));
+    const ps = buildParagraphs(zonesOf(lines), stats());
+    expect(texts(ps)).toEqual([rows.join(" ")]);
+  });
+
+  it("a flush-right line that ends a sentence still ends its paragraph", () => {
+    const rows = ["The first entry", "of the year ends.", "The second entry", "goes on here."];
+    const lefts = [250, 240, 260, 270];
+    const lines = stack(rows.map((t, i) => ({ c: t, s: { x: lefts[i], right: 350 } })));
+    const ps = buildParagraphs(zonesOf(lines), stats());
+    expect(texts(ps)[0]).toBe("The first entry of the year ends.");
+  });
+});

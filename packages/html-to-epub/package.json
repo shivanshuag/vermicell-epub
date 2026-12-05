@@ -1,0 +1,80 @@
+{
+  "name": "@vermicell/html-to-epub",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "Turns a saved web article into a clean EPUB 3, in the browser or in Node.",
+  "keywords": [
+    "html",
+    "epub",
+    "epub3",
+    "ebook",
+    "read-later",
+    "article",
+    "readability",
+    "e-reader"
+  ],
+  "homepage": "https://github.com/shivanshuag/vermicell-epub/tree/main/packages/html-to-epub#readme",
+  "bugs": {
+    "url": "https://github.com/shivanshuag/vermicell-epub/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivanshuag/vermicell-epub.git",
+    "directory": "packages/html-to-epub"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": [
+    "./src/cli.ts",
+    "./dist/cli.js"
+  ],
+  "exports": {
+    ".": {
+      "vermicell-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "vermicell-source": "./src/node.ts",
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "html-to-epub": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p .",
+    "check-licences": "node scripts/check-licences.mts",
+    "convert": "node scripts/convert.mts",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@vermicell/epub-narrow": "workspace:^",
+    "@mozilla/readability": "0.6.0",
+    "@stacksjs/ts-webp": "0.1.7",
+    "fflate": "0.8.3",
+    "jpeg-js": "0.4.4",
+    "linkedom": "0.18.15",
+    "opentype.js": "2.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "roboto-fontface": "0.10.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

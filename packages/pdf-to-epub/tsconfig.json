@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ES2023", "WebWorker"],
+    "customConditions": ["vermicell-source"]
+  },
+  "include": ["src", "scripts", "test", "vitest.config.ts"]
+}

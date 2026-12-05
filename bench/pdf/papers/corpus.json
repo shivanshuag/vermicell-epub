@@ -1,0 +1,167 @@
+{
+  "description": "Research-paper corpus for the PDF-to-EPUB converter. Fetched into bench/.cache/pdf/papers/corpus/<id>.pdf (LaTeX source in bench/.cache/pdf/papers/src/<id>/) by bench/pdf/papers/fetch.sh. Answer keys in bench/pdf/papers/truth/<id>.json. Licences were read from the arXiv OAI-PMH record's <license> field (oaipmh.arxiv.org, metadataPrefix=arXiv, fetched 2026-11-19), which is the licence shown on the abstract page; the PLOS ONE licence from the article page.",
+  "papers": [
+    {
+      "id": "ieee-dprtfl",
+      "style": "IEEEtran conference, two columns",
+      "title": "DP-RTFL: Differentially Private Resilient Temporal Federated Learning for Trustworthy AI in Regulated Industries",
+      "authors": ["Abhijit Talluri"],
+      "source": "https://arxiv.org/abs/2505.23813v1",
+      "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "pages": 6,
+      "tests": [
+        "IEEE two-column",
+        "roman-numbered small-caps section heads (I. INTRODUCTION, A. Subsection)",
+        "Abstract— and Index Terms— run-in heads",
+        "bullet lists",
+        "algorithm/pseudocode",
+        "figures and tables",
+        "arXiv side stamp",
+        "[n] references"
+      ]
+    },
+    {
+      "id": "acm-hlsad",
+      "style": "ACM acmart sigconf, two columns",
+      "title": "HLSAD: Hodge Laplacian-based Simplicial Anomaly Detection",
+      "authors": ["Florian Frantzen", "Michael T. Schaub"],
+      "source": "https://arxiv.org/abs/2505.24534v1",
+      "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "pages": 11,
+      "tests": [
+        "ACM sigconf two-column",
+        "ACM reference format box, CCS concepts and keywords on page 1",
+        "running heads",
+        "many display equations",
+        "figures and tables",
+        "author-year? no: [n] references"
+      ]
+    },
+    {
+      "id": "iclr-knob",
+      "style": "ICLR 2025 conference, single column, long appendix",
+      "title": "Controllable Context Sensitivity and the Knob Behind It",
+      "authors": [
+        "Julian Minder",
+        "Kevin Du",
+        "Niklas Stoehr",
+        "Giovanni Monea",
+        "Chris Wendler",
+        "Robert West",
+        "Ryan Cotterell"
+      ],
+      "source": "https://arxiv.org/abs/2411.07404v4",
+      "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "pages": 30,
+      "tests": [
+        "single-column ML conference style (NeurIPS/ICLR-like)",
+        "running head 'Published as a conference paper at ICLR 2025'",
+        "author-year citations",
+        "long appendix with many tables and figures",
+        "footnotes"
+      ]
+    },
+    {
+      "id": "amsart-gibbs",
+      "style": "amsart (Proc. AMS), single column, maths",
+      "title": "Critical threshold for weakly interacting log-correlated focusing Gibbs measures",
+      "authors": ["Damiano Greco", "Tadahiro Oh", "Liying Tao", "Leonardo Tolomeo"],
+      "source": "https://arxiv.org/abs/2412.09790v2",
+      "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "pages": 15,
+      "tests": [
+        "amsart",
+        "theorems, lemmas, proofs",
+        "many numbered display equations",
+        "inline maths everywhere",
+        "alternating running heads with page numbers",
+        "in-text bibliography"
+      ]
+    },
+    {
+      "id": "revtex-transport",
+      "style": "REVTeX 4.2 reprint (Phys. Rev. E), two columns",
+      "title": "Multicomponent Linear Transport in the Absence of Local Equilibrium",
+      "authors": ["Yu-Jen Chiu", "Eric M. Weiner", "Ahmad K. Omar"],
+      "source": "https://arxiv.org/abs/2505.23906v1",
+      "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "pages": 29,
+      "tests": [
+        "physics REVTeX two-column",
+        "full-width title block with superscript affiliations",
+        "display equations, some spanning both columns",
+        "appendices",
+        "footnotes in bibliography (nofootinbib)"
+      ]
+    },
+    {
+      "id": "plos-llcl",
+      "style": "PLOS ONE journal article (publisher PDF)",
+      "title": "High-frequency harmonics suppression in high-speed railway through magnetic integrated LLCL filter",
+      "authors": ["see truth file"],
+      "source": "https://doi.org/10.1371/journal.pone.0304464 (PDF: https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0304464&type=printable; PubMed Central PMC11146739)",
+      "licence": "CC BY 4.0 (stated on the article page and in the PDF)",
+      "pages": 33,
+      "tests": [
+        "journal (non-LaTeX) layout",
+        "left margin column with headings/captions",
+        "figures with captions",
+        "tables",
+        "equations",
+        "running head and page numbers",
+        "no LaTeX source: truth by hand"
+      ]
+    },
+    {
+      "id": "acl-dropout",
+      "style": "ACL (acl.sty), two columns, footnotes",
+      "title": "Drop Dropout on Single-Epoch Language Model Pretraining",
+      "authors": ["Houjun Liu", "John Bauer", "Christopher D. Manning"],
+      "source": "https://arxiv.org/abs/2505.24788v1",
+      "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "pages": 10,
+      "tests": [
+        "two-column ACL",
+        "footnotes at the foot of a column",
+        "author-year citations",
+        "appendix",
+        "tables"
+      ]
+    },
+    {
+      "id": "long-swelancer",
+      "style": "ICML 2025, two columns, long appendix with many tables",
+      "title": "SWE-Lancer: Can Frontier LLMs Earn $1 Million from Real-World Freelance Software Engineering?",
+      "authors": ["Samuel Miserendino", "Michele Wang", "Tejal Patwardhan", "Johannes Heidecke"],
+      "source": "https://arxiv.org/abs/2502.12115v4",
+      "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "pages": 39,
+      "tests": [
+        "long paper",
+        "ICML two-column body + appendix",
+        "many tables",
+        "figures",
+        "running head",
+        "code/prompt listings",
+        "footnotes"
+      ]
+    },
+    {
+      "id": "tricol-tidepools",
+      "style": "synthetic Typst paper, three columns",
+      "title": "Counting Tide-Pool Life in Three Columns: A Synthetic Field Study",
+      "authors": ["Ada Penhallow-Rowe", "Bram Tregarthen", "Cora Nankivell"],
+      "source": "bench/pdf/papers/typst/ (built by bench/pdf/build-corpus.sh, not fetched)",
+      "licence": "public domain (running text: Hume, Enquiry, 1777, PG #9662); headings, captions, notes and references CC0 1.0",
+      "pages": 6,
+      "tests": [
+        "three columns with narrow gutters",
+        "full-width title block and abstract",
+        "full-width figure floated to a page top",
+        "one-column table",
+        "footnotes at the foot of a column",
+        "numbered sections (1, 2.1, A, A.1); unnumbered Acknowledgments and References"
+      ]
+    }
+  ]
+}

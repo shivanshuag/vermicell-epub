@@ -1,0 +1,307 @@
+{
+  "id": "hume",
+  "title": "An Enquiry Concerning Human Understanding: Sections I–V",
+  "author": "David Hume",
+  "method": "derived by make-truth-typst.py from body.json (the typesetting source) and the PDF text layer",
+  "conventions": "page = 1-based physical PDF page index; text is exact (curly quotes, dashes as in the source); paragraph start/end are the first/last 12 words",
+  "chapters": [
+    {
+      "title": "Of the different species of philosophy",
+      "level": 1,
+      "label": "Section I"
+    },
+    {
+      "title": "Of the origin of ideas",
+      "level": 1,
+      "label": "Section II"
+    },
+    {
+      "title": "Of the association of ideas",
+      "level": 1,
+      "label": "Section III"
+    },
+    {
+      "title": "Sceptical doubts concerning the operations of the understanding",
+      "level": 1,
+      "label": "Section IV"
+    },
+    {
+      "title": "Part I",
+      "level": 2
+    },
+    {
+      "title": "Part II",
+      "level": 2
+    },
+    {
+      "title": "Sceptical solution of these doubts",
+      "level": 1,
+      "label": "Section V"
+    },
+    {
+      "title": "Part I",
+      "level": 2
+    },
+    {
+      "title": "Part II",
+      "level": 2
+    }
+  ],
+  "runningHeads": {
+    "present": false,
+    "texts": []
+  },
+  "pageNumbers": {
+    "style": "title page unnumbered, then arabic from 1, footer centre",
+    "pageLabels": true
+  },
+  "footnotes": {
+    "count": 8,
+    "markers": "superscript arabic numerals, continuous 1-8",
+    "note": "note 1 has three paragraphs and runs from one page onto the next",
+    "notes": [
+      {
+        "number": 1,
+        "paragraphs": 3,
+        "start": "It is probable that no more was meant",
+        "end": "on this as well as most other subjects.",
+        "words": 298
+      },
+      {
+        "number": 2,
+        "paragraphs": 1,
+        "start": "Resemblance.",
+        "end": "Resemblance.",
+        "words": 1
+      },
+      {
+        "number": 3,
+        "paragraphs": 1,
+        "start": "Contiguity.",
+        "end": "Contiguity.",
+        "words": 1
+      },
+      {
+        "number": 4,
+        "paragraphs": 1,
+        "start": "Cause and effect.",
+        "end": "Cause and effect.",
+        "words": 3
+      },
+      {
+        "number": 5,
+        "paragraphs": 1,
+        "start": "For instance, Contrast or Contrariety is also a",
+        "end": "object, implies the idea of its former existence.",
+        "words": 57
+      },
+      {
+        "number": 6,
+        "paragraphs": 1,
+        "start": "The word, Power, is here used in a",
+        "end": "additional evidence to this argument. See Sect. 7.",
+        "words": 28
+      },
+      {
+        "number": 7,
+        "paragraphs": 5,
+        "start": "Nothing is more useful than for writers, even,",
+        "end": "experience, in a smaller and more imperfect degree.",
+        "words": 710
+      },
+      {
+        "number": 8,
+        "paragraphs": 2,
+        "start": "'Naturane nobis, inquit, datum dicam, an errore quodam,",
+        "end": "deducta sit disciplina.' Cicero de Finibus. Lib. v.",
+        "words": 133
+      }
+    ]
+  },
+  "paragraphs": [
+    {
+      "start": "1. Moral philosophy, or the science of human nature, may be treated",
+      "end": "think, that they have fully attained the end of all their labours.",
+      "words": 225,
+      "why": "spread"
+    },
+    {
+      "start": "But this obscurity in the profound and abstract philosophy, is objected to,",
+      "end": "and willingly receive them with reverence and submission, as their legal sovereigns.",
+      "words": 164,
+      "why": "spread"
+    },
+    {
+      "start": "13. Nothing, at first view, may seem more unbounded than the thought",
+      "end": "thing beyond the power of thought, except what implies an absolute contradiction.",
+      "words": 136,
+      "why": "spread"
+    },
+    {
+      "start": "21. Matters of fact, which are the second objects of human reason,",
+      "end": "imply a contradiction, and could never be distinctly conceived by the mind.",
+      "words": 124,
+      "why": "spread"
+    },
+    {
+      "start": "27. Nor is geometry, when taken into the assistance of natural philosophy,",
+      "end": "of cold, without being previously acquainted with the operation of these qualities.",
+      "words": 309,
+      "why": "spread"
+    },
+    {
+      "start": "It is certain that the most ignorant and stupid peasants--nay infants, nay",
+      "end": "perfectly familiar to me long before I was out of my cradle.",
+      "words": 267,
+      "why": "spread"
+    },
+    {
+      "start": "At this point, it would be very allowable for us to stop",
+      "end": "and the following enquiries may well be understood, though it be neglected.",
+      "words": 153,
+      "why": "spread"
+    },
+    {
+      "start": "2. The other species of philosophers consider man in the light of",
+      "end": "discover some hidden truths, which may contribute to the instruction of posterity.",
+      "words": 221,
+      "why": "crosses page break 2->3"
+    },
+    {
+      "start": "4. This also must be confessed, that the most durable, as well",
+      "end": "perhaps, will be read with pleasure, when Locke shall be entirely forgotten.",
+      "words": 215,
+      "why": "crosses page break 3->4"
+    },
+    {
+      "start": "Man is a reasonable being; and as such, receives from science his",
+      "end": "Be a philosopher; but, amidst all your philosophy, be still a man.",
+      "words": 235,
+      "why": "crosses page break 4->5"
+    }
+  ],
+  "hyphens": [
+    {
+      "page": 4,
+      "lineEnd": "pre­",
+      "nextLineStart": "cepts,",
+      "correct": "precepts",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 6,
+      "lineEnd": "obstruc­",
+      "nextLineStart": "tions",
+      "correct": "obstructions",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 10,
+      "lineEnd": "uncer­",
+      "nextLineStart": "tainty",
+      "correct": "uncertainty",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 11,
+      "lineEnd": "percep­",
+      "nextLineStart": "tions",
+      "correct": "perceptions",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 14,
+      "lineEnd": "reason­",
+      "nextLineStart": "ings,",
+      "correct": "reasonings",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 22,
+      "lineEnd": "suffi­",
+      "nextLineStart": "ciency,",
+      "correct": "sufficiency",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 24,
+      "lineEnd": "propo­",
+      "nextLineStart": "sition",
+      "correct": "proposition",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 27,
+      "lineEnd": "investi­",
+      "nextLineStart": "gation,",
+      "correct": "investigation",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 29,
+      "lineEnd": "under­",
+      "nextLineStart": "standing;",
+      "correct": "understanding",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 33,
+      "lineEnd": "philo­",
+      "nextLineStart": "sophical",
+      "correct": "philosophical",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    }
+  ],
+  "verse": [],
+  "bookmarks": [
+    {
+      "page": 2,
+      "title": "Of the different species of philosophy"
+    },
+    {
+      "page": 10,
+      "title": "Of the origin of ideas"
+    },
+    {
+      "page": 15,
+      "title": "Of the association of ideas"
+    },
+    {
+      "page": 16,
+      "title": "Sceptical doubts concerning the operations of the understanding"
+    },
+    {
+      "page": 16,
+      "title": "Part I"
+    },
+    {
+      "page": 22,
+      "title": "Part II"
+    },
+    {
+      "page": 28,
+      "title": "Sceptical solution of these doubts"
+    },
+    {
+      "page": 28,
+      "title": "Part I"
+    },
+    {
+      "page": 33,
+      "title": "Part II"
+    }
+  ],
+  "printedContents": false,
+  "cover": false,
+  "giveUp": false
+}

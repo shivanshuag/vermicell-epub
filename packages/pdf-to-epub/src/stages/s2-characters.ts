@@ -1,0 +1,542 @@
+// S2 Characters and spaces (W-04…W-09). Per run: geometry, rotation, tags, duplicates and
+// character cleanup. Space insertion and letter-spacing (W-08, W-09) need a run's neighbours
+// on its baseline, so S3 calls them once runs are grouped into lines.
+
+import {
+  LETTERSPACE_UNIFORMITY,
+  OVERPRINT_TOL,
+  ROTATION_TOL,
+  SENTENCE_SPACE_MIN_EM,
+  SPACE_FILL_MAX_EM,
+  SPACE_MIN_EM,
+  SPACE_MIN_EM_FONT_CHANGE,
+  TAB_GAP_EM,
+} from "../constants.ts";
+import { repeatedSignDropped } from "../script/devanagari.ts";
+import { normaliseText } from "../script/registry.ts";
+import type {
+  BlocksPage,
+  Box,
+  CleanRuns,
+  Gap,
+  ItemsPage,
+  LineRun,
+  LinesPage,
+  Run,
+} from "../types.ts";
+import { fontStyle } from "./fonts.ts";
+import { normaliseAngle } from "./s1-page-triage.ts";
+import { CASED, CJK_CHAR, CJK_PUNCT, FOLLOWING_SIGN, isCjk, UNSPACED_CHAR } from "./scripts.ts";
+
+export function cleanRuns(page: ItemsPage): CleanRuns {
+  const runs: Run[] = [];
+  const rotated: Run[] = [];
+  const spaces: Box[] = [];
+  const styles = new Map<string, Run["style"]>();
+  let previous: Run | undefined;
+  let pendingAccent: string | undefined;
+
+  page.items.forEach((item, order) => {
+    let text = cleanText(item.text);
+    // W-116: TeX's spacing accents ("Schr¨odinger") become the accented letter, outside maths.
+    if (
+      SPACING_ACCENT.test(text) &&
+      !/CMSY|CMMI|CMEX|Math|Symbol/i.test(page.fonts[item.font]?.name ?? "")
+    )
+      text = composeAccents(text);
+    if (text.trim() === "") {
+      if (text !== "" && Math.abs(normaliseAngle(item.angle)) <= ROTATION_TOL) {
+        spaces.push({ x: item.x, y: item.baseline - item.size / 2, width: item.width, height: 0 });
+      }
+      return;
+    }
+
+    // W-116: a spacing accent drawn as its own item goes on the letter drawn under it.
+    if (
+      SPACING_ACCENT_ONLY.test(text.trim()) &&
+      !page.fonts[item.font]?.name?.match(/CMSY|CMMI|CMEX|Math|Symbol/i)
+    ) {
+      const next = page.items[order + 1];
+      if (
+        next &&
+        Math.abs(next.baseline - item.baseline) < item.size &&
+        Math.abs(next.x - item.x) < item.size
+      ) {
+        pendingAccent = text.trim();
+        return;
+      }
+    }
+    if (pendingAccent) {
+      text = composeAccents(pendingAccent + text);
+      pendingAccent = undefined;
+    }
+
+    // W-07: combining marks drawn as their own item belong to the letter before them.
+    if (/^\p{M}+$/u.test(text.trim())) {
+      if (previous && Math.abs(previous.baseline - item.baseline) < previous.size) {
+        // W-157 (WP-L3): the profile's cleanup again over the joined text ("वा" + "ा"); a
+        // sign it drops still drew ink, so the run keeps its width.
+        const joined = (previous.text + text.trim()).normalize("NFC");
+        previous.text = normaliseText(joined);
+        if (previous.text !== joined) widenOver(previous, item);
+      }
+      return;
+    }
+    text = text.normalize("NFC");
+    // W-157 (WP-L3): a vowel sign the item before already ended on, given again.
+    if (previous && Math.abs(previous.baseline - item.baseline) < previous.size) {
+      text = repeatedSignDropped(previous.text, text, item.width === 0);
+      if (text.trim() === "") {
+        widenOver(previous, item);
+        return;
+      }
+    }
+
+    let style = styles.get(item.font);
+    if (!style) {
+      style = fontStyle(page.fonts[item.font]);
+      styles.set(item.font, style);
+    }
+    // W-41, W-109 (changed in language round): a fixed-pitch or "SC" font says nothing about
+    // text without case. CJK fonts are fixed-pitch, and "NotoSerifSC" is Simplified Chinese.
+    if (style.mono && UNSPACED_CHAR.test(text)) style = { ...style, mono: false };
+    if (style.smallCaps && !CASED.test(text) && /\p{L}/u.test(text)) {
+      style = { ...style, smallCaps: false };
+    }
+    const run: Run = {
+      text,
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      baseline: item.baseline,
+      size: item.size,
+      font: item.font,
+      style,
+      dir: item.dir === "rtl" ? "rtl" : "ltr",
+      order,
+    };
+    if (item.artifact) run.artifact = true;
+    if (item.mcid) run.mcid = item.mcid;
+
+    // W-04: text off horizontal, or in vertical writing, never joins body lines.
+    if (item.dir === "ttb" || Math.abs(normaliseAngle(item.angle)) > ROTATION_TOL) {
+      rotated.push(run);
+      return;
+    }
+    runs.push(run);
+    previous = run;
+  });
+
+  const overprints: Run[] = [];
+  return { runs: removeOverprints(runs, overprints), rotated, spaces, overprints };
+}
+
+/** W-157: a run takes in the extent of an item whose text was all a repeat. */
+function widenOver(run: Run, item: { x: number; width: number }): void {
+  run.width = Math.max(run.width, item.x + item.width - run.x);
+}
+
+/** W-07 on pre-built lines (§1.3): the same character cleanup, keeping the extractor's lines. */
+export function cleanPrebuiltLines<P extends LinesPage | BlocksPage>(page: P): P {
+  return {
+    ...page,
+    lines: page.lines.map((line) => {
+      const runs = closeSpacedNumerals(
+        line.runs.map((run) => ({ ...run, text: cleanText(run.text).normalize("NFC") })),
+      );
+      return { ...line, runs, text: lineText(runs) };
+    }),
+  };
+}
+
+const LIGATURES = /[ﬀ-ﭏ]/gu;
+const EXOTIC_SPACES = /[\t   -   　]/gu;
+const CONTROLS = /[\p{Cc}]/gu;
+const SOFT_HYPHEN = /­/gu;
+/**
+ * W-07: a letter-spaced word that arrives as one item ("F r a n k e n s t e i n ;"): three or
+ * more single letters, each followed by one space, bounded by the item's edges or wider gaps
+ * (which stay word breaks, so "C H A P T E R  I" gives "CHAPTER I"). A punctuation mark after
+ * it closes up too. Single letters inside ordinary single-spaced text ("x y z") are left alone.
+ */
+const SPACED_LETTERS =
+  /(?<=^|\s\s)(?:\p{L}\p{M}* ){2,}\p{L}\p{M}*(?: ?[\p{Po}\p{Pe}\p{Pf}])?(?=\s\s|\s*$)/gu;
+/**
+ * W-07 (changed after KOReader review): when the letter-spaced word is a chapter word glued to
+ * its Roman numeral ("S E C T I O N I I I", uniformly spaced), the numeral is split off again.
+ */
+const GLUED_LABEL =
+  /^(CHAPTER|PART|BOOK|VOLUME|SECTION|ACT|CANTO)(M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))([.:]?)$/u;
+const closeSpacedLetters = (m: string) => {
+  const closed = m.replace(/ /g, "");
+  const g = GLUED_LABEL.exec(closed);
+  return g?.[2] ? `${g[1]} ${g[2]}${g[3]}` : closed;
+};
+
+/**
+ * W-108 (changed after KOReader review): Adobe's "expert" private-use characters, which many
+ * fonts use for old-style figures and small capitals: U+F721–F7FF stand for U+0021–00FF
+ * (U+F730–F739 old-style 0–9, U+F761–F77A small-cap a–z, U+F7E0–F7FE small-cap à–þ). This is a
+ * fixed published convention, not a per-font guess, so it needs no lexicon check.
+ */
+const EXPERT_PUA = /[\uF721-\uF77E\uF7A1-\uF7FF]/gu;
+const fromExpert = (ch: string) => String.fromCharCode((ch.codePointAt(0) ?? 0) - 0xf700);
+
+/**
+ * W-07: expand ligatures, fold exotic spaces, delete control characters, and keep a soft hyphen
+ * only at the very end (S3 drops it again unless the run ends its line).
+ */
+/** W-116 (paper round): spacing accents and the combining marks they stand for. */
+const ACCENTS: Record<string, string> = {
+  "¨": "\u0308",
+  "´": "\u0301",
+  "`": "\u0300",
+  ˆ: "\u0302",
+  "˜": "\u0303",
+  ˇ: "\u030c",
+  "˘": "\u0306",
+  "˙": "\u0307",
+  "˚": "\u030a",
+  "¯": "\u0304",
+  "˝": "\u030b",
+  "¸": "\u0327",
+  "˛": "\u0328",
+};
+const SPACING_ACCENT = /[¨´`ˆ˜ˇ˘˙˚¯˝¸˛]/u;
+const SPACING_ACCENT_ONLY = /^[¨´`ˆ˜ˇ˘˙˚¯˝¸˛]$/u;
+
+/**
+ * W-116 (new in paper round): a spacing accent before a letter ("Schr¨odinger", "´ecole"), or a
+ * cedilla or ogonek after one ("c¸a"), becomes the precomposed letter ("Schrödinger", "école",
+ * "ça"). Only when Unicode has the precomposed letter, so "´T" in a formula stays as it is. A
+ * grave accent (the backtick) is taken only between letters, so code keeps its backticks.
+ */
+export function composeAccents(text: string): string {
+  const one = (letter: string, accent: string) => {
+    const mark = ACCENTS[accent];
+    if (!mark) return undefined;
+    // TeX accents a dotless i ("na¨ıve").
+    const c = ((letter === "ı" ? "i" : letter) + mark).normalize("NFC");
+    return [...c].length === 1 ? c : undefined;
+  };
+  let out = text.replace(/(\p{L})\s?([¸˛])/gu, (m, l: string, a: string) => one(l, a) ?? m);
+  out = out.replace(
+    /(^|.)([¨´`ˆ˜ˇ˘˙˚¯˝])\s?(\p{L})/gu,
+    (m, before: string, a: string, l: string) => {
+      if (a === "`" && !/\p{L}/u.test(before)) return m;
+      const c = one(l, a);
+      return c ? before + c : m;
+    },
+  );
+  return out;
+}
+
+/**
+ * W-07 (changed in language round): Kangxi radicals (U+2F00–2FD5), CJK Radicals Supplement
+ * (U+2E80–2EF3, by the table below), CJK compatibility
+ * ideographs (U+F900–FAFF) and vertical presentation forms (U+FE10–FE19, U+FE30–FE4F) look like
+ * the ideographs and punctuation they stand for, but are different characters: search, the
+ * dictionary and text-to-speech miss them. Fonts that share one glyph between a radical and an
+ * ideograph often map it to the radical. Each becomes its compatibility (NFKC) equivalent; a
+ * vertical form whose equivalent is ASCII punctuation becomes the full-width form instead.
+ */
+const CJK_COMPAT = /[\u2E80-\u2EF3\u2F00-\u2FD5\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE4F]/gu;
+/**
+ * CJK Radicals Supplement (U+2E80–2EF3) has NFKC forms for two characters only; these radicals
+ * are drawn with the glyph of the ideograph that has the same shape. Others stay as they are.
+ */
+const RADICAL_SUPPLEMENT: Record<string, string> = {
+  "\u2EA0": "民",
+  "\u2EA3": "灬",
+  "\u2EAA": "疋",
+  "\u2EB2": "罒",
+  "\u2EC3": "覀",
+  "\u2EC4": "西",
+  "\u2EC5": "见",
+  "\u2EC6": "角",
+  "\u2ECD": "辶",
+  "\u2ECF": "阝",
+  "\u2ED1": "長",
+  "\u2ED3": "长",
+  "\u2ED4": "门",
+  "\u2ED8": "青",
+  "\u2ED9": "韦",
+  "\u2EDA": "页",
+  "\u2EDB": "风",
+  "\u2EDC": "飞",
+  "\u2EDD": "食",
+  "\u2EE2": "马",
+  "\u2EE3": "骨",
+  "\u2EE4": "鬼",
+  "\u2EE5": "鱼",
+  "\u2EE6": "鸟",
+  "\u2EE8": "麦",
+  "\u2EE9": "黄",
+  "\u2EEC": "齐",
+  "\u2EEE": "齿",
+  "\u2EF0": "龙",
+};
+function fromCjkCompat(ch: string): string {
+  const radical = RADICAL_SUPPLEMENT[ch];
+  if (radical) return radical;
+  const n = ch.normalize("NFKC");
+  if (n.length === 1 && /[\u0021-\u007E]/.test(n)) {
+    return String.fromCharCode((n.charCodeAt(0) as number) + 0xfee0);
+  }
+  return n;
+}
+
+// W-1121 (changed in WP-BE): Chinese and Japanese only; a space between Thai words is a phrase
+// space.
+const CJK_SPACED = new RegExp(
+  `(?<=${CJK_CHAR.source}|${CJK_PUNCT.source}) +(?=${CJK_CHAR.source}|${CJK_PUNCT.source})`,
+  "gu",
+);
+
+const SPACED_SIGN = new RegExp(`(?<=\\S) +(?=${FOLLOWING_SIGN.source})`, "gu");
+
+export function cleanText(text: string): string {
+  // W-143 (WP-L2): each script profile's normalisation (Arabic and Hebrew presentation forms).
+  let out = normaliseText(text)
+    .replace(LIGATURES, (ch) => ch.normalize("NFKC"))
+    .replace(CJK_COMPAT, fromCjkCompat)
+    .replace(EXPERT_PUA, fromExpert)
+    .replace(EXOTIC_SPACES, " ")
+    .replace(CONTROLS, "")
+    .replace(SPACED_LETTERS, closeSpacedLetters)
+    // W-08 (changed in language round): spaces between CJK characters are letter-spacing.
+    .replace(CJK_SPACED, "")
+    // W-1121: nor before a Thai or Lao vowel sign that follows its consonant.
+    .replace(SPACED_SIGN, "")
+    .replace(/ {2,}/g, " ");
+  const trailingSoft = /­\s*$/u.test(out);
+  out = out.replace(SOFT_HYPHEN, "");
+  if (trailingSoft) out = `${out.trimEnd()}­`;
+  return out;
+}
+
+/**
+ * W-06: a run drawn again on top of an identical one (within OVERPRINT_TOL of its size) is a
+ * duplicate; the first copy is kept and marked fake bold. A single character repeating the last
+ * character of the run before it, at that character's position, is the same trick.
+ */
+function removeOverprints(runs: Run[], dropped: Run[] = []): Run[] {
+  const cell = 4;
+  const grid = new Map<string, Run[]>();
+  const key = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+  const kept: Run[] = [];
+  let last: Run | undefined;
+
+  for (const run of runs) {
+    const tol = OVERPRINT_TOL * run.size;
+    let duplicate: Run | undefined;
+    for (let dx = -1; dx <= 1 && !duplicate; dx++) {
+      for (let dy = -1; dy <= 1 && !duplicate; dy++) {
+        const near = grid.get(key(run.x + dx * cell, run.baseline + dy * cell)) ?? [];
+        duplicate = near.find(
+          (r) =>
+            r.text === run.text &&
+            Math.abs(r.x - run.x) <= tol &&
+            Math.abs(r.baseline - run.baseline) <= tol,
+        );
+      }
+    }
+    if (!duplicate && last && [...run.text].length === 1 && last.text.endsWith(run.text)) {
+      const charWidth = last.width / Math.max(1, [...last.text].length);
+      const lastCharX = last.x + last.width - charWidth;
+      if (
+        Math.abs(run.x - lastCharX) <= Math.max(tol, charWidth / 2) &&
+        Math.abs(run.baseline - last.baseline) <= tol
+      ) {
+        duplicate = last;
+      }
+    }
+    if (duplicate) {
+      // W-150: the copy left out goes in the drop ledger.
+      dropped.push(run);
+      duplicate.fakeBold = true;
+      duplicate.style = { ...duplicate.style, bold: true };
+      continue;
+    }
+    const k = key(run.x, run.baseline);
+    const cellRuns = grid.get(k);
+    if (cellRuns) cellRuns.push(run);
+    else grid.set(k, [run]);
+    kept.push(run);
+    last = run;
+  }
+  return kept;
+}
+
+/**
+ * W-08: a run that ends a sentence: two lower-case letters, a stop, any closing quotes.
+ * (Changed in WP-M) or a closing bracket or a digit before the stop: a citation, an
+ * abbreviation in brackets or a numbered label ends the sentence too ("[1].The", "(LEO).This",
+ * "Table 1.The").
+ */
+const SENTENCE_END = /(?:\p{Ll}{2}|[\p{L}\d][)\]]|\d)[.!?]["'”’»)\]]*$/u;
+/** W-08: a run that starts a sentence: a capital, then a lower-case letter. */
+const SENTENCE_START = /^["'“‘«(]?\p{Lu}\p{Ll}/u;
+
+/**
+ * Scripts written without spaces between words (W-08): no space is ever inserted next to them.
+ * W-1121 (changed in WP-BE): Chinese and Japanese only. Thai, Lao, Khmer and Myanmar part
+ * phrases, and a Latin word or a number from their text, with a space; a word processor often
+ * draws it as a pen move.
+ */
+const UNSPACED = CJK_CHAR;
+
+/**
+ * W-08: the gap before each run of a line, in units of the smaller font size. `runs` are in
+ * reading order; for RTL lines the gap is measured from the right.
+ */
+export function insertSpaces(runs: Run[], rtl = false, spaces: Box[] = []): LineRun[] {
+  const out: LineRun[] = [];
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i] as Run;
+    const prev = out[i - 1];
+    let gapBefore: Gap = "none";
+    if (prev) {
+      const em = Math.min(prev.size, run.size);
+      const gap = rtl ? prev.x - (run.x + run.width) : run.x - (prev.x + prev.width);
+      if (gap >= TAB_GAP_EM * em) {
+        const from = rtl ? run.x + run.width : prev.x + prev.width;
+        const filled =
+          gap <= SPACE_FILL_MAX_EM * em &&
+          filledBySpace(spaces, from, gap, (prev.baseline + run.baseline) / 2, em);
+        gapBefore = filled ? "space" : "tab";
+        // W-08 (changed in language round): a space character between two CJK characters
+        // is letter-spacing (justified or tracked CJK), never a word space.
+        if (filled && unspacedPair(prev.text, run.text)) gapBefore = "none";
+        // W-1121: nor one before a Thai or Lao vowel sign that follows its consonant.
+        if (FOLLOWING_SIGN.test([...run.text.trimStart()][0] ?? "")) gapBefore = "none";
+      } else if (
+        gap >= SPACE_MIN_EM * em ||
+        (gap >= SPACE_MIN_EM_FONT_CHANGE * em &&
+          prev.font !== run.font &&
+          /\p{L}$/u.test(prev.text) &&
+          /^\p{L}/u.test(run.text)) ||
+        // W-08 (changed in WP-H round): a sentence space drawn as a pen move ("year.The").
+        (gap >= SENTENCE_SPACE_MIN_EM * em &&
+          SENTENCE_END.test(prev.text) &&
+          SENTENCE_START.test(run.text)) ||
+        // W-156 (WP-L3): in a right-to-left row, a space character drawn in the gap is a word
+        // space however narrow the gap: pdf.js parts a Hebrew or Arabic line where a number or
+        // a Latin word starts, and the space between them comes as an item of its own, a
+        // fraction of a point wide ("בשנת 2021 התרחבה" came out "בשנת2021התרחבה").
+        (rtl &&
+          gap >= SPACE_MIN_EM_FONT_CHANGE * em &&
+          spaceInGap(spaces, rtl ? run.x + run.width : prev.x + prev.width, gap, run.baseline, em))
+      ) {
+        const before = [...prev.text.trimEnd()].at(-1) ?? "";
+        const after = [...run.text.trimStart()][0] ?? "";
+        const spaced =
+          !UNSPACED.test(before) && !UNSPACED.test(after) && !FOLLOWING_SIGN.test(after);
+        const alreadySpaced = /\s$/.test(prev.text) || /^\s/.test(run.text);
+        if (spaced && !alreadySpaced) gapBefore = "space";
+      }
+    }
+    out.push({ ...run, gapBefore });
+  }
+  return out;
+}
+
+const unspacedPair = (a: string, b: string) =>
+  isCjk([...a.trimEnd()].at(-1) ?? "") && isCjk([...b.trimStart()][0] ?? "");
+
+/** W-156: a space character's middle lies in the gap [from, from + gap]. */
+export function spaceInGap(spaces: Box[], from: number, gap: number, baseline: number, em: number) {
+  const mid = baseline - em / 2;
+  return spaces.some((s) => {
+    if (Math.abs(s.y - mid) > em / 2) return false;
+    const centre = s.x + s.width / 2;
+    return centre >= from && centre <= from + gap;
+  });
+}
+
+/** A space character covers at least half of the gap [from, from + gap]. */
+function filledBySpace(spaces: Box[], from: number, gap: number, baseline: number, em: number) {
+  const mid = baseline - em / 2;
+  return spaces.some((s) => {
+    if (Math.abs(s.y - mid) > em / 2) return false;
+    const covered = Math.min(s.x + s.width, from + gap) - Math.max(s.x, from);
+    return covered >= gap / 2;
+  });
+}
+
+/**
+ * W-09: three or more single letters with uniform synthetic spaces between them are one
+ * letter-spaced word; clearly wider gaps stay word breaks ("C H A P T E R   O N E"), even when
+ * they are wide enough to count as a tab gap.
+ */
+export function closeLetterSpacing(runs: LineRun[], rtl = false): LineRun[] {
+  const single = (r: LineRun) => /^\p{L}$/u.test(r.text.trim());
+  const gapOf = (a: LineRun, b: LineRun) => (rtl ? a.x - (b.x + b.width) : b.x - (a.x + a.width));
+  let i = 0;
+  while (i < runs.length) {
+    if (!single(runs[i] as LineRun)) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < runs.length) {
+      const r = runs[j] as LineRun;
+      if (!single(r) || r.gapBefore === "none") break;
+      j++;
+    }
+    if (j - i >= 3) {
+      const gaps: number[] = [];
+      for (let k = i + 1; k < j; k++) gaps.push(gapOf(runs[k - 1] as LineRun, runs[k] as LineRun));
+      const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] ?? 0;
+      // The median is the letter gap when letters outnumber word breaks, which they do.
+      for (let k = i + 1; k < j; k++) {
+        const gap = gaps[k - i - 1] ?? 0;
+        (runs[k] as LineRun).gapBefore =
+          gap <= median * (1 + LETTERSPACE_UNIFORMITY) ? "none" : "space";
+      }
+    }
+    i = j;
+  }
+  return runs;
+}
+
+const ROMAN = /^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/;
+/**
+ * W-09 (changed after KOReader review): a letter-spaced label's numeral is often too short for
+ * the three-letter test ("C H A P T E R I I" arrives as "C H A P T E R" + "I I"). Spaced capital
+ * Roman letters that form a valid numeral close up when the word before them on the line is
+ * all capitals ("CHAPTER I I" → "CHAPTER II", "PART I V" → "PART IV"). Works on whole runs and
+ * on single-letter runs.
+ */
+export function closeSpacedNumerals<R extends Run & { gapBefore?: Gap }>(runs: R[]): R[] {
+  const text = lineText(runs);
+  const m = /(?:^|\s)(\p{Lu}{2,})((?: [IVXLCDM])+ [IVXLCDM])\.?$/u.exec(text);
+  if (!m?.[2]) return runs;
+  const spaced = m[2].trim();
+  if (!ROMAN.test(spaced.replace(/ /g, ""))) return runs;
+  // Rewrite from the end: drop the spaces inside the trailing numeral, run by run.
+  let letters = spaced.replace(/ /g, "").length;
+  const out = [...runs];
+  for (let i = out.length - 1; i >= 0 && letters > 0; i--) {
+    const r = out[i] as R;
+    const t = r.text.replace(/\.$/, "");
+    const inRun = t.replace(/[^IVXLCDM]/g, "").length;
+    if (!/^[IVXLCDM ]*$/.test(t.trim())) break;
+    letters -= inRun;
+    const closed: R = { ...r, text: r.text.replace(/([IVXLCDM]) (?=[IVXLCDM])/g, "$1") };
+    if (letters > 0) closed.gapBefore = "none";
+    out[i] = closed;
+  }
+  return out;
+}
+
+/** The text of a line: runs joined with the spaces W-08 decided, whitespace collapsed. */
+export function lineText(runs: Array<Run & { gapBefore?: Gap }>): string {
+  let text = "";
+  for (const run of runs) {
+    if (run.gapBefore === "space" || run.gapBefore === "tab") text += " ";
+    text += run.text;
+  }
+  return text.replace(/\s+/g, " ").trim();
+}

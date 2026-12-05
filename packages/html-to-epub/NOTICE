@@ -1,0 +1,15 @@
+html-to-epub
+Copyright 2026 Vermicell
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party files under their own licences:
+
+src/cover/font-data.ts
+  Roboto Bold, Copyright 2011 Google Inc., Apache License 2.0, taken from the roboto-fontface
+  npm package 0.10.0. Used only to draw article title cards.
+
+It finds the article in a page with Readability (@mozilla/readability, Copyright (c) 2010
+Arc90 Inc, Apache License 2.0). Readability and the other dependencies (linkedom, ISC; fflate,
+MIT; jpeg-js, BSD-3-Clause; opentype.js, MIT; @stacksjs/ts-webp, MIT) are installed separately
+and keep their own licences.

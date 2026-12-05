@@ -1,0 +1,105 @@
+{
+  "id": "zh-wikisource",
+  "title": "吶喊（選）",
+  "author": "魯迅",
+  "language": "zh",
+  "method": "derived by make-truth-langs.py from the ws-export EPUBs that were printed",
+  "conventions": "text is NFC; paragraph start/end are the first/last 12 characters (zh, ja) or 8 words; textFidelity entries are exact substrings in logical order (whitespace-insensitive for CJK)",
+  "chapters": [
+    {
+      "title": "孔乙己",
+      "level": 1
+    },
+    {
+      "title": "故鄉",
+      "level": 1
+    },
+    {
+      "title": "一件小事",
+      "level": 1
+    }
+  ],
+  "runningHeads": {
+    "present": true,
+    "texts": ["吶喊（選）"]
+  },
+  "pageNumbers": {
+    "style": "arabic, footer centre (Chromium template), also on the title page"
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "paragraphs": [
+    {
+      "start": "魯鎭的酒店的格局，是和別",
+      "end": "，要酒要菜，慢慢地坐喝。"
+    },
+    {
+      "start": "孔乙己喝過半碗酒，漲紅的",
+      "end": "店內外充滿了快活的空氣。"
+    },
+    {
+      "start": "時候既然是深冬；漸近故鄕",
+      "end": "我的心禁不住悲涼起來了。"
+    },
+    {
+      "start": "但我們終於談到搬家的事。",
+      "end": "賣去了，只是收不起錢來。"
+    },
+    {
+      "start": "我們那時候不知道談些什麽",
+      "end": "見了許多沒有見過的東西。"
+    },
+    {
+      "start": "『有胡叉呢。走到了，看見",
+      "end": "皮毛是油一般的滑。……』"
+    },
+    {
+      "start": "母親站起身，出去了。門外",
+      "end": "他可會寫字，可願意出門。"
+    },
+    {
+      "start": "『阿呀呀，你放了道台了，",
+      "end": "？嚇，什麽都瞞不過我。』"
+    },
+    {
+      "start": "他站住了，臉上現出歡喜和",
+      "end": "恭敬起來了，分明的叫道："
+    },
+    {
+      "start": "宏兒聽得這話，便來招水生",
+      "end": "在桌旁，遞過紙包來，說："
+    },
+    {
+      "start": "又過了九日，是我們啓程的",
+      "end": "細東西，已經一掃而空了。"
+    },
+    {
+      "start": "我在朦朧中，眼前展開一片",
+      "end": "走的人多了，也便成了路。"
+    },
+    {
+      "start": "我想，我眼見你慢慢倒地，",
+      "end": "苦喫，現在你自己想法去。"
+    },
+    {
+      "start": "這事到了現在，還是時時記",
+      "end": "並且增長我的勇氣和希望。"
+    }
+  ],
+  "textFidelity": [
+    "靠櫃外站着，熱熱的喝了休息；",
+    "面答道，『這……下回還淸罷。",
+    "，總問起你，很想見你一回面。",
+    "。這畜生很伶俐，倒向你奔來，",
+    "五十歲上下的女人站在我面前，",
+    "…但又總覺得被什麽擋着似的。",
+    "點乾靑豆倒是自家曬在那里的，",
+    "運灰的時候，一齊搬回家裏去；",
+    "人並沒有傷，又沒有別人看見，",
+    "年七月。）初次發表時無此文，"
+  ],
+  "printedContents": false,
+  "cover": false,
+  "giveUp": false
+}

@@ -1,0 +1,179 @@
+// S11 Inline styles (W-59, W-60, W-109 output): the runs of a paragraph's lines → text spans
+// marked bold, italic, mono, small caps, superscript or subscript. Run styles come from the
+// font name (W-59, fonts.ts, read in S2); here they become spans relative to the paragraph.
+
+import type { BookStats, Inline, InlineStyle, Line, LineRun } from "../types.ts";
+import { hasStyle, sameStyle, wordStyles } from "./s11-word-styles.ts";
+import { lineJoin } from "./s13-hyphenation.ts";
+import { joinsWithoutSpace } from "./scripts.ts";
+
+type Text = Extract<Inline, { kind: "text" }>;
+
+/** A piece of text with the raw style of the run it came from. */
+interface Piece {
+  text: string;
+  style: InlineStyle;
+}
+
+const isBlank = (s: string) => !/[\p{L}\p{N}]/u.test(s);
+
+function runStyle(run: LineRun): InlineStyle {
+  const s: InlineStyle = {};
+  if (run.style.bold || run.fakeBold) s.bold = true; // W-59 step 4: fake bold is bold
+  if (run.style.italic) s.italic = true;
+  if (run.style.mono) s.mono = true;
+  if (run.style.smallCaps) s.smallCaps = true;
+  if (run.script === "sup") s.sup = true;
+  if (run.script === "sub") s.sub = true;
+  return s;
+}
+
+/** The paragraph-level decisions of W-60: which style keys are worth marking at all. */
+interface Policy {
+  italic: boolean;
+  bold: boolean;
+  mono: boolean;
+}
+
+function policy(lines: Line[], stats: BookStats): Policy {
+  let chars = 0;
+  const count = { bold: 0, mono: 0 };
+  for (const l of lines)
+    for (const r of l.runs) {
+      const n = r.text.replace(/\s/g, "").length;
+      if (!n || r.script) continue;
+      chars += n;
+      if (r.style.bold || r.fakeBold) count.bold += n;
+      if (r.style.mono) count.mono += n;
+    }
+  // Bold and mono are marked only where they differ from the paragraph: a wholly bold heading
+  // carries no <b>. Italic is always marked unless the book's body is italic; a wholly italic
+  // paragraph then comes out as one italic span (wrapped as a whole).
+  return {
+    italic: !stats.bodyItalic,
+    bold: count.bold < chars,
+    mono: count.mono < chars,
+  };
+}
+
+function piecesOf(line: Line, keep: Policy): Piece[] {
+  const out: Piece[] = [];
+  for (const run of line.runs) {
+    const style = runStyle(run);
+    if (!keep.italic) delete style.italic;
+    if (!keep.bold) delete style.bold;
+    if (!keep.mono) delete style.mono;
+    if (out.length && run.gapBefore !== "none") out.push({ text: " ", style: {} });
+    out.push({ text: run.text, style });
+  }
+  return out;
+}
+
+/**
+ * W-60: never style a span made only of whitespace or punctuation, except a dash or quote
+ * inside a styled phrase (we keep superscripts and subscripts, which are note markers and
+ * formulas); then merge neighbours of the same style, including across a single space.
+ */
+function normalise(pieces: Piece[]): Text[] {
+  const ps = wordStyles(pieces.filter((p) => p.text));
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i] as Piece;
+    if (!isBlank(p.text) || p.style.sup || p.style.sub || !hasStyle(p.style)) continue;
+    const prev = ps.slice(0, i).findLast((q) => !isBlank(q.text));
+    const next = ps.slice(i + 1).find((q) => !isBlank(q.text));
+    const inside =
+      /^[\s\-‐–—'"‘’“”«»]+$/u.test(p.text) &&
+      prev &&
+      next &&
+      sameStyle(prev.style, p.style) &&
+      sameStyle(next.style, p.style);
+    if (!inside) p.style = {};
+  }
+  // A space between two pieces of the same style takes that style, so they merge.
+  for (let i = 1; i + 1 < ps.length; i++) {
+    const p = ps[i] as Piece;
+    const a = ps[i - 1] as Piece;
+    const b = ps[i + 1] as Piece;
+    if (p.text === " " && hasStyle(a.style) && sameStyle(a.style, b.style)) p.style = a.style;
+  }
+  const out: Text[] = [];
+  for (const p of ps) {
+    const last = out.at(-1);
+    if (last && sameStyle(last.style, p.style)) last.text += p.text;
+    else
+      out.push(
+        hasStyle(p.style)
+          ? { kind: "text", text: p.text, style: { ...p.style } }
+          : { kind: "text", text: p.text },
+      );
+  }
+  // Leading and trailing spaces of a styled span move outside it.
+  const result: Text[] = [];
+  for (const t of out) {
+    if (!t.style) {
+      const last = result.at(-1);
+      if (last && !last.style) last.text += t.text;
+      else result.push(t);
+      continue;
+    }
+    const lead = /^\s*/.exec(t.text)?.[0] ?? "";
+    const trail = /\s*$/.exec(t.text)?.[0] ?? "";
+    const core = t.text.slice(lead.length, t.text.length - trail.length);
+    if (lead) pushPlain(result, lead);
+    if (core) result.push({ kind: "text", text: core, style: t.style });
+    if (trail) pushPlain(result, trail);
+  }
+  return result;
+}
+
+function pushPlain(out: Text[], text: string) {
+  const last = out.at(-1);
+  if (last && !last.style) last.text += text;
+  else out.push({ kind: "text", text });
+}
+
+/**
+ * S11 for prose: the lines joined with one space (W-40), or with a `join` marker where S13
+ * decides (line-end hyphens and dashes, W-50, W-53).
+ */
+export function inlineContent(lines: Line[], stats: BookStats): Inline[] {
+  const keep = policy(lines, stats);
+  const out: Inline[] = [];
+  let pieces: Piece[] = [];
+  const flush = () => {
+    out.push(...normalise(pieces));
+    pieces = [];
+  };
+  lines.forEach((line, i) => {
+    const next = lines[i + 1];
+    pieces.push(...piecesOf(line, keep));
+    if (!next) return;
+    const join = lineJoin(line.text, next.text);
+    if (join) {
+      flush();
+      out.push(join);
+    } else if (!urlContinues(line.text, next.text) && !joinsWithoutSpace(line.text, next.text)) {
+      // W-40 (changed in language round): no space between two CJK characters.
+      pieces.push({ text: " ", style: {} });
+    }
+  });
+  flush();
+  return out;
+}
+
+/** W-40: no space after a line-final "/" when the joined text looks like a URL. */
+function urlContinues(end: string, start: string): boolean {
+  const e = end.trimEnd();
+  return e.endsWith("/") && /(https?:\/\/|www\.)\S*$/i.test(e) && !/^\s/.test(start);
+}
+
+/** S11 for verse (W-38): one span list per printed line. */
+export function inlineRows(lines: Line[], stats: BookStats): Inline[][] {
+  const keep = policy(lines, stats);
+  return lines.map((l) => normalise(piecesOf(l, keep)));
+}
+
+/** Plain text of inline content, for alt text, nav labels and pattern tests. */
+export function inlineText(content: Inline[]): string {
+  return content.map((c) => (c.kind === "text" ? c.text : c.kind === "break" ? " " : "")).join("");
+}

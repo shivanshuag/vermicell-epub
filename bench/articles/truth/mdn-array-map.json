@@ -1,0 +1,39 @@
+{
+  "id": "mdn-array-map",
+  "title": "Array.prototype.map()",
+  "authors": [],
+  "date": "2026-10-26",
+  "site": "MDN Web Docs",
+  "first": "The map() method of Array instances creates a new array",
+  "last": "You can also use Array.from() to transform",
+  "headings": [
+    "Syntax",
+    "Parameters",
+    "Return value",
+    "Description",
+    "Examples",
+    "Mapping an array of numbers to an array of square roots",
+    "Using map to reformat objects in an array",
+    "Using parseInt() with map()",
+    "Mapped array contains undefined",
+    "Side-effectful mapping",
+    "Using the third argument of callbackFn",
+    "Using map() on sparse arrays",
+    "Calling map() on non-array objects",
+    "Specifications"
+  ],
+  "images": 0,
+  "captions": [],
+  "code": 18,
+  "codeSnippets": ["const numbers = [1, 4, 9];"],
+  "tables": 1,
+  "footnotes": 0,
+  "mustNotContain": [
+    "Help improve MDN",
+    "This page was last modified",
+    "In this article",
+    "Learn more",
+    "View this page on GitHub"
+  ],
+  "notes": "Date shown is 'last modified'. Browser-compatibility table is drawn by script and is absent from the HTML."
+}

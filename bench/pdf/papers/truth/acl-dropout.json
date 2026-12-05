@@ -1,0 +1,267 @@
+{
+  "id": "acl-dropout",
+  "title": "Drop Dropout on Single-Epoch Language Model Pretraining",
+  "source": "https://arxiv.org/abs/2505.24788v1",
+  "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "style": "ACL (acl.sty), two columns, footnotes",
+  "method": "drafted by a script from the arXiv LaTeX source, every text sample checked against the PDF text layer (pdftotext); finalised by finalize-truth.py with hand-checked additions (headings as printed, running heads, equations, references)",
+  "conventions": "chapters: level 1 = section, 2 = subsection, 3 = subsubsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "Two footnotes at the foot of a column.",
+  "titleBlock": {
+    "title": "Drop Dropout on Single-Epoch Language Model Pretraining",
+    "authors": ["Houjun Liu", "John Bauer", "Christopher D. Manning"]
+  },
+  "abstract": {
+    "start": "Originally, dropout was seen as a breakthrough regularization technique that",
+    "end": "(ReFT). Therefore, we advocate to drop dropout during single-epoch pretraining.",
+    "words": 161
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "1"
+    },
+    {
+      "title": "Related Work",
+      "level": 1,
+      "label": "2"
+    },
+    {
+      "title": "Approach",
+      "level": 1,
+      "label": "3"
+    },
+    {
+      "title": "Pretraining",
+      "level": 2,
+      "label": "3.1"
+    },
+    {
+      "title": "Capabilities Evaluations",
+      "level": 2,
+      "label": "3.2"
+    },
+    {
+      "title": "Causal and Embedding Analysis",
+      "level": 2,
+      "label": "3.3"
+    },
+    {
+      "title": "Results",
+      "level": 1,
+      "label": "4"
+    },
+    {
+      "title": "Conclusion and Discussion",
+      "level": 1,
+      "label": "5"
+    },
+    {
+      "title": "Limitations",
+      "level": 1,
+      "label": "6"
+    },
+    {
+      "title": "Acknowledgements",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Motivating the Studying of Dropout Through Knowledge Storage",
+      "level": 1,
+      "label": "A",
+      "appendix": true
+    },
+    {
+      "title": "BERT Pretraining Details",
+      "level": 1,
+      "label": "B",
+      "appendix": true
+    },
+    {
+      "title": "Pythia Pretraining Details",
+      "level": 1,
+      "label": "C",
+      "appendix": true
+    },
+    {
+      "title": "Early Dropout Implementation",
+      "level": 1,
+      "label": "D",
+      "appendix": true
+    },
+    {
+      "title": "MEND Implementation",
+      "level": 1,
+      "label": "E",
+      "appendix": true
+    },
+    {
+      "title": "ReFT Implementation",
+      "level": 1,
+      "label": "F",
+      "appendix": true
+    },
+    {
+      "title": "SQuADV2 Fine Tuning",
+      "level": 1,
+      "label": "G",
+      "appendix": true
+    },
+    {
+      "title": "MNLI Fine Tuning",
+      "level": 1,
+      "label": "H",
+      "appendix": true
+    },
+    {
+      "title": "Performance Differences in ReFT vs. MEND",
+      "level": 1,
+      "label": "I",
+      "appendix": true
+    },
+    {
+      "title": "Sweeping Dropout Rates",
+      "level": 1,
+      "label": "J",
+      "appendix": true
+    }
+  ],
+  "labelStyle": "ACL: '1 Introduction', '3.1 Pretraining'; appendices 'A Motivating …'",
+  "figures": {
+    "count": 3,
+    "captions": [
+      "top: language modeling loss with dropout , , and early",
+      "top: MEND edit success rate for MLM at varying levels",
+      "Sweeping dropout rate on the 1.4B parameter Pythia model, across"
+    ]
+  },
+  "tables": {
+    "count": 2,
+    "captions": ["Details of the Small Scale Model", "Details of the Small Scale Model"]
+  },
+  "footnotes": {
+    "count": 2,
+    "thanks": 0,
+    "samples": ["https://github.com/Jemoka/dropfree"]
+  },
+  "references": {
+    "count": 38,
+    "starts": []
+  },
+  "displayEquations": {
+    "count": 5,
+    "samples": [
+      {
+        "before": "To learn fa, we optimize for an objective which minimizes a joint loss",
+        "after": "is the negative log-likelihood of the desired post-edit token",
+        "tag": "(1)",
+        "want": "L = cedit Ledit + Lloc"
+      },
+      {
+        "before": "and maps it in the following manner",
+        "after": "are Xavier initialied while",
+        "tag": "(2)",
+        "want": "h(v) = ReLU(U1 V1 norm(v)) + norm(v) f(v) = ReLU(U2 V2 h(v)) + h(v)"
+      }
+    ]
+  },
+  "theorems": 0,
+  "runningHeads": {
+    "present": false,
+    "texts": [],
+    "pageNumbers": "none in this preprint? (footer numbers present)"
+  },
+  "arxivStamp": "arXiv:2505.24788v1",
+  "paragraphs": [
+    {
+      "start": "In our study, we examine the use of dropout, including early dropout,",
+      "end": "early dropout) during pretraining yielded the most capable models across all measures.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Recent investigations of LMs also show that their performance varies based on",
+      "end": "we find that models trained without dropout can be more easily edited.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Therefore, we measure the effects that pretraining with and without dropout has",
+      "end": "on masked tokens with a balanced mix of permuted and unrelated relations.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    }
+  ],
+  "hyphens": [
+    {
+      "lineEnd": "overfit-",
+      "nextLineStart": "ting",
+      "correct": "overfitting",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "eval-",
+      "nextLineStart": "uate",
+      "correct": "evaluate",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "Ap-",
+      "nextLineStart": "pendix",
+      "correct": "Appendix",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "measur-",
+      "nextLineStart": "able",
+      "correct": "measurable",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "feed-",
+      "nextLineStart": "back.",
+      "correct": "feedback",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "sam-",
+      "nextLineStart": "pled",
+      "correct": "sampled",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "recently-",
+      "nextLineStart": "introduced",
+      "correct": "recently-introduced",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "BERT-",
+      "nextLineStart": "base",
+      "correct": "BERT-base",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "key-",
+      "nextLineStart": "value",
+      "correct": "key-value",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "zero-",
+      "nextLineStart": "initialised,",
+      "correct": "zero-initialised",
+      "kind": "keep"
+    }
+  ],
+  "columns": 2
+}

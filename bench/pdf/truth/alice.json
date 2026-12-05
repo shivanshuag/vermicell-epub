@@ -1,0 +1,425 @@
+{
+  "id": "alice",
+  "title": "Alice’s Adventures in Wonderland",
+  "author": "Lewis Carroll",
+  "method": "derived by make-truth-typst.py from body.json (the typesetting source) and the PDF text layer",
+  "conventions": "page = 1-based physical PDF page index; text is exact (curly quotes, dashes as in the source); paragraph start/end are the first/last 12 words",
+  "chapters": [
+    {
+      "title": "Down the Rabbit-Hole",
+      "level": 1,
+      "label": "Chapter I"
+    },
+    {
+      "title": "The Pool of Tears",
+      "level": 1,
+      "label": "Chapter II"
+    },
+    {
+      "title": "A Caucus-Race and a Long Tale",
+      "level": 1,
+      "label": "Chapter III"
+    },
+    {
+      "title": "The Rabbit Sends in a Little Bill",
+      "level": 1,
+      "label": "Chapter IV"
+    },
+    {
+      "title": "Advice from a Caterpillar",
+      "level": 1,
+      "label": "Chapter V"
+    },
+    {
+      "title": "Pig and Pepper",
+      "level": 1,
+      "label": "Chapter VI"
+    },
+    {
+      "title": "A Mad Tea-Party",
+      "level": 1,
+      "label": "Chapter VII"
+    },
+    {
+      "title": "The Queen’s Croquet-Ground",
+      "level": 1,
+      "label": "Chapter VIII"
+    },
+    {
+      "title": "The Mock Turtle’s Story",
+      "level": 1,
+      "label": "Chapter IX"
+    },
+    {
+      "title": "The Lobster Quadrille",
+      "level": 1,
+      "label": "Chapter X"
+    },
+    {
+      "title": "Who Stole the Tarts?",
+      "level": 1,
+      "label": "Chapter XI"
+    },
+    {
+      "title": "Alice’s Evidence",
+      "level": 1,
+      "label": "Chapter XII"
+    }
+  ],
+  "frontMatter": ["cover", "half title", "blank page", "title page", "imprint", "contents"],
+  "runningHeads": {
+    "present": true,
+    "texts": [
+      "Alice’s Adventures in Wonderland",
+      "Down the Rabbit-Hole",
+      "The Pool of Tears",
+      "A Caucus-Race and a Long Tale",
+      "The Rabbit Sends in a Little Bill",
+      "Advice from a Caterpillar",
+      "Pig and Pepper",
+      "A Mad Tea-Party",
+      "The Queen’s Croquet-Ground",
+      "The Mock Turtle’s Story",
+      "The Lobster Quadrille",
+      "Who Stole the Tarts?",
+      "Alice’s Evidence"
+    ],
+    "rule": "even pages: page number (left) + book title; odd pages: chapter title + page number (right); none on chapter-opening pages"
+  },
+  "pageNumbers": {
+    "style": "roman front matter (i-vi, footer centre), arabic main matter from 1 (in the running head)",
+    "pageLabels": true
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "dropCaps": {
+    "count": 12,
+    "note": "the first letter is a separate large glyph; the first word must be rejoined (e.g. 'Alice', not 'A lice'); the opening paragraph is split into a 3-line block beside the cap plus a full-width remainder that must be rejoined into one paragraph",
+    "firstParagraphs": [
+      {
+        "start": "Alice was beginning to get very tired of",
+        "end": "a book,” thought Alice “without pictures or conversations?”",
+        "words": 57
+      },
+      {
+        "start": "“Curiouser and curiouser!” cried Alice (she was so",
+        "end": "them a new pair of boots every Christmas.”",
+        "words": 136
+      },
+      {
+        "start": "They were indeed a queer-looking party that assembled",
+        "end": "them, and all dripping wet, cross, and uncomfortable.",
+        "words": 31
+      },
+      {
+        "start": "It was the White Rabbit, trotting slowly back",
+        "end": "table and the little door, had vanished completely.",
+        "words": 120
+      },
+      {
+        "start": "The Caterpillar and Alice looked at each other",
+        "end": "and addressed her in a languid, sleepy voice.",
+        "words": 32
+      },
+      {
+        "start": "For a minute or two she stood looking",
+        "end": "little way out of the wood to listen.",
+        "words": 115
+      },
+      {
+        "start": "There was a table set out under a",
+        "end": "as it’s asleep, I suppose it doesn’t mind.”",
+        "words": 70
+      },
+      {
+        "start": "A large rose-tree stood near the entrance of",
+        "end": "Don’t go splashing paint over me like that!”",
+        "words": 68
+      },
+      {
+        "start": "“You can’t think how glad I am to",
+        "end": "affectionately into Alice’s, and they walked off together.",
+        "words": 31
+      },
+      {
+        "start": "The Mock Turtle sighed deeply, and drew the",
+        "end": "running down his cheeks, he went on again:—",
+        "words": 78
+      },
+      {
+        "start": "The King and Queen of Hearts were seated",
+        "end": "everything about her, to pass away the time.",
+        "words": 141
+      },
+      {
+        "start": "“Here!” cried Alice, quite forgetting in the flurry",
+        "end": "goldfish she had accidentally upset the week before.",
+        "words": 75
+      }
+    ]
+  },
+  "paragraphs": [
+    {
+      "start": "Alice was beginning to get very tired of sitting by her sister",
+      "end": "is the use of a book,” thought Alice “without pictures or conversations?”",
+      "words": 57,
+      "why": "spread"
+    },
+    {
+      "start": "It was high time to go, for the pool was getting quite",
+      "end": "Alice led the way, and the whole party swam to the shore.",
+      "words": 52,
+      "why": "spread"
+    },
+    {
+      "start": "“Oh! So Bill’s got to come down the chimney, has he?” said",
+      "end": "narrow, to be sure; but I think I can kick a little!”",
+      "words": 48,
+      "why": "spread"
+    },
+    {
+      "start": "“There’s no sort of use in knocking,” said the Footman, “and that",
+      "end": "crash, as if a dish or kettle had been broken to pieces.",
+      "words": 76,
+      "why": "spread"
+    },
+    {
+      "start": "“Once upon a time there were three little sisters,” the Dormouse began",
+      "end": "Lacie, and Tillie; and they lived at the bottom of a well—”",
+      "words": 33,
+      "why": "spread"
+    },
+    {
+      "start": "“You can’t think how glad I am to see you again, you",
+      "end": "she tucked her arm affectionately into Alice’s, and they walked off together.",
+      "words": 31,
+      "why": "spread"
+    },
+    {
+      "start": "The King and Queen of Hearts were seated on their throne when",
+      "end": "she began looking at everything about her, to pass away the time.",
+      "words": 141,
+      "why": "spread"
+    },
+    {
+      "start": "Presently she began again. “I wonder if I shall fall right through",
+      "end": "never do to ask: perhaps I shall see it written up somewhere.”",
+      "words": 125,
+      "why": "crosses page break 8->9"
+    },
+    {
+      "start": "There were doors all round the hall, but they were all locked;",
+      "end": "down the middle, wondering how she was ever to get out again.",
+      "words": 45,
+      "why": "crosses page break 9->10"
+    },
+    {
+      "start": "It was all very well to say “Drink me,” but the wise",
+      "end": "“poison,” it is almost certain to disagree with you, sooner or later.",
+      "words": 131,
+      "why": "crosses page break 10->11"
+    }
+  ],
+  "hyphens": [
+    {
+      "page": 7,
+      "lineEnd": "conver­",
+      "nextLineStart": "sations?”",
+      "correct": "conversations",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 11,
+      "lineEnd": "gen­",
+      "nextLineStart": "erally",
+      "correct": "generally",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 19,
+      "lineEnd": "ani­",
+      "nextLineStart": "mals",
+      "correct": "animals",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 27,
+      "lineEnd": "hap­",
+      "nextLineStart": "pened,",
+      "correct": "happened",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 53,
+      "lineEnd": "Dor­",
+      "nextLineStart": "mouse",
+      "correct": "Dormouse",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 61,
+      "lineEnd": "wonder­",
+      "nextLineStart": "ing",
+      "correct": "wondering",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 73,
+      "lineEnd": "part­",
+      "nextLineStart": "ners—”",
+      "correct": "partners",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 76,
+      "lineEnd": "impa­",
+      "nextLineStart": "tient",
+      "correct": "impatient",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 84,
+      "lineEnd": "trem­",
+      "nextLineStart": "bling",
+      "correct": "trembling",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 88,
+      "lineEnd": "“unim­",
+      "nextLineStart": "portant.”",
+      "correct": "unimportant",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    }
+  ],
+  "verse": [
+    {
+      "lines": [
+        "“How doth the little crocodile",
+        "Improve his shining tail,",
+        "And pour the waters of the Nile",
+        "On every golden scale!"
+      ],
+      "indent": [0, 1, 0, 1]
+    },
+    {
+      "lines": [
+        "“In my youth,” Father William replied to his son,",
+        "“I feared it might injure the brain;",
+        "But, now that I’m perfectly sure I have none,",
+        "Why, I do it again and again.”"
+      ],
+      "indent": [0, 1, 0, 1]
+    },
+    {
+      "lines": [
+        "“You are old,” said the youth, “and your jaws are too weak",
+        "For anything tougher than suet;",
+        "Yet you finished the goose, with the bones and the beak—",
+        "Pray, how did you manage to do it?”"
+      ],
+      "indent": [0, 1, 0, 1]
+    },
+    {
+      "lines": [
+        "“Speak roughly to your little boy,",
+        "And beat him when he sneezes:",
+        "He only does it to annoy,",
+        "Because he knows it teases.”"
+      ],
+      "indent": [0, 1, 0, 1]
+    },
+    {
+      "lines": ["‘Twinkle, twinkle, little bat!", "How I wonder what you’re at!’"]
+    },
+    {
+      "lines": [
+        "“I passed by his garden, and marked, with one eye,",
+        "How the Owl and the Panther were sharing a pie—”"
+      ]
+    },
+    {
+      "lines": [
+        "“The Queen of Hearts, she made some tarts,",
+        "All on a summer day:",
+        "The Knave of Hearts, he stole those tarts,",
+        "And took them quite away!”"
+      ],
+      "indent": [0, 1, 0, 1]
+    },
+    {
+      "lines": [
+        "I gave her one, they gave him two,",
+        "You gave us three or more;",
+        "They all returned from him to you,",
+        "Though they were mine before."
+      ],
+      "indent": [0, 1, 0, 1]
+    }
+  ],
+  "sceneBreaks": 3,
+  "bookmarks": [
+    {
+      "page": 7,
+      "title": "I Down the Rabbit-Hole"
+    },
+    {
+      "page": 13,
+      "title": "II The Pool of Tears"
+    },
+    {
+      "page": 19,
+      "title": "III A Caucus-Race and a Long Tale"
+    },
+    {
+      "page": 25,
+      "title": "IV The Rabbit Sends in a Little Bill"
+    },
+    {
+      "page": 33,
+      "title": "V Advice from a Caterpillar"
+    },
+    {
+      "page": 41,
+      "title": "VI Pig and Pepper"
+    },
+    {
+      "page": 49,
+      "title": "VII A Mad Tea-Party"
+    },
+    {
+      "page": 57,
+      "title": "VIII The Queen’s Croquet-Ground"
+    },
+    {
+      "page": 65,
+      "title": "IX The Mock Turtle’s Story"
+    },
+    {
+      "page": 73,
+      "title": "X The Lobster Quadrille"
+    },
+    {
+      "page": 81,
+      "title": "XI Who Stole the Tarts?"
+    },
+    {
+      "page": 87,
+      "title": "XII Alice’s Evidence"
+    }
+  ],
+  "printedContents": true,
+  "cover": true,
+  "giveUp": false
+}

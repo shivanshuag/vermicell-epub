@@ -1,0 +1,418 @@
+// S13 Hyphenation (W-50…W-53), a whole-book pass after the cross-page joins (S12). S9 and S12
+// leave a `{ kind: "join" }` marker at every line join that ends in a hyphen or a dash (see
+// `Inline` in types.ts); this pass builds the book lexicon from the joined text and then decides
+// each marker: join the word, keep the hyphen, or put the book's dash spacing.
+
+import { HYPHEN_BOOK_WORD_EVIDENCE_MIN, HYPHEN_HALF_MIN_COUNT } from "../constants.ts";
+import type { Block, Inline } from "../types.ts";
+import { sameStyle, wordStyles } from "./s11-word-styles.ts";
+
+export type JoinMarker = Extract<Inline, { kind: "join" }>;
+
+const HYPHENS = new Set(["-", "‐", "­"]);
+const SOFT_HYPHEN = "­";
+const DASHES = new Set(["–", "—"]);
+/** W-52 step 4: common inflections tried after "ab". */
+const INFLECTIONS = ["s", "es", "'s", "ed", "d", "ing", "er", "ly"];
+/** Stands in for a join marker while the text is tokenised. */
+const JOIN = "\uFFFF";
+
+/**
+ * W-40, W-50, W-53: the marker to put between two lines that S9 or S12 joins, or undefined for
+ * an ordinary join (one space, which the caller adds). `endText` is L1's text and `startText`
+ * L2's; the caller keeps L1's last character and puts no space either side of the marker.
+ */
+export function lineJoin(endText: string, startText: string): JoinMarker | undefined {
+  const end = endText.trimEnd();
+  const start = startText.trimStart();
+  const last = end.at(-1) ?? "";
+  if (DASHES.has(last) || end.endsWith("--") || DASHES.has(start[0] ?? "")) {
+    return { kind: "join", mark: "dash" };
+  }
+  if (HYPHENS.has(last)) return { kind: "join", mark: "hyphen" };
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The book lexicon (W-51)
+
+export interface Lexicon {
+  /** Whole word tokens, case-folded and NFC, excluding the halves of line-end hyphens. */
+  words: Map<string, number>;
+  /** Hyphenated compounds that occur mid-line. */
+  compounds: Map<string, number>;
+  /** Mid-line dashes with a space on both sides, and with none (W-53). */
+  dashes: { spaced: number; unspaced: number };
+  /** W-707: words seen starting in lower case (folded), when counted. */
+  lower?: Map<string, number>;
+}
+
+const fold = (s: string) => s.normalize("NFC").toLowerCase().replace(/’/g, "'");
+const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+
+/** Calls `visit` with every inline list in the blocks: paragraphs, headings, verse, lists… */
+export function forEachInlines(blocks: Block[], visit: (inlines: Inline[]) => void): void {
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "paragraph":
+        visit(b.content);
+        break;
+      case "note":
+        visit(b.content);
+        // W-700 (WP-AI): a note's further paragraphs carry join markers too.
+        for (const more of b.more ?? []) visit(more);
+        break;
+      case "heading":
+        if (b.label) visit(b.label);
+        visit(b.content);
+        break;
+      case "verse":
+        for (const row of b.rows) visit(row);
+        break;
+      case "list":
+        visitList(b, visit);
+        break;
+      case "contents":
+        for (const e of b.entries) visit(e.content);
+        break;
+      case "figure":
+        if (b.caption) visit(b.caption);
+        break;
+      case "aside":
+        forEachInlines(b.blocks, visit);
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+function visitList(list: Extract<Block, { kind: "list" }>, visit: (inlines: Inline[]) => void) {
+  for (const item of list.items) {
+    visit(item.content);
+    if (item.children) visitList(item.children, visit);
+  }
+}
+
+/** The text of an inline list with each join marker as `JOIN` and other inlines as nothing. */
+function flatText(inlines: Inline[]): string {
+  let s = "";
+  for (const i of inlines) {
+    if (i.kind === "text") s += i.text;
+    else if (i.kind === "join") s += JOIN;
+    else if (i.kind === "break") s += "\n";
+  }
+  return s;
+}
+
+const TOKEN = /[\p{L}\p{M}\p{N}'’\-‐\uFFFF]+/gu;
+
+/** W-51: count whole tokens and mid-line compounds once per book, after S12. */
+export function buildLexicon(blocks: Block[]): Lexicon {
+  const words = new Map<string, number>();
+  const compounds = new Map<string, number>();
+  const lower = new Map<string, number>();
+  const dashes = { spaced: 0, unspaced: 0 };
+  forEachInlines(blocks, (inlines) => {
+    const text = flatText(inlines);
+    for (const m of text.matchAll(TOKEN)) {
+      // The halves of a line-end-hyphenated word are not evidence for themselves (W-51).
+      if (m[0].includes(JOIN)) continue;
+      const raw = m[0].replace(/^['\-‐]+|['\-‐]+$/g, "");
+      const token = fold(raw);
+      if (!/\p{L}/u.test(token)) continue;
+      const parts = token.split(/[-‐]+/).filter((p) => p !== "");
+      if (parts.length > 1) bump(compounds, parts.join("-"));
+      for (const p of parts) bump(words, p);
+      for (const p of raw.split(/[-‐]+/)) if (/^\p{Ll}/u.test(p)) bump(lower, fold(p));
+    }
+    // W-53: mid-line dash style. Em dashes (or "--") decide; en dashes only when there are none.
+    countDashes(text, dashes);
+  });
+  return { words, compounds, dashes, lower };
+}
+
+function countDashes(text: string, out: { spaced: number; unspaced: number }) {
+  for (const m of text.matchAll(/(\S?)(\s?)(—|--)(\s?)(\S?)/gu)) {
+    const [, before, s1, , s2, after] = m;
+    if (!before || !after || before === JOIN || after === JOIN) continue;
+    if (s1 && s2) out.spaced++;
+    else if (!s1 && !s2) out.unspaced++;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Deciding one line-end hyphen (W-52)
+
+const UNHYPHENATED =
+  /[\u0590-\u08FF\u0900-\u0DFF\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+
+export type HyphenStep = "soft" | "capital-digit" | "compound" | "word" | "no-evidence";
+
+export interface HyphenDecision {
+  join: boolean;
+  /** Which W-52 step decided. */
+  step: HyphenStep;
+}
+
+/**
+ * W-52 for the line-end word `before` + hyphen + `after`. `before` is the whole line-end token
+ * without its hyphen ("single-channel", "conver"), `after` the next line's first token without
+ * trailing punctuation ("sations", "to-Ambisonics").
+ */
+export function decideHyphen(
+  before: string,
+  after: string,
+  lexicon: Lexicon,
+  soft = false,
+  /** W-52 "book that does not hyphenate": step 5 keeps every hyphen. */
+  unhyphenated = false,
+): HyphenDecision {
+  // 1. A soft hyphen is a typesetting break.
+  if (soft) return { join: true, step: "soft" };
+  const a = before.split(/[-‐]/).at(-1) ?? before;
+  const b = after.split(/[-‐]/)[0] ?? after;
+  // 2. "Anglo-Saxon", "COVID-19".
+  // (Changed in language round) Indic, Arabic, Hebrew and CJK text is not hyphenated in print,
+  // so a hyphen there is part of the text ("हाथी-घोड़ों").
+  if (
+    /^\p{Lu}/u.test(b) ||
+    /\p{N}/u.test(a) ||
+    /\p{N}/u.test(b) ||
+    UNHYPHENATED.test(a.slice(-2)) ||
+    UNHYPHENATED.test(b.slice(0, 2))
+  ) {
+    return { join: false, step: "capital-digit" };
+  }
+  const words = (w: string) => lexicon.words.get(fold(w)) ?? 0;
+  const ab = `${before}${after.split(/[-‐]/)[0]}`;
+  const abCount = words(ab);
+  // 3. The book writes the compound mid-line more often than the joined word.
+  const compound = fold(`${before}-${b}`);
+  const fullCompound = fold(`${before}-${after}`);
+  const compoundCount = Math.max(
+    lexicon.compounds.get(compound) ?? 0,
+    lexicon.compounds.get(fullCompound) ?? 0,
+  );
+  if (compoundCount > abCount) return { join: false, step: "compound" };
+  // 4. The joined word, or an inflection of it, is a word of this book.
+  if (abCount > 0 || INFLECTIONS.some((s) => words(ab + s) > 0)) {
+    return { join: true, step: "word" };
+  }
+  // 5. No evidence: two frequent words stay a compound ("self-aware"), anything else joins.
+  // W-707 (WP-AI): the second half must be a word the book writes in lower case: a noun the
+  // book only capitalises ("Wirtschaft") is no compound's free half ("Welt-" / "wirtschaft").
+  const lowerB = lexicon.lower ? (lexicon.lower.get(fold(b)) ?? 0) > 0 : true;
+  const keep = words(a) >= HYPHEN_HALF_MIN_COUNT && words(b) >= HYPHEN_HALF_MIN_COUNT && lowerB;
+  if (unhyphenated) return { join: false, step: "no-evidence" };
+  return { join: !(keep && [...a].length >= 3), step: "no-evidence" };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The pass
+
+export interface HyphenationResult {
+  joined: number;
+  kept: number;
+  /** Dash joins resolved (W-53). */
+  dashes: number;
+  /** How often each step fired, by rule id ("W-52.4": 812). */
+  rules: Record<string, number>;
+  /** Every in-scope line-end hyphen and what was decided, for reports and tests. */
+  decisions: Array<{ before: string; after: string; join: boolean; step: HyphenStep }>;
+  /** W-52: the book was set without word breaks (step 5 keeps every hyphen). */
+  unhyphenated: boolean;
+}
+
+/**
+ * S13: resolves every join marker in the blocks in place (W-50…W-53) and returns the counts.
+ * Pass the lexicon to reuse one; by default it is built from these blocks.
+ */
+export function resolveHyphens(
+  blocks: Block[],
+  lexicon: Lexicon = buildLexicon(blocks),
+  /** W-700: the body's own "does not hyphenate" verdict, for the notes decided after S15. */
+  bookUnhyphenated?: boolean,
+): HyphenationResult {
+  const result: HyphenationResult = {
+    joined: 0,
+    kept: 0,
+    dashes: 0,
+    rules: {},
+    decisions: [],
+    unhyphenated: false,
+  };
+  const fire = (rule: string) => {
+    result.rules[rule] = (result.rules[rule] ?? 0) + 1;
+  };
+  // W-53: the book's own dash style; unspaced unless spaced dashes are the majority.
+  const spacedDashes = lexicon.dashes.spaced > lexicon.dashes.unspaced;
+  const unhyphenated = bookUnhyphenated ?? doesNotHyphenate(blocks, lexicon);
+  result.unhyphenated = unhyphenated;
+  if (unhyphenated && bookUnhyphenated === undefined) fire("W-52.no-hyphenation");
+  forEachInlines(blocks, (inlines) => {
+    let joins = 0;
+    for (let i = inlines.length - 1; i >= 0; i--) {
+      const marker = inlines[i];
+      if (marker?.kind !== "join") continue;
+      joins++;
+      inlines.splice(i, 1);
+      const prev = textBefore(inlines, i);
+      const next = textAfter(inlines, i);
+      if (!prev) continue;
+      const prevText = prev.text.trimEnd();
+      prev.text = prevText;
+      const nextText = next ? next.text.trimStart() : "";
+      if (next) next.text = nextText;
+      const last = prevText.at(-1) ?? "";
+      const charBefore = [...prevText].at(-2) ?? "";
+      const isDash =
+        marker.mark === "dash" ||
+        (HYPHENS.has(last) && (charBefore === "" || /\s/.test(charBefore)));
+      if (isDash) {
+        // W-53, also for a hyphen standing alone at a line end (a dash typed as "-").
+        fire("W-53");
+        result.dashes++;
+        // A dash printed with a space before it keeps a space after it, whatever the book does.
+        const spacedHere = /\s/.test(charBefore) && (HYPHENS.has(last) || DASHES.has(last));
+        if ((spacedDashes || spacedHere) && nextText !== "") prev.text += " ";
+        continue;
+      }
+      const words = hyphenWords(prevText, nextText);
+      // W-50 scope: a hyphen after a letter, before a letter. Anything else keeps its hyphen.
+      if (!words) {
+        // W-708 (WP-AI): the hyphen repeated at the next line's start ("bem-" / "-sucedida", the
+        // Portuguese and Polish convention) is one hyphen.
+        if (
+          next &&
+          HYPHENS.has(last) &&
+          /[\p{L}\p{M}]/u.test(charBefore) &&
+          HYPHENS.has(nextText[0] ?? "") &&
+          /^\p{L}/u.test(nextText.slice(1))
+        ) {
+          next.text = nextText.slice(1);
+          fire("W-708");
+          continue;
+        }
+        fire("W-50");
+        continue;
+      }
+      const { before, after } = words;
+      const decision = decideHyphen(before, after, lexicon, last === SOFT_HYPHEN, unhyphenated);
+      fire(`W-52.${stepNumber[decision.step]}`);
+      result.decisions.push({ before, after, ...decision });
+      if (decision.join) {
+        prev.text = prevText.slice(0, -1);
+        result.joined++;
+      } else {
+        result.kept++;
+      }
+    }
+    // A join can leave empty text inlines behind.
+    for (let i = inlines.length - 1; i >= 0; i--) {
+      const x = inlines[i];
+      if (x?.kind === "text" && x.text === "" && !x.href) inlines.splice(i, 1);
+    }
+    // W-60 (changed in WP-F): a word joined across the line end takes one style, and the
+    // pieces on either side of a join merge when their styles match.
+    if (joins) inlines.splice(0, inlines.length, ...mergeTexts(wordStyles(inlines)));
+  });
+  return result;
+}
+
+/** Neighbouring text inlines with the same style and link become one. */
+function mergeTexts(inlines: Inline[]): Inline[] {
+  const out: Inline[] = [];
+  for (const x of inlines) {
+    const last = out.at(-1);
+    if (
+      x.kind === "text" &&
+      last?.kind === "text" &&
+      last.href === x.href &&
+      sameStyle(last.style, x.style)
+    ) {
+      out[out.length - 1] = { ...last, text: last.text + x.text };
+    } else out.push(x);
+  }
+  return out;
+}
+
+/** W-50: the two halves of an in-scope line-end hyphen, or undefined when out of scope. */
+function hyphenWords(
+  prevText: string,
+  nextText: string,
+): { before: string; after: string } | undefined {
+  const last = prevText.at(-1) ?? "";
+  const charBefore = [...prevText].at(-2) ?? "";
+  if (!HYPHENS.has(last) || !/[\p{L}\p{M}]/u.test(charBefore) || !/^\p{L}/u.test(nextText)) {
+    return undefined;
+  }
+  const before = (/[\p{L}\p{M}\p{N}'’\-‐]+$/u.exec(prevText.slice(0, -1))?.[0] ?? "").replace(
+    /^['’\-‐]+/,
+    "",
+  );
+  const after = (/^[\p{L}\p{M}\p{N}'’\-‐]+/u.exec(nextText)?.[0] ?? "").replace(/['’\-‐]+$/, "");
+  return { before, after };
+}
+
+/**
+ * W-52 "book that does not hyphenate": of the line-end hyphens that reach steps 3–5, fewer than
+ * HYPHEN_BOOK_WORD_EVIDENCE_MIN are joined by word evidence (step 4). Needs at least 10.
+ */
+function doesNotHyphenate(blocks: Block[], lexicon: Lexicon): boolean {
+  let reached = 0;
+  let byWord = 0;
+  forEachInlines(blocks, (inlines) => {
+    inlines.forEach((marker, i) => {
+      if (marker.kind !== "join" || marker.mark !== "hyphen") return;
+      const prev = textBefore(inlines, i)?.text.trimEnd() ?? "";
+      const next = textAfter(inlines, i + 1)?.text.trimStart() ?? "";
+      const last = prev.at(-1) ?? "";
+      if (last === SOFT_HYPHEN) return;
+      const charBefore = [...prev].at(-2) ?? "";
+      if (charBefore === "" || /\s/.test(charBefore)) return; // a dash (W-53)
+      const words = hyphenWords(prev, next);
+      if (!words) return;
+      const d = decideHyphen(words.before, words.after, lexicon);
+      if (d.step === "capital-digit") return;
+      reached++;
+      if (d.step === "word") byWord++;
+    });
+  });
+  return reached >= 10 && byWord < HYPHEN_BOOK_WORD_EVIDENCE_MIN * reached;
+}
+
+const stepNumber: Record<HyphenStep, number> = {
+  soft: 1,
+  "capital-digit": 2,
+  compound: 3,
+  word: 4,
+  "no-evidence": 5,
+};
+
+type TextInline = Extract<Inline, { kind: "text" }>;
+
+/** The text inline that ends before position `i`, skipping page markers (W-104). */
+function textBefore(inlines: Inline[], i: number): TextInline | undefined {
+  for (let k = i - 1; k >= 0; k--) {
+    const x = inlines[k];
+    if (x?.kind === "text") {
+      if (x.text === "") continue;
+      return x;
+    }
+    if (x?.kind !== "page") return undefined;
+  }
+  return undefined;
+}
+
+function textAfter(inlines: Inline[], i: number): TextInline | undefined {
+  for (let k = i; k < inlines.length; k++) {
+    const x = inlines[k];
+    if (x?.kind === "text") {
+      if (x.text === "") continue;
+      return x;
+    }
+    if (x?.kind !== "page") return undefined;
+  }
+  return undefined;
+}

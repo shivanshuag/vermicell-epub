@@ -1,0 +1,598 @@
+import { describe, expect, it } from "vitest";
+import { bodyText, line, page, run } from "../../test/lines.ts";
+import type { Line, PageLines, PathBox } from "../types.ts";
+import {
+  chartLines,
+  detectFloats,
+  detectPageFloats,
+  floatMetrics,
+  isDisplayType,
+  outsideFloats,
+  strayMathChars,
+} from "./s16-floats.ts";
+
+/** Prose lines of 64 characters (320pt wide at 10pt) from baseline y, 12pt apart. */
+const prose = (pageIndex: number, from: number, n: number, y: number): Line[] =>
+  Array.from({ length: n }, (_, k) =>
+    line(bodyText(pageIndex, from + k, 64).padEnd(64, "x"), 50, y + 12 * k),
+  );
+
+const rule = (x: number, y: number, width: number): PathBox => ({
+  box: { x, y, width, height: 0.5 },
+  stroke: true,
+  fill: false,
+});
+
+function metrics(p: PageLines) {
+  return floatMetrics([p]);
+}
+
+describe("W-114 float regions (changed in paper round)", () => {
+  it("finds a ruled table under its caption and keeps the caption as text", () => {
+    const cells = [0, 1, 2, 3].map((r) => [
+      line(`Row ${r}`, 80, 262 + 12 * r),
+      line(`${r}.25`, 200, 262 + 12 * r),
+      line(`${r}.50`, 300, 262 + 12 * r),
+    ]);
+    const caption = line("Table 1: Results on the test set.", 50, 230);
+    const p = page(
+      0,
+      [...prose(0, 0, 14, 60), caption, ...cells.flat(), ...prose(0, 20, 10, 330)],
+      {
+        paths: [rule(70, 240, 280), rule(70, 252, 280), rule(70, 302, 280)],
+      },
+    );
+    const floats = detectPageFloats(p, metrics(p));
+    const table = floats.find((f) => f.kind === "table");
+    expect(table).toBeDefined();
+    expect(table?.caption?.[0]?.text).toMatch(/^Table 1/);
+    for (const l of cells.flat()) {
+      const got = p.lines.find((x) => x.text === l.text && x.baseline === l.baseline);
+      expect(got?.furniture).toBe("float");
+    }
+    expect(p.lines.find((x) => x.text === caption.text)?.furniture).toBeUndefined();
+    // Prose lines stay body text.
+    expect(p.lines.filter((l) => !l.furniture).length).toBeGreaterThanOrEqual(25);
+  });
+
+  it("makes an inset display equation with its number a picture and keeps the number", () => {
+    const eq = line("E = m c 2", 180, 250, { row: 250 });
+    const no = line("(3)", 350, 250, { row: 250 });
+    const p = page(0, [...prose(0, 0, 14, 60), eq, no, ...prose(0, 20, 14, 270)]);
+    const floats = detectPageFloats(p, metrics(p));
+    const e = floats.find((f) => f.kind === "equation");
+    expect(e).toBeDefined();
+    expect(e?.number).toBe("3");
+    expect(e?.box.x).toBeLessThanOrEqual(180);
+  });
+
+  it("takes a number set level with a fraction bar, on its own row, as the display's", () => {
+    const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+    const top = line("∂ρ + ∂σ + ∂τ", 180, 246, { row: 246, style: maths });
+    const no = line("(4)", 350, 252, { row: 252 });
+    const bottomRow = line("∂t ∂s", 190, 258, { row: 258, style: maths });
+    const bar: PathBox = {
+      box: { x: 178, y: 248, width: 30, height: 0.4 },
+      stroke: true,
+      fill: false,
+    };
+    const p = page(0, [...prose(0, 0, 14, 60), top, no, bottomRow, ...prose(0, 20, 14, 280)], {
+      paths: [bar],
+    });
+    const e = detectPageFloats(p, metrics(p)).find((f) => f.kind === "equation");
+    expect(e?.number).toBe("4");
+    expect(p.lines.find((l) => l.text === "(4)")?.furniture).toBe("float");
+  });
+
+  it("makes one picture of two displays side by side on a row (W-92, WP-Q)", () => {
+    const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+    const lhs = line("m(F) =", 150, 250, { row: 250, style: maths });
+    const top = line("n − 2 ∑ α", 186, 244, { row: 244, style: maths });
+    const bot = line("k − 1 ∑ β", 186, 256, { row: 256, style: maths });
+    const p = page(0, [...prose(0, 0, 14, 60), lhs, top, bot, ...prose(0, 20, 14, 280)]);
+    const eqs = detectPageFloats(p, metrics(p)).filter((f) => f.kind === "equation");
+    expect(eqs).toHaveLength(1);
+    expect(eqs[0]?.box.x).toBeLessThanOrEqual(150);
+  });
+
+  it("takes a stray script just past a display's end into it (W-92, WP-Q)", () => {
+    const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+    const d = line("K = ∑ c x + y", 160, 250, { row: 250, style: maths });
+    const p = page(0, [...prose(0, 0, 14, 60), d, ...prose(0, 20, 14, 280)]);
+    const i = { ...line("i", 0, 256, { row: 256, style: maths }), size: 7 };
+    i.box = { x: d.box.x + d.box.width + 2, y: 249, width: 4, height: 6 };
+    p.lines.push(i);
+    const eqs = detectPageFloats(p, metrics(p)).filter((f) => f.kind === "equation");
+    expect(eqs).toHaveLength(1);
+    expect(i.furniture).toBe("float");
+  });
+
+  it("leaves a plain prose page alone", () => {
+    const p = page(0, prose(0, 0, 40, 60));
+    expect(detectPageFloats(p, metrics(p))).toEqual([]);
+    expect(p.lines.every((l) => !l.furniture)).toBe(true);
+  });
+
+  it("groups a plot's paths and tick labels into one figure with its caption", () => {
+    const paths: PathBox[] = [
+      { box: { x: 90, y: 230, width: 240, height: 0.5 }, stroke: true, fill: false },
+      { box: { x: 90, y: 230, width: 0.5, height: 120 }, stroke: true, fill: false },
+      ...Array.from({ length: 8 }, (_, i) => ({
+        box: { x: 100 + 28 * i, y: 240 + ((i * 13) % 90), width: 28, height: 10 },
+        stroke: true,
+        fill: false,
+      })),
+    ];
+    const labels = [line("0", 80, 352), line("0.5", 200, 352), line("1", 320, 352)];
+    const caption = line("Figure 2: Loss against steps.", 50, 375);
+    const p = page(0, [...prose(0, 0, 13, 60), ...labels, caption, ...prose(0, 20, 14, 400)], {
+      paths,
+    });
+    const floats = detectPageFloats(p, metrics(p));
+    const fig = floats.find((f) => f.kind === "figure");
+    expect(fig).toBeDefined();
+    expect(fig?.caption?.[0]?.text).toMatch(/^Figure 2/);
+    expect(
+      p.lines
+        .filter((l) => labels.some((x) => x.text === l.text && x.baseline === l.baseline))
+        .every((l) => l.furniture === "float"),
+    ).toBe(true);
+    // An image inside the figure is drawn by the figure, not again on its own.
+    const inside = { box: { x: 100, y: 240, width: 50, height: 50 } };
+    const outside = { box: { x: 50, y: 500, width: 50, height: 50 } };
+    expect(outsideFloats([inside, outside] as never, floats)).toEqual([outside]);
+  });
+});
+
+describe("W-92 maths left outside sentences (changed in WP-Q)", () => {
+  const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+  /** A line of prose words around an inline formula in a maths font. */
+  const inline = (y: number) =>
+    line("", 50, y, {
+      runs: [
+        run("such that the norm", 50, y),
+        run("∥x∥ ≤ ∑ αᵢ", 150, y, { style: maths }),
+        run("holds for every", 210, y),
+      ],
+    });
+  /** A piece of a display the crop missed: a sum's limits, alone on its line. */
+  const piece = (y: number) => line("∑ n→∞ ∥ ∈", 200, y, { style: maths });
+
+  it("counts a maths line with no prose, and not inline maths in a sentence", () => {
+    expect(strayMathChars(inline(100), {})).toBe(0);
+    expect(strayMathChars(piece(100), {})).toBeGreaterThan(0);
+    // One prose word ("Let") is no sentence.
+    const let1 = line("", 50, 100, {
+      runs: [run("Let", 50, 100), run("s, t ∈ [0, T], α ∈ ∑", 70, 100, { style: maths })],
+    });
+    expect(strayMathChars(let1, {})).toBeGreaterThan(0);
+  });
+
+  it("does not call a page of inline maths maths-heavy, but does one of stray pieces", () => {
+    const tri = { triage: { kind: "text" } } as never;
+    const inlinePage = page(
+      0,
+      Array.from({ length: 30 }, (_, k) => inline(60 + 12 * k)),
+      tri,
+    );
+    const strayPage = page(
+      1,
+      [...prose(1, 0, 10, 60), ...Array.from({ length: 10 }, (_, k) => piece(200 + 12 * k))],
+      tri,
+    );
+    const r = detectFloats([inlinePage, strayPage], { render: false });
+    expect(r.textPages).toBe(2);
+    expect(r.mathPages).toBe(1);
+  });
+});
+
+describe("W-180 maths pieces drawn in a sentence's row, W-181 the book's share (WP-P)", () => {
+  const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+  const tri = { triage: { kind: "text" } } as never;
+  /** A sentence with a hat or script of its inline maths set as a line of its own beside it. */
+  const rowWithPiece = (y: number): Line[] => {
+    const text = prose(0, 0, 1, y)[0] as Line;
+    const at = text.box.x + text.box.width - 20;
+    return [text, line("θ̂θ", at, y - 2, { style: maths })];
+  };
+
+  it("does not count a maths piece level with the sentence it belongs to", () => {
+    const lines = Array.from({ length: 12 }, (_, k) => rowWithPiece(60 + 12 * k)).flat();
+    const r = detectFloats([page(0, lines, tri)], { render: false });
+    expect(r.mathPages).toBe(0);
+  });
+
+  it("still counts the same piece on a row of its own (should fire)", () => {
+    const lines = Array.from({ length: 12 }, (_, k) => {
+      const [text, piece] = rowWithPiece(60 + 24 * k) as [Line, Line];
+      return [text, line(piece.text, piece.box.x, piece.baseline + 12, { style: maths })];
+    }).flat();
+    const r = detectFloats([page(0, lines, tri)], { render: false });
+    expect(r.mathPages).toBe(1);
+  });
+
+  it("gives the stray maths' share of the book's text", () => {
+    const piece = (y: number) => line("∑ n→∞ ∥ ∈", 200, y, { style: maths });
+    const heavy = page(0, [...prose(0, 0, 4, 60), piece(200), piece(212)], tri);
+    const plain = page(1, prose(1, 0, 30, 60), tri);
+    const r = detectFloats([heavy, plain], { render: false });
+    expect(r.mathPages).toBe(1);
+    expect(r.strayShare).toBeGreaterThan(0);
+    expect(r.strayShare).toBeLessThan(0.05);
+  });
+});
+
+describe("W-92 maths running on in a justified paragraph (changed in WP-M)", () => {
+  const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+  const tri = { triage: { kind: "text" } } as never;
+  /** "space U = Hk(T3, R), Y0 = φ(·), …": one prose word, then maths to the given right edge. */
+  const mathLine = (y: number, x: number, right: number) =>
+    line("", x, y, {
+      runs: [
+        run("space", x, y),
+        run("U = Hᵏ(T³, ℝ), Y₀ = φ(·), H ∈ (¼, ⅓], α ∈ (¼, H) ∈", x + 30, y, {
+          style: maths,
+          width: right - x - 30,
+        }),
+      ],
+    });
+  const pageOf = (x: number, right: number) => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 16; k++) {
+      const y = 60 + 12 * k;
+      lines.push(k % 2 ? mathLine(y, x, right) : (prose(0, k, 1, y)[0] as Line));
+    }
+    return page(0, lines, tri);
+  };
+
+  it("does not count a maths line that fills the column between sentences", () => {
+    // The prose lines run 50 to 370–385; the frame is their union.
+    expect(detectFloats([pageOf(50, 385)], { render: false }).mathPages).toBe(0);
+  });
+
+  it("still counts the same maths set apart, centred in the column (should fire)", () => {
+    expect(detectFloats([pageOf(120, 300)], { render: false }).mathPages).toBe(1);
+  });
+});
+
+describe("W-92 a display's big bracket under a line of text (changed in WP-M)", () => {
+  const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+  // "M0 = M0(K1) ∈ N such that we have", then a display opening with a big TeX bracket: its
+  // glyph hangs from a baseline 9 pt over the row's, just under the text line.
+  const pageWith = (height: number) => {
+    const lead = line("M0 = M0(K1) in N such that we have", 50, 236);
+    const bracket = run("(", 160, 245, { style: maths, size: 10 });
+    bracket.y = 237;
+    bracket.height = height;
+    const row = run("Y + Θ dx ≤ K ) ≥ 1/2", 170, 258, { style: maths });
+    const display = line("", 160, 258, { runs: [bracket, row], row: 258 });
+    return page(0, [...prose(0, 0, 14, 60), lead, display, ...prose(0, 20, 14, 290)]);
+  };
+  const eqs = (p: PageLines) =>
+    detectPageFloats(p, metrics(p)).filter((f) => f.kind === "equation");
+
+  it("draws the display when only its hanging bracket meets the text's line", () => {
+    expect(eqs(pageWith(40))).toHaveLength(1);
+  });
+
+  it("still keeps the display as text when a sign of its own size meets it (should fire)", () => {
+    expect(eqs(pageWith(10))).toHaveLength(0);
+  });
+});
+
+describe("W-270 a display wider than a frame of displays", () => {
+  const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+  // Three displays of body size, 240 pt wide, make a frame (200–440) of their own, past the
+  // prose's right edge (about 400); a wider display row (150–470) under them sticks out of it
+  // on both sides.
+  const stacked = (y: number) =>
+    line("m = N ∑ w ℓ + x y z = 1 ".repeat(2), 200, y, { style: maths });
+  const wide = line("m11 = N ∑ w1ℓ2, m22 = N ∑ w2ℓ2, m12 = N ∑ w1ℓw2ℓ.".padEnd(64, " "), 150, 300, {
+    style: maths,
+  });
+
+  it("measures the row against the frame that holds it whole and draws it", () => {
+    const p = page(0, [
+      ...prose(0, 0, 10, 60),
+      stacked(200),
+      ...prose(0, 10, 1, 220),
+      stacked(240),
+      ...prose(0, 11, 1, 260),
+      stacked(280),
+      wide,
+      ...prose(0, 20, 10, 330),
+    ]);
+    const eqs = detectPageFloats(p, metrics(p)).filter((f) => f.kind === "equation");
+    expect(eqs.some((f) => f.box.x <= 150 && f.box.x + f.box.width >= 460)).toBe(true);
+  });
+});
+
+describe("W-114 / W-27 tinted and framed text (WP-B)", () => {
+  const fill = (x: number, y: number, width: number, height: number): PathBox => ({
+    box: { x, y, width, height },
+    stroke: false,
+    fill: true,
+  });
+  const edge = (x: number, y: number, width: number, height: number): PathBox => ({
+    box: { x, y, width, height },
+    stroke: true,
+    fill: false,
+  });
+
+  it("reads a shaded panel of prose as text, not as a figure", () => {
+    const inside = prose(0, 30, 4, 250);
+    const p = page(0, [...prose(0, 0, 14, 60), ...inside, ...prose(0, 40, 12, 310)], {
+      paths: [
+        fill(44, 240, 332, 52),
+        edge(44, 240, 332, 1),
+        edge(44, 291, 332, 1),
+        edge(44, 240, 1, 52),
+        edge(375, 240, 1, 52),
+        edge(44, 240, 3, 3),
+      ],
+    });
+    const floats = detectPageFloats(p, metrics(p));
+    expect(floats).toEqual([]);
+    for (const l of inside)
+      expect(p.lines.find((x) => x.text === l.text)?.furniture).toBeUndefined();
+  });
+
+  it("reads a thin frame round prose as an aside, not as a figure", () => {
+    const inside = prose(0, 30, 4, 250);
+    const p = page(0, [...prose(0, 0, 14, 60), ...inside, ...prose(0, 40, 12, 310)], {
+      paths: [
+        edge(44, 240, 332, 1),
+        edge(44, 291, 332, 1),
+        edge(44, 240, 1, 52),
+        edge(375, 240, 1, 52),
+      ],
+    });
+    expect(detectPageFloats(p, metrics(p))).toEqual([]);
+  });
+
+  it("still takes a shaded plot (bars on the fill) as a figure", () => {
+    const bars = Array.from({ length: 8 }, (_, i) =>
+      edge(100 + 28 * i, 240 + ((i * 13) % 90), 28, 10),
+    );
+    const labels = [line("0", 80, 352), line("0.5", 200, 352), line("1", 320, 352)];
+    const caption = line("Figure 2: Loss against steps.", 50, 375);
+    const p = page(0, [...prose(0, 0, 13, 60), ...labels, caption, ...prose(0, 20, 14, 400)], {
+      paths: [fill(70, 225, 280, 135), ...bars],
+    });
+    expect(detectPageFloats(p, metrics(p)).some((f) => f.kind === "figure")).toBe(true);
+  });
+
+  // A journal paper whose tables are cell fills stacked in columns; the first column's fill holds
+  // a row of short cells (name, year, count, type), the last a few wrapped lines. Read as text
+  // tints, ten pages of 9 pt table lines became body text; the body size fell 10 -> 9, page 3
+  // read as one column and its two columns' lines interleaved. The cells must stay a float.
+  it("keeps a table of stacked shaded cells as a float (the stacked-fill interleave)", () => {
+    const sz = { size: 9 };
+    const cellLines: Line[] = [];
+    const cells: PathBox[] = [];
+    const rows = [
+      [84, 19.5],
+      [104, 41],
+      [145, 118],
+      [263, 217],
+      [480, 129],
+    ] as const;
+    rows.forEach(([y, h], r) => {
+      cells.push(fill(62, y, 278, h), fill(340, y, 98, h), fill(438, y, 107, h));
+      const b = y + 13;
+      cellLines.push(
+        line(`Author${r}`, 68, b, sz),
+        line(`${2016 + r}`, 120, b, sz),
+        line(`${100 + r} (${20 + r})`, 147, b, sz),
+        line("NR", 238, b, sz),
+        line(`${40 + r}.4 (6${r}.7)`, 345, b, sz),
+      );
+      for (let k = 0; b + 11 * k < y + h - 4; k++)
+        cellLines.push(line(`outcome ${r} line ${k} of the cell`, 449, b + 11 * k, sz));
+    });
+    const caption = line("Table 2. Continued", 62, 79, sz);
+    const p = page(0, [caption, ...cellLines], { width: 595, height: 794, paths: cells });
+    expect(detectPageFloats(p, metrics(p)).some((f) => f.kind === "table")).toBe(true);
+    for (const l of cellLines)
+      expect(p.lines.find((x) => x.text === l.text)?.furniture).toBe("float");
+  });
+
+  it("keeps a shaded table header row (three cells on one baseline) in its table", () => {
+    const head = [line("Vaccine", 80, 262), line("Age", 200, 262), line("Dose", 300, 262)];
+    const cells = [1, 2, 3, 4].map((r) => [
+      line(`Row ${r}`, 80, 262 + 12 * r),
+      line(`${r}.25`, 200, 262 + 12 * r),
+      line(`${r}.50`, 300, 262 + 12 * r),
+    ]);
+    const caption = line("Table 1: Doses by age.", 50, 230);
+    const all = [
+      ...prose(0, 0, 14, 60),
+      caption,
+      ...head,
+      ...cells.flat(),
+      ...prose(0, 20, 10, 340),
+    ];
+    const p = page(0, all, {
+      paths: [fill(70, 240, 280, 26), rule(70, 240, 280), rule(70, 266, 280), rule(70, 314, 280)],
+    });
+    expect(detectPageFloats(p, metrics(p)).some((f) => f.kind === "table")).toBe(true);
+    for (const l of head) expect(p.lines.find((x) => x.text === l.text)?.furniture).toBe("float");
+  });
+});
+
+describe("W-114 display type over a backdrop (changed in WP-F3)", () => {
+  // A chapter opener's banner: bands of colour across the page top, the heading set on them
+  // in display type (three times the body size).
+  const band = (y: number): PathBox => ({
+    box: { x: 40, y, width: 440, height: 20 },
+    stroke: false,
+    fill: true,
+  });
+  const banner = [20, 40, 60, 80, 100, 120].map(band);
+
+  it("keeps a heading laid over a banner as text, and makes no picture of the banner", () => {
+    const head = line("Foreword", 60, 100, { size: 30 });
+    const p = page(0, [head, ...prose(0, 0, 20, 180)], { paths: banner });
+    expect(detectPageFloats(p, metrics(p))).toEqual([]);
+    expect(p.lines.find((l) => l.text === "Foreword")?.furniture).toBeUndefined();
+  });
+
+  it("still takes a figure's labels, set in the body size, into the picture", () => {
+    const bars = Array.from(
+      { length: 8 },
+      (_, i): PathBox => ({
+        box: { x: 100 + 28 * i, y: 240 + ((i * 13) % 90), width: 28, height: 10 },
+        stroke: true,
+        fill: false,
+      }),
+    );
+    const labels = [line("0", 80, 352), line("0.5", 200, 352), line("Storm surge", 300, 352)];
+    const head = line("Coastal risk", 100, 250, { size: 30 });
+    const p = page(0, [...prose(0, 0, 13, 60), head, ...labels, ...prose(0, 20, 14, 400)], {
+      paths: [
+        { box: { x: 70, y: 225, width: 280, height: 135 }, stroke: false, fill: true },
+        ...bars,
+      ],
+    });
+    const fig = detectPageFloats(p, metrics(p)).find((f) => f.kind === "figure");
+    expect(fig).toBeDefined();
+    expect(p.lines.find((l) => l.text === "Storm surge")?.furniture).toBe("float");
+    expect(p.lines.find((l) => l.text === "Coastal risk")?.furniture).toBeUndefined();
+    // The picture starts below the heading: its crop neither holds nor cuts it.
+    expect(fig?.box.y).toBeGreaterThanOrEqual(head.box.y + head.box.height);
+  });
+
+  it("keeps a big line among a figure's labels in the picture", () => {
+    const bars = Array.from(
+      { length: 8 },
+      (_, i): PathBox => ({
+        box: { x: 100 + 28 * i, y: 240 + ((i * 13) % 90), width: 28, height: 10 },
+        stroke: true,
+        fill: false,
+      }),
+    );
+    const labels = [line("Index", 80, 236), line("0.5", 200, 352), line("Storm surge", 300, 352)];
+    const big = line("Coastal risk", 100, 290, { size: 30 });
+    const p = page(0, [...prose(0, 0, 13, 60), ...labels, big, ...prose(0, 20, 14, 400)], {
+      paths: [
+        { box: { x: 70, y: 225, width: 280, height: 135 }, stroke: false, fill: true },
+        ...bars,
+      ],
+    });
+    expect(detectPageFloats(p, metrics(p)).some((f) => f.kind === "figure")).toBe(true);
+    expect(p.lines.find((l) => l.text === "Coastal risk")?.furniture).toBe("float");
+  });
+
+  it("does not take a big figure in an infographic for a heading", () => {
+    expect(isDisplayType(line("45%", 60, 100, { size: 30 }), 10)).toBe(false);
+    expect(isDisplayType(line("Child poverty", 60, 100, { size: 30 }), 10)).toBe(true);
+    expect(isDisplayType(line("Child poverty", 60, 100, { size: 12 }), 10)).toBe(false);
+  });
+});
+
+describe("W-152 a drawn chart's Artifact labels (new in WP-V)", () => {
+  /** A framed line chart: a frame, two axes, three series and legend swatches. */
+  const chart = (): PathBox[] => [
+    { box: { x: 100, y: 300, width: 300, height: 180 }, stroke: true, fill: false },
+    { box: { x: 120, y: 310, width: 0.5, height: 150 }, stroke: true, fill: false },
+    { box: { x: 120, y: 460, width: 270, height: 0.5 }, stroke: true, fill: false },
+    ...[0, 1, 2].map((i) => ({
+      box: { x: 130, y: 320 + 10 * i, width: 250, height: 120 - 10 * i },
+      stroke: true,
+      fill: false,
+    })),
+    ...[0, 1].map((i) => ({
+      box: { x: 140, y: 318 + 14 * i, width: 20, height: 0.5 },
+      stroke: true,
+      fill: false,
+    })),
+  ];
+  const tagged = (l: Line): Line => ({ ...l, furniture: "artifact", furnitureRule: "W-05" });
+
+  it("keeps the chart as a picture with its Artifact labels inside it", () => {
+    const labels = [
+      tagged(line("45", 104, 318)),
+      tagged(line("0", 108, 462)),
+      tagged(line("When income grows (left, %)", 164, 322)),
+      tagged(line("Difference (right, %)", 164, 336)),
+      tagged(line("Income decile", 220, 476)),
+    ];
+    const head = tagged(line("Staff working paper", 50, 30));
+    const caption = line("Figure 18: Contribution to income by decile.", 50, 285);
+    const p = page(
+      0,
+      [head, ...prose(0, 0, 15, 60), caption, ...labels, ...prose(0, 20, 14, 520)],
+      { width: 612, height: 792, paths: chart() },
+    );
+    const floats = detectPageFloats(p, metrics(p));
+    const fig = floats.find((f) => f.kind === "figure");
+    expect(fig).toBeDefined();
+    for (const l of labels) {
+      const got = p.lines.find((x) => x.text === l.text && x.baseline === l.baseline);
+      expect(got?.furniture).toBe("float");
+      expect(got?.float).toBe(fig?.id);
+    }
+    // A running head at the page's edge stays furniture; prose stays text.
+    expect(p.lines.find((x) => x.text === head.text)?.furniture).toBe("artifact");
+    expect(p.lines.filter((l) => !l.furniture).length).toBeGreaterThanOrEqual(30);
+  });
+
+  it("leaves rules beside an Artifact running head out of the clusters", () => {
+    const head = tagged(line("Staff working paper", 50, 30));
+    const rules: PathBox[] = [0, 1, 2, 3, 4].map((i) => rule(50 + 60 * i, 34, 55));
+    const p = page(0, [head, ...prose(0, 0, 30, 80)], { width: 612, height: 792, paths: rules });
+    expect(detectPageFloats(p, metrics(p))).toEqual([]);
+  });
+});
+
+describe("W-05 Artifact statements given back as text (WP-K2)", () => {
+  it("gives back a flagged Artifact line no float took", () => {
+    const lines = prose(0, 0, 10, 100);
+    const said = line("The gap has closed by only a few points.", 50, 300, { size: 13 });
+    said.furniture = "artifact";
+    said.furnitureRule = "W-05";
+    said.artifactSentence = true;
+    const other = line("Share of women", 50, 330, { size: 13 });
+    other.furniture = "artifact";
+    other.furnitureRule = "W-05";
+    const p = page(0, [...lines, said, other], { triage: { kind: "text" } as PageLines["triage"] });
+    detectFloats([p], { render: false });
+    const after = (t: string) => p.lines.find((l) => l.text === t)?.furniture;
+    expect(after(said.text)).toBeUndefined();
+    expect(after(other.text)).toBe("artifact");
+  });
+});
+
+describe("W-361 vector charts among gridlines", () => {
+  const curve = (x: number, y: number, width: number, height: number): PathBox => ({
+    box: { x, y, width, height },
+    stroke: true,
+    fill: false,
+  });
+  // A chart: level gridlines, a column of tick numbers left of them, years under them.
+  const ticks = [0, 1, 2, 3, 4].map((k) => line(String(8 - 2 * k), 52, 254 + 14 * k));
+  const years = [0, 1, 2, 3].map((k) => line(String(2021 + k), 90 + 60 * k, 330, { row: 330 }));
+  const legend = [line("North", 90, 344, { row: 344 }), line("South", 200, 344, { row: 344 })];
+  const grid = [0, 1, 2, 3, 4].map((k) => rule(65, 250 + 14 * k, 240));
+  const gridBox = { x: 65, y: 250, width: 240, height: 56 };
+
+  it("reads ruled gridlines with a data line as a figure that takes its tick labels", () => {
+    const p = page(0, [...prose(0, 0, 14, 60), ...ticks, ...years, ...legend], {
+      paths: [...grid, curve(70, 255, 230, 40)],
+    });
+    const m = metrics(p);
+    const rules = grid.map((g) => g.box);
+    expect(chartLines(p, gridBox, rules, m)).toBe(1);
+    const floats = detectPageFloats(p, m);
+    expect(floats.some((f) => f.kind === "table")).toBe(false);
+    const fig = floats.find((f) => f.kind === "figure");
+    expect(fig).toBeDefined();
+    for (const t of ticks) expect(p.lines.find((l) => l.text === t.text)?.float).toBe(fig?.id);
+  });
+
+  it("does not take a cell's frame, its edges on the rules, for a data line", () => {
+    const p = page(0, prose(0, 0, 14, 60), { paths: [...grid, curve(65, 250, 240, 28)] });
+    const rules = grid.map((g) => g.box);
+    expect(chartLines(p, gridBox, rules, metrics(p))).toBe(0);
+  });
+});

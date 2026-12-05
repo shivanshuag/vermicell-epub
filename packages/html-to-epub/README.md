@@ -1,0 +1,186 @@
+# html-to-epub
+
+Turns a saved web article (its HTML and its address) into a clean EPUB 3. The same code runs in
+the browser (DOMParser) and in Node (linkedom) and gives byte-identical books. The converter does
+no networking itself: images come through a `fetchImage` function the caller passes in.
+
+```ts
+import { convertHtml } from "@vermicell/html-to-epub";
+import { nodeImageFetcher } from "@vermicell/html-to-epub/node"; // Node only
+
+const r = await convertHtml({ html, url, fetchImage: nodeImageFetcher() });
+if (r.gaveUp) console.log(r.gaveUp.code, r.gaveUp.message); // no-article | too-short | mostly-links | paywalled | blocked | bad-input
+else writeFileSync("article.epub", r.epub);
+console.log(r.report); // metadata (+ where each field came from), words, reading time, images, notes, timings
+```
+
+Options: `metadata` (override any field), `now` (a fixed clock for `dcterms:modified`; the
+output is otherwise deterministic), `limits` (images: 100, 20 MB in total, 1600 px longest side,
+4 fetches at a time), `pages` (the later pages of a multi-page article, `[{ html, url }]`,
+merged into one book). The second argument can swap the EPUB writer (`EpubWriter`).
+
+## What it does
+
+1. **Clean-up before extraction.** Lazy images get their real source (`data-src`, `srcset`,
+   `<picture>`, `<noscript>`); `<font>` is unwrapped. Share bars, newsletter boxes, related
+   lists, cookie banners, comments, tag lists and similar are removed by class and by text.
+   Footnotes are found (MediaWiki `cite_note`, `footnote-anchor` links, `role=doc-noteref`, hand-written
+   `[n]` notes). Videos, tweets and other embeds become links.
+2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
+   and a hero figure above the text, which Readability leaves out, are put back, and lines
+   that repeat the title block ("5 min read", the author's name, a bare date) are dropped,
+   as are label-only lines ("Image Article") and brackets left empty by the clean-up
+   ("Tardigrades (),", once the pronunciation is gone).
+3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
+   title, authors, site, published date, language, description, canonical URL, lead image.
+   The report says which source gave each field. Each field takes the first source in that
+   order, except:
+   - **published date**: a visible dateline (`#publishDate`, `.published`, `time[pubdate]`,
+     `itemprop=datePublished`), then JSON-LD `datePublished`, then `article:published_time`,
+     then other `<meta>` dates, then the first `<time datetime>`. JSON-LD comes before
+     OpenGraph because some blog platforms put a later republish date in OpenGraph.
+   - **wikis** (MediaWiki generator) without a dateline use the last edit (`dateModified`),
+     not the page's creation date.
+   - **authors**: the site's own name and generic bylines ("Contributors to Wikimedia
+     projects", "Staff", "admin") are dropped.
+4. **Sanitising** to an allow-list that always gives valid XHTML: headings, paragraphs,
+   lists, quotes, code, data tables (layout tables are flattened; cladograms dropped),
+   figures with captions (a photo credit kept apart as `<span class="credit">`), sub/sup.
+   A **wide table** (more than 5 columns, with a header row) is unreadable on an e-reader at
+   any size, so it becomes one block per row: the row's name in bold (the first column, with
+   a short number like "I" joined to the next), then a "Column: value" line per cell, keeping
+   images, links and note marks (each note mark and id appears once; repeated header markup is
+   plain text). A row that is one cell across the table stays a block; narrow tables, tables
+   without a header row and header-only tables stay tables. Notes become EPUB pop-up footnotes (`noteref` →
+   `footnote`). Avatars, empty sections and empty figures go.
+5. **Images.** The best `srcset` candidate up to 1600 px, fetched through `fetchImage`.
+   JPEG, PNG and GIF are kept, WebP is decoded and stored as JPEG (PNG with transparency);
+   all are downscaled to 1600 px and re-encoded when too big (a GIF over
+   1600 px or 2 MB keeps its first frame, as PNG or JPEG); a failed fetch is tried once more;
+   a thumbnail under 100 px is kept only inside a figure (avatars and icons go); duplicates
+   are stored once; tracking pixels, spacers and tiny icons are dropped; alt text is kept.
+6. **Cover**: the lead image (unless it is a site-wide logo or share card), else a large
+   picture from the text, else a generated title card (PNG, Roboto, drawn with opentype.js).
+7. **EPUB 3**: one article document with a title block (title, byline, site, date, reading
+   time, source link), nav with headings and landmarks, minimal CSS, `dc:source`, `dc:date`,
+   publisher = site. A small writer zipped with fflate. 0 EPUBCheck 5.4 messages on the
+   test pages.
+
+### WebP, AVIF and SVG
+
+WebP (lossy, lossless, with alpha; an animation's first frame) is decoded with the pure
+TypeScript `@stacksjs/ts-webp` (MIT, no WebAssembly, the same in the browser and Node) and
+stored as JPEG, or PNG when it has transparency, since older Kobo/Kindle readers cannot show
+WebP. AVIF is not decoded: such an image is **dropped and replaced by a link** to the original,
+and the report says so (`"avif (not converted)"`). The `srcset` and `<picture>` choice prefers
+JPEG/PNG sources, `nodeImageFetcher` does not list WebP or AVIF in its `Accept` header, and
+known CDN addresses that name a format (`.jpg.webp`, Cloudinary `f_webp`/`f_avif`, imgix
+`fm=webp`) are rewritten to ask for JPEG. SVGs are dropped too (decoration when they have no
+alt text; a link otherwise).
+
+## Gives up when
+
+- there is no article (`no-article`), or fewer than 50 words (`too-short`), which includes a
+  thread that is only the submitted link, with no comments yet;
+- most of the text is links (`mostly-links`, an index or archive page; only `<a href>` counts,
+  not named anchors like `<a id=x>`, which an unclosed one can stretch over the page), except on a wiki
+  (MediaWiki generator), whose list articles (years, centuries, "list of …") are read as
+  articles;
+- the page is only a subscriber teaser (`paywalled`): under 400 words, marked not free
+  (`isAccessibleForFree: false`) or with a "subscribe to continue" prompt in the text (several
+  languages), and with evidence that the text is cut off: that prompt in the text read; the
+  text ending in "…"; a part marked not free (`hasPart` … `cssSelector`) missing from the page
+  or holding less than the text read; structured data (`wordCount`, `articleBody`) giving a
+  much longer article (over 1.5 times plus 50 words); or, under 50 words, a prompt anywhere on
+  the page. A paywall flag alone is not enough: metered sites flag every article and send the
+  whole text. A box classed only `paywall`/`piano` that holds two or more prose paragraphs is
+  the article (hidden by a script), not boilerplate;
+- the page is a bot check, an "Access Denied" page or an ad-blocker wall ("turn off your ad
+  blocker", in several languages) of under 150 words (`blocked`);
+- the input is not HTML or the URL is not http(s) (`bad-input`).
+
+A multi-page article (a "Next page" or `rel=next` link to `/article/2` or `?page=2` on the same
+site, with numbered links beside it) lists its later pages in `report.nextPages`, in order. This
+package does not fetch pages: the caller fetches them and passes them as `pages`; each is
+cleaned like the first (Readability, boilerplate, a heading repeating the title, "Page 5 of 6"
+and "Next Page" lines) and appended, so the book is the whole article (`report.pages`). When
+the next page is not given, the book ends with a note and a link to it, and the report carries
+a warning.
+
+### Short pages and odd markup
+
+- Every parsed page gets the browser's shape, one `<html>` holding `<head>` then `<body>` with
+  all content in the body: a page without `<body>`, `<head>` or `<html>`, a fragment, text or
+  elements outside the root, content inside `<head>` (from the first element a browser would
+  end the head at), a second `<body>`, a nested `<html>`, or a frameset's `<noframes>` text
+  (linkedom keeps such content outside the body, where Readability crashed on it). Readability
+  errors become "no article", and any other unforeseen error a `no-article` give-up with the
+  error in the message and a report warning: no page shape crashes the converter
+  (`test/fuzz.test.ts` cuts real pages into such shapes).
+- Search-highlight marks (Sphinx `span.highlighted`, mark.js) are dropped and their words kept.
+- When Readability's first pass finds a short article, it retries with looser rules and keeps
+  the longest attempt, which on a short link post can be the footer. When the result is under
+  150 words and does not contain the page's description (`og:description`, `description`), the
+  first pass is used instead if it does.
+- A heading's permalink (`¶`, `#`, `§`, 🔗) is removed, and a heading's text inside a link with a
+  contents-like class (Sphinx `toc-backref`) is kept.
+- A list of links that the text introduces (the paragraph before ends with a colon) is kept,
+  not removed as a link menu.
+- Outside links have a bare `%` and white space encoded, so the address is valid in the EPUB.
+- Nothing inside `<pre>` is taken for boilerplate: a highlighted `print` or a `<span> </span>`
+  holding a space is part of the program.
+
+## Discussion threads
+
+A link aggregator's item page or a forum topic is read as a thread (`src/thread.ts`,
+`report.thread`): the submitted link first (a link to another site whose text is the page's
+title), the opening post, then an "N comments" heading and every comment in page order. Each
+post has a small "author · time" line; replies are indented by their depth (up to 8 levels,
+with a left rule; deeper ones say "Level N"). Vote arrows, reply links and the site's chrome are
+left out, because only the posts' bodies are kept.
+
+The thread is found from the structure, not per site. A post's body is an element whose class
+or microdata names it (`commtext`, `toptext`, `cooked`, `comment-body`, `post-content`,
+`itemprop=text`, …); its post is the largest element around it holding no other body. The
+author comes from `itemprop=author`, an author-like class or a link to a user page; the time
+from `<time>`, `datePublished`, a `title` holding a date, or `data-time`. The depth comes from
+an `indent`, `data-depth` or `aria-level` attribute or a `depth-N` class, else from how the
+posts nest (a post and the list of its replies). Most posts must name an author.
+
+It is taken when the page says it is a discussion (JSON-LD or microdata `QAPage` or
+`DiscussionForumPosting`) and has replies, or when the page would otherwise give up
+(`too-short`, `mostly-links`, `no-article`) and the markup names comments or replies (or has a
+reply box). An article with a comment section stays an article, and its comments are dropped.
+
+## News pages
+
+Beyond Readability, the clean-up removes: ad labels and "story continues below" lines (English,
+Hindi, Arabic, Chinese and European languages), link menus, inline "Related:" and all-caps
+links, live-blog key-event menus and "23h ago" stamps, the author's bio at the end, a byline
+and date list repeated above the first paragraph, and a closing "Why trust us?" box. A picture
+whose caption sits outside a `<figure>` is made into one; a list of five or more product
+cards is flattened into headings, pictures and paragraphs. Pictures are at most 60% of the
+screen high (45% right after the title block, so the lead picture shares page 1 with it).
+
+## Node helpers (`html-to-epub/node`)
+
+`fetchPage(url)` (10 s, 5 MB, charset detection), `nodeImageFetcher()` (10 s and 8 MB per
+image), `cachedFetcher(dir, inner)`. There is no SSRF protection: a server that fetches
+user-given URLs must check addresses itself.
+
+```
+node packages/html-to-epub/scripts/convert.mts <url | page.html> [--out book.epub] [--url URL] [--no-images] [--image-cache DIR]
+```
+
+## Checks
+
+- `pnpm --filter html-to-epub typecheck`, `npx vitest run --project html-to-epub`
+  (EPUBCheck runs when Java and `bench/.cache/epubcheck/` are present).
+- `node packages/html-to-epub/scripts/check-licences.mts`: every production dependency
+  (and the embedded Roboto font data) must be MIT, Apache-2.0, BSD or ISC.
+
+Dependencies: `@mozilla/readability` (Apache-2.0), `linkedom` (ISC, Node only), `fflate`
+(MIT), `jpeg-js` (BSD-3-Clause), `opentype.js` (MIT); Roboto glyph data from
+`roboto-fontface` (Apache-2.0, see `src/cover/NOTICE`).
+
+The test corpus, answer keys and scorer are in `bench/articles/`.

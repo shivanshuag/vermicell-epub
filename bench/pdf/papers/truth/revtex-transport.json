@@ -1,0 +1,318 @@
+{
+  "id": "revtex-transport",
+  "title": "Multicomponent Linear Transport in the Absence of Local Equilibrium",
+  "source": "https://arxiv.org/abs/2505.23906v1",
+  "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "style": "REVTeX 4.2 reprint (Phys. Rev. E), two columns",
+  "method": "drafted by a script from the arXiv LaTeX source, every text sample checked against the PDF text layer (pdftotext); finalised by finalize-truth.py with hand-checked additions (headings as printed, running heads, equations, references)",
+  "conventions": "chapters: level 1 = section, 2 = subsection, 3 = subsubsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "Title block spans both columns with superscript affiliation numbers; the reference list includes notes (nofootinbib).",
+  "titleBlock": {
+    "title": "Multicomponent Linear Transport in the Absence of Local Equilibrium",
+    "authors": ["Yu-Jen Chiu", "Eric M. Weiner", "Ahmad K. Omar"]
+  },
+  "abstract": {
+    "start": "The linear laws of transport phenomena are central in our",
+    "end": "systems, as is demonstrated for a system with nonreciprocal interactions.",
+    "words": 170
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "I"
+    },
+    {
+      "title": "The Mechanics of Multicomponent Transport",
+      "level": 1,
+      "label": "II"
+    },
+    {
+      "title": "Transport Properties of Multicomponent Passive Systems",
+      "level": 2,
+      "label": "A"
+    },
+    {
+      "title": "Mutual Diffusion",
+      "level": 2,
+      "label": "B"
+    },
+    {
+      "title": "Nonequilibrium Color Field Theory",
+      "level": 2,
+      "label": "C"
+    },
+    {
+      "title": "Applications",
+      "level": 1,
+      "label": "III"
+    },
+    {
+      "title": "Nonreciprocal Interacting Systems",
+      "level": 2,
+      "label": "A"
+    },
+    {
+      "title": "Chiral Active Brownian Particles",
+      "level": 2,
+      "label": "B"
+    },
+    {
+      "title": "Nonlinear Transport in the Presence of an External Field",
+      "level": 2,
+      "label": "C"
+    },
+    {
+      "title": "Discussion and Conclusion",
+      "level": 1,
+      "label": "IV"
+    },
+    {
+      "title": "Acknowledgments",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Species Momentum Balance",
+      "level": 1,
+      "label": "Appendix A",
+      "appendix": true
+    },
+    {
+      "title": "Locality Assumption Made Explicit",
+      "level": 1,
+      "label": "Appendix B",
+      "appendix": true
+    },
+    {
+      "title": "Inertial Timescales of Transport",
+      "level": 1,
+      "label": "Appendix C",
+      "appendix": true
+    },
+    {
+      "title": "Overdamped Transport in Galilean Invariant Systems",
+      "level": 1,
+      "label": "Appendix D",
+      "appendix": true
+    },
+    {
+      "title": "Alternative Relative Flux Definitions",
+      "level": 1,
+      "label": "Appendix E",
+      "appendix": true
+    },
+    {
+      "title": "The Local Equilibrium Hypothesis",
+      "level": 1,
+      "label": "Appendix F",
+      "appendix": true
+    },
+    {
+      "title": "Linear Response and Onsager Reciprocal Relations for Passive Systems",
+      "level": 1,
+      "label": "Appendix G",
+      "appendix": true
+    },
+    {
+      "title": "Simulation and Calculation Details",
+      "level": 1,
+      "label": "Appendix H",
+      "appendix": true
+    },
+    {
+      "title": "One Component Passive Systems",
+      "level": 2,
+      "label": "1",
+      "appendix": true
+    },
+    {
+      "title": "Multicomponent Passive Systems",
+      "level": 2,
+      "label": "2",
+      "appendix": true
+    },
+    {
+      "title": "Multicomponent Nonreciprocal Systems",
+      "level": 2,
+      "label": "3",
+      "appendix": true
+    },
+    {
+      "title": "Trajectory Ensembles for Nonequilibrium Mechanical Transport",
+      "level": 1,
+      "label": "Appendix I",
+      "appendix": true
+    },
+    {
+      "title": "Extension of the Mechanical Framework to Thermal Transport",
+      "level": 1,
+      "label": "Appendix J",
+      "appendix": true
+    }
+  ],
+  "labelStyle": "REVTeX: level 1 'I. INTRODUCTION' (roman, caps), level 2 'A. Transport Properties …', appendices 'Appendix A: Species Momentum Balance' with subsections '1. One Component …'",
+  "figures": {
+    "count": 7,
+    "captions": [
+      "(a) Collective diffusion coefficient, (b) Onsager transport coefficient (left axis),",
+      "Comparison of the Onsager transport tensor components and (left axis)",
+      "(a) Schematic of pairwise nonreciprocal interactions between species and and",
+      "Homogeneous pair distribution function computed over the entire trajectories at",
+      "The partial derivatives of homogeneous pair distribution function with respect",
+      "The equilibrium structure factor computed over the entire trajectories. Circle",
+      "Species flux response to an applied external force. (a) and"
+    ]
+  },
+  "tables": {
+    "count": 0,
+    "captions": []
+  },
+  "footnotes": {
+    "count": 3,
+    "thanks": 2,
+    "samples": [
+      "If this equation involves stochastic variables additional care",
+      "While this form of the Green-Kubo relation is"
+    ]
+  },
+  "references": {
+    "count": 89,
+    "starts": []
+  },
+  "displayEquations": {
+    "count": 149,
+    "samples": [
+      {
+        "before": "Here, we do not consider local sources or sinks of particles such that the density fields satisfy the continuity equation",
+        "after": "is the absolute flux of species",
+        "tag": "(1)",
+        "want": "∂ρi/∂t = −∇ ⋅ Ji"
+      },
+      {
+        "before": "express the exact species momentum balance",
+        "after": "where the effective force",
+        "tag": "(3)",
+        "want": "mi ∂/∂t Ji + mi ∇ ⋅ (Ji Ji/ρi) = ρi fi eff"
+      },
+      {
+        "before": "directly follow from the eigenvalues of the tensor A with components",
+        "after": "with each eigenvalue representing an (inverse) inertial relaxation time",
+        "tag": "(7)",
+        "want": "Aij(x) ≡ Rij(x) ρi(x)/mi"
+      }
+    ]
+  },
+  "theorems": 0,
+  "runningHeads": {
+    "present": false,
+    "texts": [],
+    "pageNumbers": "centred footer"
+  },
+  "arxivStamp": "arXiv:2505.23906v1",
+  "paragraphs": [
+    {
+      "start": "It is convenient to frame our discussion of irreversible processes by distinguishing",
+      "end": "for systems that do not admit states of local equilibrium is notable.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "The local equilibrium hypothesis allows for the identification of the thermodynamic driving",
+      "end": "interactions, chiral active dynamics, and the nonlinear electric field response of electrolytes.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "We compute the collective diffusion coefficient via the Onsager tensor and force",
+      "end": "breakdown of Einstein relations in nonequilibrium systems is left for future work.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "From the conservation equation for density fields and the species momentum balance,",
+      "end": "demonstrated its validity within our framework, both formally and through numerical simulations.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "We applied our mechanical framework to investigate several nonequilibrium systems of interest.",
+      "end": "a function of mechanical transport coefficients evaluated around a nonequilibrium steady state.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Here, we offer a complementary interpretation of the local equilibrium hypothesis based",
+      "end": "as a gradient of the distribution: these are not conservative thermodynamic forces.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    }
+  ],
+  "hyphens": [
+    {
+      "lineEnd": "underly-",
+      "nextLineStart": "ing",
+      "correct": "underlying",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "de-",
+      "nextLineStart": "pending",
+      "correct": "depending",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "Ja-",
+      "nextLineStart": "cobian",
+      "correct": "Jacobian",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "lit-",
+      "nextLineStart": "erature",
+      "correct": "literature",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "versatil-",
+      "nextLineStart": "ity",
+      "correct": "versatility",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "neigh-",
+      "nextLineStart": "boring",
+      "correct": "neighboring",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "sub-",
+      "nextLineStart": "tensors",
+      "correct": "sub-tensors",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "off-",
+      "nextLineStart": "diagonal",
+      "correct": "off-diagonal",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "ensemble-",
+      "nextLineStart": "averaged",
+      "correct": "ensemble-averaged",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "single-",
+      "nextLineStart": "component",
+      "correct": "single-component",
+      "kind": "keep"
+    }
+  ],
+  "columns": 2
+}

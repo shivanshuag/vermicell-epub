@@ -1,0 +1,300 @@
+{
+  "id": "acm-hlsad",
+  "title": "HLSAD: Hodge Laplacian-based Simplicial Anomaly Detection",
+  "source": "https://arxiv.org/abs/2505.24534v1",
+  "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "style": "ACM acmart sigconf, two columns",
+  "method": "drafted by a script from the arXiv LaTeX source, every text sample checked against the PDF text layer (pdftotext); finalised by finalize-truth.py with hand-checked additions (headings as printed, running heads, equations, references)",
+  "conventions": "chapters: level 1 = section, 2 = subsection, 3 = subsubsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "Page 1 has the ACM Reference Format box, CCS Concepts and Keywords; a licence notice block at the foot of the left column.",
+  "titleBlock": {
+    "title": "HLSAD: Hodge Laplacian-based Simplicial Anomaly Detection",
+    "authors": ["Florian Frantzen", "Michael T. Schaub"]
+  },
+  "abstract": {
+    "start": "In this paper, we propose HLSAD, a novel method for",
+    "end": "existing graph methods in detecting both events and change points.",
+    "words": 122
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "CCS Concepts",
+      "level": 1,
+      "label": null,
+      "optional": true
+    },
+    {
+      "title": "Keywords",
+      "level": 1,
+      "label": null,
+      "optional": true
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "1"
+    },
+    {
+      "title": "Related Work",
+      "level": 1,
+      "label": "2"
+    },
+    {
+      "title": "Preliminaries",
+      "level": 1,
+      "label": "3"
+    },
+    {
+      "title": "Problem Statement",
+      "level": 1,
+      "label": "4"
+    },
+    {
+      "title": "Method",
+      "level": 1,
+      "label": "5"
+    },
+    {
+      "title": "Spectrum",
+      "level": 2,
+      "label": "5.1"
+    },
+    {
+      "title": "Selection of Singular Values",
+      "level": 2,
+      "label": "5.2"
+    },
+    {
+      "title": "Context Matrix and Typical Behavior",
+      "level": 2,
+      "label": "5.3"
+    },
+    {
+      "title": "Scoring Function",
+      "level": 2,
+      "label": "5.4"
+    },
+    {
+      "title": "Performance Considerations",
+      "level": 2,
+      "label": "5.5"
+    },
+    {
+      "title": "Experiments",
+      "level": 1,
+      "label": "6"
+    },
+    {
+      "title": "Synthetic Experiments",
+      "level": 2,
+      "label": "6.1"
+    },
+    {
+      "title": "UCI Online Message Dataset",
+      "level": 2,
+      "label": "6.2"
+    },
+    {
+      "title": "Senate Network",
+      "level": 2,
+      "label": "6.3"
+    },
+    {
+      "title": "MIT Reality Mining",
+      "level": 2,
+      "label": "6.4"
+    },
+    {
+      "title": "Conclusion",
+      "level": 1,
+      "label": "7"
+    },
+    {
+      "title": "Acknowledgments",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Teaser Figure",
+      "level": 1,
+      "label": "A",
+      "appendix": true
+    },
+    {
+      "title": "Experimental Setup",
+      "level": 1,
+      "label": "B",
+      "appendix": true
+    },
+    {
+      "title": "Ablation Study: Influence of the Context Window",
+      "level": 1,
+      "label": "C",
+      "appendix": true
+    }
+  ],
+  "labelStyle": "ACM: '1 Introduction', '5.1 Spectrum'; appendices 'A Teaser Figure'",
+  "figures": {
+    "count": 5,
+    "captions": [
+      "Illustration of a simplicial complex with associated boundary matrices. The",
+      "Illustration of the continuity rate governing the temporal evolution of",
+      "Performance comparison on synthetic data. We compare the Hits@ scores",
+      "Precision and recall as a function of the detection delay",
+      "Ablation study on the influence of the context window on"
+    ]
+  },
+  "tables": {
+    "count": 6,
+    "captions": [
+      "Prediction scores on the UCI and Senate real-world datasets. We",
+      "SBM parameters and triangle closing probability for the time series",
+      "SBM parameters for the hybrid and resampled synthetic experiments. Parameter",
+      "SBM parameters for the large synthetic experiment. Parameter changes are",
+      "Statistics for the datasets used in our experiments. We give",
+      "SBM parameters and triangle closing probability for the triangle closing"
+    ]
+  },
+  "footnotes": {
+    "count": 0,
+    "thanks": 0,
+    "samples": []
+  },
+  "references": {
+    "count": 35,
+    "starts": []
+  },
+  "displayEquations": {
+    "count": 9,
+    "samples": [
+      {
+        "before": "we define the k-th combinatorial Hodge Laplacian Lk of the simplicial complex X as follows",
+        "after": "Notably, when k = 0, we recover the classical graph Laplacian",
+        "tag": "(1)",
+        "want": "Lk = Bk⊤ Bk + Bk+1 Bk+1⊤"
+      },
+      {
+        "before": "Consequently, the weighted k-th Hodge Laplacian takes the form",
+        "after": "Synthetic Model and Continuity Rate",
+        "tag": "(2)",
+        "want": "L̃k = Wk Bk⊤ Wk−1−2 Bk Wk + Wk−1 Bk+1 Wk+12 Bk+1⊤ Wk−1"
+      }
+    ]
+  },
+  "theorems": 0,
+  "runningHeads": {
+    "present": true,
+    "texts": [
+      "HLSAD: Hodge Laplacian-based Simplicial Anomaly Detection",
+      "KDD ’25, August 3–7, 2025, Toronto, ON, Canada",
+      "Florian Frantzen and Michael T. Schaub"
+    ],
+    "pageNumbers": "none"
+  },
+  "arxivStamp": "arXiv:2505.24534v1",
+  "paragraphs": [
+    {
+      "start": "The incorporation of higher-order interactions via simplices in our method provides significant",
+      "end": "spectral approaches on graph skeletons and can even offer enhanced computational efficiency.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Model-based detection algorithms are a prominent approach in literature, wherein probabilistic graph",
+      "end": "They identify structural changes through significant deviations in the estimated model parameters.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "HLSAD leverages spectral features obtained through singular value decomposition (SVD) of the",
+      "end": "of singular values as discriminative features is motivated by several theoretical considerations:",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Fourth, our method maintains permutation invariance with respect to the ordering of",
+      "end": "affect their singular values, enabling our method to handle arbitrary simplex orderings.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "To quantitatively assess the performance of our anomaly detection method, we employ",
+      "end": "unidentified external factors may have influenced the temporal evolution of the data.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "In this paper, we introduced a novel methodology for detecting anomalies in",
+      "end": "identifies both event and change points in temporal sequences of simplicial complexes.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    }
+  ],
+  "hyphens": [
+    {
+      "lineEnd": "stud-",
+      "nextLineStart": "ied,",
+      "correct": "studied",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "exist-",
+      "nextLineStart": "ing",
+      "correct": "existing",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "se-",
+      "nextLineStart": "quence",
+      "correct": "sequence",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "in-",
+      "nextLineStart": "stance,",
+      "correct": "instance",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "ran-",
+      "nextLineStart": "domized",
+      "correct": "randomized",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "be-",
+      "nextLineStart": "tween",
+      "correct": "between",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "graph-",
+      "nextLineStart": "based",
+      "correct": "graph-based",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "user-",
+      "nextLineStart": "specified",
+      "correct": "user-specified",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "SVD-",
+      "nextLineStart": "based",
+      "correct": "SVD-based",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "state-of-",
+      "nextLineStart": "the-art",
+      "correct": "of-the",
+      "kind": "keep"
+    }
+  ],
+  "columns": 2
+}

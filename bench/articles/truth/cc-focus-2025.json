@@ -1,0 +1,24 @@
+{
+  "id": "cc-focus-2025",
+  "title": "From Strategy to Action: Focus Areas for 2025",
+  "authors": ["Anna Tumadóttir"],
+  "date": "2025-03-03",
+  "site": "Creative Commons",
+  "first": "The team here at Creative Commons was delighted",
+  "last": "If you’d like to support this work",
+  "headings": ["Data Governance", "Sustaining Open Licensing in the Age of AI"],
+  "images": 2,
+  "captions": ["Melies color Voyage dans la lune", "Astronomical Clock"],
+  "code": 0,
+  "codeSnippets": [],
+  "tables": 0,
+  "footnotes": 0,
+  "mustNotContain": [
+    "You might also like",
+    "Subscribe to our newsletter",
+    "Celebrate 25 Years",
+    "Contact Us",
+    "Openness & Digital Sovereignty"
+  ],
+  "notes": "Hero image (Méliès) sits above the article body."
+}

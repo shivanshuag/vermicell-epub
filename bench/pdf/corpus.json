@@ -1,0 +1,167 @@
+{
+  "description": "PDF-to-EPUB test corpus. Files are rebuilt into bench/.cache/pdf/corpus/ by bench/pdf/build-corpus.sh. Ground truth per book is in bench/pdf/truth/<id>.json.",
+  "books": [
+    {
+      "id": "frankenstein-typst",
+      "file": "bench/.cache/pdf/corpus/frankenstein-typst.pdf",
+      "title": "Frankenstein; or, The Modern Prometheus",
+      "author": "Mary Wollstonecraft Shelley",
+      "language": "en",
+      "source": "Project Gutenberg eBook #84 (https://www.gutenberg.org/ebooks/84, files/84/84-0.txt), typeset by bench/pdf/build-corpus.sh with Typst 0.14.2 (corpus-src/frankenstein.typ)",
+      "licence": "Public domain",
+      "made_by": "Typst 0.14.2",
+      "exercises": [
+        "plain novel, ragged right without hyphenation",
+        "running heads: 'Frankenstein' and the current Letter or Chapter, none on opening pages",
+        "page numbers in the footer",
+        "PDF bookmarks",
+        "printed contents page",
+        "letters with right-aligned addresses, dates and signature",
+        "three verse quotations with attributions"
+      ]
+    },
+    {
+      "id": "pp-two-column",
+      "file": "bench/.cache/pdf/corpus/pp-two-column.pdf",
+      "title": "Pride and Prejudice: Chapters I-VI, an annotated reprint",
+      "author": "Jane Austen",
+      "language": "en",
+      "source": "Project Gutenberg text of Pride and Prejudice (eBook #1342), typeset as PostScript by corpus-src/make-b.py and converted with Ghostscript; the PDF is committed (corpus-src/pp-two-column.pdf)",
+      "licence": "Public domain text; the seven footnote texts (cycled over 54 markers) were written for this test corpus",
+      "made_by": "make-b.py + Ghostscript pdfwrite",
+      "exercises": [
+        "two columns",
+        "line-end hyphenation (made by a naive splitter)",
+        "first-line indents with no paragraph gaps",
+        "running header with page number",
+        "numbered footnotes below a rule",
+        "no PDF bookmarks",
+        "ASCII-only text (straight quotes, -- for dashes)"
+      ],
+      "pages": 10
+    },
+    {
+      "id": "scanned",
+      "file": "bench/.cache/pdf/corpus/scanned.pdf",
+      "title": "Frankenstein (scanned pages)",
+      "author": "Mary Wollstonecraft Shelley",
+      "language": "en",
+      "source": "pages 3-12 of frankenstein-typst.pdf rendered to 150 ppi images by Typst and set on A5 pages turned 0.4 degrees (corpus-src/scanned.typ), no text layer",
+      "licence": "Public domain",
+      "made_by": "Typst 0.14.2",
+      "exercises": ["scanned PDF: the converter must give up and keep the PDF"],
+      "pages": 10
+    },
+    {
+      "id": "poincare",
+      "file": "bench/.cache/pdf/corpus/poincare.pdf",
+      "title": "Science and Hypothesis",
+      "author": "Henri Poincaré",
+      "language": "en",
+      "source": "Project Gutenberg eBook #37157, the PDF edition (https://www.gutenberg.org/ebooks/37157; file https://www.gutenberg.org/files/37157/37157-pdf.pdf, fetched from the aleph.pglaf.org mirror)",
+      "licence": "Public domain in the USA (1905 translation by W. J. G.); Project Gutenberg licence for the PG wrapper",
+      "made_by": "LaTeX with hyperref (Distributed Proofreaders)",
+      "exercises": [
+        "real born-digital typesetting (LaTeX)",
+        "non-fiction with real footnotes (8; superscript 1 restarting per page, notes below a rule)",
+        "running heads: book title on left pages, chapter title on right pages, page number outside",
+        "Roman-numbered front matter (iii-xxii) then Arabic 1-272",
+        "printed contents page with page numbers",
+        "PDF bookmarks, nested (Part > Chapter)",
+        "inline and display maths",
+        "small-caps section heads",
+        "heavy line-end hyphenation",
+        "PG licence front and back matter"
+      ],
+      "pages": 306
+    },
+    {
+      "id": "arxiv-bambidrop",
+      "file": "bench/.cache/pdf/corpus/arxiv-bambidrop.pdf",
+      "title": "BAmbiDrop: Array-Agnostic Speech Enhancement with Zero-Shot binaural Reproduction using Multi-center Ambisonics Encoding",
+      "author": "Michael Tatarjitzky, Vladimir Tourbabin, Boaz Rafaely",
+      "language": "en",
+      "source": "arXiv:2611.10561v1 (https://arxiv.org/abs/2611.10561v1; PDF https://arxiv.org/pdf/2611.10561v1)",
+      "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), as stated on the arXiv abstract page",
+      "made_by": "LaTeX (IEEE/ICASSP template), arXiv GenPDF",
+      "exercises": [
+        "real two-column layout (LaTeX)",
+        "title block spanning both columns",
+        "numbered section headings",
+        "figures and tables with captions",
+        "equations",
+        "numbered references [n]",
+        "affiliation superscripts",
+        "arXiv side stamp in the left margin",
+        "PDF bookmarks"
+      ],
+      "pages": 5
+    },
+    {
+      "id": "alice",
+      "file": "bench/.cache/pdf/corpus/alice.pdf",
+      "title": "Alice’s Adventures in Wonderland",
+      "author": "Lewis Carroll",
+      "language": "en",
+      "source": "Typeset with Typst from Project Gutenberg eBook #11 (https://www.gutenberg.org/ebooks/11) by bench/pdf/corpus-src/alice.typ + gen-body.py",
+      "licence": "Public domain text; typesetting sources in this repo",
+      "made_by": "Typst 0.14.2",
+      "exercises": [
+        "novel",
+        "cover page",
+        "Roman-numbered front matter (i-vi: half title, blank, title, imprint, contents) with PDF page labels",
+        "printed contents page with page numbers",
+        "PDF bookmarks",
+        "chapters open on odd pages (blank pages before some)",
+        "running heads: book title on even pages, chapter title on odd pages, none on chapter openings; page number in the header",
+        "three-line drop caps on every chapter opening",
+        "embedded verse with indented lines",
+        "scene breaks (* * *)",
+        "justified, hyphenated text (hyphen glyph is U+00AD in the text layer)",
+        "curly quotes and em dashes"
+      ],
+      "pages": 93
+    },
+    {
+      "id": "dickinson",
+      "file": "bench/.cache/pdf/corpus/dickinson.pdf",
+      "title": "Poems: Life and Love",
+      "author": "Emily Dickinson",
+      "language": "en",
+      "source": "Typeset with Typst from Project Gutenberg eBook #12242 (https://www.gutenberg.org/ebooks/12242), First Series books I-II, by bench/pdf/corpus-src/dickinson.typ + gen-body.py",
+      "licence": "Public domain text; typesetting sources in this repo",
+      "made_by": "Typst 0.14.2",
+      "exercises": [
+        "verse: short lines that must stay separate, stanza gaps, some indented lines",
+        "poems with a Roman number and optional title, several per page",
+        "poems running across page breaks",
+        "no PDF bookmarks",
+        "no printed contents",
+        "page numbers centred in the footer",
+        "ragged-right text, no hyphenation"
+      ],
+      "pages": 29
+    },
+    {
+      "id": "hume",
+      "file": "bench/.cache/pdf/corpus/hume.pdf",
+      "title": "An Enquiry Concerning Human Understanding: Sections I–V",
+      "author": "David Hume",
+      "language": "en",
+      "source": "Typeset with Typst from Project Gutenberg eBook #9662 (https://www.gutenberg.org/ebooks/9662), Sections I-V, by bench/pdf/corpus-src/hume.typ + gen-body.py",
+      "licence": "Public domain text; typesetting sources in this repo",
+      "made_by": "Typst 0.14.2",
+      "exercises": [
+        "non-fiction with real footnotes (8, superscript markers, notes below a rule)",
+        "a three-paragraph footnote that breaks across a page",
+        "two heading levels (Section > Part) in PDF bookmarks",
+        "no printed contents",
+        "no running heads; page numbers centred in the footer",
+        "justified, hyphenated text (hyphen glyph is U+00AD in the text layer)",
+        "numbered paragraphs",
+        "italic words"
+      ],
+      "pages": 40
+    }
+  ]
+}

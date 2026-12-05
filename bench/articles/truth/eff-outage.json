@@ -1,0 +1,23 @@
+{
+  "id": "eff-outage",
+  "title": "Outage Chaos: When Tech is too Big to Fail",
+  "authors": ["Rory Mir"],
+  "date": "2026-11-18",
+  "site": "Electronic Frontier Foundation",
+  "first": "Outages happen, but we deserve a resilient internet",
+  "last": "Apple is an EFF donor",
+  "headings": [],
+  "images": 1,
+  "captions": [],
+  "code": 0,
+  "codeSnippets": [],
+  "tables": 0,
+  "footnotes": 0,
+  "mustNotContain": [
+    "Related Updates",
+    "Follow EFF",
+    "Google Forcing AI on Students",
+    "Related Issues"
+  ],
+  "notes": "One banner image above the text."
+}

@@ -1,0 +1,7 @@
+epub-narrow
+Copyright 2026 Vermicell
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes no third-party files. Its dependencies (fflate, MIT; jpeg-js, BSD-3-Clause) are
+installed separately and keep their own licences.

@@ -1,0 +1,422 @@
+// Image sizes from file headers, and a lossless quarter turn of a PNG (every pixel kept).
+
+import { unzlibSync, zlibSync } from "fflate";
+
+export interface ImageInfo {
+  format: "png" | "jpeg" | "gif" | "webp" | "svg" | "other";
+  width: number;
+  height: number;
+}
+
+const u32 = (b: Uint8Array, i: number) =>
+  ((b[i] as number) << 24) |
+  ((b[i + 1] as number) << 16) |
+  ((b[i + 2] as number) << 8) |
+  (b[i + 3] as number);
+const u16be = (b: Uint8Array, i: number) => ((b[i] as number) << 8) | (b[i + 1] as number);
+const u16le = (b: Uint8Array, i: number) => (b[i] as number) | ((b[i + 1] as number) << 8);
+
+export function imageInfo(b: Uint8Array): ImageInfo | undefined {
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47)
+    return { format: "png", width: u32(b, 16) >>> 0, height: u32(b, 20) >>> 0 };
+  if (b.length > 10 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46)
+    return { format: "gif", width: u16le(b, 6), height: u16le(b, 8) };
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return undefined;
+      const marker = b[i + 1] as number;
+      if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+        i += 2;
+        continue;
+      }
+      const len = u16be(b, i + 2);
+      // Start of frame (any kind but DHT, JPG and DAC).
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
+        return { format: "jpeg", width: u16be(b, i + 7), height: u16be(b, i + 5) };
+      i += 2 + len;
+    }
+    return undefined;
+  }
+  if (
+    b.length > 30 &&
+    String.fromCharCode(...b.subarray(0, 4)) === "RIFF" &&
+    String.fromCharCode(...b.subarray(8, 12)) === "WEBP"
+  ) {
+    const kind = String.fromCharCode(...b.subarray(12, 16));
+    if (kind === "VP8X")
+      return {
+        format: "webp",
+        width: 1 + ((b[24] as number) | ((b[25] as number) << 8) | ((b[26] as number) << 16)),
+        height: 1 + ((b[27] as number) | ((b[28] as number) << 8) | ((b[29] as number) << 16)),
+      };
+    if (kind === "VP8 ")
+      return { format: "webp", width: u16le(b, 26) & 0x3fff, height: u16le(b, 28) & 0x3fff };
+    if (kind === "VP8L") {
+      const v =
+        (b[21] as number) |
+        ((b[22] as number) << 8) |
+        ((b[23] as number) << 16) |
+        ((b[24] as number) << 24);
+      return { format: "webp", width: (v & 0x3fff) + 1, height: ((v >> 14) & 0x3fff) + 1 };
+    }
+  }
+  const head = new TextDecoder().decode(b.subarray(0, 2048));
+  if (/<svg[\s>]/.test(head)) {
+    const tag = head.match(/<svg[^>]*>/)?.[0] ?? "";
+    const num = (k: string) =>
+      Number.parseFloat(tag.match(new RegExp(`\\s${k}="([0-9.]+)(px)?"`))?.[1] ?? "");
+    const vb = tag.match(/viewBox="[-0-9.]+[\s,]+[-0-9.]+[\s,]+([0-9.]+)[\s,]+([0-9.]+)"/);
+    const width = num("width") || Number(vb?.[1] ?? 0);
+    const height = num("height") || Number(vb?.[2] ?? 0);
+    if (width && height) return { format: "svg", width, height };
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// PNG
+
+interface Chunk {
+  type: string;
+  data: Uint8Array;
+}
+
+function chunks(b: Uint8Array): Chunk[] {
+  const out: Chunk[] = [];
+  let i = 8;
+  while (i + 8 <= b.length) {
+    const len = u32(b, i) >>> 0;
+    const type = String.fromCharCode(...b.subarray(i + 4, i + 8));
+    out.push({ type, data: b.subarray(i + 8, i + 8 + len) });
+    i += 12 + len;
+    if (type === "IEND") break;
+  }
+  return out;
+}
+
+const CRC = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(type: Uint8Array, data: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const x of type) c = (CRC[(c ^ x) & 0xff] as number) ^ (c >>> 8);
+  for (const x of data) c = (CRC[(c ^ x) & 0xff] as number) ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function writeChunks(list: Chunk[]): Uint8Array {
+  const size = 8 + list.reduce((s, c) => s + 12 + c.data.length, 0);
+  const out = new Uint8Array(size);
+  out.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const view = new DataView(out.buffer);
+  let i = 8;
+  for (const c of list) {
+    const type = new Uint8Array([...c.type].map((ch) => ch.charCodeAt(0)));
+    view.setUint32(i, c.data.length);
+    out.set(type, i + 4);
+    out.set(c.data, i + 8);
+    view.setUint32(i + 8 + c.data.length, crc32(type, c.data));
+    i += 12 + c.data.length;
+  }
+  return out;
+}
+
+const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+
+function paeth(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+}
+
+/** Undoes the PNG row filters: one row of `stride` bytes after another. */
+function unfilter(raw: Uint8Array, height: number, stride: number, bpp: number): Uint8Array {
+  const out = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y++) {
+    const type = raw[y * (stride + 1)] as number;
+    const src = y * (stride + 1) + 1;
+    const dst = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const v = raw[src + x] as number;
+      const a = x >= bpp ? (out[dst + x - bpp] as number) : 0;
+      const b = y ? (out[dst - stride + x] as number) : 0;
+      const c = y && x >= bpp ? (out[dst - stride + x - bpp] as number) : 0;
+      const p =
+        type === 1
+          ? a
+          : type === 2
+            ? b
+            : type === 3
+              ? (a + b) >> 1
+              : type === 4
+                ? paeth(a, b, c)
+                : 0;
+      out[dst + x] = (v + p) & 0xff;
+    }
+  }
+  return out;
+}
+
+/** Filters each row with whichever filter gives the smallest sum (a common heuristic). */
+function filter(px: Uint8Array, height: number, stride: number, bpp: number): Uint8Array {
+  const out = new Uint8Array(height * (stride + 1));
+  const row = new Uint8Array(stride);
+  for (let y = 0; y < height; y++) {
+    const cur = y * stride;
+    let best = -1;
+    let bestSum = Number.POSITIVE_INFINITY;
+    for (let t = 0; t < 5; t++) {
+      let sum = 0;
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? (px[cur + x - bpp] as number) : 0;
+        const b = y ? (px[cur - stride + x] as number) : 0;
+        const c = y && x >= bpp ? (px[cur - stride + x - bpp] as number) : 0;
+        const p = t === 1 ? a : t === 2 ? b : t === 3 ? (a + b) >> 1 : t === 4 ? paeth(a, b, c) : 0;
+        const v = ((px[cur + x] as number) - p) & 0xff;
+        sum += v < 128 ? v : 256 - v;
+        if (sum >= bestSum) break;
+      }
+      if (sum < bestSum) {
+        bestSum = sum;
+        best = t;
+      }
+    }
+    out[y * (stride + 1)] = best;
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? (px[cur + x - bpp] as number) : 0;
+      const b = y ? (px[cur - stride + x] as number) : 0;
+      const c = y && x >= bpp ? (px[cur - stride + x - bpp] as number) : 0;
+      const p =
+        best === 1
+          ? a
+          : best === 2
+            ? b
+            : best === 3
+              ? (a + b) >> 1
+              : best === 4
+                ? paeth(a, b, c)
+                : 0;
+      row[x] = ((px[cur + x] as number) - p) & 0xff;
+    }
+    out.set(row, y * (stride + 1) + 1);
+  }
+  return out;
+}
+
+export interface Pixels {
+  width: number;
+  height: number;
+  /** Bytes per pixel (depth below 8 is widened to one byte per sample). */
+  bpp: number;
+  data: Uint8Array;
+}
+
+/**
+ * Turns a PNG a quarter turn counter-clockwise (its top to the left, as a landscape page in a
+ * printed book). Undefined for an interlaced or unreadable PNG.
+ */
+export function turnPng(b: Uint8Array): Uint8Array | undefined {
+  const list = chunks(b);
+  const ihdr = list.find((c) => c.type === "IHDR")?.data;
+  if (!ihdr || ihdr.length < 13) return undefined;
+  const width = u32(ihdr, 0) >>> 0;
+  const height = u32(ihdr, 4) >>> 0;
+  const depth = ihdr[8] as number;
+  const colour = ihdr[9] as number;
+  const interlace = ihdr[12] as number;
+  const channels = CHANNELS[colour];
+  if (!channels || interlace !== 0 || !width || !height) return undefined;
+  const idat = list.filter((c) => c.type === "IDAT");
+  const joined = new Uint8Array(idat.reduce((s, c) => s + c.data.length, 0));
+  let o = 0;
+  for (const c of idat) {
+    joined.set(c.data, o);
+    o += c.data.length;
+  }
+  let raw: Uint8Array;
+  try {
+    raw = unzlibSync(joined);
+  } catch {
+    return undefined;
+  }
+  const bitsPerPixel = channels * depth;
+  const stride = Math.ceil((width * bitsPerPixel) / 8);
+  if (raw.length < height * (stride + 1)) return undefined;
+  const filterBpp = Math.max(1, bitsPerPixel >> 3);
+  let px = unfilter(raw, height, stride, filterBpp);
+  let outDepth = depth;
+  const chunkList = list.map((c) => ({ type: c.type, data: c.data }));
+  let bpp = bitsPerPixel >> 3;
+  if (depth < 8) {
+    // Widen to one byte per sample; a grey value is scaled to the 8-bit range.
+    const wide = new Uint8Array(width * height);
+    const max = (1 << depth) - 1;
+    const scale = colour === 0 ? 255 / max : 1;
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const bit = x * depth;
+        const byte = px[y * stride + (bit >> 3)] as number;
+        const v = (byte >> (8 - depth - (bit & 7))) & max;
+        wide[y * width + x] = Math.round(v * scale);
+      }
+    px = wide;
+    outDepth = 8;
+    bpp = 1;
+    if (colour === 0) {
+      const t = chunkList.find((c) => c.type === "tRNS");
+      if (t && t.data.length >= 2) {
+        const v = Math.round(u16be(t.data, 0) * scale);
+        t.data = new Uint8Array([0, v]);
+      }
+    }
+  }
+  // Counter-clockwise: new (x, y) = (y, width - 1 - x) of the old.
+  const nw = height;
+  const nh = width;
+  const out = new Uint8Array(nw * nh * bpp);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const src = (y * width + x) * bpp;
+      const dst = ((width - 1 - x) * nw + y) * bpp;
+      for (let k = 0; k < bpp; k++) out[dst + k] = px[src + k] as number;
+    }
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, nw);
+  view.setUint32(4, nh);
+  header[8] = outDepth;
+  header[9] = colour;
+  const data = zlibSync(filter(out, nh, nw * bpp, bpp), { level: 6 });
+  const result: Chunk[] = [];
+  let wroteData = false;
+  for (const c of chunkList) {
+    if (c.type === "IHDR") result.push({ type: "IHDR", data: header });
+    else if (c.type === "IDAT") {
+      if (!wroteData) result.push({ type: "IDAT", data });
+      wroteData = true;
+    } else if (c.type === "pHYs" && c.data.length >= 9) {
+      // Pixel aspect: x and y swap.
+      const p = new Uint8Array(c.data);
+      p.set(c.data.subarray(4, 8), 0);
+      p.set(c.data.subarray(0, 4), 4);
+      result.push({ type: c.type, data: p });
+    } else if (c.type !== "tIME" && c.type !== "sBIT") result.push(c);
+    // tIME and sBIT are dropped: no longer true of the new file.
+  }
+  return writeChunks(result);
+}
+
+/** A PNG's pixels (for tests): one byte per sample after widening. */
+export function readPng(b: Uint8Array): Pixels | undefined {
+  const list = chunks(b);
+  const ihdr = list.find((c) => c.type === "IHDR")?.data;
+  if (!ihdr) return undefined;
+  const width = u32(ihdr, 0) >>> 0;
+  const height = u32(ihdr, 4) >>> 0;
+  const depth = ihdr[8] as number;
+  const channels = CHANNELS[ihdr[9] as number] ?? 1;
+  const idat = list.filter((c) => c.type === "IDAT").map((c) => c.data);
+  const joined = new Uint8Array(idat.reduce((s, c) => s + c.length, 0));
+  let o = 0;
+  for (const c of idat) {
+    joined.set(c, o);
+    o += c.length;
+  }
+  const stride = Math.ceil((width * channels * depth) / 8);
+  const data = unfilter(unzlibSync(joined), height, stride, Math.max(1, (channels * depth) >> 3));
+  return { width, height, bpp: Math.max(1, (channels * depth) >> 3), data };
+}
+
+/** Writes 8-bit pixels as a PNG (for tests and generated images). */
+export function writePng(p: Pixels, colour: 0 | 2 | 3 | 4 | 6, palette?: Uint8Array): Uint8Array {
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, p.width);
+  view.setUint32(4, p.height);
+  header[8] = 8;
+  header[9] = colour;
+  const list: Chunk[] = [{ type: "IHDR", data: header }];
+  if (palette) list.push({ type: "PLTE", data: palette });
+  list.push({ type: "IDAT", data: zlibSync(filter(p.data, p.height, p.width * p.bpp, p.bpp)) });
+  list.push({ type: "IEND", data: new Uint8Array(0) });
+  return writeChunks(list);
+}
+
+/**
+ * A PNG as one grey byte per pixel (palette applied, low depths unpacked, 16 bits cut to 8,
+ * transparency over white). Undefined for an interlaced or unreadable PNG.
+ */
+export function readPngGrey(
+  b: Uint8Array,
+): { width: number; height: number; grey: Uint8Array } | undefined {
+  try {
+    const list = chunks(b);
+    const ihdr = list.find((c) => c.type === "IHDR")?.data;
+    if (!ihdr || ihdr.length < 13) return undefined;
+    const width = u32(ihdr, 0) >>> 0;
+    const height = u32(ihdr, 4) >>> 0;
+    const depth = ihdr[8] as number;
+    const colour = ihdr[9] as number;
+    const channels = CHANNELS[colour];
+    if (!channels || ihdr[12] !== 0 || !width || !height) return undefined;
+    const plte = list.find((c) => c.type === "PLTE")?.data;
+    const trns = list.find((c) => c.type === "tRNS")?.data;
+    const idat = list.filter((c) => c.type === "IDAT").map((c) => c.data);
+    const joined = new Uint8Array(idat.reduce((s, c) => s + c.length, 0));
+    let o = 0;
+    for (const c of idat) {
+      joined.set(c, o);
+      o += c.length;
+    }
+    const bitsPerPixel = channels * depth;
+    const stride = Math.ceil((width * bitsPerPixel) / 8);
+    const raw = unfilter(unzlibSync(joined), height, stride, Math.max(1, bitsPerPixel >> 3));
+    const grey = new Uint8Array(width * height);
+    const bytesPerSample = depth === 16 ? 2 : 1;
+    const lum = (r: number, g: number, bl: number) => (r * 77 + g * 150 + bl * 29) >> 8;
+    const over = (v: number, a: number) => Math.round((v * a + 255 * (255 - a)) / 255);
+    for (let y = 0; y < height; y++) {
+      const row = y * stride;
+      for (let x = 0; x < width; x++) {
+        let v: number;
+        if (depth < 8) {
+          const bit = x * depth;
+          const s =
+            ((raw[row + (bit >> 3)] as number) >> (8 - depth - (bit & 7))) & ((1 << depth) - 1);
+          if (colour === 3) {
+            const p = plte ? s * 3 : 0;
+            v = plte ? lum(plte[p] as number, plte[p + 1] as number, plte[p + 2] as number) : 0;
+            if (trns && s < trns.length) v = over(v, trns[s] as number);
+          } else v = Math.round((s * 255) / ((1 << depth) - 1));
+        } else {
+          const at = row + x * channels * bytesPerSample;
+          const sample = (i: number) => raw[at + i * bytesPerSample] as number;
+          if (colour === 0) v = sample(0);
+          else if (colour === 4) v = over(sample(0), sample(1));
+          else if (colour === 2) v = lum(sample(0), sample(1), sample(2));
+          else if (colour === 6) v = over(lum(sample(0), sample(1), sample(2)), sample(3));
+          else {
+            const s = sample(0);
+            const p = s * 3;
+            v = plte ? lum(plte[p] as number, plte[p + 1] as number, plte[p + 2] as number) : 0;
+            if (trns && s < trns.length) v = over(v, trns[s] as number);
+          }
+        }
+        grey[y * width + x] = v;
+      }
+    }
+    return { width, height, grey };
+  } catch {
+    return undefined;
+  }
+}

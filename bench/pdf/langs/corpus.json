@@ -1,0 +1,170 @@
+{
+  "about": "Language corpus: non-English PDFs. Built by bench/pdf/langs/build-langs.sh into bench/.cache/pdf/langs/corpus/; truth in bench/pdf/langs/truth/. Editorial footnotes in zh-typeset and hi-typeset were written for this corpus (licence: same as the repo test data); everything else is public-domain text or OFL fonts.",
+  "fonts": "Noto Serif SC / Noto Serif JP (github.com/notofonts/noto-cjk, SIL OFL 1.1), Noto Serif Devanagari, Noto Naskh Arabic (github.com/notofonts/notofonts.github.io, SIL OFL 1.1); licences in bench/.cache/pdf/langs/dl/fonts/",
+  "books": [
+    {
+      "id": "zh-typeset",
+      "file": "bench/.cache/pdf/langs/corpus/zh-typeset.pdf",
+      "title": "呐喊（选）",
+      "author": "鲁迅",
+      "language": "zh-Hans",
+      "source": "zh.wikisource.org (MediaWiki parse API, variant zh-hans): 狂人日記 rev 2605391, 孔乙己 2605389, 藥 2523886, 故鄉 2570945, 一件小事 10675925",
+      "licence": "Public domain (Lu Xun d. 1936; works 1918-1921). Footnotes: editorial, written for this corpus. Font: OFL",
+      "made_by": "gen-texts.py + Typst 0.14.2 (typst/book.typ, typst/zh-typeset.typ), Noto Serif SC 10.5pt, A5",
+      "exercises": [
+        "CJK line breaking without spaces",
+        "full-width punctuation 「」『』，。",
+        "chapter label 第一篇 + title",
+        "numbered sections 一二三",
+        "running heads (book / chapter)",
+        "page numbers",
+        "3 footnotes"
+      ],
+      "pages": 31
+    },
+    {
+      "id": "zh-wikisource",
+      "file": "bench/.cache/pdf/langs/corpus/zh-wikisource.pdf",
+      "title": "吶喊（選）",
+      "author": "魯迅",
+      "language": "zh-Hant",
+      "source": "ws-export.wmcloud.org EPUB 3 of zh Wikisource 孔乙己, 故鄉, 一件小事, printed by headless Chromium (what ws-export's PDF button does; its PDF service returned 503)",
+      "licence": "Public domain (Lu Xun). Font: OFL",
+      "made_by": "make-ws-print.mjs (Playwright Chromium, Skia/PDF), Noto Serif SC",
+      "exercises": [
+        "traditional characters",
+        "browser-made PDF (Skia), CID fonts with ToUnicode",
+        "header/footer templates",
+        "page number on the title page"
+      ],
+      "pages": 15
+    },
+    {
+      "id": "zh-gb1-cmap",
+      "file": "bench/.cache/pdf/langs/corpus/zh-gb1-cmap.pdf",
+      "title": "呐喊（选）",
+      "author": "鲁迅",
+      "language": "zh-Hans",
+      "source": "same text as zh-typeset (first two stories)",
+      "licence": "Public domain text; the PDF is synthetic",
+      "made_by": "make-handmade-pdfs.py: non-embedded STSong-Light, Type0 with predefined CMap UniGB-UCS2-H (Adobe-GB1), no ToUnicode (as ReportLab/iText/old Acrobat write)",
+      "exercises": [
+        "text only recoverable through Adobe predefined CMaps (pdf.js cMapUrl)",
+        "non-embedded CJK font",
+        "full-width page numbers"
+      ],
+      "pages": 14
+    },
+    {
+      "id": "ja-vertical",
+      "file": "bench/.cache/pdf/langs/corpus/ja-vertical.pdf",
+      "title": "夢十夜（第一夜〜第四夜）",
+      "author": "夏目漱石",
+      "language": "ja",
+      "source": "Aozora Bunko https://www.aozora.gr.jp/cards/000148/files/799_14972.html (ruby dropped)",
+      "licence": "Public domain (Natsume Sōseki d. 1916; 1908). Font: OFL",
+      "made_by": "make-ja-vertical.mjs: Chromium, writing-mode vertical-rl, Noto Serif JP",
+      "exercises": ["vertical text, right-to-left columns: must give up (W-03, W-92)"],
+      "pages": 13
+    },
+    {
+      "id": "hi-typeset",
+      "file": "bench/.cache/pdf/langs/corpus/hi-typeset.pdf",
+      "title": "प्रेमचंद की तीन कहानियाँ",
+      "author": "प्रेमचंद",
+      "language": "hi",
+      "source": "hi.wikisource.org: सप्तसरोज/बड़े घर की बेटी rev 516634, सप्तसरोज/नमक का दारोगा 516646, मानसरोवर १/पूस की रात 600334",
+      "licence": "Public domain (Premchand d. 1936; 1917, 1930). Footnotes: editorial, written for this corpus. Font: OFL",
+      "made_by": "gen-texts.py + make-chromium-book.mjs (Chromium/Skia PDF, CSS paged media), Noto Serif Devanagari 11pt, A5",
+      "exercises": [
+        "Devanagari shaping (pre-base ि, conjuncts, reph, nukta)",
+        "अध्याय N headings",
+        "danda ।",
+        "Devanagari page numerals (CSS counter) in chapter 1, Western after",
+        "section numbers १ २",
+        "3 notes at chapter end with linked markers",
+        "running head (book title)"
+      ],
+      "pages": 29
+    },
+    {
+      "id": "hi-typst",
+      "file": "bench/.cache/pdf/langs/corpus/hi-typst.pdf",
+      "title": "प्रेमचंद की तीन कहानियाँ",
+      "author": "प्रेमचंद",
+      "language": "hi",
+      "source": "hi.wikisource.org: सप्तसरोज/बड़े घर की बेटी rev 516634, सप्तसरोज/नमक का दारोगा 516646, मानसरोवर १/पूस की रात 600334",
+      "licence": "Public domain (Premchand d. 1936; 1917, 1930). Footnotes: editorial, written for this corpus. Font: OFL",
+      "made_by": "gen-texts.py + Typst 0.14.2 (typst/book.typ, typst/hi-typeset.typ), Noto Serif Devanagari 11pt, A5, real footnotes",
+      "exercises": [
+        "Typst ToUnicode repeats cluster text on every glyph of a cluster: text layer wrong; must flag or give up",
+        "footnotes",
+        "Devanagari page numerals pages 2-12"
+      ],
+      "pages": 25
+    },
+    {
+      "id": "hi-godan",
+      "file": "bench/.cache/pdf/langs/corpus/hi-godan.pdf",
+      "title": "गोदान",
+      "author": "प्रेमचंद",
+      "language": "hi",
+      "source": "Wikimedia Commons File:Godan - Premchand - Hindi Novel.pdf, https://upload.wikimedia.org/wikipedia/commons/7/73/Godan_-_Premchand_-_Hindi_Novel.pdf",
+      "licence": "Public domain (tagged PD on Commons; Premchand d. 1936, novel 1936)",
+      "made_by": "real: Microsoft Word 2010 + iText 5.0.4",
+      "exercises": [
+        "real Word Hindi PDF, 611 pages",
+        "text layer systematically wrong (ि extracted as न, dropped ू/ि): must flag or give up",
+        "भाग N headings (36)"
+      ],
+      "pages": 611
+    },
+    {
+      "id": "hi-legacy",
+      "file": "bench/.cache/pdf/langs/corpus/hi-legacy.pdf",
+      "title": "प्रेमचंद की कहानियाँ",
+      "author": "प्रेमचंद",
+      "language": "hi",
+      "source": "same text as hi-typeset (first two stories), converted to Kruti Dev 010 typing",
+      "licence": "Public domain text; the PDF is synthetic (Noto Serif Devanagari glyphs, OFL)",
+      "made_by": "make-handmade-pdfs.py: embedded CIDFontType2 'KrutiDev010Synthetic', ToUnicode maps glyphs to ASCII (Kruti Dev codes), visual order",
+      "exercises": [
+        "legacy non-Unicode Hindi font: looks Hindi, extracts as Latin gibberish; must give up or flag"
+      ],
+      "pages": 26
+    },
+    {
+      "id": "ar-typeset",
+      "file": "bench/.cache/pdf/langs/corpus/ar-typeset.pdf",
+      "title": "الأجنحة المتكسرة",
+      "author": "جبران خليل جبران",
+      "language": "ar",
+      "source": "ar.wikisource.org: الأجنحة المتكسرة/الكآبة الخرساء rev 143826, يد القضاء 143818, في باب الهيكل 195073, الشعلة البيضاء 143820",
+      "licence": "Public domain (Gibran d. 1931; 1912). Font: OFL",
+      "made_by": "gen-texts.py + make-chromium-book.mjs (Chromium/Skia PDF), Noto Naskh Arabic 12pt, dir=rtl, A5",
+      "exercises": [
+        "right-to-left lines (visual to logical order, W-13)",
+        "Arabic shaping: contextual glyphs map to presentation forms or nothing",
+        "الفصل N headings",
+        "Arabic-Indic page numbers (CSS counter)",
+        "running head"
+      ],
+      "pages": 16
+    },
+    {
+      "id": "ar-typst",
+      "file": "bench/.cache/pdf/langs/corpus/ar-typst.pdf",
+      "title": "الأجنحة المتكسرة",
+      "author": "جبران خليل جبران",
+      "language": "ar",
+      "source": "ar.wikisource.org: الأجنحة المتكسرة/الكآبة الخرساء rev 143826, يد القضاء 143818, في باب الهيكل 195073, الشعلة البيضاء 143820",
+      "licence": "Public domain (Gibran d. 1931; 1912). Font: OFL",
+      "made_by": "gen-texts.py + Typst 0.14.2, Noto Naskh Arabic 12pt, RTL, A5",
+      "exercises": [
+        "Typst ToUnicode repeats cluster text (lam-alef, ligatures): text layer wrong; must flag or give up",
+        "RTL"
+      ],
+      "pages": 17
+    }
+  ]
+}

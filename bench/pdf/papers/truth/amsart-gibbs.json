@@ -1,0 +1,166 @@
+{
+  "id": "amsart-gibbs",
+  "title": "Critical threshold for weakly interacting log-correlated focusing Gibbs measures",
+  "source": "https://arxiv.org/abs/2412.09790v2",
+  "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "style": "amsart (Proc. AMS), single column, maths",
+  "method": "drafted by a script from the arXiv LaTeX source, every text sample checked against the PDF text layer (pdftotext); finalised by finalize-truth.py with hand-checked additions (headings as printed, running heads, equations, references)",
+  "conventions": "chapters: level 1 = section, 2 = subsection, 3 = subsubsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "Maths paper: 93 display equations and 13 theorem-like environments; the abstract is set above the title block in small type; footnotes at page foot.",
+  "titleBlock": {
+    "title": "Critical threshold for weakly interacting log-correlated focusing Gibbs measures",
+    "authors": ["Damiano Greco", "Tadahiro Oh", "Liying Tao", "Leonardo Tolomeo"]
+  },
+  "abstract": {
+    "start": "We study log-correlated Gibbs measures on the -dimensional torus",
+    "end": "answers an open question posed by Brydges and Slade (1996).",
+    "words": 101
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Log-correlated Gibbs measures",
+      "level": 1,
+      "label": "1"
+    },
+    {
+      "title": "Preliminary lemmas",
+      "level": 1,
+      "label": "2"
+    },
+    {
+      "title": "Deterministic estimates",
+      "level": 2,
+      "label": "2.1"
+    },
+    {
+      "title": "Tools from stochastic analysis",
+      "level": 2,
+      "label": "2.2"
+    },
+    {
+      "title": "Variational formulation",
+      "level": 2,
+      "label": "2.3"
+    },
+    {
+      "title": "Weakly coupling regime: normalizability",
+      "level": 1,
+      "label": "3"
+    },
+    {
+      "title": "Strongly coupling regime: non-normalizability",
+      "level": 1,
+      "label": "4"
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    }
+  ],
+  "labelStyle": "amsart: '1. Log-correlated Gibbs measures' (small caps, centred), '2.1. Deterministic estimates' run-in italic",
+  "figures": {
+    "count": 0,
+    "captions": []
+  },
+  "tables": {
+    "count": 0,
+    "captions": []
+  },
+  "footnotes": {
+    "count": 6,
+    "thanks": 0,
+    "samples": ["When d = 2, this corresponds to the so-called"]
+  },
+  "references": {
+    "count": 25,
+    "starts": []
+  },
+  "displayEquations": {
+    "count": 93,
+    "samples": [
+      {
+        "before": "we study the Gibbs measure ρ on the d-dimensional torus",
+        "after": "where the coupling constant",
+        "tag": "(1.1)",
+        "want": "dρ(u) = Z−1 exp(λ ∫Td u4 dx) dµ(u)"
+      },
+      {
+        "before": "free field on Td, formally given by",
+        "after": "In particular, our interest is to study the weakly interacting case",
+        "tag": "(1.2)",
+        "want": "dµ = Z−1 e−1/2 ‖u‖2 Hd/2 du"
+      },
+      {
+        "before": "We then define the Wick renormalized power",
+        "after": "is the Hermite polynomial of degree k with a variance parameter",
+        "tag": "(1.6)",
+        "want": ":(πN u)k(x): def= Hk(πN u(x); σN)"
+      }
+    ]
+  },
+  "theorems": 13,
+  "runningHeads": {
+    "present": true,
+    "texts": ["D. GRECO, T. OH, L. TAO, AND L. TOLOMEO", "LOG-CORRELATED GIBBS MEASURES"],
+    "pageNumbers": "in the running head"
+  },
+  "arxivStamp": "arXiv:2412.09790v2",
+  "paragraphs": [
+    {
+      "start": "A standard argument shows that RN (u) is Cauchy in Lp",
+      "end": "is not normalizable to be a probability measure even with a renormalized L2 -cutoff; see [5, 16].",
+      "why": "prose paragraph with inline maths and three footnote markers"
+    }
+  ],
+  "hyphens": [
+    {
+      "lineEnd": "regu-",
+      "nextLineStart": "larization.",
+      "correct": "regularization",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "(pos-",
+      "nextLineStart": "sibly",
+      "correct": "possibly",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "interac-",
+      "nextLineStart": "tion",
+      "correct": "interaction",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "con-",
+      "nextLineStart": "ditioned",
+      "correct": "conditioned",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "Insti-",
+      "nextLineStart": "tute",
+      "correct": "Institute",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "Statis-",
+      "nextLineStart": "tics,",
+      "correct": "Statistics",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "non-",
+      "nextLineStart": "convergence",
+      "correct": "non-convergence",
+      "kind": "keep"
+    }
+  ],
+  "columns": 1
+}

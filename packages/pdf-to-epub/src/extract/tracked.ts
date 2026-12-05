@@ -1,0 +1,169 @@
+// W-760 (WP-AL): tracked-out letters take the glyph stream's word spaces.
+//
+// A line set with wide tracking (a character spacing of a tenth of an em or more, common in
+// display capitals and small caps) comes out of pdf.js with a space after every letter, its own
+// word spaces folded in among them ("B u i l d i n g t h e S o c i a l"), or with a space where a
+// kern widens one tracked gap a little ("THE CRAF TING OF THE", "D E EPÍLOGO"). The glyphs the
+// page draws say which spaces are words: a space glyph, or a pen move of a word space or more.
+// Letters never change, and no space is added: only spaces the glyph stream does not have go.
+
+import { SPACE_MIN_EM } from "../constants.ts";
+
+/** One glyph or a pen move, as pdf.js's operator list gives a text-showing operation. */
+export type GlyphOrMove = number | { unicode?: string; isSpace?: boolean } | null | undefined;
+
+/** W-760: what one text-showing operation drew, and whether it was set with tracking. */
+export interface Drawn {
+  text: string;
+  /** Character spacing of at least TRACKING_MIN_EM was in force. */
+  tracked: boolean;
+}
+
+/** W-760: character spacing, in ems of the font size, that makes a line tracked out. */
+export const TRACKING_MIN_EM = 0.05;
+
+/**
+ * What one text-showing operation draws, with character spacing `tcEm` (ems) in force. The gap
+ * after each letter is the character spacing plus the pen moves (TJ numbers, in thousandths of
+ * an em) before the next. The operation's letter gap is the lower quartile of its gaps, or the
+ * character spacing if less; a space goes where it draws a space glyph or a gap is SPACE_MIN_EM
+ * or more wider than its letter gap.
+ * It is tracked when its letter gap is TRACKING_MIN_EM or more. *(Changed in WP-AL: a line can
+ * set a wide character spacing and pull its letters back together with TJ kerns, so that only
+ * its word gaps are wide; neither the character spacing nor the moves alone say which is which.)*
+ */
+export function drawnOp(glyphs: readonly GlyphOrMove[], tcEm = 0): Drawn {
+  type Piece = { text: string; space: boolean; gap: number };
+  const pieces: Piece[] = [];
+  for (const g of glyphs) {
+    const last = pieces.at(-1);
+    if (typeof g === "number") {
+      if (last) last.gap -= g / 1000;
+    } else if (g) {
+      const u = g.unicode ?? "";
+      const space = !!g.isSpace || /^\s+$/u.test(u);
+      pieces.push({ text: space ? " " : u, space, gap: tcEm });
+    }
+  }
+  // Gaps between two letters (not at a space glyph, not after the last piece).
+  const gaps: number[] = [];
+  for (let i = 0; i + 1 < pieces.length; i++) {
+    const a = pieces[i] as Piece;
+    if (!a.space && !(pieces[i + 1] as Piece).space) gaps.push(a.gap);
+  }
+  const sorted = [...gaps].sort((x, y) => x - y);
+  const quartile = sorted.length ? (sorted[Math.floor((sorted.length - 1) / 4)] as number) : tcEm;
+  const letterGap = Math.min(quartile, tcEm);
+  let s = "";
+  pieces.forEach((p, i) => {
+    s += p.text;
+    if (!p.space && i + 1 < pieces.length && p.gap - letterGap >= SPACE_MIN_EM) s += " ";
+  });
+  return { text: s.replace(/\s+/gu, " ").trim(), tracked: letterGap >= TRACKING_MIN_EM };
+}
+
+/** The text one operation draws with no character spacing (see `drawnOp`). */
+export function drawnText(glyphs: readonly GlyphOrMove[]): string {
+  return drawnOp(glyphs).text;
+}
+
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const oneLetter = (t: string) => {
+  const it = GRAPHEMES.segment(t)[Symbol.iterator]();
+  const first = it.next();
+  return !first.done && /^\p{L}/u.test(first.value.segment) && it.next().done === true;
+};
+
+/**
+ * Text set letter by letter: three or more pieces between single spaces are one letter each, and
+ * they are at least half of the pieces ("I n t ro d u c t i o n", a kerned pair left together).
+ */
+export function letterSpaced(text: string): boolean {
+  const pieces = text.trim().split(/\s+/u);
+  const single = pieces.filter(oneLetter).length;
+  return single >= 3 && 2 * single >= pieces.length;
+}
+
+/** W-760: occurrences of an item's letters looked at, at most. */
+const MAX_PLACES = 50;
+
+/**
+ * W-760: each item with a space inside takes out the spaces the page's glyphs do not draw, where
+ * its letters are drawn with tracking or it is letter-spaced (`letterSpaced`). A space stays
+ * where the glyphs draw one, where its two letters are drawn by two operations (a pen move
+ * between them may be the word space), and wherever the item's letters are found more than
+ * once on the page with different answers. Returns the items, changed or not.
+ */
+export function closeTracking<T extends { str: string }>(items: T[], drawn: readonly Drawn[]): T[] {
+  // The page's drawn letters in one string, and for each: its operation, whether that was
+  // tracked, and whether a space follows it in the same operation.
+  let letters = "";
+  const op: number[] = [];
+  const spaceAfter: boolean[] = [];
+  drawn.forEach((d, i) => {
+    for (const c of d.text.normalize("NFKC")) {
+      if (/\s/u.test(c)) {
+        if (op.at(-1) === i) spaceAfter[spaceAfter.length - 1] = true;
+        continue;
+      }
+      // A character outside the BMP is two code units: one entry per code unit.
+      for (let u = 0; u < c.length; u++) {
+        letters += c[u];
+        op.push(i);
+        spaceAfter.push(false);
+      }
+    }
+  });
+  let changed = false;
+  const out = items.map((e) => {
+    if (!/\S\s+\S/u.test(e.str)) return e;
+    const own = e.str.normalize("NFKC");
+    const solid = own.replace(/\s+/gu, "");
+    // The item's inner spaces, each by the code units before it.
+    const cuts: number[] = [];
+    let n = 0;
+    for (const c of own.trim()) {
+      if (/\s/u.test(c)) {
+        if (cuts.at(-1) !== n) cuts.push(n);
+      } else n += c.length;
+    }
+    const spaced = letterSpaced(e.str);
+    let answer: boolean[] | undefined;
+    let places = 0;
+    for (let at = letters.indexOf(solid); at >= 0; at = letters.indexOf(solid, at + 1)) {
+      if (++places > MAX_PLACES) return e;
+      const keep = cuts.map((k) => {
+        const a = at + k - 1;
+        const opA = op[a] as number;
+        if (spaceAfter[a] || opA !== op[a + 1]) return true;
+        return !(spaced || (drawn[opA] as Drawn).tracked);
+      });
+      if (answer?.some((x, i) => x !== keep[i])) return e;
+      answer = keep;
+    }
+    if (!answer || answer.every(Boolean)) return e;
+    // Rebuild from the item's own text: only the inner spaces whose answer is "keep" stay.
+    let text = "";
+    let units = 0;
+    let cut = 0;
+    let pending = "";
+    for (const c of own) {
+      if (/\s/u.test(c)) {
+        pending += c;
+        continue;
+      }
+      if (pending) {
+        if (units === 0 || units === solid.length) text += pending;
+        else if (cuts[cut] === units) text += answer[cut++] ? " " : "";
+        pending = "";
+      }
+      text += c;
+      units += c.length;
+    }
+    if (pending) text += pending;
+    if (text === e.str) return e;
+    changed = true;
+    return { ...e, str: text };
+  });
+  return changed ? out : items;
+}

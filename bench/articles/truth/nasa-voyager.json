@@ -1,0 +1,23 @@
+{
+  "id": "nasa-voyager",
+  "title": "Empire State Building Goes Gold for Voyager",
+  "authors": null,
+  "date": "2026-11-18",
+  "site": "NASA",
+  "first": "The Empire State Building is seen illuminated in gold",
+  "last": "The Empire State Building is seen illuminated in gold",
+  "headings": [],
+  "images": 1,
+  "captions": [],
+  "code": 0,
+  "codeSnippets": [],
+  "tables": 0,
+  "footnotes": 0,
+  "mustNotContain": [
+    "Suggested Searches",
+    "NASA Invites Media",
+    "News & Events",
+    "Skywatching Tips"
+  ],
+  "notes": "An image article: one photo and one paragraph; credit NASA/Bill Ingalls. No visible byline."
+}

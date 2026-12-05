@@ -1,0 +1,813 @@
+// W-130 (new in X4 round, fourth pass): a table float made of real PDF text is written as an
+// HTML table rather than a picture. Columns come from the table's vertical rules, or else from
+// the white gaps between its words; rows from its horizontal rules, or else from its baselines
+// (a row whose first cell is empty carries on the row above). When the cells cannot be told
+// apart reliably (a word across a column gap, stacked maths in a cell, a mostly empty grid),
+// there is no grid and the float stays a picture.
+
+import type { Box, Inline, Line, LineRun, PageLines, TableGrid } from "../types.ts";
+import { linesToInlines } from "./s18-inlines.ts";
+
+const right = (b: Box) => b.x + b.width;
+const bottom = (b: Box) => b.y + b.height;
+
+/** A path at most this thick (pt) is a rule. */
+const RULE_THICK = 1.5;
+/** A gap between columns, in body sizes, when the table has no vertical rules. */
+const COLUMN_GAP_EM = 0.8;
+/** W-983: the frame's top rule may lie this many body sizes above the table's first text. */
+const FRAME_TOP_REACH_EM = 0.6;
+/** W-1041: a frame open at the bottom holding this many lines or fewer holds only a header. */
+const OPEN_FRAME_HEAD_LINES = 3;
+/** W-1042: pieces of a rule this close (pt) meet: one rule drawn a cell at a time. */
+const RULE_JOIN = 1.5;
+/** At most this share of the cells may be empty. */
+const MAX_EMPTY = 0.5;
+/** W-602: a first-row cell of this many words, ending at a stop, is data, not a heading. */
+export const HEAD_MAX_WORDS = 6;
+/** Words of three letters or more: "2. Q. 3. Q." or "2° tr. 3° tr." (quarters) is a row of labels, not a sentence. */
+const words = (t: string) => t.match(/\p{L}{3,}/gu)?.length ?? 0;
+
+interface Atom {
+  run: LineRun;
+  line: Line;
+  box: Box;
+}
+
+/** Positions (x or y) of rules, grouped within 1 pt, with how much of the span they cover. */
+function rules(
+  boxes: Box[],
+  pos: (b: Box) => number,
+  from: (b: Box) => number,
+  to: (b: Box) => number,
+): Array<{ at: number; cover: number }> {
+  const groups: Array<{ at: number; spans: Array<[number, number]> }> = [];
+  for (const b of [...boxes].sort((a, c) => pos(a) - pos(c))) {
+    const g = groups.find((x) => Math.abs(x.at - pos(b)) <= 1);
+    if (g) g.spans.push([from(b), to(b)]);
+    else groups.push({ at: pos(b), spans: [[from(b), to(b)]] });
+  }
+  return groups.map((g) => {
+    const spans = g.spans.sort((a, b) => a[0] - b[0]);
+    let cover = 0;
+    let end = -Infinity;
+    for (const [a, b] of spans) {
+      const s = Math.max(a, end);
+      if (b > s) cover += b - s;
+      end = Math.max(end, b);
+    }
+    return { at: g.at, cover };
+  });
+}
+
+/** Column separators from white gaps no word crosses (at least COLUMN_GAP_EM wide). */
+function gapSeparators(atoms: Atom[], box: Box, B: number): number[] {
+  const spans = atoms.map((a) => [a.box.x, right(a.box)] as [number, number]);
+  spans.sort((a, b) => a[0] - b[0]);
+  const seps: number[] = [];
+  let end = spans[0]?.[1] ?? box.x;
+  for (const [a, b] of spans.slice(1)) {
+    if (a - end >= COLUMN_GAP_EM * B) seps.push((a + end) / 2);
+    end = Math.max(end, b);
+  }
+  return seps;
+}
+
+export function tableGrid(
+  page: PageLines,
+  floatId: string,
+  box: Box,
+  B: number,
+): TableGrid | undefined {
+  // W-1047 (new in WP-BA): the rows W-1045 takes over the frame, and the body W-1041 takes
+  // under an open one, are guesses; when they leave no grid (a word across the columns
+  // further down, a cell of stacked lines, too many empty cells), the frame alone is the
+  // table, as before them, rather than none (a picture of the table).
+  const up = { take: true, took: false };
+  const grid = gridOf(page, floatId, box, B, up);
+  return grid || !up.took ? grid : gridOf(page, floatId, box, B, { take: false, took: false });
+}
+
+function gridOf(
+  page: PageLines,
+  floatId: string,
+  box: Box,
+  B: number,
+  up: { take: boolean; took: boolean },
+): TableGrid | undefined {
+  const lines = page.lines.filter((l) => l.float === floatId);
+  let atoms: Atom[] = lines.flatMap((line) =>
+    line.runs
+      .filter((run) => run.text.trim())
+      .map((run) => ({
+        run,
+        line,
+        box: { x: run.x, y: run.y, width: run.width, height: run.height },
+      })),
+  );
+  if (atoms.length < 4) return undefined;
+  const inside = (p: Box) =>
+    p.x < right(box) + 1 &&
+    right(p) > box.x - 1 &&
+    p.y <= bottom(box) + 2 &&
+    bottom(p) >= box.y - 2;
+  const paths = (page.paths ?? []).map((p) => p.box).filter(inside);
+  const horizontal = paths.filter((p) => p.height <= RULE_THICK && p.width >= 2);
+  const vertical = paths.filter((p) => p.width <= RULE_THICK && p.height >= 2);
+  // Vertical rules inside the table (not its frame) that run down most of it.
+  const vRules = rules(
+    vertical,
+    (b) => b.x + b.width / 2,
+    (b) => b.y,
+    bottom,
+  )
+    .filter((r) => r.at > box.x + 2 && r.at < right(box) - 2 && r.cover >= 0.4 * box.height)
+    .map((r) => r.at);
+  // The ruled frame: text above its top rule or under its bottom rule (a DOI line, a note
+  // under the table) is not in a cell; it is written under the table.
+  const across = rules(
+    horizontal,
+    (b) => b.y + b.height / 2,
+    (b) => b.x,
+    right,
+  )
+    .filter((r) => r.cover >= 0.6 * box.width)
+    .map((r) => r.at);
+  const notes: Atom[] = [];
+  if (across.length >= 2) {
+    // W-983 (new in WP-AX): the frame's top rule may sit a little above the box, which ends at
+    // its first row's text (a shaded header cell's padding): it still closes the frame, or the
+    // header row above the next rule would be written under the table as a note.
+    const topRule = rules(
+      (page.paths ?? [])
+        .map((p) => p.box)
+        .filter(
+          (p) =>
+            p.height <= RULE_THICK &&
+            p.width >= 2 &&
+            p.x < right(box) + 1 &&
+            right(p) > box.x - 1 &&
+            bottom(p) < box.y - 2 &&
+            p.y >= box.y - FRAME_TOP_REACH_EM * B,
+        ),
+      (b) => b.y + b.height / 2,
+      (b) => b.x,
+      right,
+    ).filter((r) => r.cover >= 0.6 * box.width);
+    if (topRule.length) across.push(Math.min(...topRule.map((r) => r.at)));
+    // W-1040 (new in WP-BA): and its bottom rule a little under the box, which ends at its last
+    // row's text: missed, the frame closed at the rule under the header, and every row of the
+    // body was written under the table as one note.
+    const bottomRule = rules(
+      (page.paths ?? [])
+        .map((p) => p.box)
+        .filter(
+          (p) =>
+            p.height <= RULE_THICK &&
+            p.width >= 2 &&
+            p.x < right(box) + 1 &&
+            right(p) > box.x - 1 &&
+            p.y > bottom(box) + 2 &&
+            p.y <= bottom(box) + FRAME_TOP_REACH_EM * B,
+        ),
+      (b) => b.y + b.height / 2,
+      (b) => b.x,
+      right,
+    ).filter((r) => r.cover >= 0.6 * box.width);
+    if (bottomRule.length) across.push(Math.max(...bottomRule.map((r) => r.at)));
+    let lo = Math.min(...across) - 1;
+    let hi = Math.max(...across) + 1;
+    const mid = (a: Atom) => a.box.y + a.box.height / 2;
+    // W-1041 (new in WP-BA): a frame open at the bottom (a top rule and the rule under the
+    // header, the table running on to the next page) holds only the header; the lines under
+    // it that stand in columns (no word across a white gap the others keep) are its body, not
+    // a note, down to the first line that crosses those gaps (a note across the table).
+    const inBand = atoms.filter((a) => mid(a) >= lo && mid(a) <= hi);
+    const below = atoms.filter((a) => mid(a) > hi);
+    const baselinesOf = (as: Atom[]) => {
+      const out: number[] = [];
+      for (const b of [...new Set(as.map((a) => a.line.baseline))].sort((x, y) => x - y))
+        if (!out.length || b - (out.at(-1) as number) > 0.5 * B) out.push(b);
+      return out;
+    };
+    const headLines = baselinesOf(inBand).length;
+    if (up.take && headLines >= 1 && headLines <= OPEN_FRAME_HEAD_LINES && below.length) {
+      let body: Atom[] = [];
+      let gaps = 0;
+      let last = hi;
+      for (const b of baselinesOf(below)) {
+        const on = below.filter((a) => Math.abs(a.line.baseline - b) <= 0.5 * B);
+        const top = Math.min(...on.map((a) => a.box.y));
+        if (top - last > 2 * B) break;
+        const next = [...body, ...on];
+        const n = gapSeparators(next, box, B).length;
+        if (n < 1 || (body.length && n < gaps)) break;
+        body = next;
+        gaps = n;
+        last = Math.max(...on.map((a) => bottom(a.box)));
+      }
+      if (baselinesOf(body).length > headLines) {
+        hi = last + 1;
+        up.took = true;
+      }
+    }
+    // W-1045 (new in WP-BA): a frame that starts under the table's first rows (their borders
+    // drawn too thick to be rules, the lower ones thin): the lines over it that keep the
+    // frame's columns (no word across a column rule, or a gap the framed rows keep) are its rows, not a note, up to the first line
+    // that crosses them (a caption, a title) or a blank of 2 B; the top one taken must stand
+    // in two columns or more (a lone label over one column stays a note).
+    const framed = atoms.filter((a) => mid(a) >= lo && mid(a) <= hi);
+    const gapsIn = vRules.length ? vRules : gapSeparators(framed, box, B);
+    const above = atoms.filter((a) => mid(a) < lo);
+    if (up.take && gapsIn.length && above.length) {
+      const rowsUp: Atom[][] = [];
+      let edge = Math.min(...framed.map((a) => a.box.y));
+      for (const b of baselinesOf(above).reverse()) {
+        const on = above.filter((a) => Math.abs(a.line.baseline - b) <= 0.5 * B);
+        if (edge - Math.max(...on.map((a) => bottom(a.box))) > 2 * B) break;
+        const crosses = on.some((a) => gapsIn.some((x) => a.box.x < x && right(a.box) > x));
+        if (crosses) break;
+        rowsUp.push(on);
+        edge = Math.min(...on.map((a) => a.box.y));
+      }
+      const pieces = (on: Atom[]) =>
+        new Set(on.map((a) => gapsIn.filter((x) => x < a.box.x).length)).size;
+      while (rowsUp.length && pieces(rowsUp.at(-1) as Atom[]) < 2) rowsUp.pop();
+      if (rowsUp.length) {
+        lo = Math.min(...rowsUp.flat().map(mid)) - 1;
+        up.took = true;
+      }
+    }
+    notes.push(...atoms.filter((a) => mid(a) < lo || mid(a) > hi));
+    atoms = atoms.filter((a) => !notes.includes(a));
+    if (atoms.length < 4) return undefined;
+  }
+  const top = Math.min(...atoms.map((a) => a.box.y));
+  const end = Math.max(...atoms.map((a) => bottom(a.box)));
+  // Horizontal rules between its text rows that run across most of it.
+  const hRules = rules(
+    horizontal,
+    (b) => b.y + b.height / 2,
+    (b) => b.x,
+    right,
+  )
+    // (Changed in fix round) half the width will do: the short rules under a group heading
+    // ("IC SWE" over four columns, "SWE Manager" over four) together cut a header row.
+    .filter((r) => r.at > top + 1 && r.at < end - 1 && r.cover >= 0.5 * box.width)
+    .map((r) => r.at);
+  // Columns.
+  let seps = vRules;
+  if (!seps.length) {
+    // Without rules, the header may span columns: the gaps come from the rows under it.
+    const firstBase = Math.min(...atoms.map((a) => a.run.baseline));
+    const body = atoms.filter((a) => a.run.baseline > firstBase + 0.5 * B);
+    seps = gapSeparators(body.length >= 4 ? body : atoms, box, B);
+  }
+  // W-984 (new in WP-AX): a framed table of one column, its rows ruled (a list of conditions
+  // under shaded group heads), is a table of one column, not a picture of its words.
+  // Every line is one piece: no gap of a column's width between words on any baseline (a table
+  // of several columns whose gaps were not found would run its cells together).
+  const onePiece = () => {
+    const sorted = [...atoms].sort((a, b) => a.run.baseline - b.run.baseline || a.box.x - b.box.x);
+    for (let i = 1; i < sorted.length; i++) {
+      const a = sorted[i - 1] as Atom;
+      const b = sorted[i] as Atom;
+      if (Math.abs(a.run.baseline - b.run.baseline) > 0.3 * b.run.size) continue;
+      if (b.box.x - right(a.box) >= COLUMN_GAP_EM * B) return false;
+    }
+    return true;
+  };
+  // Nor does a frame that holds drawings or images (circuit symbols, icons beside their
+  // names): its rows are pictures with labels, and a text table would drop the pictures.
+  // A shaded cell is no drawing: it runs across half the table or more.
+  const drawn = () =>
+    paths.some((p) => p.width > RULE_THICK && p.height > RULE_THICK && p.width < 0.5 * box.width) ||
+    page.images.some((im) => inside(im.box));
+  if (!seps.length && !(across.length >= 2 && hRules.length >= 2 && onePiece() && !drawn()))
+    return undefined;
+  // A header run of several words across a column boundary ("Season North" in one run) is
+  // cut into its words, placed in proportion to their letters.
+  // Only on the header's first line: under it, a run across a boundary means wrong columns.
+  const firstBaseline = Math.min(...atoms.filter((a) => !a.run.script).map((a) => a.run.baseline));
+  // W-130 (changed in fix round): a short rule just under a header word (booktabs' cmidrule
+  // under "IC SWE") marks the columns that word heads: it spans them, whole.
+  // (Changed in WP-E) not a piece of a rule drawn across the table in pieces, one per column.
+  const partial = horizontal.filter(
+    (p) =>
+      p.width < 0.6 * box.width && !across.some((y) => Math.abs(y - (p.y + p.height / 2)) <= 1),
+  );
+  // W-1042 (new in WP-BA): a short rule drawn in pieces that meet (one per column under a
+  // group heading) is one rule: each piece and each run of meeting pieces may be the one under
+  // a word, and the one centred nearest it is (a heading centred over two columns, its rule
+  // drawn as two pieces, spans both; booktabs' trimmed rules never meet, so stay apart).
+  const underRules = ruleChains(partial).flatMap((c) =>
+    c.flatMap((_, i) => c.slice(i).map((_, k) => boxOf(c.slice(i, i + k + 1)))),
+  );
+  const ruleUnder = (a: Atom) => {
+    const centre = a.box.x + a.box.width / 2;
+    const off = (p: Box) => Math.abs(p.x + p.width / 2 - centre);
+    return underRules
+      .filter(
+        (p) =>
+          p.y > a.run.baseline - 1 &&
+          p.y < a.run.baseline + 1.2 * a.run.size &&
+          Math.min(right(p), right(a.box)) - Math.max(p.x, a.box.x) > 0.5 * a.box.width,
+      )
+      .sort((p, q) => off(p) - off(q))[0];
+  };
+  atoms = atoms.flatMap((a) =>
+    !ruleUnder(a) &&
+    Math.abs(a.run.baseline - firstBaseline) <= 0.3 * a.run.size &&
+    seps.some((x) => a.box.x < x - 1 && right(a.box) > x + 1) &&
+    /\S\s+\S/u.test(a.run.text)
+      ? splitWords(a)
+      : [a],
+  );
+  const colOf = (b: Box) => seps.filter((s) => s < b.x + b.width / 2).length;
+  // W-130 (changed in WP-E): a baseline on which most of the columns start a cell (a capital or
+  // a digit first, not a wrapped cell's lower-case run-on) starts a row: the row's tops line
+  // up across the columns, under a first column that only groups rows ("Conventional imaging").
+  const main0 = atoms.filter((a) => !a.run.script);
+  const startsRow = (a: Atom) => {
+    const level = main0.filter(
+      (o) => Math.abs(o.run.baseline - a.run.baseline) <= 0.3 * a.run.size,
+    );
+    const cols = new Set<number>();
+    for (const o of level) {
+      const c = colOf(o.box);
+      const first = level.every((x) => colOf(x.box) !== c || x.box.x >= o.box.x);
+      if (first && /^[\p{Lu}\p{N}]/u.test(o.run.text.trim())) cols.add(c);
+    }
+    return 2 * cols.size > seps.length + 1;
+  };
+  // Rows: bands between the rules, or one per baseline.
+  let bandOf: (a: Atom) => number;
+  let bands: number;
+  if (hRules.length) {
+    // A ruled band whose first column holds several entries is several rows: between rules
+    // set only under the header (booktabs), one row per entry; where entries are set more than
+    // a line apart (two variants of a dataset under one rule), only where a white stripe
+    // crosses every column between them (labels centred on a long cell are not split).
+    const cuts = [...hRules];
+    const edges = [-Infinity, ...hRules, Infinity];
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const lo = edges[k] as number;
+      const hi = edges[k + 1] as number;
+      const first = atoms
+        .filter((a) => !a.run.script && colOf(a.box) === 0)
+        .filter((a) => midY(a) > lo && midY(a) < hi);
+      const entries: Atom[][] = [];
+      for (const a of [...first].sort(
+        (x, y) => x.run.baseline - y.run.baseline || x.box.x - y.box.x,
+      )) {
+        const last = entries.at(-1);
+        const prev = last?.at(-1);
+        const sameLine = prev && Math.abs(prev.run.baseline - a.run.baseline) <= 0.3 * a.run.size;
+        // A line that carries on the entry above is not new: the other columns' words on its
+        // baseline mostly carry on too (start in lower case), or there are none and it starts
+        // in lower case or follows a hyphen.
+        const level = new Map<number, Atom>();
+        for (const o of atoms) {
+          const c = colOf(o.box);
+          if (
+            c === 0 ||
+            o.run.script ||
+            Math.abs(o.run.baseline - a.run.baseline) > 0.3 * a.run.size
+          )
+            continue;
+          if (midY(o) <= lo || midY(o) >= hi) continue;
+          const had = level.get(c);
+          if (!had || o.box.x < had.box.x) level.set(c, o);
+        }
+        const others = [...level.values()].map((o) => o.run.text.trim());
+        const lower = (t: string) => /^\p{Ll}/u.test(t);
+        const carries =
+          !!prev &&
+          (others.length
+            ? others.filter(lower).length >= others.length / 2
+            : lower(a.run.text.trim()) || /-$/u.test(prev.run.text.trim()));
+        if (last && (sameLine || carries)) last.push(a);
+        else entries.push([a]);
+      }
+      for (let i = 1; i < entries.length; i++) {
+        const a = (entries[i - 1] as Atom[]).at(-1) as Atom;
+        const b = (entries[i] as Atom[])[0] as Atom;
+        const size = Math.max(a.run.size, b.run.size);
+        if (b.run.baseline - a.run.baseline <= 1.5 * size) {
+          cuts.push((midY(a) + midY(b)) / 2);
+          continue;
+        }
+        const cut = stripe(atoms, bottom(a.box), b.box.y, 0.3 * size);
+        if (cut !== undefined) cuts.push(cut);
+      }
+    }
+    // W-130 (changed in WP-E): and where the tops line up across the columns (startsRow).
+    const levels = [...main0]
+      .sort((a, b) => a.run.baseline - b.run.baseline)
+      .filter(
+        (a, i, all) =>
+          i === 0 || a.run.baseline - (all[i - 1] as Atom).run.baseline > 0.3 * a.run.size,
+      );
+    for (let i = 1; i < levels.length; i++) {
+      const a = levels[i] as Atom;
+      const p = levels[i - 1] as Atom;
+      if (!startsRow(a)) continue;
+      const cut = (p.run.baseline + a.run.baseline) / 2 - 0.35 * a.run.size;
+      if (!hRules.some((y) => y > p.run.baseline && y < a.run.baseline)) cuts.push(cut);
+    }
+    cuts.sort((a, b) => a - b);
+    bandOf = (a) => cuts.filter((y) => y < midY(a)).length;
+    bands = cuts.length + 1;
+  } else {
+    const main = atoms.filter((a) => !a.run.script);
+    const bases: number[] = [];
+    for (const b of [...new Set(main.map((a) => a.line.baseline))].sort((x, y) => x - y))
+      if (!bases.length || b - (bases.at(-1) as number) > 0.5 * B) bases.push(b);
+    const near = (y: number) => {
+      let k = 0;
+      for (let i = 0; i < bases.length; i++)
+        if (Math.abs((bases[i] as number) - y) < Math.abs((bases[k] as number) - y)) k = i;
+      return k;
+    };
+    // A row whose first column is empty carries on the row above (a cell over two lines).
+    const firstCol = new Set(
+      main.filter((a) => colOf(a.box) === 0).map((a) => near(a.line.baseline)),
+    );
+    // W-130 (changed in WP-E): or most of the columns start a cell on it (startsRow).
+    const lineUp = new Set(main.filter(startsRow).map((a) => near(a.line.baseline)));
+    const rowOf: number[] = [];
+    let r = -1;
+    for (let i = 0; i < bases.length; i++) {
+      if (i === 0 || firstCol.has(i) || lineUp.has(i)) r++;
+      rowOf.push(r);
+    }
+    bandOf = (a) => rowOf[near(a.line.baseline)] ?? 0;
+    bands = r + 1;
+  }
+  const cols = seps.length + 1;
+  if (bands < 2) return undefined;
+  const cells: Atom[][][] = Array.from({ length: bands }, () =>
+    Array.from({ length: cols }, () => [] as Atom[]),
+  );
+  // Column extents from the rows under the header; a header word goes to the column it
+  // overlaps most (a heading over right-aligned figures starts left of their gap).
+  const extent: Array<[number, number]> = Array.from({ length: cols }, () => [Infinity, -Infinity]);
+  for (const a of atoms) {
+    if (bandOf(a) === 0) continue;
+    const e = extent[colOf(a.box)] as [number, number];
+    e[0] = Math.min(e[0], a.box.x);
+    e[1] = Math.max(e[1], right(a.box));
+  }
+  const headCol = (b: Box) => {
+    let best = colOf(b);
+    let most = 0;
+    extent.forEach(([x0, x1], c) => {
+      const over = Math.min(x1, right(b)) - Math.max(x0, b.x);
+      if (over > most) {
+        most = over;
+        best = c;
+      }
+    });
+    return best;
+  };
+  for (const a of atoms) {
+    const row = bandOf(a);
+    const col = row === 0 && !vRules.length ? headCol(a.box) : colOf(a.box);
+    cells[row]?.[col]?.push(a);
+  }
+  // A band with no text (between a rule and the frame) is no row.
+  for (let r = cells.length - 1; r >= 0; r--)
+    if ((cells[r] as Atom[][]).every((c) => !c.length)) cells.splice(r, 1);
+  if (cells.length < 2) return undefined;
+  // W-1043 (new in WP-BA): a first row whose every cell runs on into the cell under it (its
+  // first line set level with it, at its left edge, centre or right edge, starting in lower
+  // case or after a hyphen) is the top line of cells wrapped over two lines: the head's "Groups
+  // (mean ± SD," over "lives)", "Type of" over "relation". It joins the row under it; as a row
+  // of its own it was a header of fragments over the real one, written in the body. Not over a
+  // rule between them, a rule under one of its words (a group heading), or a word across a
+  // column gap (a heading spanning columns).
+  if (cells.length >= 3) {
+    const r0 = cells[0] as Atom[][];
+    const r1 = cells[1] as Atom[][];
+    const text = (c: Atom[]) =>
+      [...c]
+        .sort((a, b) => a.run.baseline - b.run.baseline || a.box.x - b.box.x)
+        .map((a) => a.run.text)
+        .join(" ")
+        .trim();
+    const topLine = (c: Atom[]) => {
+      const b = Math.min(...c.map((a) => a.run.baseline));
+      return c.filter((a) => Math.abs(a.run.baseline - b) <= 0.3 * a.run.size);
+    };
+    const across0 = (a: Atom) => seps.some((x) => a.box.x < x - 1 && right(a.box) > x + 1);
+    const lowest = Math.max(...r0.flat().map((a) => bottom(a.box)));
+    const highest = Math.min(...r1.flat().map((a) => a.box.y));
+    const filled = r0.map((c, k) => [c, r1[k] as Atom[]] as const).filter(([c]) => c.length);
+    const wraps =
+      filled.length > 0 &&
+      !hRules.some((y) => y > lowest && y < highest) &&
+      filled.every(([up, down]) => {
+        if (!down.length || up.some((a) => ruleUnder(a) || across0(a))) return false;
+        const u = boxOf(up.map((a) => a.box));
+        const d = boxOf(topLine(down).map((a) => a.box));
+        const aligned =
+          Math.abs(u.x - d.x) <= B ||
+          Math.abs(right(u) - right(d)) <= B ||
+          Math.abs(u.x + u.width / 2 - (d.x + d.width / 2)) <= B;
+        return aligned && (/^\p{Ll}/u.test(text(down)) || /-$/u.test(text(up)));
+      });
+    if (wraps) {
+      for (const [k, c] of r1.entries()) c.unshift(...(r0[k] as Atom[]));
+      cells.splice(0, 1);
+    }
+  }
+  const rowIndex = new Map<Atom, number>();
+  cells.forEach((row, r) => {
+    for (const c of row) for (const a of c) rowIndex.set(a, r);
+  });
+  // A word across a column boundary under the header: the columns are not what we think.
+  const crosses = (a: Atom) => seps.some((x) => a.box.x < x - 1 && right(a.box) > x + 1);
+  if (atoms.some((a) => crosses(a) && (rowIndex.get(a) ?? 0) > 0)) return undefined;
+  // A header word across a boundary spans the columns it covers (or its rule covers).
+  // (Changed in fix round) the header is every row above the first rule across the table
+  // under the top one (a row of group headings and the column headings under it), up to 3.
+  // W-1042: a rule drawn a cell at a time, its pieces meeting, is one rule across the table.
+  // Pieces count only when they run the whole width: a row border drawn under the right-hand
+  // columns alone (a cell on the left spanning rows) is no end of the header.
+  const whole = ruleChains(horizontal).map((c) => {
+    const p = boxOf(c);
+    const edges = p.x <= box.x + B && right(p) >= right(box) - B;
+    return { p, ok: c.length === 1 ? p.width >= 0.6 * box.width : edges, drawn: c.length > 1 };
+  });
+  const at = (y: number) => whole.filter(({ p, ok }) => ok && Math.abs(p.y - y) <= 1);
+  const full = hRules.filter((y) => at(y).length);
+  const headEnd = full[0];
+  const headRows =
+    headEnd === undefined
+      ? 1
+      : new Set(atoms.filter((a) => midY(a) < headEnd).map((a) => rowIndex.get(a))).size;
+  let head = headRows >= 1 && headRows <= 3 ? headRows : 1;
+  // A border drawn a cell at a time is drawn under every row: the first one ends the header
+  // only when the rows over it are set apart (bolder than the body). In a table carried over
+  // from the page before, it ends the first row of data, cut over several baselines.
+  if (head > 1 && headEnd !== undefined && at(headEnd).every((w) => w.drawn)) {
+    const boldShare = (as: Atom[]) =>
+      as.length ? as.filter((a) => a.run.style?.bold).length / as.length : 0;
+    const over = atoms.filter((a) => midY(a) < headEnd);
+    const under = atoms.filter((a) => midY(a) > headEnd);
+    if (boldShare(over) < boldShare(under) + 0.5) head = 1;
+  }
+  // W-602 (new in WP-AD): a first row with a sentence in a cell (HEAD_MAX_WORDS words or more,
+  // ending at a stop) is a row of data, not column headings: the rest of a table carried over
+  // from the page before. As a header, a narrow screen wrote every row under its words.
+  // (Changed in WP-BA) any header row with such a sentence: W-1042 may end a header lower.
+  const sentence = (row: Atom[][]) =>
+    row.some((c) => {
+      const t = c
+        .map((a) => a.run.text)
+        .join(" ")
+        .trim();
+      return /[.!?:;]["”’)]?$/u.test(t) && words(t) >= HEAD_MAX_WORDS;
+    });
+  if (cells.slice(0, head).some(sentence)) head = 0;
+  const spans: number[][] = cells.map((row) => row.map(() => 1));
+  for (const a of atoms) {
+    if (rowIndex.get(a) !== 0) continue;
+    const under = ruleUnder(a);
+    const x0 = under ? under.x : a.box.x;
+    const x1 = under ? right(under) : right(a.box);
+    let from = seps.filter((s) => s < x0 + 1).length;
+    let to = seps.filter((s) => s < x1 - 1).length;
+    // W-1042: a rule drawn to the cell edges ends in the white gap between two columns, a
+    // little past their dividing line: it spans the columns whose words it lies under.
+    if (under) {
+      const covered = extent.flatMap(([e0, e1], c) =>
+        e1 > e0 && Math.min(e1, x1) - Math.max(e0, x0) > 0.5 * (e1 - e0) ? [c] : [],
+      );
+      if (covered.length) {
+        from = Math.min(...covered);
+        to = Math.max(...covered);
+      }
+    }
+    if (to > from) {
+      const r0 = spans[0] as number[];
+      r0[from] = Math.max(r0[from] ?? 1, to - from + 1);
+      const c0 = cells[0] as Atom[][];
+      for (let c = from + 1; c <= to; c++) {
+        (c0[from] as Atom[]).push(...(c0[c] as Atom[]));
+        c0[c] = [];
+        r0[c] = 0;
+      }
+    }
+  }
+  let empty = 0;
+  let total = 0;
+  for (let r = 0; r < cells.length; r++)
+    for (let c = 0; c < cols; c++) {
+      if ((spans[r] as number[])[c] === 0) continue;
+      total++;
+      const cell = (cells[r] as Atom[][])[c] as Atom[];
+      if (!cell.length) empty++;
+      if (stacked(cell)) return undefined;
+    }
+  if (empty > MAX_EMPTY * total) return undefined;
+  // W-155: a table whose words are mostly right to left starts at its right edge, as its book
+  // does (the XHTML is dir="rtl", so the first cell is drawn on the right).
+  const lettered = atoms.filter((a) => /\p{L}/u.test(a.run.text));
+  const rtl = lettered.filter((a) => a.line.dir === "rtl").length * 2 > lettered.length;
+  // W-1048 (new in WP-BA): a first header row that is a banner over the columns, not their
+  // heads: one cell across the whole table (a title), or the row's only words a label ending
+  // in a colon and its value ("Dependent variable: a formula", in one cell or two).
+  // As a column head, a narrow screen wrote it before every value of the columns under it;
+  // it is a line above the table.
+  let lead: Atom[] = [];
+  const banners = (cells[0] ?? []).flatMap((cell, c) =>
+    (spans[0] as number[])[c] !== 0 && cell.length
+      ? [{ cell, span: (spans[0] as number[])[c] as number }]
+      : [],
+  );
+  const cellText = (cell: Atom[]) =>
+    cell
+      .map((a) => a.run.text)
+      .join(" ")
+      .trim();
+  const banner =
+    head >= 1 &&
+    cols >= 3 &&
+    cells.length - 1 > head &&
+    ((banners.length === 1 &&
+      ((banners[0] as { span: number }).span >= cols ||
+        /^\p{L}[^:]*:\s+\S/u.test(cellText((banners[0] as { cell: Atom[] }).cell)))) ||
+      (banners.length === 2 && /:$/u.test(cellText((banners[0] as { cell: Atom[] }).cell))));
+  if (banner) {
+    lead = banners.flatMap((t) => t.cell);
+    cells.shift();
+    spans.shift();
+    head--;
+  }
+  return {
+    head,
+    ...(notes.length ? { notes: cellLines(notes) } : {}),
+    ...(lead.length ? { lead: cellLines(lead) } : {}),
+    rows: cells.map((row, r) => {
+      const out = row.flatMap((cell, c) => {
+        const span = (spans[r] as number[])[c] as number;
+        if (span === 0) return [];
+        return [{ lines: cellLines(cell), ...(span > 1 ? { span } : {}) }];
+      });
+      return rtl ? out.reverse() : out;
+    }),
+  };
+}
+
+/** W-1042: level rule pieces in chains, left to right, each meeting the one before it. */
+function ruleChains(pieces: Box[]): Box[][] {
+  const chains: Box[][] = [];
+  for (const p of [...pieces].sort((a, b) => a.x - b.x || a.y - b.y)) {
+    const chain = chains.find((c) => {
+      const last = c.at(-1) as Box;
+      return Math.abs(last.y - p.y) <= 1 && p.x - right(last) <= RULE_JOIN;
+    });
+    if (chain) chain.push(p);
+    else chains.push([p]);
+  }
+  return chains;
+}
+
+const boxOf = (part: Box[]): Box => {
+  const x = Math.min(...part.map((p) => p.x));
+  const y = Math.min(...part.map((p) => p.y));
+  return {
+    x,
+    y,
+    width: Math.max(...part.map(right)) - x,
+    height: Math.max(...part.map(bottom)) - y,
+  };
+};
+
+function splitWords(a: Atom): Atom[] {
+  const text = a.run.text;
+  const total = [...text].length || 1;
+  const out: Atom[] = [];
+  for (const m of text.matchAll(/\S+/gu)) {
+    const from = [...text.slice(0, m.index)].length;
+    const len = [...m[0]].length;
+    const width = (a.run.width * len) / total;
+    // W-155: a right-to-left run's first letter is at its right edge.
+    const x =
+      a.line.dir === "rtl"
+        ? a.run.x + a.run.width - (a.run.width * from) / total - width
+        : a.run.x + (a.run.width * from) / total;
+    const run = { ...a.run, text: m[0], x, width };
+    out.push({ run, line: a.line, box: { ...a.box, x, width } });
+  }
+  return out;
+}
+
+/** Where a script sits: on its line (a sub-subscript can hang below the row's rule). */
+const midY = (a: Atom) =>
+  a.run.script ? a.line.baseline - 0.35 * a.line.size : a.box.y + a.box.height / 2;
+
+/** The middle of the tallest white stripe (at least `least` high) between y0 and y1. */
+function stripe(atoms: Atom[], y0: number, y1: number, least: number): number | undefined {
+  const spans = atoms
+    .map((a) => [Math.max(y0, a.box.y), Math.min(y1, bottom(a.box))] as [number, number])
+    .filter(([a, b]) => b > a)
+    .sort((a, b) => a[0] - b[0]);
+  let at = y0;
+  let best: [number, number] | undefined;
+  for (const [a, b] of [...spans, [y1, y1] as [number, number]]) {
+    if (a - at >= least && (!best || a - at > best[1] - best[0])) best = [at, a];
+    at = Math.max(at, b);
+  }
+  return best ? (best[0] + best[1]) / 2 : undefined;
+}
+
+/** Two full-size words over each other, closer than a line apart: a fraction, a stack. */
+function stacked(cell: Atom[]): boolean {
+  const main = cell.filter((a) => !a.run.script);
+  for (let i = 0; i < main.length; i++)
+    for (let j = i + 1; j < main.length; j++) {
+      const a = main[i] as Atom;
+      const b = main[j] as Atom;
+      const over = Math.min(right(a.box), right(b.box)) - Math.max(a.box.x, b.box.x);
+      const size = Math.min(a.run.size, b.run.size);
+      if (
+        over > 0.3 * Math.min(a.box.width, b.box.width) &&
+        Math.abs(a.run.baseline - b.run.baseline) > 0.1 * size &&
+        Math.abs(a.run.baseline - b.run.baseline) < 0.7 * size
+      )
+        return true;
+    }
+  return false;
+}
+
+/** W-155: where a run (or a word split from one) stands in its line's reading order. */
+function readingIndex(line: Line, run: LineRun): number {
+  const i = line.runs.indexOf(run);
+  if (i >= 0) return i;
+  const mid = run.x + run.width / 2;
+  const j = line.runs.findIndex((r) => r.x <= mid && r.x + r.width >= mid);
+  return j >= 0 ? j : line.runs.length;
+}
+
+/** A cell's words as lines of their own, top to bottom. */
+function cellLines(cell: Atom[]): Line[] {
+  const byLine = new Map<Line, LineRun[]>();
+  for (const a of cell) byLine.set(a.line, [...(byLine.get(a.line) ?? []), a.run]);
+  return [...byLine]
+    .map(([line, runs]) => {
+      // W-155 (WP-L3): a right-to-left line's runs keep the line's reading order (S3 put them
+      // in it, left-to-right stretches included); sorted from the left, a Hebrew or Arabic cell
+      // drawn glyph by glyph came out with its letters reversed.
+      const rtl = line.dir === "rtl";
+      const sorted = rtl
+        ? runs.sort((a, b) => readingIndex(line, a) - readingIndex(line, b) || b.x - a.x)
+        : runs.sort((a, b) => a.x - b.x);
+      const x = Math.min(...sorted.map((r) => r.x));
+      const y = Math.min(...sorted.map((r) => r.y));
+      return {
+        ...line,
+        // W-130 (changed in check round): a cell's words that came from two line pieces (parted
+        // by a tab gap: "SWE   Manager" spread over a spanning header) keep a space between them.
+        runs: sorted.map((r, i) => {
+          if (i === 0) return r.gapBefore === "none" ? r : { ...r, gapBefore: "none" as const };
+          const prev = sorted[i - 1] as LineRun;
+          const gap = rtl
+            ? Math.max(prev.x - (r.x + r.width), r.x - (prev.x + prev.width))
+            : r.x - (prev.x + prev.width);
+          const apart = gap > 0.2 * r.size;
+          return r.gapBefore === "tab" || (r.gapBefore === "none" && apart)
+            ? { ...r, gapBefore: "space" as const }
+            : r;
+        }),
+        text: sorted.map((r) => r.text).join(" "),
+        box: {
+          x,
+          y,
+          width: Math.max(...sorted.map((r) => r.x + r.width)) - x,
+          height: Math.max(...sorted.map((r) => r.y + r.height)) - y,
+        },
+      };
+    })
+    .sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x);
+}
+
+/**
+ * A cell's inlines: its lines run on as one text, except that a line starting with a capital
+ * or a digit after one that does not end in a hyphen starts a new line in the cell.
+ */
+export function cellInlines(lines: Line[]): Inline[] {
+  const parts: Line[][] = [];
+  for (const l of lines) {
+    const prev = parts.at(-1)?.at(-1);
+    if (prev && /^[\p{Lu}\p{N}]/u.test(l.text.trim()) && !/-$/u.test(prev.text.trim()))
+      parts.push([l]);
+    else if (prev) (parts.at(-1) as Line[]).push(l);
+    else parts.push([l]);
+  }
+  return parts.flatMap((p, i) => [
+    ...(i ? [{ kind: "break" as const }] : []),
+    ...linesToInlines(p),
+  ]);
+}

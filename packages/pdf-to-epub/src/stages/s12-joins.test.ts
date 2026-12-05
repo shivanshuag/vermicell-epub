@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import { candidate, line, para, show, stats } from "../../test/stream.ts";
+import type { Block, FigureBlock, Line, NoteBlock, ParagraphBlock } from "../types.ts";
+import { joinPages } from "./s12-joins.ts";
+import { resolveHyphens } from "./s13-hyphenation.ts";
+
+const FULL = "a line of words that runs all the way across the measure of text"; // 300 pt wide
+const full = (page: number, y: number, text = FULL) => line(text, 50, y, { page, width: 300 });
+
+/** A page whose one paragraph fills the text block and ends with `last`. */
+function endingPage(page: number, last: string, lastWidth = 300): ParagraphBlock {
+  const lines: Line[] = [line(FULL, 65, 60, { page, width: 285 })];
+  for (let y = 72; y < 528; y += 12) lines.push(full(page, y));
+  lines.push(line(last, 50, 528, { page, width: lastWidth }));
+  return para(lines, { indented: true });
+}
+
+/** A paragraph at the top of a page, starting with `first`. */
+function startingPage(page: number, first: string, x = 50): ParagraphBlock {
+  return para([line(first, x, 60, { page, width: 300 - (x - 50) }), full(page, 72)], {
+    indented: x !== 50,
+  });
+}
+
+const run = (pages: Block[][], targets = []) =>
+  joinPages({
+    pages: pages.map((blocks, index) => ({ index, label: String(index + 1), blocks })),
+    stats: stats(),
+    targets,
+  });
+
+describe("S12 cross-page joins (W-47…W-49)", () => {
+  it("joins a sentence that continues on the next page, with the page marker inside", () => {
+    const r = run([
+      [endingPage(0, "and so we walked on towards the")],
+      [startingPage(1, "river, which was cold.")],
+    ]);
+    expect(r.blocks).toHaveLength(1);
+    const text = show((r.blocks[0] as ParagraphBlock).content);
+    expect(text).toMatch(/^\|0\|/);
+    expect(text).toContain("towards the |1|river, which");
+    expect(r.joins.crossPage).toBe(1);
+  });
+
+  it("joins after a full line ending a sentence when the next page starts lowercase", () => {
+    const r = run([
+      [endingPage(0, "it was all over, or so he said.")],
+      [startingPage(1, "and then he left us there.")],
+    ]);
+    expect(r.blocks).toHaveLength(1);
+  });
+
+  it("keeps a sentence end before an indented paragraph apart", () => {
+    const r = run([
+      [endingPage(0, "It was over.", 60)],
+      [startingPage(1, "The next day came.", 65)],
+    ]);
+    expect(r.blocks).toHaveLength(2);
+  });
+
+  it("does not join across a short page (W-49)", () => {
+    const short = para([full(0, 60), line("and that was the end of the", 50, 72, { width: 140 })]);
+    const r = run([[short], [startingPage(1, "chapter, or so it seemed.")]]);
+    expect(r.blocks).toHaveLength(2);
+    expect(r.rules["W-49"]).toBe(1);
+  });
+
+  it("does not join into a heading, or past an outline target at the page top (W-49)", () => {
+    const h = candidate([line("CHAPTER TWO", 150, 60, { page: 1 })]);
+    expect(run([[endingPage(0, "and so we walked to the")], [h]]).blocks).toHaveLength(2);
+    const r = joinPages({
+      pages: [
+        { index: 0, blocks: [endingPage(0, "and so we walked to the")] },
+        // W-920: a capital, so the target may start a new piece (a lower case run-on joins).
+        // Changed in WP-AW: in a book that does not indent (W-960).
+        { index: 1, blocks: [startingPage(1, "River, which was cold.")] },
+      ],
+      stats: stats({
+        odd: { left: 50, right: 350, width: 300 },
+        even: { left: 50, right: 350, width: 300 },
+      }),
+      targets: [{ pageIndex: 1, y: 50 }],
+    });
+    expect(r.blocks).toHaveLength(2);
+  });
+
+  it("joins over a full-page plate and over notes, placing them after the paragraph", () => {
+    const note: NoteBlock = {
+      kind: "note",
+      id: "n1",
+      pageIndex: 0,
+      noteId: "n1",
+      marker: "1",
+      content: [{ kind: "text", text: "A note." }],
+    };
+    const plate: FigureBlock = {
+      kind: "figure",
+      id: "f1",
+      pageIndex: 1,
+      imageId: "i1",
+      width: 1,
+      alt: "",
+      fullPage: true,
+    };
+    const r = run([
+      [endingPage(0, "and so we walked to the"), note],
+      [plate],
+      [startingPage(2, "river, which was cold.")],
+    ]);
+    expect(r.blocks.map((b) => b.kind)).toEqual(["paragraph", "note", "figure"]);
+    // The plate page has no text, so its marker goes just before the next page's.
+    expect(show((r.blocks[0] as ParagraphBlock).content)).toContain("to the |1||2|river");
+  });
+
+  it("joins a lowercase accented continuation", () => {
+    const r = run([
+      [endingPage(0, "Il marchait vers la rivière et")],
+      [startingPage(1, "écoutait le vent.")],
+    ]);
+    expect(r.blocks).toHaveLength(1);
+  });
+
+  it("does not join a dialogue boundary", () => {
+    const r = run([
+      [endingPage(0, "and they all cried “Stop”", 120)],
+      [startingPage(1, "“Why?” she asked.")],
+    ]);
+    expect(r.blocks).toHaveLength(2);
+  });
+
+  it("joins the last column to the next column within a page", () => {
+    const col = (x: number, from: number, to: number) => {
+      const lines: Line[] = [];
+      for (let y = from; y <= to; y += 12)
+        lines.push(line("words in a column", x, y, { width: 140 }));
+      return lines;
+    };
+    const leftLines = col(50, 60, 516);
+    leftLines.push(line("continues into the", 50, 528, { width: 140 }));
+    const left = para(leftLines);
+    const right = para(col(210, 60, 300));
+    const r = run([[left, right]]);
+    expect(r.blocks).toHaveLength(1);
+    expect(r.joins.crossColumn).toBe(1);
+  });
+
+  it("puts the page marker before a word hyphenated across the page break (W-104)", () => {
+    const blocks = run([
+      [endingPage(0, "it was a beauti-")],
+      [startingPage(1, "ful morning, and beautiful it stayed.")],
+    ]).blocks;
+    expect(show((blocks[0] as ParagraphBlock).content)).toContain("was a |1|beauti-^ful morning");
+    resolveHyphens(blocks);
+    expect(show((blocks[0] as ParagraphBlock).content)).toContain("was a |1|beautiful morning");
+  });
+
+  it("puts markers of pages with no text before the next page's marker, and keeps S9's", () => {
+    const p2 = startingPage(2, "The next part begins.", 65);
+    p2.content.unshift({ kind: "page", pageIndex: 2, label: "3" });
+    const r = run([[endingPage(0, "The end.", 50)], [], [p2]]);
+    expect(show((r.blocks[1] as ParagraphBlock).content)).toMatch(/^\|1\|\|2\|The next/);
+  });
+});

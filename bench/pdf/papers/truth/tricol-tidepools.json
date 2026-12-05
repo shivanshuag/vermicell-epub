@@ -1,0 +1,285 @@
+{
+  "id": "tricol-tidepools",
+  "title": "Counting Tide-Pool Life in Three Columns: A Synthetic Field Study",
+  "source": "bench/pdf/papers/typst/ (gen-tricol.py + tricol.typ, typeset with Typst 0.14.2)",
+  "licence": "public domain (running text: Hume, Enquiry, 1777, Project Gutenberg #9662); title, headings, captions, notes and references CC0 1.0",
+  "style": "synthetic Typst paper, three columns, full-width title block and abstract",
+  "method": "derived by bench/pdf/papers/typst/make-truth-tricol.py from the body.json the PDF was typeset from, with hyphenation and page breaks taken from the PDF text layer (pdftotext)",
+  "conventions": "chapters: level 1 = section, 2 = subsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "Footnotes sit at the foot of the column that cites them. A full-width figure floats to the top of a page; a one-column table sits inside a column.",
+  "titleBlock": {
+    "title": "Counting Tide-Pool Life in Three Columns: A Synthetic Field Study",
+    "authors": ["Ada Penhallow-Rowe", "Bram Tregarthen", "Cora Nankivell"]
+  },
+  "abstract": {
+    "start": "This proposition, that causes and effects are discoverable, not by reason but",
+    "end": "proper nourishment for a man, not for a lion or a tiger?",
+    "words": 212
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "1"
+    },
+    {
+      "title": "Methods",
+      "level": 1,
+      "label": "2"
+    },
+    {
+      "title": "Study Site",
+      "level": 2,
+      "label": "2.1"
+    },
+    {
+      "title": "Counting Protocol",
+      "level": 2,
+      "label": "2.2"
+    },
+    {
+      "title": "Statistical Analysis",
+      "level": 2,
+      "label": "2.3"
+    },
+    {
+      "title": "Results",
+      "level": 1,
+      "label": "3"
+    },
+    {
+      "title": "Seasonal Change",
+      "level": 2,
+      "label": "3.1"
+    },
+    {
+      "title": "Differences Between Observers",
+      "level": 2,
+      "label": "3.2"
+    },
+    {
+      "title": "Rare Species",
+      "level": 2,
+      "label": "3.3"
+    },
+    {
+      "title": "Spatial Pattern",
+      "level": 2,
+      "label": "3.4"
+    },
+    {
+      "title": "Discussion",
+      "level": 1,
+      "label": "4"
+    },
+    {
+      "title": "Limitations",
+      "level": 2,
+      "label": "4.1"
+    },
+    {
+      "title": "Future Work",
+      "level": 2,
+      "label": "4.2"
+    },
+    {
+      "title": "Conclusion",
+      "level": 1,
+      "label": "5"
+    },
+    {
+      "title": "Acknowledgments",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Supplementary Detail",
+      "level": 1,
+      "label": "A"
+    },
+    {
+      "title": "Calibration Photographs",
+      "level": 2,
+      "label": "A.1"
+    }
+  ],
+  "labelStyle": "'1 Introduction', '2.1 Study Site'; appendix 'A Supplementary Detail', 'A.1 …'",
+  "figures": {
+    "count": 1,
+    "captions": ["Monthly counts of periwinkles on the northern and southern s"]
+  },
+  "tables": {
+    "count": 1,
+    "captions": ["Quadrats counted per season and shelf."]
+  },
+  "footnotes": {
+    "count": 3,
+    "thanks": 0,
+    "samples": [
+      "The shore is private land; access was granted by its owners for the duration of the study.",
+      "Two storms in the third winter removed most of the loose boulders from the lower shore."
+    ]
+  },
+  "references": {
+    "count": 12,
+    "starts": [
+      "Abernethy, M. and Fairweather, R. (1961)",
+      "Brodie, K. and Gilchrist, A. (1965). Win",
+      "Calloway, J. and Hollis, T. (1969). A fi"
+    ]
+  },
+  "displayEquations": {
+    "count": 0,
+    "samples": []
+  },
+  "theorems": 0,
+  "runningHeads": {
+    "present": false,
+    "texts": [],
+    "pageNumbers": "arabic, footer centre"
+  },
+  "arxivStamp": null,
+  "paragraphs": [
+    {
+      "start": "Moral philosophy, or the science of human nature, may be treated after",
+      "end": "think, that they have fully attained the end of all their labours.",
+      "words": 224,
+      "why": "spread"
+    },
+    {
+      "start": "Man is a reasonable being; and as such, receives from science his",
+      "end": "the cold reception which your pretended discoveries shall meet with, when communicated.",
+      "words": 223,
+      "why": "spread"
+    },
+    {
+      "start": "But this obscurity in the profound and abstract philosophy, is objected to,",
+      "end": "and willingly receive them with reverence and submission, as their legal sovereigns.",
+      "words": 164,
+      "why": "spread"
+    },
+    {
+      "start": "What though these reasonings concerning human nature seem abstract, and of difficult",
+      "end": "addition to our stock of knowledge, in subjects of such unspeakable importance.",
+      "words": 86,
+      "why": "spread"
+    },
+    {
+      "start": "Nothing, at first view, may seem more unbounded than the thought of",
+      "end": "thing beyond the power of thought, except what implies an absolute contradiction.",
+      "words": 135,
+      "why": "spread"
+    },
+    {
+      "start": "Here, therefore, is a proposition, which not only seems, in itself, simple",
+      "end": "to remove all dispute, which may arise, concerning their nature and reality.",
+      "words": 216,
+      "why": "spread"
+    },
+    {
+      "start": "Matters of fact, which are the second objects of human reason, are",
+      "end": "imply a contradiction, and could never be distinctly conceived by the mind.",
+      "words": 123,
+      "why": "spread"
+    },
+    {
+      "start": "The mere philosopher is a character, which is commonly but little acceptable",
+      "end": "such compositions, virtue becomes amiable, science agreeable, company instructive, and retirement entertaining.",
+      "words": 219,
+      "why": "crosses page break 1->2"
+    }
+  ],
+  "hyphens": [
+    {
+      "page": 1,
+      "lineEnd": "enter­",
+      "nextLineStart": "tainment,",
+      "correct": "entertainment",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 1,
+      "lineEnd": "hid­",
+      "nextLineStart": "den",
+      "correct": "hidden",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 2,
+      "lineEnd": "be­",
+      "nextLineStart": "comes",
+      "correct": "becomes",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 2,
+      "lineEnd": "care­",
+      "nextLineStart": "fully",
+      "correct": "carefully",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 3,
+      "lineEnd": "im­",
+      "nextLineStart": "proved",
+      "correct": "improved",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 3,
+      "lineEnd": "ac­",
+      "nextLineStart": "tuated",
+      "correct": "actuated",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 4,
+      "lineEnd": "phi­",
+      "nextLineStart": "losophy,",
+      "correct": "philosophy",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 4,
+      "lineEnd": "pos­",
+      "nextLineStart": "sess",
+      "correct": "possess",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 5,
+      "lineEnd": "per­",
+      "nextLineStart": "fectly",
+      "correct": "perfectly",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    },
+    {
+      "page": 5,
+      "lineEnd": "con­",
+      "nextLineStart": "nected",
+      "correct": "connected",
+      "kind": "join",
+      "hyphenChar": "U+00AD"
+    }
+  ],
+  "columns": 3
+}

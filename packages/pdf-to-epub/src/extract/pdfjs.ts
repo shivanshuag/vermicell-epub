@@ -1,0 +1,2561 @@
+// The pdf.js extractor (Apache-2.0). It reads each page's text items, the images it draws,
+// its links and tags, plus the document's outline, page labels and metadata, and hands them
+// over in top-left-origin points (rules §1.1).
+//
+// pdf.js normally parses in its own Web Worker. We never start one: importing its worker
+// module puts the parser on `globalThis.pdfjsWorker`, and pdf.js then runs it in the calling
+// thread. That works the same in Node (tests, CLI) and inside our own Web Worker, where a
+// nested worker would be slow or unsupported. Nothing here touches the DOM.
+
+import type {
+  PDFDocumentLoadingTask,
+  PDFDocumentProxy,
+  PDFPageProxy,
+} from "pdfjs-dist/legacy/build/pdf.mjs";
+import { ROTATION_TOL } from "../constants.ts";
+import { encodePng } from "../epub/png.ts";
+import { reorderByGlyphs } from "../script/glyph-units.ts";
+import type {
+  Box,
+  Destination,
+  DocumentInfo,
+  Extractor,
+  ExtractorSession,
+  FontInfo,
+  ImageBytes,
+  ItemsPage,
+  Orient,
+  OutlineEntry,
+  PathBox,
+  PdfLink,
+  PdfMetadata,
+  RawImage,
+  RawItem,
+  RenderOptions,
+} from "../types.ts";
+import { type ActualTextReader, actualTextReader } from "./actual-text.ts";
+import { closeTracking, type Drawn, drawnOp, type GlyphOrMove, letterSpaced } from "./tracked.ts";
+
+export interface PdfjsOptions {
+  /**
+   * Directory URL (or path in Node) of pdf.js's `standard_fonts/`, for unembedded fonts. By
+   * default the copies in the pdfjs-dist package are used (W-120).
+   */
+  standardFontDataUrl?: string;
+  /**
+   * Directory URL (or path in Node) of pdf.js's `cmaps/`, for CJK fonts without a ToUnicode map.
+   * By default the copies in the pdfjs-dist package are used (W-120).
+   */
+  cMapUrl?: string;
+  /**
+   * Read each page's text (default true). Off, pages come with no items: another extractor
+   * (LiteParse, EdgeParse) supplies the text and pdf.js only the document facts, page sizes,
+   * images and links.
+   */
+  text?: boolean;
+}
+
+type Pdfjs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+type Matrix = [number, number, number, number, number, number];
+type Viewport = ReturnType<PDFPageProxy["getViewport"]>;
+type TextContent = Awaited<ReturnType<PDFPageProxy["getTextContent"]>>;
+
+let loading: Promise<Pdfjs> | undefined;
+
+/**
+ * Loads pdf.js with its parser in this thread. The legacy build runs on older phone browsers
+ * too. In a browser worker the parser module also attaches itself to `self` and posts a
+ * "ready" message; our worker protocol tags its own messages, so that one is ignored.
+ */
+function loadPdfjs(): Promise<Pdfjs> {
+  loading ??= (async () => {
+    await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+    return import("pdfjs-dist/legacy/build/pdf.mjs");
+  })();
+  return loading;
+}
+
+export function pdfjsExtractor(options: PdfjsOptions = {}): Extractor {
+  return {
+    name: "pdfjs",
+    async open(bytes, signal) {
+      const pdfjs = await loadPdfjs();
+      signal?.throwIfAborted();
+      const task = pdfjs.getDocument({
+        // pdf.js takes ownership of the buffer it is given; copy so the caller keeps theirs.
+        data: bytes.slice(),
+        verbosity: 0,
+        fontExtraProperties: true,
+        disableFontFace: true,
+        useSystemFonts: false,
+        standardFontDataUrl: options.standardFontDataUrl,
+        cMapUrl: options.cMapUrl,
+        cMapPacked: true,
+        // W-120: CMaps and standard fonts load on demand, from the caller's URLs or ours.
+        BinaryDataFactory: BundledDataFactory,
+        useWorkerFetch: false,
+        // S16: inside a browser Web Worker there is no document to make canvases with.
+        CanvasFactory: workerCanvasFactory(),
+      });
+      let doc: PDFDocumentProxy;
+      try {
+        doc = await task.promise;
+      } catch (err) {
+        await task.destroy();
+        throw err;
+      }
+      try {
+        return await openSession(pdfjs, task, doc, options.text !== false, bytes);
+      } catch (err) {
+        await task.destroy();
+        throw err;
+      }
+    },
+  };
+}
+
+const isNode = () => typeof process !== "undefined" && typeof process.versions?.node === "string";
+
+async function readLocal(url: URL | string): Promise<Uint8Array> {
+  const fs = "node:fs/promises";
+  const { readFile } = (await import(/* @vite-ignore */ fs)) as typeof import("node:fs/promises");
+  return new Uint8Array(await readFile(url));
+}
+
+async function load(url: URL | string): Promise<Uint8Array> {
+  const href = String(url);
+  if (isNode() && !/^(https?|data|blob):/i.test(href)) {
+    return readLocal(href.startsWith("file:") ? new URL(href) : href);
+  }
+  const res = await fetch(href);
+  if (!res.ok) throw new Error(`${res.status} ${href}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/**
+ * W-120 (new in language round): pdf.js's packed CMaps (Adobe-GB1, -CNS1, -Japan1, -Korea1) and
+ * its standard-font files, which a CJK font without a ToUnicode map or an unembedded standard
+ * font needs, ship with pdfjs-dist. pdf.js asks for one file at a time and only when a font needs
+ * it, so books that don't need them never load them. A caller's own URLs win. In Node the files
+ * are read from the installed package; in a browser bundle they are assets next to this module
+ * (bundlers such as Vite copy each file the `new URL(…, import.meta.url)` patterns below match).
+ */
+class BundledDataFactory {
+  readonly urls: Record<string, string | null | undefined>;
+  constructor(urls: {
+    cMapUrl?: string | null;
+    standardFontDataUrl?: string | null;
+    wasmUrl?: string | null;
+  }) {
+    this.urls = { ...urls };
+  }
+  async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
+    const base = this.urls[kind];
+    if (base) return load(`${base}${filename}`);
+    if (!/^[\w.+-]+$/.test(filename)) throw new Error(`Bad ${kind} file name: ${filename}`);
+    if (kind === "cMapUrl") {
+      if (isNode())
+        return load(new URL(`cmaps/${filename}`, import.meta.resolve("pdfjs-dist/package.json")));
+      const name = filename.replace(/\.bcmap$/, "");
+      return load(new URL(`../../assets/pdfjs/cmaps/${name}.bcmap`, import.meta.url));
+    }
+    if (kind === "standardFontDataUrl") {
+      if (isNode())
+        return load(
+          new URL(`standard_fonts/${filename}`, import.meta.resolve("pdfjs-dist/package.json")),
+        );
+      // Only the Foxit Type 1 fonts (BSD-style licence) are bundled for the browser; the
+      // Liberation TrueType files are OFL, and pdf.js reads text without them.
+      if (!filename.endsWith(".pfb")) throw new Error(`Standard font not bundled: ${filename}`);
+      const name = filename.replace(/\.pfb$/, "");
+      return load(new URL(`../../assets/pdfjs/standard_fonts/${name}.pfb`, import.meta.url));
+    }
+    if (kind === "wasmUrl") {
+      // W-580: pdf.js decodes JPEG 2000 (JPXDecode) and JBIG2 pictures with its WebAssembly
+      // decoders, asked for here. Without them every such picture failed to decode, and its
+      // render came out as the flat colour of the page behind it.
+      if (!/\.wasm$/.test(filename)) throw new Error(`Not a decoder: ${filename}`);
+      if (isNode())
+        return load(new URL(`wasm/${filename}`, import.meta.resolve("pdfjs-dist/package.json")));
+      const name = filename.replace(/\.wasm$/, "");
+      return load(new URL(`../../assets/pdfjs/wasm/${name}.wasm`, import.meta.url));
+    }
+    throw new Error(`Ensure that the \`${kind}\` API parameter is provided.`);
+  }
+}
+
+async function openSession(
+  pdfjs: Pdfjs,
+  task: PDFDocumentLoadingTask,
+  doc: PDFDocumentProxy,
+  withText: boolean,
+  bytes: Uint8Array,
+): Promise<ExtractorSession> {
+  // W-119: built on the first page that needs it.
+  let spans: ActualTextReader | undefined;
+  const actualText = () => {
+    spans ??= actualTextReader(bytes);
+    return spans;
+  };
+  // W-04 (WP-G): pages read turned back (see pageTurn), by index.
+  const turns = new Map<number, number>();
+  const viewports = new Map<number, Viewport>();
+  const viewport = async (index: number) => {
+    let v = viewports.get(index);
+    if (!v) {
+      const page = await doc.getPage(index + 1);
+      v = page.getViewport({ scale: 1, rotation: page.rotate + (turns.get(index) ?? 0) });
+      viewports.set(index, v);
+    }
+    return v;
+  };
+  let spreadsRead: Promise<boolean> | undefined;
+  const spreads = () => {
+    spreadsRead ??= outlineSpreads(doc, viewport);
+    return spreadsRead;
+  };
+  const resolve = (dest: unknown) => resolveDestination(doc, dest, viewport, spreads);
+
+  const [metadata, outline, labels, markInfo] = await Promise.all([
+    readMetadata(doc),
+    readOutline(doc, resolve),
+    doc.getPageLabels().catch(() => null),
+    doc.getMarkInfo().catch(() => null),
+  ]);
+  const info: DocumentInfo = {
+    pageCount: doc.numPages,
+    metadata,
+    outline,
+    pageLabels: labels ?? undefined,
+    marked: Boolean(markInfo?.Marked),
+  };
+
+  // Consecutive renders of one page (several floats, W-114) reuse its parsed drawing; the page
+  // is cleaned up when a render asks for another.
+  const held: { page?: PDFPageProxy } = {};
+  // S16: each page's image ids in drawing order, as streamed. Reopening a page gives its images
+  // new ids in the same order, so a picture is found again by its place in that order.
+  const imageIds = new Map<number, string[]>();
+  const images: ImageCache = {};
+  return {
+    info,
+    async *pages(signal) {
+      for (let i = 0; i < doc.numPages; i++) {
+        signal?.throwIfAborted();
+        const page = await doc.getPage(i + 1);
+        try {
+          const read = await readPage(pdfjs, page, i, resolve, withText, actualText, turns);
+          imageIds.set(
+            i,
+            read.images.map((image) => image.id),
+          );
+          yield read;
+        } finally {
+          page.cleanup();
+        }
+      }
+    },
+    image: (pageIndex, id) =>
+      readImageBytes(pdfjs, doc, pageIndex, id, imageIds.get(pageIndex), images),
+    render: (pageIndex, options) => renderPage(doc, pageIndex, options, held, turns.get(pageIndex)),
+    jpeg: (rgba) => encodeJpeg(doc, rgba),
+    async close() {
+      await task.destroy();
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// S16: image bytes and rendering. Pages are cleaned up after streaming, so both reopen the page;
+// the last page's pictures are kept, since a page's images are asked for together.
+//
+// Which pictures come back must not depend on timing (machine load). pdf.js decodes a page's
+// images after its operator list is done, so the objects from streaming are partly gone after
+// the page's cleanup, by luck of timing. Reopening the page draws it again, with new ids in the
+// same order; every one of those is sent, as pixels or as null on a failed decode. So each is
+// waited for, and the picture asked for is taken by its place in the page's drawing order.
+
+/** A safety cap only: decoding one page's images never takes near this. Hitting it gives no
+ * picture (the caller renders the box instead), the same answer as a failed decode. */
+const OBJECT_CAP_MS = 120_000;
+/** Largest canvas we draw, in pixels, whatever the scale asked for. */
+const MAX_CANVAS_PIXELS = 4096 * 4096;
+
+interface PixelObject {
+  width: number;
+  height: number;
+  kind?: number;
+  data?: Uint8Array | Uint8ClampedArray;
+  bitmap?: { width: number; height: number; close?: () => void };
+}
+
+interface ImageCache {
+  last?: { index: number; page: PDFPageProxy; ids: string[]; data: unknown[] };
+}
+
+async function readImageBytes(
+  pdfjs: Pdfjs,
+  doc: PDFDocumentProxy,
+  pageIndex: number,
+  id: string,
+  streamedIds: string[] | undefined,
+  cache: ImageCache,
+): Promise<ImageBytes | undefined> {
+  try {
+    if (id.startsWith("mask-")) return undefined; // stencils in the fill colour, not pictures
+    if (cache.last?.index !== pageIndex) {
+      cache.last?.page.cleanup();
+      cache.last = undefined;
+      const page = await doc.getPage(pageIndex + 1);
+      const ops = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
+      const inline = new Map<string, unknown>();
+      const ids = readImages(pdfjs, ops, [1, 0, 0, 1, 0, 0], inline).map((image) => image.id);
+      const data: unknown[] = [];
+      for (const fresh of ids) {
+        if (fresh.startsWith("mask-")) data.push(undefined);
+        else if (fresh.startsWith("inline-")) data.push(inline.get(fresh));
+        else
+          data.push(await pageObject(fresh.startsWith("g_") ? page.commonObjs : page.objs, fresh));
+      }
+      cache.last = { index: pageIndex, page, ids, data };
+    }
+    const { ids, data } = cache.last;
+    // The same drawing gives the same number of images; if not, no picture rather than a guess.
+    const place = streamedIds
+      ? streamedIds.length === ids.length
+        ? streamedIds.indexOf(id)
+        : -1
+      : ids.indexOf(id);
+    return place < 0 ? undefined : toRgba(pdfjs, data[place] as PixelObject | undefined);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Waits for pdf.js to send an object of the page just drawn (pixels, or null on a failed
+ * decode). The cap is a safety net only, see OBJECT_CAP_MS. */
+function pageObject(
+  objs: { get(id: string, callback: (value: unknown) => void): unknown },
+  id: string,
+): Promise<unknown> {
+  return new Promise<unknown>((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), OBJECT_CAP_MS);
+    objs.get(id, (value: unknown) => {
+      clearTimeout(timer);
+      resolve(value);
+    });
+  });
+}
+
+/** pdf.js image objects → RGBA. Browsers may hand over an ImageBitmap instead of bytes. */
+function toRgba(pdfjs: Pdfjs, img: PixelObject | undefined): ImageBytes | undefined {
+  if (!img || !(img.width > 0) || !(img.height > 0)) return undefined;
+  const { width, height } = img;
+  if (img.bitmap) {
+    if (typeof OffscreenCanvas === "undefined") return undefined;
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.drawImage(img.bitmap as unknown as CanvasImageSource, 0, 0);
+    return { rgba: { data: ctx.getImageData(0, 0, width, height).data, width, height } };
+  }
+  const src = img.data;
+  if (!src) return undefined;
+  const out = new Uint8ClampedArray(width * height * 4);
+  const K = pdfjs.ImageKind;
+  if (img.kind === K.RGBA_32BPP) out.set(src.subarray(0, out.length));
+  else if (img.kind === K.RGB_24BPP) {
+    for (let i = 0, j = 0; j < out.length; i += 3, j += 4) {
+      out[j] = src[i] ?? 0;
+      out[j + 1] = src[i + 1] ?? 0;
+      out[j + 2] = src[i + 2] ?? 0;
+      out[j + 3] = 255;
+    }
+  } else if (img.kind === K.GRAYSCALE_1BPP) {
+    // Packed rows, most significant bit first; a set bit is white.
+    const rowBytes = (width + 7) >> 3;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const bit = ((src[y * rowBytes + (x >> 3)] ?? 0) >> (7 - (x & 7))) & 1;
+        const o = (y * width + x) * 4;
+        out[o] = out[o + 1] = out[o + 2] = bit ? 255 : 0;
+        out[o + 3] = 255;
+      }
+    }
+  } else return undefined;
+  return { rgba: { data: out, width, height } };
+}
+
+interface CanvasLike {
+  width: number;
+  height: number;
+  getContext(type: "2d"): unknown;
+  convertToBlob?: (o: { type: string; quality?: number }) => Promise<Blob>;
+  encode?: (format: string, quality?: number) => Promise<Uint8Array>;
+}
+
+/** An OffscreenCanvas in browsers (and workers); pdf.js's own Node canvas (@napi-rs/canvas). */
+function createCanvas(doc: PDFDocumentProxy, width: number, height: number) {
+  if (typeof OffscreenCanvas !== "undefined") {
+    const canvas = new OffscreenCanvas(width, height);
+    return { canvas: canvas as unknown as CanvasLike, context: canvas.getContext("2d") };
+  }
+  const factory = (doc as unknown as { canvasFactory?: { create(w: number, h: number): unknown } })
+    .canvasFactory;
+  const made = factory?.create(width, height) as
+    | { canvas: CanvasLike; context: unknown }
+    | undefined;
+  return made;
+}
+
+/** W-581: pixels as a JPEG, on the platform's canvas; undefined where it has no JPEG encoder. */
+async function encodeJpeg(
+  doc: PDFDocumentProxy,
+  rgba: { data: Uint8ClampedArray; width: number; height: number },
+): Promise<Uint8Array | undefined> {
+  try {
+    const { width, height } = rgba;
+    const target = createCanvas(doc, width, height);
+    const ctx = target?.context as
+      | {
+          createImageData(w: number, h: number): { data: Uint8ClampedArray };
+          putImageData(image: unknown, x: number, y: number): void;
+        }
+      | undefined;
+    if (!target || !ctx) return undefined;
+    const image = ctx.createImageData(width, height);
+    image.data.set(rgba.data.subarray(0, width * height * 4));
+    ctx.putImageData(image, 0, 0);
+    const { canvas } = target;
+    let bytes: Uint8Array | undefined;
+    if (canvas.convertToBlob)
+      bytes = new Uint8Array(
+        await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 })).arrayBuffer(),
+      );
+    else if (canvas.encode) bytes = new Uint8Array(await canvas.encode("jpeg", 85));
+    return bytes?.length && bytes[0] === 0xff ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function renderPage(
+  doc: PDFDocumentProxy,
+  pageIndex: number,
+  options: RenderOptions,
+  held: { page?: PDFPageProxy } = {},
+  turn = 0,
+): Promise<ImageBytes | undefined> {
+  try {
+    if (held.page && held.page.pageNumber !== pageIndex + 1) {
+      held.page.cleanup();
+      held.page = undefined;
+    }
+    const page = held.page ?? (await doc.getPage(pageIndex + 1));
+    held.page = page;
+    const rotation = page.rotate + turn;
+    const full = page.getViewport({ scale: 1, rotation });
+    const box = options.box ?? { x: 0, y: 0, width: full.width, height: full.height };
+    let scale = options.scale;
+    const area = box.width * box.height * scale * scale;
+    if (area > MAX_CANVAS_PIXELS) scale *= Math.sqrt(MAX_CANVAS_PIXELS / area);
+    const width = Math.max(1, Math.round(box.width * scale));
+    const height = Math.max(1, Math.round(box.height * scale));
+    const target = createCanvas(doc, width, height);
+    if (!target?.context) return undefined;
+    type Params = Parameters<PDFPageProxy["render"]>[0];
+    const ctx = target.context as {
+      getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
+    };
+    await page.render({
+      canvas: target.canvas as unknown as Params["canvas"],
+      canvasContext: ctx as unknown as Params["canvasContext"],
+      viewport: page.getViewport({ scale, rotation }),
+      transform: [1, 0, 0, 1, -box.x * scale, -box.y * scale],
+      annotationMode: 0,
+    }).promise;
+    if (options.raw) {
+      const data = ctx.getImageData(0, 0, width, height).data;
+      return { rgba: { data, width, height } };
+    }
+    const type = options.format === "jpeg" ? "image/jpeg" : "image/png";
+    const { canvas } = target;
+    let bytes: Uint8Array | undefined;
+    if (canvas.convertToBlob) {
+      bytes = new Uint8Array(
+        await (await canvas.convertToBlob({ type, quality: 0.85 })).arrayBuffer(),
+      );
+    } else if (canvas.encode) {
+      bytes = new Uint8Array(await canvas.encode(type === "image/jpeg" ? "jpeg" : "png", 85));
+    }
+    if (bytes?.length)
+      return { encoded: { bytes, mediaType: bytes[0] === 0xff ? "image/jpeg" : "image/png" } };
+    const data = ctx.getImageData(0, 0, width, height).data;
+    return { encoded: { bytes: encodePng(data, width, height), mediaType: "image/png" } };
+  } catch {
+    return undefined;
+  }
+}
+
+/** pdf.js makes canvases with `document` by default, which a browser Web Worker lacks. */
+function workerCanvasFactory(): object | undefined {
+  if ("document" in globalThis || typeof OffscreenCanvas === "undefined") return undefined;
+  return class OffscreenCanvasFactory {
+    create(width: number, height: number) {
+      const canvas = new OffscreenCanvas(width, height);
+      return { canvas, context: canvas.getContext("2d", { willReadFrequently: true }) };
+    }
+    reset(target: { canvas: OffscreenCanvas }, width: number, height: number) {
+      target.canvas.width = width;
+      target.canvas.height = height;
+    }
+    destroy(target: { canvas: OffscreenCanvas | null; context: unknown }) {
+      if (target.canvas) target.canvas.width = target.canvas.height = 0;
+      target.canvas = null;
+      target.context = null;
+    }
+    // pdf.js 6 asks the factory for an opaque context when it draws a page; without this
+    // every render in a worker threw and books lost their cover and images.
+    getNoAlphaContext(canvas: OffscreenCanvas) {
+      return canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+    }
+  };
+}
+
+async function readPage(
+  pdfjs: Pdfjs,
+  page: PDFPageProxy,
+  index: number,
+  resolve: (dest: unknown) => Promise<Destination | undefined>,
+  withText = true,
+  actualText?: () => ActualTextReader,
+  turns?: Map<number, number>,
+): Promise<ItemsPage> {
+  const text: TextContent = withText
+    ? await page.getTextContent({ includeMarkedContent: true })
+    : { items: [], styles: {}, lang: null };
+  // W-04 (changed in WP-G): a page whose text is mostly drawn a quarter or half turn from
+  // upright (a landscape table set sideways on a portrait page, a whole book drawn turned) is
+  // read turned back, so its text is upright like any other page's.
+  const turn = pageTurn(text, page.getViewport({ scale: 1 }).transform as Matrix);
+  if (turn) turns?.set(index, turn);
+  const viewport = page.getViewport({ scale: 1, rotation: page.rotate + turn });
+  const vt = viewport.transform as Matrix;
+  // The operator list gives image positions, and loads each font's real name into commonObjs
+  // (getTextContent alone only gives pdf.js's own font ids).
+  const ops = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
+
+  // W-142 (WP-L2): right-to-left items with multi-letter glyphs, reordered glyph by glyph.
+  text.items = reorderGlyphItems(pdfjs, ops, text.items);
+
+  // W-119: spans whose glyphs have no Unicode of their own take the span's ActualText.
+  if (actualText && needsActualText(text.items)) {
+    const list = actualText().page(index);
+    if (list) text.items = applyActualText(text.items, list);
+  }
+  // W-760 (WP-AL): tracked-out letters keep only the word spaces their glyphs draw.
+  text.items = trackedItems(pdfjs, ops, text.items);
+  // W-924 (WP-AU): items after an invisible format mark that advances the pen go back in place.
+  if (withText) text.items = formMarkLag(pdfjs, ops, text.items);
+  // W-881 (WP-AR): letters that start left of the page but show on it go back on their item.
+  if (withText) text.items = edgeLetters(pdfjs, ops, text.items, page.view);
+  const textOrigins: TextOrigin[] = [];
+  const images = readImages(pdfjs, ops, vt, undefined, textOrigins);
+  const clipped = dropClippedText(text, vt, textOrigins);
+  const read = splitTrailingScripts(dropClusterCopies(readItems(text, vt)));
+  const fonts: Record<string, FontInfo> = {};
+  for (const id of new Set(read.map((item) => item.font))) {
+    fonts[id] = readFont(page, id, text.styles[id]);
+  }
+  const items = spaceGlyphs(read, (id) => trueTypeFont(page, id));
+
+  // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
+  // fifth of a tagged book's conversion (speed round).
+  const links = await readLinks(page, viewport, resolve);
+  return {
+    entry: "items",
+    index,
+    width: viewport.width,
+    height: viewport.height,
+    items,
+    ...(clipped.length ? { dropped: clipped } : {}),
+    fonts,
+    images,
+    paths: readPaths(pdfjs, ops, vt, viewport),
+    glyphPaint: readGlyphPaint(pdfjs, ops),
+    links,
+  };
+}
+
+/**
+ * W-04 (new in WP-G): the quarter turn (90, 180 or 270, clockwise, as pdf.js rotations go) that
+ * makes most of the page's text upright, or 0. "Most" is more characters at that one turn than
+ * at all others together, so a sideways margin stamp or a rotated axis label never turns a page.
+ */
+function pageTurn(text: TextContent, vt: Matrix): number {
+  const at = new Map<number, number>();
+  let all = 0;
+  for (const e of text.items) {
+    if ("type" in e || !e.str.trim()) continue;
+    const [a, b] = multiply(vt, e.transform as Matrix);
+    const n = e.str.replace(/\s/g, "").length;
+    all += n;
+    const angle = (Math.atan2(-b, a) * 180) / Math.PI;
+    const q = Math.round(angle / 90) * 90;
+    if (Math.abs(angle - q) > ROTATION_TOL) continue;
+    const turn = (((q % 360) + 360) % 360) as number;
+    at.set(turn, (at.get(turn) ?? 0) + n);
+  }
+  let best = 0;
+  for (const [turn, n] of at) if (turn !== 0 && 2 * n > all) best = turn;
+  return best;
+}
+
+type TextEntry = TextContent["items"][number];
+type GlyphEntry = Extract<TextEntry, { str: string }>;
+const isMarker = (e: TextEntry): e is Exclude<TextEntry, GlyphEntry> => "type" in e;
+
+/**
+ * W-119: a glyph with no usable Unicode of its own (pdf.js gives a control character, U+FFFD or
+ * a private-use code), an Arabic presentation form, a CJK radical (a glyph shared by a radical
+ * and an ideograph, mapped to the radical), or a zero-width letter (a dot or mark drawn
+ * as its own glyph and mapped to a whole letter), inside a marked-content span. Only then is the
+ * PDF read for ActualText, so books that don't need it don't pay for it.
+ */
+const SYMPTOM =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the symptom.
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u2E80-\u2FDF\uFFFD\uE000-\uF8FF\uFB50-\uFDFF\uFE70-\uFEFF]/u;
+function needsActualText(entries: TextEntry[]): boolean {
+  let depth = 0;
+  for (const e of entries) {
+    if (isMarker(e)) {
+      if (e.type === "beginMarkedContentProps") depth++;
+      else if (e.type === "endMarkedContent") depth = Math.max(0, depth - 1);
+    } else if (depth > 0 && (SYMPTOM.test(e.str) || (e.width === 0 && /^\p{L}+$/u.test(e.str)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const RTL_TEXT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u;
+
+/**
+ * W-119: replaces the glyphs of each span that carries ActualText with one item holding that
+ * text, placed over the span's glyphs. `list` holds the page's BDC operators in drawing order;
+ * pdf.js reports each as a `beginMarkedContentProps` entry, so the two are matched by position,
+ * and only when their counts agree. White-space items (pdf.js's own word spaces) are kept.
+ */
+/** W-119: how far past a cluster (in em) a zero-width copy of its text still counts as one. */
+const MARK_REACH = 0.25;
+
+export function applyActualText(
+  entries: TextEntry[],
+  list: Array<string | undefined>,
+): TextEntry[] {
+  const props = entries.filter((e) => isMarker(e) && e.type === "beginMarkedContentProps");
+  if (props.length !== list.length) return entries;
+  const out: TextEntry[] = [];
+  let k = 0;
+  // The last span written: a glyph of the same cluster carrying the same text is a repeat.
+  let last: { text: string; left: number; right: number; at: number } | undefined;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i] as TextEntry;
+    out.push(e);
+    if (!isMarker(e) || e.type !== "beginMarkedContentProps") continue;
+    const actual = list[k++];
+    if (actual === undefined) continue;
+    // The span's own entries, up to its matching end; spans inside it are covered by it.
+    let depth = 1;
+    let nested = 0;
+    let j = i + 1;
+    const inside: GlyphEntry[] = [];
+    for (; j < entries.length && depth > 0; j++) {
+      const x = entries[j] as TextEntry;
+      if (!isMarker(x)) inside.push(x);
+      else if (x.type === "endMarkedContent") depth--;
+      else {
+        depth++;
+        if (x.type === "beginMarkedContentProps") nested++;
+      }
+    }
+    const glyphs = inside.filter((x) => x.str.trim() !== "");
+    const level = (m: number[]) => Math.abs(m[1] ?? 0) < 1e-6 && Math.abs(m[2] ?? 0) < 1e-6;
+    if (!glyphs.length || !glyphs.every((g) => level(g.transform as number[]))) continue;
+    // Nothing drawn, or rotated text: the span stays as pdf.js read it (nested spans included).
+    k += nested;
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: ActualText may carry them.
+    const text = actual.replace(/[\u0000-\u001F]/g, "");
+    const lead = inside.slice(0, inside.indexOf(glyphs[0] as GlyphEntry));
+    const tail = inside.slice(inside.indexOf(glyphs.at(-1) as GlyphEntry) + 1);
+    const left = Math.min(...glyphs.map((g) => (g.transform as number[])[4] ?? 0));
+    const right = Math.max(...glyphs.map((g) => ((g.transform as number[])[4] ?? 0) + g.width));
+    // Marks sit above or below the line; the widest glyph carries the baseline.
+    const base = glyphs.reduce((a, b) => (b.width > a.width ? b : a));
+    const t = [...(base.transform as number[])];
+    t[4] = left;
+    const merged: GlyphEntry = {
+      ...base,
+      str: text,
+      transform: t,
+      width: Math.max(0, right - left),
+      dir: RTL_TEXT.test(text)
+        ? "rtl"
+        : base.dir === "rtl" && !/\p{L}/u.test(text)
+          ? "ltr"
+          : base.dir,
+      hasEOL: glyphs.some((g) => g.hasEOL),
+    };
+    // Some writers (Typst) give every glyph of a cluster (a letter and its dots, say) the whole
+    // cluster's ActualText; the copies overlap the first glyph and are dropped.
+    const tol = 0.05 * Math.abs((base.transform as number[])[0] ?? 1);
+    const overlap = last ? Math.min(right, last.right) - Math.max(left, last.left) : 0;
+    // W-119 (changed in X4 round): a zero-width span inside the cluster before it, whose text
+    // ends that cluster's text ("ड़े" after "बड़े"), is a copy of the cluster's tail.
+    // A zero-width copy may sit a little past the cluster, where its last mark (a nukta after
+    // the vowel sign, "ढे़") is drawn: up to MARK_REACH em.
+    const reach = MARK_REACH * Math.abs((base.transform as number[])[0] ?? 1);
+    const tailCopy =
+      last !== undefined &&
+      text !== "" &&
+      last.text.length > text.length &&
+      last.text.endsWith(text) &&
+      right - left <= tol &&
+      left >= last.left - tol &&
+      right <= last.right + reach;
+    const repeat =
+      last !== undefined &&
+      (tailCopy ||
+        (last.text === text &&
+          (right - left <= tol || last.right - last.left <= tol
+            ? left <= last.right + reach && right >= last.left - tol
+            : overlap > 0.5 * Math.min(right - left, last.right - last.left))));
+    const keep = (x: GlyphEntry) => !repeat || x.width > tol;
+    out.push(...lead.filter(keep));
+    if (repeat && last) {
+      // One item for the cluster, over both glyphs, on the wider glyph's baseline.
+      const prev = out[last.at] as GlyphEntry;
+      const l = Math.min(left, last.left);
+      const r = Math.max(right, last.right);
+      const wider = merged.width > prev.width ? merged : prev;
+      const t2 = [...(wider.transform as number[])];
+      t2[4] = l;
+      out[last.at] = { ...wider, transform: t2, width: r - l };
+      last = { ...last, left: l, right: r };
+    } else if (text.trim() !== "") {
+      last = { text, left, right, at: out.length };
+      out.push(merged);
+    } else {
+      // W-720 (WP-AJ): a span whose ActualText is blank writes no item, so it is no cluster a
+      // later span can repeat: its slot holds the next entry (a marker, another glyph).
+      last = undefined;
+    }
+    out.push(...tail.filter(keep));
+    // Skip the span's entries (its closing marker included).
+    out.push({ type: "endMarkedContent" } as TextEntry);
+    i = j - 1;
+  }
+  return out;
+}
+
+/**
+ * W-119 (changed in X4 round): Typst also writes the copies without ActualText, its ToUnicode
+ * giving every glyph of a cluster the cluster's text. A zero-width item in the same font on the
+ * same baseline (or moved up to MARK_SHIFT em), at the item before it or up to MARK_REACH em past it, whose text is that item's
+ * text or a proper ending of it, and holds a combining mark, is the same cluster: dropped.
+ * A cluster repeated at the start of the next item, drawn from inside it, is cut from that item.
+ */
+export function dropClusterCopies(items: RawItem[]): RawItem[] {
+  const out: RawItem[] = [];
+  let changed = false;
+  for (const it of items) {
+    const prev = out.at(-1);
+    const tol = 0.05 * it.size;
+    const copy =
+      prev !== undefined &&
+      it.width <= tol &&
+      COMBINING.test(it.text) &&
+      prev.font === it.font &&
+      // A mark glyph is often moved up or down onto its base (the "ू" under "ड़").
+      Math.abs(prev.baseline - it.baseline) <= MARK_SHIFT * it.size &&
+      prev.text.endsWith(it.text) &&
+      it.x >= prev.x - tol &&
+      it.x <= prev.x + prev.width + MARK_REACH * it.size;
+    if (copy) continue;
+    // The copy can also lead the next item ("ईं" then "ईं। हल्"): an item drawn from inside the
+    // one before, in its font and on its baseline, that starts with all of its text again.
+    const lead =
+      prev !== undefined &&
+      COMBINING.test(prev.text) &&
+      [...prev.text].length <= 4 &&
+      it.text.length > prev.text.length &&
+      it.text.startsWith(prev.text) &&
+      prev.font === it.font &&
+      Math.abs(prev.baseline - it.baseline) <= tol &&
+      it.x >= prev.x - tol &&
+      it.x < prev.x + prev.width - tol;
+    if (lead) {
+      const x = Math.max(it.x, prev.x + prev.width);
+      out.push({
+        ...it,
+        text: it.text.slice(prev.text.length),
+        x,
+        width: Math.max(0, it.x + it.width - x),
+      });
+      changed = true;
+    } else out.push(it);
+  }
+  return out.length === items.length && !changed ? items : out;
+}
+
+/** W-127: a script's size and drop (em of the base) when the PDF does not say. */
+const SCRIPT_RATIO = 0.7;
+const SCRIPT_DROP = 0.15;
+
+/**
+ * W-127: an item whose last glyphs were drawn smaller and lowered (or raised) as a script,
+ * while the item reports one size for all of them ("In" for I with subscript n). The sign: the
+ * next item is a space already in the script's size and baseline, starting inside the item's
+ * reported extent (the reported width counts the script at full size). The real end is where
+ * that space starts, which gives the base's width: base + rest = width and
+ * base + k·rest = space.x − x, with k the size ratio. The first character is the base.
+ */
+export function splitTrailingScripts(items: RawItem[]): RawItem[] {
+  let out: RawItem[] | undefined;
+  const splits = new Map<string, RawItem[]>();
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i] as RawItem;
+    const sp = items[i + 1];
+    const chars = [...it.text];
+    const split =
+      sp !== undefined &&
+      sp.text.trim() === "" &&
+      chars.length <= 8 &&
+      /^\p{L}$/u.test(chars[0] as string) &&
+      /^[\p{L}\p{N}]+$/u.test(it.text) &&
+      it.dir === "ltr" &&
+      sp.font === it.font &&
+      sp.size < 0.85 * it.size &&
+      sp.size > 0.4 * it.size &&
+      Math.abs(sp.baseline - it.baseline) > 0.08 * it.size &&
+      Math.abs(sp.baseline - it.baseline) < 0.6 * it.size &&
+      sp.x > it.x + 0.3 * it.width &&
+      sp.x < it.x + it.width - 0.05 * it.size;
+    let parts: RawItem[] | undefined;
+    if (split) {
+      const k = sp.size / it.size;
+      const rest = (it.width - (sp.x - it.x)) / (1 - k);
+      const base = it.width - rest;
+      const n = chars.length - 1;
+      // Only widths a font could have (em per character at the item's size).
+      if (
+        base > 0.2 * it.size &&
+        base < 1.2 * it.size &&
+        rest > 0.1 * n * it.size &&
+        rest < 0.8 * n * it.size
+      ) {
+        const shift = sp.baseline - it.baseline;
+        parts = [
+          { ...it, text: chars[0] as string, width: base },
+          {
+            ...it,
+            text: chars.slice(1).join(""),
+            x: it.x + base,
+            width: k * rest,
+            size: sp.size,
+            baseline: sp.baseline,
+            y: it.y + shift + (1 - k) * (it.baseline - it.y),
+            height: k * it.height,
+          },
+        ];
+      }
+    }
+    // The same with nothing after it in the script's size: the next item, in another font on
+    // the same baseline, starts inside the reported extent. The script's size is then unknown;
+    // take SCRIPT_RATIO and a subscript's usual drop.
+    const nx = items[i + 1];
+    const tucked =
+      !parts &&
+      nx !== undefined &&
+      chars.length <= 5 &&
+      /^\p{L}[\p{L}\p{N}]+$/u.test(it.text) &&
+      it.dir === "ltr" &&
+      nx.font !== it.font &&
+      Math.abs(nx.baseline - it.baseline) < 0.05 * it.size &&
+      it.x + it.width - nx.x > 0.04 * it.size &&
+      it.x + it.width - nx.x < 0.6 * it.size;
+    if (tucked) {
+      const k = SCRIPT_RATIO;
+      const rest = (it.x + it.width - nx.x) / (1 - k);
+      const base = it.width - rest;
+      const n = chars.length - 1;
+      if (
+        base > 0.2 * it.size &&
+        base < 1.2 * it.size &&
+        rest > 0.1 * n * it.size &&
+        rest < 0.8 * n * it.size
+      ) {
+        const shift = SCRIPT_DROP * it.size;
+        parts = [
+          { ...it, text: chars[0] as string, width: base },
+          {
+            ...it,
+            text: chars.slice(1).join(""),
+            x: it.x + base,
+            width: k * rest,
+            size: k * it.size,
+            baseline: it.baseline + shift,
+            y: it.y + shift + (1 - k) * (it.baseline - it.y),
+            height: k * it.height,
+          },
+        ];
+      }
+    }
+    // And the other way round: an item reported in the script's size whose later words went
+    // back to the full size ("dc and" after "I"): the space after it is full size, on the
+    // line's baseline. The first word stays the script; the rest moves to that size and line.
+    const words = it.text.match(/^(\S+)(\s+\S.*)$/su);
+    const back =
+      !parts &&
+      sp !== undefined &&
+      words !== null &&
+      sp.text.trim() === "" &&
+      sp.font === it.font &&
+      it.size < 0.85 * sp.size &&
+      Math.abs(sp.baseline - it.baseline) > 0.08 * sp.size &&
+      Math.abs(sp.baseline - it.baseline) < 0.6 * sp.size &&
+      sp.x > it.x + it.width;
+    if (back && words) {
+      const first = words[1] as string;
+      const w1 = (it.width * [...first].length) / [...it.text].length;
+      const k = sp.size / it.size;
+      parts = [
+        { ...it, text: first, width: w1 },
+        {
+          ...it,
+          text: (words[2] as string).trimStart(),
+          x: it.x + w1 + 0.25 * sp.size,
+          width: Math.max(0, sp.x - (it.x + w1 + 0.25 * sp.size)),
+          size: sp.size,
+          baseline: sp.baseline,
+          y: sp.baseline - k * (it.baseline - it.y),
+          height: k * it.height,
+        },
+      ];
+    }
+    if (parts) {
+      if (!back) splits.set(`${it.font}\u0000${it.text}`, parts);
+      out ??= items.slice(0, i);
+      out.push(...parts);
+    } else out?.push(it);
+  }
+  return out ? sameVariables(out, splits) : items;
+}
+
+/**
+ * W-127: the same variable elsewhere on the page, where nothing after it shows the change (at
+ * a line's end), is split the same way: same font, same text.
+ */
+function sameVariables(items: RawItem[], splits: Map<string, RawItem[]>): RawItem[] {
+  const out: RawItem[] = [];
+  for (const it of items) {
+    const like = splits.get(`${it.font}\u0000${it.text}`);
+    if (!like) {
+      out.push(it);
+      continue;
+    }
+    const [a, b] = like as [RawItem, RawItem];
+    const k = b.size / a.size;
+    const base = (it.width * a.width) / (a.width + b.width / k);
+    out.push(
+      { ...it, text: a.text, width: base },
+      {
+        ...it,
+        text: b.text,
+        x: it.x + base,
+        width: it.width - base,
+        size: k * it.size,
+        baseline: it.baseline + (b.baseline - a.baseline),
+        y: it.y + (b.y - a.y),
+        height: k * it.height,
+      },
+    );
+  }
+  return out;
+}
+
+const COMBINING = /\p{M}/u;
+/** W-119: how far (em) a cluster copy's baseline may sit from its base's. */
+const MARK_SHIFT = 0.3;
+
+function readItems(text: TextContent, vt: Matrix): RawItem[] {
+  const items: RawItem[] = [];
+  // Marked content nests; an item is an artifact when any enclosing sequence is one (W-05).
+  const stack: Array<{ artifact: boolean; id?: string }> = [];
+  for (const entry of text.items) {
+    if ("type" in entry) {
+      const marked = entry as { type: string; id?: string; tag?: string };
+      if (marked.type === "endMarkedContent") stack.pop();
+      else stack.push({ artifact: marked.tag === "Artifact", id: marked.id ?? undefined });
+      continue;
+    }
+    if (entry.str === "") continue;
+    const [a, b, c, d, e, f] = multiply(vt, entry.transform as Matrix);
+    const size = Math.hypot(c, d);
+    if (size === 0) continue;
+    const style = text.styles[entry.fontName];
+    const ascent = style?.ascent || 0.8;
+    const descent = style?.descent || -0.2;
+    const vertical = entry.dir === "ttb" || style?.vertical;
+    const angle = (Math.atan2(-b, a) * 180) / Math.PI;
+    const top = f - ascent * size;
+    let mcid: string | undefined;
+    for (let i = stack.length - 1; i >= 0 && mcid === undefined; i--) mcid = stack[i]?.id;
+    items.push({
+      text: entry.str,
+      x: e,
+      y: top,
+      width: vertical ? size : entry.width,
+      height: vertical ? entry.height : (ascent - descent) * size,
+      baseline: f,
+      size,
+      angle,
+      font: entry.fontName,
+      dir: vertical ? "ttb" : entry.dir === "rtl" ? "rtl" : "ltr",
+      artifact: stack.some((m) => m.artifact) || undefined,
+      mcid,
+    });
+  }
+  return items;
+}
+
+/** W-721: whether pdf.js loaded the font as a TrueType font (simple or CID-keyed). */
+function trueTypeFont(page: PDFPageProxy, id: string): boolean {
+  if (!page.commonObjs.has(id)) return false;
+  const type = (page.commonObjs.get(id) as { type?: string } | null)?.type;
+  return type === "TrueType" || type === "CIDFontType2";
+}
+
+/**
+ * W-721 (new in WP-AJ): a TrueType font's glyph 3 is its space, by the format's convention. A
+ * font whose map leaves that one glyph out (it draws no letter, so writers skip it) gives
+ * code 3, which pdf.js passes on as U+0003, where the page shows a space: between words, as a
+ * CJK book's indent. In such a font U+0003 is read as a space, unless the font also gives
+ * U+0001 or U+0002: a font numbered from 1 in the order of first use has no space at 3, and
+ * every code it gives is a stand-in for some letter.
+ *
+ * W-722 (new in WP-AJ): the glyphs after the space follow the standard order too (glyph 4 is
+ * "!", glyph 19 is "0", glyph 36 is "A", glyph 97 is "~": the character's code less 29). In a
+ * W-721 font the other control codes up to U+001F are read in that order (digits come as
+ * U+0013–U+001C). Its printable codes up to U+0061 are too ("EDFN" is "back"), when all the
+ * font gives on the page is codes up to U+0061 and white space, with a letter from "A" to "Z"
+ * or "a" among them: a map that leaves out the space and nothing else still gives its other
+ * letters (Hebrew, kana, lowercase Latin from "b" on), while a font with no map for the ASCII
+ * run gives nothing past U+0061 below glyph 98, and its lowercase Latin comes as "D" to "]".
+ * A font that gives only figures and symbols keeps them: figures are what a mapped font of
+ * note numbers gives, and capitals "M" to "V" in glyph order too.
+ * A font that gives codes past U+007F and more capitals A–Z than letters past the run is in
+ * glyph order only in part (its accented glyphs follow no fixed order): it is left as it is, so
+ * its control codes still show W-92 a text layer that cannot be read (W-724).
+ */
+export function spaceGlyphs(items: RawItem[], trueType: (font: string) => boolean): RawItem[] {
+  if (!items.some((it) => it.text.includes(SPACE_GLYPH))) return items;
+  const lowCodes = new Set<string>();
+  const beyond = new Set<string>();
+  const letters = new Set<string>();
+  const spaced = new Set<string>();
+  // Per font: capitals A–Z less the letters past the ASCII run, and fonts giving codes past
+  // U+007F (W-724).
+  const capitals = new Map<string, number>();
+  const wide = new Set<string>();
+  for (const it of items) {
+    if (/[^\p{ASCII}]/u.test(it.text)) wide.add(it.font);
+    const caps = it.text.match(/[A-Z]/gu)?.length ?? 0;
+    const past = it.text.match(/(?![A-Za])\p{L}/gu)?.length ?? 0;
+    capitals.set(it.font, (capitals.get(it.font) ?? 0) + caps - past);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: U+0001 and U+0002 are the signal.
+    if (/[\u0001\u0002]/u.test(it.text)) lowCodes.add(it.font);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: glyph numbers 3–97 read as codes.
+    if (/[^\u0003-\u0061\s]/u.test(it.text)) beyond.add(it.font);
+    if (/[A-Za]/u.test(it.text)) letters.add(it.font);
+    if (it.text.includes(SPACE_GLYPH)) spaced.add(it.font);
+  }
+  const shift = new Map<string, RegExp | null>();
+  const pattern = (font: string) => {
+    let s = shift.get(font);
+    if (s === undefined) {
+      s =
+        !spaced.has(font) || lowCodes.has(font) || !trueType(font)
+          ? null
+          : wide.has(font) && (capitals.get(font) ?? 0) > 0
+            ? null
+            : beyond.has(font) || !letters.has(font)
+              ? CONTROL_GLYPHS
+              : ORDER_GLYPHS;
+      shift.set(font, s);
+    }
+    return s;
+  };
+  return items.map((it) => {
+    const re = pattern(it.font);
+    if (!re) return it;
+    const text = it.text.replace(re, (c) =>
+      String.fromCharCode((c.codePointAt(0) as number) + GLYPH_ORDER_OFFSET),
+    );
+    return text === it.text ? it : { ...it, text };
+  });
+}
+const SPACE_GLYPH = "\u0003";
+/** Glyph n of the standard order draws the character n + 29 (glyph 3 the space, 97 the "~"). */
+const GLYPH_ORDER_OFFSET = 29;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: glyph numbers 3–31 read as codes.
+const CONTROL_GLYPHS = /[\u0003-\u001f]/gu;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: glyph numbers 3–97, the space kept.
+const ORDER_GLYPHS = /[\u0003-\u001f\u0021-\u0061]/gu;
+
+function readFont(page: PDFPageProxy, id: string, style: { fontFamily?: string } | undefined) {
+  const font: FontInfo = { id, name: "", family: style?.fontFamily };
+  if (!page.commonObjs.has(id)) return font;
+  const loaded = page.commonObjs.get(id) as {
+    name?: string;
+    bold?: boolean;
+    black?: boolean;
+    italic?: boolean;
+    isMonospace?: boolean;
+    isSerifFont?: boolean;
+    vertical?: boolean;
+    widths?: Record<string, number> | number[];
+  } | null;
+  if (!loaded) return font;
+  font.name = loaded.name ?? "";
+  if (loaded.bold) font.bold = true;
+  if (loaded.black) font.black = true;
+  if (loaded.italic) font.italic = true;
+  if (loaded.isMonospace) {
+    font.mono = true;
+    font.pitchGlyphs = equalWidthGlyphs(loaded.widths);
+  }
+  if (loaded.isSerifFont) font.serif = true;
+  if (loaded.vertical) font.vertical = true;
+  return font;
+}
+
+/**
+ * W-59 (changed in WP-F): how many glyphs of a font flagged fixed-pitch share one advance width,
+ * or 0 when they don't (a tenth of them differ). A fixed-pitch flag on a small side font of
+ * ligatures and symbols, or on a one-glyph heading font, is set by its two or three equal
+ * widths; a real monospaced font shows many.
+ */
+function equalWidthGlyphs(widths: Record<string, number> | number[] | undefined): number {
+  const ws = Object.values(widths ?? {}).filter((w) => typeof w === "number" && w > 0);
+  if (!ws.length) return 0;
+  const counts = new Map<number, number>();
+  for (const w of ws) counts.set(Math.round(w), (counts.get(Math.round(w)) ?? 0) + 1);
+  const top = Math.max(...counts.values());
+  return top >= 0.9 * ws.length ? top : 0;
+}
+
+/**
+ * W-01 (round A): count the glyphs drawn visibly and invisibly. Render modes 3 (neither fill
+ * nor stroke) and 7 (clip only) draw nothing: an OCR layer over a scan is set that way, while a
+ * born-digital page over a large picture (a slide, a magazine page) draws its text.
+ */
+function readGlyphPaint(
+  pdfjs: Pdfjs,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+): { visible: number; invisible: number } {
+  const OPS = pdfjs.OPS;
+  let mode = 0;
+  const stack: number[] = [];
+  const out = { visible: 0, invisible: 0 };
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i];
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    if (fn === OPS.save) stack.push(mode);
+    else if (fn === OPS.restore) mode = stack.pop() ?? 0;
+    else if (fn === OPS.setTextRenderingMode) mode = Number(args[0]) || 0;
+    else if (fn === OPS.showText) {
+      const glyphs = Array.isArray(args[0])
+        ? (args[0] as unknown[]).filter((g) => g !== null && typeof g === "object").length
+        : 0;
+      if (mode === 3 || mode === 7) out.invisible += glyphs;
+      else out.visible += glyphs;
+    }
+  }
+  return out;
+}
+
+/** W-142: the page's text items, right-to-left ones reordered by the glyphs they were drawn with. */
+function reorderGlyphItems(
+  pdfjs: Pdfjs,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  items: TextEntry[],
+): TextEntry[] {
+  const glyphs: string[] = [];
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    if (ops.fnArray[i] !== pdfjs.OPS.showText) continue;
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    if (!Array.isArray(args[0])) continue;
+    for (const g of args[0] as unknown[]) {
+      const u = g && typeof g === "object" ? (g as { unicode?: string }).unicode : undefined;
+      if (u) glyphs.push(u);
+    }
+  }
+  const words = items.filter((e): e is GlyphEntry => !isMarker(e));
+  const fixed = reorderByGlyphs(words, glyphs);
+  if (fixed === words) return items;
+  let k = 0;
+  return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
+}
+
+/**
+ * W-760: letter-spaced and tracked items take the spaces of the operation that drew them. The
+ * character spacing and font size follow the graphics state (saved and restored with it).
+ */
+function trackedItems(
+  pdfjs: Pdfjs,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  items: TextEntry[],
+): TextEntry[] {
+  const OPS = pdfjs.OPS;
+  const words = items.filter((e): e is GlyphEntry => !isMarker(e));
+  let state = { size: 0, spacing: 0 };
+  const stack: (typeof state)[] = [];
+  let tracked = false;
+  const drawn: Drawn[] = [];
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i];
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    if (fn === OPS.save) stack.push({ ...state });
+    else if (fn === OPS.restore) state = stack.pop() ?? state;
+    else if (fn === OPS.setFont) state.size = Math.abs(Number(args[1]) || 0);
+    else if (fn === OPS.setCharSpacing) state.spacing = Number(args[0]) || 0;
+    else if (fn === OPS.showText && Array.isArray(args[0])) {
+      const d = drawnOp(args[0] as GlyphOrMove[], state.size > 0 ? state.spacing / state.size : 0);
+      tracked ||= d.tracked;
+      drawn.push(d);
+    }
+  }
+  if (!tracked && !words.some((e) => letterSpaced(e.str))) return items;
+  const fixed = closeTracking(words, drawn);
+  if (fixed === words) return items;
+  let k = 0;
+  return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
+}
+
+/**
+ * W-881 (WP-AR): pdf.js leaves a glyph out of the text when it starts left of the page and its
+ * advance, in text space, does not reach the page. With the font set at size 1 and scaled by the
+ * text matrix (a display title bled off the page's edge, "s" of "sumário"), that advance is a
+ * fraction of a point, so a big letter that shows on the page is lost. The operator list still
+ * has it: each such glyph whose right edge, on the page, lies inside the page goes back at the
+ * start of the item that begins with the operation's first kept glyph.
+ */
+function edgeLetters(
+  pdfjs: Pdfjs,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  items: TextEntry[],
+  view: number[],
+): TextEntry[] {
+  const OPS = pdfjs.OPS;
+  const [vx0 = 0, vy0 = 0, vx1 = 0, vy1 = 0] = view;
+  type State = { ctm: Matrix; size: number; tc: number; tw: number; th: number; rise: number };
+  let st: State = { ctm: [1, 0, 0, 1, 0, 0], size: 0, tc: 0, tw: 0, th: 1, rise: 0 };
+  const stack: State[] = [];
+  let tm: Matrix = [1, 0, 0, 1, 0, 0];
+  let tlm: Matrix = [1, 0, 0, 1, 0, 0];
+  let leading = 0;
+  const fixes: Array<{ x: number; y: number; text: string; from: number }> = [];
+  const move = (tx: number, ty: number) => {
+    tlm = multiply(tlm, [1, 0, 0, 1, tx, ty]);
+    tm = tlm;
+  };
+  // Letters lost so far, carried to the next operation when it starts where they end (a
+  // letter shown by an operation of its own, then the rest of its word).
+  let lost: { text: string; from: number; end: number; y: number } | undefined;
+  const show = (glyphs: unknown[]) => {
+    // Glyphs are looked at until the first one pdf.js keeps.
+    let settled = false;
+    for (const g of glyphs) {
+      if (typeof g === "number") {
+        tm = multiply(tm, [1, 0, 0, 1, (-g / 1000) * st.size * st.th, 0]);
+        continue;
+      }
+      const glyph = g as { width?: number; unicode?: string; isSpace?: boolean } | null;
+      if (!glyph) continue;
+      const w = ((glyph.width ?? 0) / 1000) * st.size;
+      if (!settled) {
+        const m = multiply(st.ctm, tm);
+        const [x, y] = apply(m, 0, st.rise);
+        const right = apply(m, w, st.rise)[0];
+        const upright = Math.abs(m[1]) < 1e-6 && Math.abs(m[2]) < 1e-6 && m[0] > 0;
+        const reach = Math.abs(m[0]) * 0.25;
+        const follows = lost && Math.abs(lost.y - y) < 0.5 && Math.abs(lost.end - x) <= reach;
+        // pdf.js's own test (its advance in text space against the page, in user space).
+        const dropped = x + w < vx0 || x > vx1 || y < vy0 || y > vy1;
+        if (!dropped) {
+          // A word space kept on the page after the lost letters stays between them and the
+          // next word ("n" + " dioxide", not "ndioxide").
+          const space = glyph.isSpace || /^\s$/u.test(glyph.unicode ?? "");
+          if (lost && follows)
+            fixes.push({ x, y, text: space ? `${lost.text} ` : lost.text, from: lost.from });
+          lost = undefined;
+          settled = true;
+        } else if (upright && right > vx0 && x < vx0 && y >= vy0 && y <= vy1 && glyph.unicode) {
+          if (lost && follows) {
+            lost.text += glyph.unicode;
+            lost.end = right;
+          } else lost = { text: glyph.unicode, from: x, end: right, y };
+        } else {
+          lost = undefined;
+        }
+      }
+      const advance = w + st.tc + (glyph.isSpace ? st.tw : 0);
+      tm = multiply(tm, [1, 0, 0, 1, advance * st.th, 0]);
+    }
+  };
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i];
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    switch (fn) {
+      case OPS.save:
+        stack.push({ ...st });
+        break;
+      case OPS.restore:
+        st = stack.pop() ?? st;
+        break;
+      case OPS.transform:
+        st.ctm = multiply(st.ctm, Array.from(args as number[]) as Matrix);
+        break;
+      case OPS.paintFormXObjectBegin: {
+        stack.push({ ...st });
+        const matrix = args[0] as ArrayLike<number> | null;
+        if (matrix) st.ctm = multiply(st.ctm, Array.from(matrix) as Matrix);
+        break;
+      }
+      case OPS.beginGroup: {
+        stack.push({ ...st });
+        const group = args[0] as { matrix?: ArrayLike<number> | null } | undefined;
+        if (group?.matrix) st.ctm = multiply(st.ctm, Array.from(group.matrix) as Matrix);
+        break;
+      }
+      case OPS.endGroup:
+      case OPS.paintFormXObjectEnd:
+        st = stack.pop() ?? st;
+        break;
+      case OPS.beginText:
+        tm = tlm = [1, 0, 0, 1, 0, 0];
+        break;
+      case OPS.setTextMatrix: {
+        const m = (args[0] && typeof args[0] === "object" ? args[0] : args) as ArrayLike<number>;
+        tm = tlm = Array.from(m).slice(0, 6) as Matrix;
+        break;
+      }
+      case OPS.moveText:
+        move(Number(args[0]) || 0, Number(args[1]) || 0);
+        break;
+      case OPS.setLeadingMoveText:
+        leading = -(Number(args[1]) || 0);
+        move(Number(args[0]) || 0, Number(args[1]) || 0);
+        break;
+      case OPS.setLeading:
+        leading = Number(args[0]) || 0;
+        break;
+      case OPS.nextLine:
+        move(0, -leading);
+        break;
+      case OPS.setFont:
+        st.size = Number(args[1]) || 0;
+        break;
+      case OPS.setCharSpacing:
+        st.tc = Number(args[0]) || 0;
+        break;
+      case OPS.setWordSpacing:
+        st.tw = Number(args[0]) || 0;
+        break;
+      case OPS.setHScale:
+        st.th = (Number(args[0]) || 100) / 100;
+        break;
+      case OPS.setTextRise:
+        st.rise = Number(args[0]) || 0;
+        break;
+      case OPS.showText:
+      case OPS.showSpacedText:
+        if (Array.isArray(args[0])) show(args[0]);
+        break;
+      case OPS.nextLineShowText:
+        move(0, -leading);
+        if (Array.isArray(args[0])) show(args[0]);
+        break;
+      case OPS.nextLineSetSpacingShowText:
+        st.tw = Number(args[0]) || 0;
+        st.tc = Number(args[1]) || 0;
+        move(0, -leading);
+        if (Array.isArray(args[2])) show(args[2]);
+        break;
+    }
+  }
+  if (!fixes.length) return items;
+  let changed = false;
+  const out = items.map((e) => {
+    if (isMarker(e)) return e;
+    const [, , , , ex = 0, ey = 0] = e.transform as number[];
+    const fix = fixes.find((f) => Math.abs(f.x - ex) < 0.5 && Math.abs(f.y - ey) < 0.5);
+    if (!fix || !e.str.trim()) return e;
+    changed = true;
+    // The item keeps its start (the first glyph on the page), so the clip test (W-133) reads
+    // it as before, and its width, so its end stays where its last glyph ends (a wider item
+    // runs into the next one, and the word space between them is lost); only its text grows.
+    return { ...e, str: /^\s/u.test(e.str) ? fix.text.trimEnd() + e.str : fix.text + e.str };
+  });
+  return changed ? out : items;
+}
+
+/** W-924: a glyph whose Unicode is an invisible format mark (zero width space, soft hyphen). */
+const FORMAT_MARK = /^\p{Cf}+$/u;
+/** W-1102: how far (pt) an item's end may sit from where a line-end soft hyphen starts. */
+const SOFT_END_TOL = 0.5;
+/** W-1102: text starting within this many ems after the hyphen means its line goes on. */
+const SOFT_NEXT_EM = 0.5;
+const WORD_CHAR = /^[\p{L}\p{N}]/u;
+
+/**
+ * W-924 (WP-AU): pdf.js skips a glyph whose Unicode is an invisible format mark without moving
+ * its pen, though the glyph has a width. Fonts that map their space glyph to U+200B (a zero
+ * width space, often in an empty marked-content span) then set every later item of the text
+ * line a space too far left, onto the end of the word before ("SeriousIllness"). The operator
+ * list still has the true positions: following the text state as pdf.js does, the lost advance
+ * is carried until the next line move (Td, Tm, T*, BT), and each item that starts at a glyph
+ * after such a mark is moved by it. Only items whose start and first letter match are moved.
+ */
+export function formMarkLag(
+  pdfjs: Pdfjs,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  items: TextEntry[],
+): TextEntry[] {
+  const OPS = pdfjs.OPS;
+  type G = { width?: number; unicode?: string; isSpace?: boolean } | null;
+  const shows = [OPS.showText, OPS.showSpacedText, OPS.nextLineShowText];
+  let any = false;
+  for (let i = 0; i < ops.fnArray.length && !any; i++) {
+    const fn = ops.fnArray[i] as number;
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    const list = fn === OPS.nextLineSetSpacingShowText ? args[2] : shows.includes(fn) && args[0];
+    if (Array.isArray(list))
+      any = list.some((g: G | number) => {
+        if (!g || typeof g === "number") return false;
+        return !!g.width && FORMAT_MARK.test(g.unicode ?? "");
+      });
+  }
+  if (!any) return items;
+  type State = { ctm: Matrix; size: number; tc: number; tw: number; th: number; rise: number };
+  let st: State = { ctm: [1, 0, 0, 1, 0, 0], size: 0, tc: 0, tw: 0, th: 1, rise: 0 };
+  const stack: State[] = [];
+  let tm: Matrix = [1, 0, 0, 1, 0, 0];
+  let tlm: Matrix = [1, 0, 0, 1, 0, 0];
+  let leading = 0;
+  // The advance pdf.js lost on this line so far, in text space.
+  let lag = 0;
+  // A soft hyphen drawn with a width just before this glyph: its advance (a visible hyphen).
+  let soft = 0;
+  // The last visible glyph before it: a hyphen joins a letter or digit to a letter or digit.
+  let before = "";
+  const moves: Array<{
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+    ch: string;
+    hyphen?: [number, number];
+  }> = [];
+  // W-1102 (WP-BD): a soft hyphen drawn with a width after a letter, with nothing drawn after it
+  // yet: where pdf.js has the word before it end (x, y, after its lag), its advance, that letter.
+  let pending: { x: number; y: number; w: number; ch: string } | undefined;
+  const ends: Array<{ x: number; y: number; w: number; ch: string }> = [];
+  const endLine = () => {
+    if (pending) ends.push(pending);
+    pending = undefined;
+  };
+  const move = (tx: number, ty: number) => {
+    endLine();
+    tlm = multiply(tlm, [1, 0, 0, 1, tx, ty]);
+    tm = tlm;
+    lag = 0;
+    before = "";
+  };
+  const show = (glyphs: unknown[]) => {
+    for (const g of glyphs) {
+      if (typeof g === "number") {
+        tm = multiply(tm, [1, 0, 0, 1, (-g / 1000) * st.size * st.th, 0]);
+        continue;
+      }
+      const glyph = g as G;
+      if (!glyph) continue;
+      const w = ((glyph.width ?? 0) / 1000) * st.size;
+      const advance = w + st.tc + (glyph.isSpace ? st.tw : 0);
+      const unicode = glyph.unicode ?? "";
+      if (FORMAT_MARK.test(unicode)) {
+        if (unicode === "\u00ad" && advance > 0 && WORD_CHAR.test(before)) {
+          const m = multiply(st.ctm, tm);
+          const [px, py] = apply(m, -lag, st.rise);
+          const [qx, qy] = apply(m, advance * st.th - lag, st.rise);
+          pending = { x: px, y: py, w: Math.hypot(qx - px, qy - py), ch: before };
+        } else pending = undefined;
+        lag += advance * st.th;
+        soft = unicode === "\u00ad" && advance > 0 && WORD_CHAR.test(before) ? advance * st.th : 0;
+      } else if (lag && unicode.trim()) {
+        const m = multiply(st.ctm, tm);
+        const [x, y] = apply(m, 0, st.rise);
+        const [lx, ly] = apply(m, -lag, st.rise);
+        const ch = unicode.trim().charAt(0);
+        if (soft && WORD_CHAR.test(ch)) {
+          const [hx, hy] = apply(m, -soft, st.rise);
+          moves.push({ x: lx, y: ly, dx: x - lx, dy: y - ly, ch, hyphen: [x - hx, y - hy] });
+        } else moves.push({ x: lx, y: ly, dx: x - lx, dy: y - ly, ch });
+        soft = 0;
+      } else soft = 0;
+      if (!FORMAT_MARK.test(unicode)) pending = undefined;
+      if (!FORMAT_MARK.test(unicode) && unicode.trim()) before = [...unicode.trim()].at(-1) ?? "";
+      tm = multiply(tm, [1, 0, 0, 1, advance * st.th, 0]);
+    }
+  };
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i];
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    switch (fn) {
+      case OPS.save:
+        stack.push({ ...st });
+        break;
+      case OPS.restore:
+        st = stack.pop() ?? st;
+        break;
+      case OPS.transform:
+        st.ctm = multiply(st.ctm, Array.from(args as number[]) as Matrix);
+        break;
+      case OPS.paintFormXObjectBegin: {
+        stack.push({ ...st });
+        const matrix = args[0] as ArrayLike<number> | null;
+        if (matrix) st.ctm = multiply(st.ctm, Array.from(matrix) as Matrix);
+        break;
+      }
+      case OPS.beginGroup: {
+        stack.push({ ...st });
+        const group = args[0] as { matrix?: ArrayLike<number> | null } | undefined;
+        if (group?.matrix) st.ctm = multiply(st.ctm, Array.from(group.matrix) as Matrix);
+        break;
+      }
+      case OPS.endGroup:
+      case OPS.paintFormXObjectEnd:
+        st = stack.pop() ?? st;
+        break;
+      case OPS.beginText:
+        endLine();
+        tm = tlm = [1, 0, 0, 1, 0, 0];
+        lag = 0;
+        before = "";
+        break;
+      case OPS.setTextMatrix: {
+        const m = (args[0] && typeof args[0] === "object" ? args[0] : args) as ArrayLike<number>;
+        endLine();
+        tm = tlm = Array.from(m).slice(0, 6) as Matrix;
+        lag = 0;
+        break;
+      }
+      case OPS.moveText:
+        move(Number(args[0]) || 0, Number(args[1]) || 0);
+        break;
+      case OPS.setLeadingMoveText:
+        leading = -(Number(args[1]) || 0);
+        move(Number(args[0]) || 0, Number(args[1]) || 0);
+        break;
+      case OPS.setLeading:
+        leading = Number(args[0]) || 0;
+        break;
+      case OPS.nextLine:
+        move(0, -leading);
+        break;
+      case OPS.setFont:
+        st.size = Number(args[1]) || 0;
+        break;
+      case OPS.setCharSpacing:
+        st.tc = Number(args[0]) || 0;
+        break;
+      case OPS.setWordSpacing:
+        st.tw = Number(args[0]) || 0;
+        break;
+      case OPS.setHScale:
+        st.th = (Number(args[0]) || 100) / 100;
+        break;
+      case OPS.setTextRise:
+        st.rise = Number(args[0]) || 0;
+        break;
+      case OPS.showText:
+      case OPS.showSpacedText:
+        if (Array.isArray(args[0])) show(args[0]);
+        break;
+      case OPS.nextLineShowText:
+        move(0, -leading);
+        if (Array.isArray(args[0])) show(args[0]);
+        break;
+      case OPS.nextLineSetSpacingShowText:
+        st.tw = Number(args[0]) || 0;
+        st.tc = Number(args[1]) || 0;
+        move(0, -leading);
+        if (Array.isArray(args[2])) show(args[2]);
+        break;
+    }
+  }
+  endLine();
+  if (!moves.length && !ends.length) return items;
+  let changed = false;
+  // The space pdf.js adds after an item starts at that item's (lagged) end: it moves with it.
+  let last: { x: number; y: number; dx: number; dy: number } | undefined;
+  /**
+   * W-1102 (WP-BD): a soft hyphen drawn with a width at the end of a line is a visible hyphen
+   * that pdf.js leaves out of the item before it ("Verord" for "Verord-" over "nung"), so the
+   * two halves were joined with a word space ("Verord nung"). The item that ends where the
+   * hyphen starts, in the letter before it, ends with a hyphen again, and the line-end hyphen
+   * join rejoins the word. Upright text only.
+   */
+  const lineEndHyphen = (e: TextEntry, original: TextEntry): TextEntry => {
+    if (!ends.length || isMarker(e) || isMarker(original) || !e.str) return e;
+    const t = original.transform as number[];
+    if (Math.abs(t[1] ?? 0) > 1e-6 || Math.abs(t[2] ?? 0) > 1e-6) return e;
+    const [, , , , ex = 0, ey = 0] = t;
+    const right = ex + (Number(original.width) || 0);
+    const end = ends.find(
+      (f) =>
+        Math.abs(f.y - ey) < 0.01 && Math.abs(f.x - right) < SOFT_END_TOL && e.str.endsWith(f.ch),
+    );
+    if (!end) return e;
+    // A line ends there: no text starts on its baseline within half an em after the hyphen. A
+    // soft hyphen drawn as the word space between words set one by one is no line end.
+    const size = Math.abs(t[3] ?? 0) || Math.abs(t[0] ?? 0);
+    const after = right + end.w;
+    const next = items.some((o) => {
+      if (o === original || isMarker(o) || !o.str.trim()) return false;
+      const [, , , , ox = 0, oy = 0] = o.transform as number[];
+      return (
+        Math.abs(oy - ey) < 0.01 && ox >= right - SOFT_END_TOL && ox <= after + SOFT_NEXT_EM * size
+      );
+    });
+    if (next) return e;
+    changed = true;
+    return { ...e, str: `${e.str}-`, width: (Number(e.width) || 0) + end.w };
+  };
+  const out = items.map((e) => {
+    if (isMarker(e)) return e;
+    return lineEndHyphen(placeItem(e), e);
+  });
+  function placeItem(e: TextEntry): TextEntry {
+    if (isMarker(e)) return e;
+    const t = e.transform as number[];
+    const [, , , , ex = 0, ey = 0] = t;
+    let fix: { dx: number; dy: number; hyphen?: [number, number] } | undefined;
+    if (!e.str.trim()) {
+      if (last && Math.abs(last.x - ex) < 0.01 && Math.abs(last.y - ey) < 0.01) fix = last;
+    } else {
+      const ch = e.str.trim().charAt(0);
+      fix = moves.find(
+        (f) => Math.abs(f.x - ex) < 0.01 && Math.abs(f.y - ey) < 0.01 && f.ch === ch,
+      );
+    }
+    last = fix ? { x: ex + (Number(e.width) || 0), y: ey, dx: fix.dx, dy: fix.dy } : undefined;
+    if (!fix) return e;
+    changed = true;
+    const transform = [...t];
+    transform[4] = ex + fix.dx;
+    transform[5] = ey + fix.dy;
+    if (!fix.hyphen) return { ...e, transform };
+    // A soft hyphen drawn with a width is a visible hyphen: the item starts with it.
+    transform[4] -= fix.hyphen[0];
+    transform[5] -= fix.hyphen[1];
+    const width = (Number(e.width) || 0) + Math.hypot(fix.hyphen[0], fix.hyphen[1]);
+    return { ...e, str: `-${e.str}`, transform, width };
+  }
+  if (!changed) return items;
+  // A space pdf.js put in the gap a lost hyphen left is no space: the moved item after it now
+  // starts inside it.
+  for (let i = 0; i < out.length; i++) {
+    const s = out[i] as TextEntry;
+    if (isMarker(s) || s.str.trim() || s === items[i]) continue;
+    let j = i + 1;
+    while (j < out.length && isMarker(out[j] as TextEntry)) j++;
+    const n = out[j] as TextEntry | undefined;
+    if (!n || isMarker(n) || n === items[j] || !n.str.startsWith("-")) continue;
+    const [, , , , sx = 0, sy = 0] = s.transform as number[];
+    const [, , , , nx = 0, ny = 0] = n.transform as number[];
+    if (Math.abs(sy - ny) < 0.01 && nx < sx + (Number(s.width) || 0)) out[i] = { ...s, str: "" };
+  }
+  return out;
+}
+
+/** Follows the graphics state through the operator list to place every image drawn. */
+function readImages(
+  pdfjs: Pdfjs,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  vt: Matrix,
+  /** S16: collects the pixel data of inline images, which have no object id. */
+  inlineData?: Map<string, unknown>,
+  /** W-133 (text): collects where each run of text starts and whether the clip hides it. */
+  textOrigins?: TextOrigin[],
+): RawImage[] {
+  const OPS = pdfjs.OPS;
+  const images: RawImage[] = [];
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  // W-133 (text): the text matrix and line matrix, enough to place where a run starts.
+  let tm: Matrix = [1, 0, 0, 1, 0, 0];
+  let tlm: Matrix = [1, 0, 0, 1, 0, 0];
+  let leading = 0;
+  // W-133 (changed in WP-D): the font size, so a run is tested by the height of its glyphs.
+  let fontSize = 0;
+  // After a run is shown the text position has moved by its advance, which is not followed.
+  let placed = false;
+  const moveTo = (tx: number, ty: number) => {
+    tlm = multiply(tlm, [1, 0, 0, 1, tx, ty]);
+    tm = tlm;
+    placed = true;
+  };
+  const shown = () => {
+    if (textOrigins && placed) {
+      const m = multiply(vt, multiply(ctm, tm));
+      const [x, y] = apply(m, 0, 0);
+      const top = apply(m, 0, fontSize)[1];
+      const out = clip !== undefined && outsideClip(clip, x, y, top);
+      textOrigins.push(out ? { x, y, top, out, clip } : { x, y, top, out });
+    }
+    placed = false;
+  };
+  // W-133: the clip's bounding box on the page (y down), and whether it is exactly that box.
+  let clip: Clip | undefined;
+  let clipNext = false;
+  const stack: Array<{ ctm: Matrix; clip: Clip | undefined }> = [];
+  let inline = 0;
+  const add = (id: string, m: Matrix, pixelWidth: number, pixelHeight: number, mask?: boolean) => {
+    const d = multiply(vt, m);
+    const full = unitSquareBox(d);
+    const image: RawImage = {
+      id,
+      box: full,
+      pixelWidth,
+      pixelHeight,
+      mask: mask || undefined,
+    };
+    const axes = axesOnPage(d);
+    if (axes === "slanted") image.slanted = true;
+    else if (axes) image.orient = axes;
+    if (clip) clipImage(image, d, clip);
+    images.push(image);
+  };
+  const clipBy = (next: Clip) => {
+    clip = clip ? meetClips(clip, next) : next;
+  };
+  const clipToBox = (bbox: ArrayLike<number> | null | undefined, m: Matrix) => {
+    if (!bbox || bbox.length < 4) return;
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = Array.from(bbox);
+    const c = rectClip(multiply(vt, m), [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ]);
+    if (c) clipBy(c);
+  };
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i];
+    const args = ops.argsArray[i] as unknown[] | null;
+    switch (fn) {
+      case OPS.save:
+        stack.push({ ctm, clip });
+        break;
+      case OPS.restore: {
+        const top = stack.pop();
+        if (top) ({ ctm, clip } = top);
+        clipNext = false;
+        break;
+      }
+      case OPS.transform:
+        ctm = multiply(ctm, Array.from(args as number[]) as Matrix);
+        break;
+      case OPS.clip:
+      case OPS.eoClip:
+        clipNext = true;
+        break;
+      case OPS.constructPath: {
+        // A clip (W n) comes as clip, then the path it applies to.
+        if (!clipNext) break;
+        clipNext = false;
+        const path = pathClip(args, multiply(vt, ctm));
+        if (path) clipBy(path);
+        break;
+      }
+      case OPS.paintFormXObjectBegin: {
+        stack.push({ ctm, clip });
+        const matrix = args?.[0] as ArrayLike<number> | null;
+        if (matrix) ctm = multiply(ctm, Array.from(matrix) as Matrix);
+        // The form's bounding box clips what it draws.
+        clipToBox(args?.[1] as ArrayLike<number> | null | undefined, ctm);
+        break;
+      }
+      case OPS.beginGroup: {
+        // W-280: a form that is a transparency group comes as beginGroup, which carries the
+        // form's bounding box (its paintFormXObjectBegin then has none). The box clips the
+        // group as it does any form.
+        stack.push({ ctm, clip });
+        const group = args?.[0] as
+          | { matrix?: ArrayLike<number> | null; bbox?: ArrayLike<number> | null }
+          | undefined;
+        const m = group?.matrix ? multiply(ctm, Array.from(group.matrix) as Matrix) : ctm;
+        clipToBox(group?.bbox, m);
+        break;
+      }
+      case OPS.endGroup:
+      case OPS.paintFormXObjectEnd: {
+        const top = stack.pop();
+        if (top) ({ ctm, clip } = top);
+        break;
+      }
+      case OPS.beginText:
+        tm = tlm = [1, 0, 0, 1, 0, 0];
+        placed = true;
+        break;
+      case OPS.setTextMatrix: {
+        const m = (args?.[0] && typeof args[0] === "object" ? args[0] : args) as ArrayLike<number>;
+        tm = tlm = Array.from(m).slice(0, 6) as Matrix;
+        placed = true;
+        break;
+      }
+      case OPS.moveText:
+        moveTo(Number(args?.[0]) || 0, Number(args?.[1]) || 0);
+        break;
+      case OPS.setLeadingMoveText:
+        leading = -(Number(args?.[1]) || 0);
+        moveTo(Number(args?.[0]) || 0, Number(args?.[1]) || 0);
+        break;
+      case OPS.setLeading:
+        leading = Number(args?.[0]) || 0;
+        break;
+      case OPS.setFont:
+        fontSize = Number(args?.[1]) || 0;
+        break;
+      case OPS.nextLine:
+        moveTo(0, -leading);
+        break;
+      case OPS.nextLineShowText:
+      case OPS.nextLineSetSpacingShowText:
+        moveTo(0, -leading);
+        shown();
+        break;
+      case OPS.showText:
+      case OPS.showSpacedText:
+        shown();
+        break;
+      case OPS.paintImageXObject:
+        add(String(args?.[0]), ctm, Number(args?.[1]), Number(args?.[2]));
+        break;
+      case OPS.paintInlineImageXObject: {
+        const img = args?.[0] as { width: number; height: number };
+        inlineData?.set(`inline-${inline}`, img);
+        add(`inline-${inline++}`, ctm, img.width, img.height);
+        break;
+      }
+      case OPS.paintImageMaskXObject: {
+        const img = args?.[0] as { width: number; height: number; data?: string };
+        add(img.data ?? `mask-${inline++}`, ctm, img.width, img.height, true);
+        break;
+      }
+      case OPS.paintImageMaskXObjectGroup:
+        for (const img of (args?.[0] ?? []) as Array<{
+          width: number;
+          height: number;
+          transform: Matrix;
+        }>) {
+          add(`mask-${inline++}`, multiply(ctm, img.transform), img.width, img.height, true);
+        }
+        break;
+      case OPS.paintInlineImageXObjectGroup: {
+        const img = args?.[0] as { width: number; height: number };
+        for (const part of (args?.[1] ?? []) as Array<{ transform: Matrix }>) {
+          add(`inline-${inline++}`, multiply(ctm, part.transform), img.width, img.height);
+        }
+        break;
+      }
+      case OPS.paintImageXObjectRepeat: {
+        const [id, sx, sy, positions] = args as [string, number, number, number[]];
+        for (let p = 0; p + 1 < positions.length; p += 2) {
+          const m: Matrix = [sx, 0, 0, sy, positions[p] ?? 0, positions[p + 1] ?? 0];
+          add(String(id), multiply(ctm, m), 0, 0);
+        }
+        break;
+      }
+    }
+  }
+  return images;
+}
+
+/** W-133 (text): where a run of text starts on the page (y down), and whether that point lies
+ * outside the clip, so the page does not show it. */
+interface TextOrigin {
+  x: number;
+  y: number;
+  /** Where the top of its em box lies (y down): the glyphs stand between it and `y`. */
+  top: number;
+  out: boolean;
+  /** The clip that hides it. */
+  clip?: Clip;
+}
+
+/** W-133 (changed in WP-D): a run is outside the clip when its start lies left or right of it,
+ * or when its glyphs, from the baseline `y` up to the em box's `top`, miss it. A clip set to the
+ * line box (a browser's print clips each line) may end above the baseline: the baseline alone
+ * then lies outside, but the glyphs show. */
+export const outsideClip = (c: Clip, x: number, y: number, top = y) =>
+  x < c.x0 - 1 || x > c.x1 + 1 || Math.max(y, top) < c.y0 - 1 || Math.min(y, top) > c.y1 + 1;
+
+/**
+ * W-133 (text, changed in WP-G): drops the text the clip hides. A form XObject's bounding box
+ * clips what the form draws: a figure pasted from another PDF (a whole manuscript page cut down
+ * to its picture) carries that page's text, which the reader never sees. An entry is dropped when
+ * it starts where a hidden run starts and no shown run starts there too.
+ */
+function dropClippedText(
+  text: TextContent,
+  vt: Matrix,
+  origins: TextOrigin[],
+): Array<{ rule: string; text: string; size?: number }> {
+  // W-150: what is left out goes in the drop ledger.
+  const dropped: Array<{ rule: string; text: string; size?: number }> = [];
+  if (!origins.some((o) => o.out)) return dropped;
+  // W-282: an entry is matched to the runs starting nearest its own start (within a point);
+  // a shown run there wins, so only text hidden every time it is drawn is dropped. A hidden
+  // copy of a line set a point or so off the shown one (a pasted page's caption over the page's
+  // own) is matched to itself, not to the shown line.
+  const key = (x: number, y: number) => `${Math.round(x)},${Math.round(y)}`;
+  const cells = new Map<string, TextOrigin[]>();
+  for (const o of origins) {
+    const k = key(o.x, o.y);
+    const list = cells.get(k);
+    if (list) list.push(o);
+    else cells.set(k, [o]);
+  }
+  const near = (x: number, y: number): boolean | undefined => {
+    const found: Array<{ o: TextOrigin; d: number }> = [];
+    for (const dx of [-1, 0, 1])
+      for (const dy of [-1, 0, 1])
+        for (const o of cells.get(key(x + dx, y + dy)) ?? []) {
+          const d = Math.max(Math.abs(o.x - x), Math.abs(o.y - y));
+          if (d <= 1) found.push({ o, d });
+        }
+    if (!found.length) return undefined;
+    const best = Math.min(...found.map((f) => f.d));
+    return found.every((f) => f.d > best + SAME_POINT || f.o.out);
+  };
+  const keep = (e: TextContent["items"][number]): boolean => {
+    if ("type" in e) return true;
+    const [, , , , x, y] = multiply(vt, e.transform as Matrix);
+    const h = near(x, y);
+    if (h !== undefined) return !h;
+    // An entry pdf.js split off further along a run (after a wide space) belongs to the
+    // nearest run starting before it on its baseline: hidden when that run is, and when it also
+    // lies outside that run's clip.
+    let run: TextOrigin | undefined;
+    for (const o of origins)
+      if (Math.abs(o.y - y) <= 1 && o.x <= x + 1 && (!run || o.x > run.x)) run = o;
+    return !(run?.clip && outsideClip(run.clip, x, y, y + run.top - run.y));
+  };
+  text.items = text.items.filter((e) => {
+    if (keep(e)) return true;
+    const it = e as { str?: string; transform?: number[] };
+    if (it.str?.trim())
+      dropped.push({ rule: "W-133", text: it.str, size: Math.abs(it.transform?.[3] ?? 0) });
+    return false;
+  });
+  return joinHyphenDrops(dropped);
+}
+
+/** W-282: runs starting this close (pt) are drawn at the same point: a fake-bold overprint, or
+ * the same text drawn twice, once clipped. */
+const SAME_POINT = 0.25;
+
+/** W-281: hidden lines that follow on, the first ending in a word cut by a hyphen ("differ-",
+ * "ence was …"), go to the ledger as one entry with the word whole, as a reader would read it;
+ * the ledger then names the word the page's text layer holds.
+ * (Changed in WP-K4.) Only the cut word's end moves up to the first entry; the rest of the
+ * next line stays an entry of its own. Joining whole lines made one ledger entry of two or
+ * three lines of a pasted page, which the audit reads as a paragraph lost at once. */
+export function joinHyphenDrops<T extends { text: string }>(drops: T[]): T[] {
+  const out: T[] = [];
+  for (const d of drops) {
+    const last = out[out.length - 1];
+    if (last && /\p{L}-$/u.test(last.text) && /^\p{Ll}/u.test(d.text)) {
+      const [, end = "", rest = ""] = /^(\S+)\s*([\s\S]*)$/u.exec(d.text) ?? [];
+      out[out.length - 1] = { ...last, text: last.text.slice(0, -1) + end };
+      if (rest.trim()) out.push({ ...d, text: rest });
+    } else out.push(d);
+  }
+  return out;
+}
+
+/** W-133: a clip region on the page (y down): its bounding box, and whether it is exactly
+ * that axis-aligned box. */
+export interface Clip {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  rect: boolean;
+}
+
+function meetClips(a: Clip, b: Clip): Clip {
+  return {
+    x0: Math.max(a.x0, b.x0),
+    y0: Math.max(a.y0, b.y0),
+    x1: Math.min(a.x1, b.x1),
+    y1: Math.min(a.y1, b.y1),
+    rect: a.rect && b.rect,
+  };
+}
+
+/** A polygon's clip on the page under `m`: its bounding box, a rectangle when its corners are
+ * the box's. */
+function rectClip(m: Matrix, points: Array<[number, number]>): Clip | undefined {
+  const pts = points.map(([x, y]) => apply(m, x, y));
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  if (!xs.concat(ys).every(Number.isFinite) || pts.length === 0) return undefined;
+  const c = {
+    x0: Math.min(...xs),
+    y0: Math.min(...ys),
+    x1: Math.max(...xs),
+    y1: Math.max(...ys),
+    rect: false,
+  };
+  const eps = 0.01;
+  const near = (a: number, b: number) => Math.abs(a - b) <= eps;
+  const corner = (p: [number, number]) =>
+    (near(p[0], c.x0) || near(p[0], c.x1)) && (near(p[1], c.y0) || near(p[1], c.y1));
+  const corners = new Set(pts.map((p) => `${near(p[0], c.x0) ? 0 : 1}${near(p[1], c.y0) ? 0 : 1}`));
+  c.rect = pts.every(corner) && corners.size === 4;
+  return c;
+}
+
+/** The clip of a constructPath op's path (pdf.js path data: 0 moveTo x y, 1 lineTo x y,
+ * 2 curveTo 6 numbers, 3 quadraticCurveTo 4 numbers, 4 closePath), else of its bounds. */
+function pathClip(args: unknown[] | null, m: Matrix): Clip | undefined {
+  const paths = args?.[1] as ArrayLike<ArrayLike<number>> | ArrayLike<number> | null | undefined;
+  const mm = args?.[2] as ArrayLike<number> | null | undefined;
+  const data =
+    paths && paths.length > 0 && typeof paths[0] !== "number"
+      ? (paths as ArrayLike<ArrayLike<number>>)
+      : paths
+        ? [paths as ArrayLike<number>]
+        : [];
+  const points: Array<[number, number]> = [];
+  let moves = 0;
+  let curved = false;
+  for (const path of Array.from(data)) {
+    const d = Array.from(path);
+    for (let k = 0; k < d.length; ) {
+      const op = d[k++];
+      if (op === 0 || op === 1) {
+        if (op === 0) moves++;
+        points.push([d[k] ?? 0, d[k + 1] ?? 0]);
+        k += 2;
+      } else if (op === 2) {
+        curved = true;
+        k += 6;
+      } else if (op === 3) {
+        curved = true;
+        k += 4;
+      } else if (op === 4) {
+      } else return boundsClip(mm, m);
+    }
+  }
+  if (curved || moves !== 1 || points.length < 4 || points.length > 5) return boundsClip(mm, m);
+  return rectClip(m, points);
+}
+
+function boundsClip(mm: ArrayLike<number> | null | undefined, m: Matrix): Clip | undefined {
+  if (!mm || mm.length < 4) return undefined;
+  const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = Array.from(mm);
+  const c = rectClip(m, [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ]);
+  return c && { ...c, rect: false };
+}
+
+/** W-133: an image's box is what the clip leaves of it; where the clip trims it, say how its
+ * pixels are cut to match (`crop`), or that they cannot be (`clipShape`). */
+function clipImage(image: RawImage, d: Matrix, clip: Clip): void {
+  const b = image.box;
+  const x0 = Math.max(b.x, clip.x0);
+  const y0 = Math.max(b.y, clip.y0);
+  const x1 = Math.min(b.x + b.width, clip.x1);
+  const y1 = Math.min(b.y + b.height, clip.y1);
+  if (x1 <= x0 || y1 <= y0) {
+    image.placed = { ...b };
+    image.box = { x: b.x, y: b.y, width: 0, height: 0 };
+    return;
+  }
+  // Trimmed by less than a hundredth of a point all round: not clipped.
+  const tol = 0.01;
+  const trimmed =
+    x0 > b.x + tol || y0 > b.y + tol || x1 < b.x + b.width - tol || y1 < b.y + b.height - tol;
+  // A shape around the whole image (rounded corners at most) leaves its pixels as they are.
+  if (!trimmed) return;
+  image.placed = { ...b };
+  image.box = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  const square = Math.abs(d[1]) + Math.abs(d[2]) <= 1e-6 * (Math.abs(d[0]) + Math.abs(d[3]));
+  if (!clip.rect || !square || image.orient || image.slanted) {
+    // A shape clip (or an image not drawn upright): the box is its bounds; only the drawing shows it.
+    image.clipShape = true;
+    return;
+  }
+  // Unit square (u, v) → page (d0·u + d4, d3·v + d5); pixel rows run from v = 1 down.
+  const us = [(x0 - d[4]) / d[0], (x1 - d[4]) / d[0]].sort((p, q) => p - q);
+  const vs = [(y0 - d[5]) / d[3], (y1 - d[5]) / d[3]].sort((p, q) => p - q);
+  const f = (v: number) => Math.min(1, Math.max(0, v));
+  image.crop = [f(us[0] ?? 0), f(1 - (vs[1] ?? 1)), f(us[1] ?? 1), f(1 - (vs[0] ?? 0))];
+  image.pixelWidth = Math.max(1, Math.round(image.pixelWidth * (image.crop[2] - image.crop[0])));
+  image.pixelHeight = Math.max(1, Math.round(image.pixelHeight * (image.crop[3] - image.crop[1])));
+}
+
+/** W-680: a clip edge within this of the page's edge (or past it) is the page's, pt. */
+const PAGE_EDGE_TOL = 1;
+
+/** W-860: the colour a pattern or shading paints with (never taken for white). */
+const PATTERN_COLOUR = "pattern";
+
+/** Most painted paths kept per page (W-114); a dense plot needs only its outline. */
+const MAX_PATHS_PER_PAGE = 6000;
+
+/**
+ * W-114: the bounding box of every painted vector path. Clipping-only paths (endPath) are
+ * skipped, and so are fills in white, which are usually backgrounds or masks, not drawing.
+ */
+export function readPaths(
+  pdfjs: Pick<Pdfjs, "OPS">,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  vt: Matrix,
+  size?: { width: number; height: number },
+): PathBox[] {
+  const OPS = pdfjs.OPS;
+  const paths: PathBox[] = [];
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  let fill = "#000000";
+  let stroke = "#000000";
+  // W-680: the clip the drawing sets (followed as readImages follows it, W-133). A path is boxed
+  // by what the clip leaves of it; one the clip hides whole is not painted. The page's own edge
+  // is not a clip here: a drawing that bleeds off the page stays seen as bleeding (W-114).
+  let clip: Clip | undefined;
+  let clipNext = false;
+  const clipBy = (next: Clip) => {
+    clip = clip ? meetClips(clip, next) : next;
+  };
+  const clipToBox = (bbox: ArrayLike<number> | null | undefined, m: Matrix) => {
+    if (!bbox || bbox.length < 4) return;
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = Array.from(bbox);
+    const c = rectClip(multiply(vt, m), [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ]);
+    if (c) clipBy(c);
+  };
+  const stack: Array<{ ctm: Matrix; fill: string; stroke: string; clip: Clip | undefined }> = [];
+  const STROKES = new Set<number>([OPS.stroke, OPS.closeStroke]);
+  const FILLS = new Set<number>([OPS.fill, OPS.eoFill]);
+  const BOTH = new Set<number>([
+    OPS.fillStroke,
+    OPS.eoFillStroke,
+    OPS.closeFillStroke,
+    OPS.closeEOFillStroke,
+  ]);
+  const white = (c: string) => /^#f[a-f0-9]f[a-f0-9]f[a-f0-9]$/i.test(c);
+  const paintedBox = (op: number, mm: ArrayLike<number> | null | undefined) => {
+    if (!mm || mm.length < 4) return undefined;
+    const isStroke = (STROKES.has(op) || BOTH.has(op)) && !white(stroke);
+    const isFill = (FILLS.has(op) || BOTH.has(op)) && !white(fill);
+    if (!isStroke && !isFill) return undefined;
+    const m = multiply(vt, ctm);
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = Array.from(mm);
+    if (![x0, y0, x1, y1].every(Number.isFinite)) return undefined;
+    const pts = [apply(m, x0, y0), apply(m, x1, y0), apply(m, x0, y1), apply(m, x1, y1)];
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    let left = Math.min(...xs);
+    let top = Math.min(...ys);
+    let right = Math.max(...xs);
+    let bottom = Math.max(...ys);
+    if (clip) {
+      // W-680: what the clip leaves of it (a hairline on the clip's edge still shows). (Changed
+      // in WP-AH.) A clip edge on or past the page's edge does not cut: many producers clip
+      // the whole page (or a form) to the page box, and that clip must not hide a bleed.
+      const W = size?.width ?? Number.POSITIVE_INFINITY;
+      const H = size?.height ?? Number.POSITIVE_INFINITY;
+      if (clip.x1 < clip.x0 || clip.y1 < clip.y0) return undefined;
+      // A path drawn over the whole page is the page's frame or backdrop (W-114 leaves it
+      // out), whatever part of it a clip shows: a spread clipped to each half keeps it whole.
+      const wholePage =
+        left <= PAGE_EDGE_TOL &&
+        top <= PAGE_EDGE_TOL &&
+        right >= W - PAGE_EDGE_TOL &&
+        bottom >= H - PAGE_EDGE_TOL;
+      if (wholePage)
+        return {
+          box: { x: left, y: top, width: right - left, height: bottom - top },
+          stroke: isStroke,
+          fill: isFill,
+        };
+      if (clip.x0 > PAGE_EDGE_TOL) left = Math.max(left, clip.x0);
+      if (clip.y0 > PAGE_EDGE_TOL) top = Math.max(top, clip.y0);
+      if (clip.x1 < W - PAGE_EDGE_TOL) right = Math.min(right, clip.x1);
+      if (clip.y1 < H - PAGE_EDGE_TOL) bottom = Math.min(bottom, clip.y1);
+      if (right < left || bottom < top) return undefined;
+    }
+    const box = { x: left, y: top, width: right - left, height: bottom - top };
+    return { box, stroke: isStroke, fill: isFill };
+  };
+  // W-860 (new in WP-AQ): the box a shading paints: the clip's, cut to the page.
+  const shadedBox = (): PathBox | undefined => {
+    if (!clip || clip.x1 <= clip.x0 || clip.y1 <= clip.y0) return undefined;
+    const left = Math.max(0, clip.x0);
+    const top = Math.max(0, clip.y0);
+    const right = Math.min(size?.width ?? Number.POSITIVE_INFINITY, clip.x1);
+    const bottom = Math.min(size?.height ?? Number.POSITIVE_INFINITY, clip.y1);
+    if (right <= left || bottom <= top) return undefined;
+    return {
+      box: { x: left, y: top, width: right - left, height: bottom - top },
+      stroke: false,
+      fill: true,
+      shading: true,
+    };
+  };
+  for (let i = 0; i < ops.fnArray.length && paths.length < MAX_PATHS_PER_PAGE; i++) {
+    const fn = ops.fnArray[i];
+    const args = ops.argsArray[i] as unknown[] | null;
+    switch (fn) {
+      case OPS.save:
+        stack.push({ ctm, fill, stroke, clip });
+        break;
+      case OPS.restore: {
+        const top = stack.pop();
+        if (top) ({ ctm, fill, stroke, clip } = top);
+        clipNext = false;
+        break;
+      }
+      case OPS.transform:
+        ctm = multiply(ctm, Array.from(args as number[]) as Matrix);
+        break;
+      case OPS.clip:
+      case OPS.eoClip:
+        clipNext = true;
+        break;
+      case OPS.paintFormXObjectBegin: {
+        stack.push({ ctm, fill, stroke, clip });
+        const matrix = args?.[0] as ArrayLike<number> | null;
+        if (matrix) ctm = multiply(ctm, Array.from(matrix) as Matrix);
+        // W-680: the form's bounding box clips what it draws.
+        clipToBox(args?.[1] as ArrayLike<number> | null | undefined, ctm);
+        break;
+      }
+      case OPS.beginGroup: {
+        // W-680: a transparency group's box clips it, as in readImages (W-280).
+        stack.push({ ctm, fill, stroke, clip });
+        const group = args?.[0] as
+          | { matrix?: ArrayLike<number> | null; bbox?: ArrayLike<number> | null }
+          | undefined;
+        const m = group?.matrix ? multiply(ctm, Array.from(group.matrix) as Matrix) : ctm;
+        clipToBox(group?.bbox, m);
+        break;
+      }
+      case OPS.endGroup:
+      case OPS.paintFormXObjectEnd: {
+        const top = stack.pop();
+        if (top) ({ ctm, fill, stroke, clip } = top);
+        break;
+      }
+      case OPS.setFillRGBColor:
+        if (typeof args?.[0] === "string") fill = args[0];
+        break;
+      case OPS.setStrokeRGBColor:
+        if (typeof args?.[0] === "string") stroke = args[0];
+        break;
+      // W-860 (new in WP-AQ): a pattern colour (a gradient, a tiling) paints; it is not white.
+      case OPS.setFillColorN:
+        fill = PATTERN_COLOUR;
+        break;
+      case OPS.setStrokeColorN:
+        stroke = PATTERN_COLOUR;
+        break;
+      case OPS.shadingFill: {
+        // W-860: a shading (sh) paints the whole of the clip in force (a chart's bars clipped
+        // to their shapes and filled with one gradient). With no clip it paints the page,
+        // which is no drawing of its own.
+        const box = shadedBox();
+        if (box) paths.push(box);
+        break;
+      }
+      case OPS.constructPath: {
+        // W-680: a clip (W n) comes as clip, then the path. The path is painted (when it is)
+        // under the old clip; the new one holds from then on.
+        const clipping = clipNext;
+        clipNext = false;
+        const box = paintedBox(Number(args?.[0]), args?.[2] as ArrayLike<number> | null);
+        if (clipping) {
+          const path = pathClip(args, multiply(vt, ctm));
+          if (path) clipBy(path);
+        }
+        if (box) paths.push(box);
+        break;
+      }
+    }
+  }
+  return paths;
+}
+
+function apply(m: Matrix, x: number, y: number): [number, number] {
+  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+}
+
+async function readLinks(
+  page: PDFPageProxy,
+  viewport: Viewport,
+  resolve: (dest: unknown) => Promise<Destination | undefined>,
+): Promise<PdfLink[]> {
+  const annotations = (await page.getAnnotations({ intent: "display" }).catch(() => [])) as Array<{
+    subtype?: string;
+    rect?: number[];
+    url?: string;
+    unsafeUrl?: string;
+    dest?: unknown;
+  }>;
+  const links: PdfLink[] = [];
+  for (const a of annotations) {
+    if (a.subtype !== "Link" || !a.rect) continue;
+    const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = a.rect;
+    const box = rectBox([
+      ...viewport.convertToViewportPoint(x1, y1),
+      ...viewport.convertToViewportPoint(x2, y2),
+    ]);
+    const url = a.url ?? a.unsafeUrl;
+    if (url) links.push({ box, url });
+    else if (a.dest) {
+      const target = await resolve(a.dest);
+      if (target) links.push({ box, target });
+    }
+  }
+  return links;
+}
+
+async function readMetadata(doc: PDFDocumentProxy): Promise<PdfMetadata> {
+  const result: PdfMetadata = { xmp: {} };
+  const meta = await doc.getMetadata().catch(() => null);
+  if (!meta) return result;
+  const info = (meta.info ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  result.title = str(info.Title);
+  result.author = str(info.Author);
+  result.subject = str(info.Subject);
+  result.keywords = str(info.Keywords);
+  result.creator = str(info.Creator);
+  result.producer = str(info.Producer);
+  result.language = str(info.Language);
+  result.creationDate = str(info.CreationDate);
+  result.modDate = str(info.ModDate);
+  if (meta.metadata) {
+    for (const [key, value] of meta.metadata as unknown as Iterable<[string, unknown]>) {
+      const text = Array.isArray(value) ? value.join("; ") : str(value);
+      if (text) result.xmp[key] = text;
+    }
+  }
+  return result;
+}
+
+async function readOutline(
+  doc: PDFDocumentProxy,
+  resolve: (dest: unknown) => Promise<Destination | undefined>,
+): Promise<OutlineEntry[]> {
+  const outline = await doc.getOutline().catch(() => null);
+  if (!outline) return [];
+  type Node = (typeof outline)[number];
+  const convert = async (node: Node): Promise<OutlineEntry> => ({
+    title: node.title.trim(),
+    target: node.dest ? await resolve(node.dest) : undefined,
+    url: node.url ?? undefined,
+    bold: node.bold || undefined,
+    italic: node.italic || undefined,
+    children: await Promise.all(node.items.map(convert)),
+  });
+  return Promise.all(outline.map(convert));
+}
+
+/**
+ * W-663: a destination point more than half a page width off its page's side names the facing
+ * page of a two-page spread (a layout program set the book in spreads: x = −381 on a 381-wide
+ * page is the left page's left edge). It moves to that page, at the same height. Returns the
+ * page index and the left x on it.
+ */
+export function facingPage(
+  pageIndex: number,
+  left: number,
+  x0: number,
+  x1: number,
+  pages: number,
+): [number, number] {
+  const width = x1 - x0;
+  if (!(width > 0)) return [pageIndex, left];
+  if (left < x0 - width / 2 && pageIndex > 0) return [pageIndex - 1, left + width];
+  if (left > x1 + width / 2 && pageIndex + 1 < pages) return [pageIndex + 1, left - width];
+  return [pageIndex, left];
+}
+
+/**
+ * W-663: a book is set in spreads when its bookmarks point both on their pages and more than half
+ * a width off them (right pages and left pages of the spreads). A producer that puts every
+ * bookmark at one x off the page (x = −272 on a 453-wide page) points at the page itself.
+ * Each point is [left, x0, x1] of an XYZ bookmark.
+ */
+export function spreadPoints(points: readonly (readonly [number, number, number])[]): boolean {
+  const on: number[] = [];
+  const off: [number, number][] = [];
+  for (const [left, x0, x1] of points) {
+    const width = x1 - x0;
+    if (!(width > 0)) continue;
+    if (left < x0 - width / 2) off.push([left + width - x0, width]);
+    else if (left > x1 + width / 2) off.push([left - width - x0, width]);
+    else on.push(left - x0);
+  }
+  // Each point moved to its facing page lands at a margin the on-page bookmarks use (a spread's
+  // chapters open at the text's left edge on either page); a stray anchor lands mid-line.
+  return (
+    on.length > 0 &&
+    off.length > 0 &&
+    off.every(([x, width]) => on.some((o) => Math.abs(o - x) <= SPREAD_MARGIN * width))
+  );
+}
+
+/** W-663: how near a moved bookmark lands to an on-page one, as a share of the page width. */
+const SPREAD_MARGIN = 0.1;
+
+/** W-663: the outline's XYZ bookmark points, for `spreadPoints`. */
+async function outlineSpreads(
+  doc: PDFDocumentProxy,
+  viewport: (index: number) => Promise<Viewport>,
+): Promise<boolean> {
+  try {
+    const outline = (await doc.getOutline().catch(() => null)) ?? [];
+    const points: [number, number, number][] = [];
+    const walk = async (nodes: typeof outline) => {
+      for (const node of nodes) {
+        const explicit =
+          typeof node.dest === "string" ? await doc.getDestination(node.dest) : node.dest;
+        if (
+          Array.isArray(explicit) &&
+          (explicit[1] as { name?: string } | undefined)?.name === "XYZ" &&
+          typeof explicit[2] === "number"
+        ) {
+          const ref = explicit[0];
+          const index =
+            typeof ref === "number"
+              ? ref
+              : await doc.getPageIndex(ref as { num: number; gen: number });
+          const [x0 = 0, , x1 = 0] = (await viewport(index)).viewBox;
+          points.push([explicit[2], x0, x1]);
+        }
+        await walk(node.items);
+      }
+    };
+    await walk(outline);
+    return spreadPoints(points);
+  } catch {
+    return false;
+  }
+}
+
+/** Named or explicit destination → page index and top-left y (W-14). */
+async function resolveDestination(
+  doc: PDFDocumentProxy,
+  dest: unknown,
+  viewport: (index: number) => Promise<Viewport>,
+  spreads: () => Promise<boolean> = async () => false,
+): Promise<Destination | undefined> {
+  try {
+    const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
+    if (!Array.isArray(explicit) || explicit.length === 0) return undefined;
+    const ref = explicit[0];
+    let pageIndex =
+      typeof ref === "number" ? ref : await doc.getPageIndex(ref as { num: number; gen: number });
+    const kind = (explicit[1] as { name?: string } | undefined)?.name;
+    const top =
+      kind === "XYZ"
+        ? explicit[3]
+        : kind === "FitH" || kind === "FitBH"
+          ? explicit[2]
+          : kind === "FitR"
+            ? explicit[5]
+            : undefined;
+    if (typeof top !== "number") return { pageIndex };
+    let left = kind === "XYZ" && typeof explicit[2] === "number" ? explicit[2] : undefined;
+    if (left !== undefined && (await spreads())) {
+      const [x0 = 0, , x1 = 0] = (await viewport(pageIndex)).viewBox;
+      [pageIndex, left] = facingPage(pageIndex, left, x0, x1, doc.numPages);
+    }
+    const [x = 0, y = 0] = (await viewport(pageIndex)).convertToViewportPoint(left ?? 0, top);
+    return { pageIndex, y: Math.max(0, y), ...(left !== undefined && x > 0 ? { x } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+function multiply(m: Matrix, n: Matrix): Matrix {
+  return [
+    m[0] * n[0] + m[2] * n[1],
+    m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3],
+    m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4],
+    m[1] * n[4] + m[3] * n[5] + m[5],
+  ];
+}
+
+/**
+ * W-132: how an image drawn under device matrix `m` (y down) faces on the page. Upright, its
+ * first row lands on top: x grows with its columns, y with its rows (m = [+, 0, 0, −]); that
+ * gives undefined. Mirrored or turned by quarter turns gives the axes as signs; any other angle
+ * or a shear gives "slanted".
+ */
+function axesOnPage(m: Matrix): Orient | "slanted" | undefined {
+  const big = Math.max(Math.abs(m[0]), Math.abs(m[1]), Math.abs(m[2]), Math.abs(m[3]));
+  if (!(big > 0)) return undefined;
+  const sign = (v: number) => (Math.abs(v) <= 1e-6 * big ? 0 : Math.sign(v));
+  const o: Orient = [sign(m[0]), sign(m[1]), sign(m[2]), sign(m[3])];
+  const square = o[1] === 0 && o[2] === 0 && o[0] !== 0 && o[3] !== 0;
+  const quarter = o[0] === 0 && o[3] === 0 && o[1] !== 0 && o[2] !== 0;
+  if (!square && !quarter) return "slanted";
+  if (square && o[0] > 0 && o[3] < 0) return undefined;
+  return o;
+}
+
+/** Images are drawn onto the unit square; return its bounding box under `m`. */
+function unitSquareBox(m: Matrix): Box {
+  const xs = [m[4], m[0] + m[4], m[2] + m[4], m[0] + m[2] + m[4]];
+  const ys = [m[5], m[1] + m[5], m[3] + m[5], m[1] + m[3] + m[5]];
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+function rectBox(r: number[]): Box {
+  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = r;
+  return {
+    x: Math.min(x1, x2),
+    y: Math.min(y1, y2),
+    width: Math.abs(x2 - x1),
+    height: Math.abs(y2 - y1),
+  };
+}

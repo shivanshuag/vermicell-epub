@@ -1,0 +1,391 @@
+{
+  "id": "frankenstein-typst",
+  "title": "Frankenstein; or, The Modern Prometheus",
+  "author": "Mary Wollstonecraft Shelley",
+  "method": "derived by make-truth-typst.py from body.json (the typesetting source) and the PDF text layer",
+  "conventions": "page = 1-based physical PDF page index; text is exact (curly quotes, dashes as in the source); paragraph start/end are the first/last 12 words",
+  "chapters": [
+    {
+      "title": "Letter 1",
+      "level": 1
+    },
+    {
+      "title": "Letter 2",
+      "level": 1
+    },
+    {
+      "title": "Letter 3",
+      "level": 1
+    },
+    {
+      "title": "Letter 4",
+      "level": 1
+    },
+    {
+      "title": "Chapter 1",
+      "level": 1
+    },
+    {
+      "title": "Chapter 2",
+      "level": 1
+    },
+    {
+      "title": "Chapter 3",
+      "level": 1
+    },
+    {
+      "title": "Chapter 4",
+      "level": 1
+    },
+    {
+      "title": "Chapter 5",
+      "level": 1
+    },
+    {
+      "title": "Chapter 6",
+      "level": 1
+    },
+    {
+      "title": "Chapter 7",
+      "level": 1
+    },
+    {
+      "title": "Chapter 8",
+      "level": 1
+    },
+    {
+      "title": "Chapter 9",
+      "level": 1
+    },
+    {
+      "title": "Chapter 10",
+      "level": 1
+    },
+    {
+      "title": "Chapter 11",
+      "level": 1
+    },
+    {
+      "title": "Chapter 12",
+      "level": 1
+    },
+    {
+      "title": "Chapter 13",
+      "level": 1
+    },
+    {
+      "title": "Chapter 14",
+      "level": 1
+    },
+    {
+      "title": "Chapter 15",
+      "level": 1
+    },
+    {
+      "title": "Chapter 16",
+      "level": 1
+    },
+    {
+      "title": "Chapter 17",
+      "level": 1
+    },
+    {
+      "title": "Chapter 18",
+      "level": 1
+    },
+    {
+      "title": "Chapter 19",
+      "level": 1
+    },
+    {
+      "title": "Chapter 20",
+      "level": 1
+    },
+    {
+      "title": "Chapter 21",
+      "level": 1
+    },
+    {
+      "title": "Chapter 22",
+      "level": 1
+    },
+    {
+      "title": "Chapter 23",
+      "level": 1
+    },
+    {
+      "title": "Chapter 24",
+      "level": 1
+    },
+    {
+      "title": "Walton, in continuation.",
+      "level": 2
+    }
+  ],
+  "chaptersNote": "Letters 1-4 and Chapters 1-24; 'Walton, in continuation.' is a level-2 heading inside Chapter 24",
+  "frontMatter": ["title page", "contents"],
+  "runningHeads": {
+    "present": true,
+    "texts": [
+      "Frankenstein",
+      "Letter 1",
+      "Letter 2",
+      "Letter 3",
+      "Letter 4",
+      "Chapter 1",
+      "Chapter 2",
+      "Chapter 3",
+      "Chapter 4",
+      "Chapter 5",
+      "Chapter 6",
+      "Chapter 7",
+      "Chapter 8",
+      "Chapter 9",
+      "Chapter 10",
+      "Chapter 11",
+      "Chapter 12",
+      "Chapter 13",
+      "Chapter 14",
+      "Chapter 15",
+      "Chapter 16",
+      "Chapter 17",
+      "Chapter 18",
+      "Chapter 19",
+      "Chapter 20",
+      "Chapter 21",
+      "Chapter 22",
+      "Chapter 23",
+      "Chapter 24"
+    ],
+    "rule": "'Frankenstein' left and the current Letter or Chapter right, on every page but the title, contents and opening pages"
+  },
+  "pageNumbers": {
+    "style": "title and contents unnumbered, then arabic from 1, footer centre",
+    "pageLabels": true
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "paragraphs": [
+    {
+      "start": "You will rejoice to hear that no disaster has accompanied the commencement",
+      "end": "of my welfare and increasing confidence in the success of my undertaking.",
+      "words": 49,
+      "why": "spread"
+    },
+    {
+      "start": "From this day natural philosophy, and particularly chemistry, in the most comprehensive",
+      "end": "the light of morning whilst I was yet engaged in my laboratory.",
+      "words": 188,
+      "why": "spread"
+    },
+    {
+      "start": "The appearance of Justine was calm. She was dressed in mourning, and",
+      "end": "and a look of sorrowful affection seemed to attest her utter guiltlessness.",
+      "words": 153,
+      "why": "spread"
+    },
+    {
+      "start": "“The old man, leaning on his son, walked each day at noon,",
+      "end": "earth, and the season became far more pleasant than it had been.",
+      "words": 53,
+      "why": "spread"
+    },
+    {
+      "start": "“I generally rested during the day and travelled only when I was",
+      "end": "with thankfulness towards the blessed sun, which bestowed such joy upon me.",
+      "words": 135,
+      "why": "spread"
+    },
+    {
+      "start": "“Devil, cease; and do not poison the air with these sounds of",
+      "end": "am no coward to bend beneath words. Leave me; I am inexorable.”",
+      "words": 34,
+      "why": "spread"
+    },
+    {
+      "start": "The wind, which had hitherto carried us along with amazing rapidity, sank",
+      "end": "which soon were to clasp me and cling to me for ever.",
+      "words": 84,
+      "why": "spread"
+    },
+    {
+      "start": "I am already far north of London, and as I walk in",
+      "end": "all possible, can only be effected by an undertaking such as mine.",
+      "words": 384,
+      "why": "crosses page break 3->4"
+    },
+    {
+      "start": "Six years have passed since I resolved on my present undertaking. I",
+      "end": "remain with the greatest earnestness, so valuable did he consider my services.",
+      "words": 149,
+      "why": "crosses page break 4->5"
+    },
+    {
+      "start": "But I have one want which I have never yet been able",
+      "end": "romantic, and affection enough for me to endeavour to regulate my mind.",
+      "words": 338,
+      "why": "crosses page break 7->8"
+    }
+  ],
+  "hyphens": [],
+  "hyphensNote": "set ragged right without hyphenation: no line-end hyphens to rejoin",
+  "verse": [
+    {
+      "lines": [
+        "Like one who, on a lonely road,",
+        "Doth walk in fear and dread,",
+        "And, having once turned round, walks on,",
+        "And turns no more his head;",
+        "Because he knows a frightful fiend",
+        "Doth close behind him tread."
+      ]
+    },
+    {
+      "lines": [
+        "We rest; a dream has power to poison sleep.",
+        "We rise; one wand’ring thought pollutes the day.",
+        "We feel, conceive, or reason; laugh or weep,",
+        "Embrace fond woe, or cast our cares away;",
+        "It is the same: for, be it joy or sorrow,",
+        "The path of its departure still is free.",
+        "Man’s yesterday may ne’er be like his morrow;",
+        "Nought may endure but mutability!"
+      ],
+      "indent": [0, 1, 0, 1, 0, 1, 0, 1]
+    },
+    {
+      "lines": [
+        "——The sounding cataract",
+        "Haunted him like a passion: the tall rock,",
+        "The mountain, and the deep and gloomy wood,",
+        "Their colours and their forms, were then to him",
+        "An appetite; a feeling, and a love,",
+        "That had no need of a remoter charm,",
+        "By thought supplied, or any interest",
+        "Unborrow’d from the eye."
+      ]
+    }
+  ],
+  "bookmarks": [
+    {
+      "page": 3,
+      "title": "Letter 1"
+    },
+    {
+      "page": 7,
+      "title": "Letter 2"
+    },
+    {
+      "page": 11,
+      "title": "Letter 3"
+    },
+    {
+      "page": 12,
+      "title": "Letter 4"
+    },
+    {
+      "page": 19,
+      "title": "Chapter 1"
+    },
+    {
+      "page": 24,
+      "title": "Chapter 2"
+    },
+    {
+      "page": 30,
+      "title": "Chapter 3"
+    },
+    {
+      "page": 37,
+      "title": "Chapter 4"
+    },
+    {
+      "page": 43,
+      "title": "Chapter 5"
+    },
+    {
+      "page": 49,
+      "title": "Chapter 6"
+    },
+    {
+      "page": 56,
+      "title": "Chapter 7"
+    },
+    {
+      "page": 65,
+      "title": "Chapter 8"
+    },
+    {
+      "page": 73,
+      "title": "Chapter 9"
+    },
+    {
+      "page": 79,
+      "title": "Chapter 10"
+    },
+    {
+      "page": 85,
+      "title": "Chapter 11"
+    },
+    {
+      "page": 92,
+      "title": "Chapter 12"
+    },
+    {
+      "page": 98,
+      "title": "Chapter 13"
+    },
+    {
+      "page": 103,
+      "title": "Chapter 14"
+    },
+    {
+      "page": 108,
+      "title": "Chapter 15"
+    },
+    {
+      "page": 116,
+      "title": "Chapter 16"
+    },
+    {
+      "page": 124,
+      "title": "Chapter 17"
+    },
+    {
+      "page": 129,
+      "title": "Chapter 18"
+    },
+    {
+      "page": 136,
+      "title": "Chapter 19"
+    },
+    {
+      "page": 143,
+      "title": "Chapter 20"
+    },
+    {
+      "page": 152,
+      "title": "Chapter 21"
+    },
+    {
+      "page": 161,
+      "title": "Chapter 22"
+    },
+    {
+      "page": 170,
+      "title": "Chapter 23"
+    },
+    {
+      "page": 177,
+      "title": "Chapter 24"
+    },
+    {
+      "page": 183,
+      "title": "Walton, in continuation."
+    }
+  ],
+  "printedContents": true,
+  "cover": false,
+  "giveUp": false
+}

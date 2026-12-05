@@ -1,0 +1,133 @@
+# Improvement rounds
+
+The converters were built in rounds by AI coding agents (see [METHOD.md](METHOD.md)). Code
+comments and the rule notes in
+[packages/pdf-to-epub/docs/rules.md](packages/pdf-to-epub/docs/rules.md) name the round that
+added or changed something (`changed in WP-AQ`, `new in paper round`); this log says what each
+round was. It is built from the development history's merge and commit subjects, in date order.
+
+Some round ids were used twice, by rounds that ran at different times; those have one line each,
+and the rule ids tell them apart. Rule ids (`W-…`) are listed where the round added rules;
+"changes" names rules it changed. Rounds that only touched the product's site and apps are left
+out.
+
+## The first build (2026-11-19 to 2026-11-21)
+
+| round | date | what it did |
+| --- | --- | --- |
+| first build | 2026-11-19 | the PDF and web-article converters, written from the rules document (W-01 to W-113), with the first book, paper and language test corpora |
+| paper round | 2026-11-19 | papers: float regions for figures, tables and equations, reference lists, spacing accents, a book-wide column grid, numbered headings set as lists (W-114 to W-118) |
+| language round | 2026-11-19 | other scripts: ActualText, bundled CMaps and standard fonts, right-to-left books, the broken-text-layer give-up (W-119 to W-122) |
+| news round, article round | 2026-11-19 | the first web-article rounds in `html-to-epub` |
+| X4 round | 2026-11-19 | checked on a small 4-inch e-ink screen: maths letters, float alt text, stamp tokens, title and byline, trailing scripts (W-123 to W-127); a fourth pass added the title block, licence boxes and text tables (W-128 to W-130) |
+| review round | 2026-11-19 | fixes from a by-eye review: crops, tables, title blocks |
+| check round | 2026-11-20 | checks that need no answer key, and the regression guards that run them; many rules changed to pass them |
+| fix round | 2026-11-20 | fixes from those checks (start mark, navigation, page list, links), hints for narrow-screen rewriting (W-131) |
+| narrow (epub-narrow) | 2026-11-20 | `epub-narrow`, a rewrite of an EPUB for tall, narrow screens |
+| round A | 2026-11-21 | the first round on the large open dev set: fewer wrong give-ups, labels, the time budget; a closed held-out set set aside |
+| speed round, pale-picture round | 2026-11-21 | output-identical speed-ups; a picture kept as the page shows it, clipped to its clip (W-132, W-133) |
+| WP-L (limits audit) | 2026-11-21 | an overfitting audit of every numeric limit in three phases: list, measure margins and sensitivity, replace exact-looking numbers with derived ones (`docs/limits.md`) |
+| WP-F (crops) | 2026-11-21 | a crop that is the page's text is no picture (W-134); contents entries land on their headings |
+| WP-G | 2026-11-21 | joins, clipped text, turned pages, a heading-face cue (W-133b) |
+
+## Named rounds (2026-11-22 onward)
+
+| round | date | what it did |
+| --- | --- | --- |
+| WP-E | 2026-11-22 | equation crops, inset alignment, tables in columns, captions, text loss |
+| WP-T | 2026-11-22 | every table fits a 6-inch screen or is written as row blocks, in both converters (W-135) |
+| WP-S | 2026-11-22 | paper headings and contents entries that land off a heading |
+| WP-Q | 2026-11-22 | the maths give-up counts only maths outside sentences; displays take in stray limits (changes W-92) |
+| WP-A, WP-A2 | 2026-11-22 | web: fixes from the saved pages of the open dev set (pages without a body, short link posts, ad-blocker walls, heading permalinks, code spacing); no page shape crashes the converter; a paywall give-up needs evidence of a cut |
+| WP-H | 2026-11-22 | contents entries, sentence spaces, years read as note markers |
+| WP-P | 2026-11-22 | the fixed 250-document sample check; two output-identical speed fixes |
+| WP-B | 2026-11-22 | text tints, framed asides, caption pieces; the checker reads rotated text |
+| WP-M | 2026-11-22 | maths: hanging signs and brackets, brace pieces, unmapped and negated signs; the replaced-glyph check |
+| WP-F | 2026-11-22 | styles snap to whole words, monospace needs equal widths; the word-order and style-mid-word checks |
+| WP-H2 | 2026-11-22 | narrow side columns at their own pitch read as a column, numbered run-in heads (W-138; changes W-24, W-54) |
+| WP-G round 2 | 2026-11-23 | wrong give-ups (cover words, list labels, joins that keep order), watermark words in rows |
+| WP-T2 | 2026-11-23 | tables found by their geometry, tables take in the rest of their rows (W-139, W-140) |
+| WP-A3 | 2026-11-23 | web: a retry of article extraction without class names, layout-modifier classes, repeated blocks, closing site chrome; the judge counts short pages read whole |
+| WP-A4 | 2026-11-23 | web: site chrome (stretched-link cards, call-to-action boxes, post meta lines, affiliate notes, other posts' cards); commenters are not authors |
+| WP-C | 2026-11-23 | column order: narrow flush gutters, floats beside text, glosses at their own pitch (changes W-23, W-24, W-25, W-114) |
+| WP-R | 2026-11-23 | folio lines on lone pages, side-by-side captions, flush gutters (changes W-18, W-23, W-114, W-139) |
+| WP-O, WP-O2 | 2026-11-23 | word-order regressions: tables are no columns, ruled tables no longer cut into pieces (changes W-23, W-24, W-114) |
+| WP-H3 | 2026-11-23 | headings and contents: styled run-in heads, ornament section heads (W-141; changes W-54, W-118) |
+| WP-F2 | 2026-11-23 | diagnosis on the second open dev set: ragged narrow gutters, hidden bookmarks, outline targets (changes W-23, W-54) |
+| WP-L | 2026-11-23 | the multilingual dev set, and script checks in the judge |
+| WP-L2 | 2026-11-23 | script profiles, right-to-left glyph units, block language and direction (W-142 to W-146) |
+| WP-T3 | 2026-11-23 | index pages read down each column; tables ruled round their header; running columns are no table (changes W-67, W-139, W-140) |
+| WP-F3 | 2026-11-23 | display headings over backdrops, display titles and their labels; the judge skips text the PDF marks as Artifact (changes W-38, W-44, W-114) |
+| WP-K | 2026-11-23 | the drop ledger and the `content-lost` check; title pages, boxed text and slide titles kept (W-150, W-151) |
+| WP-L3 | 2026-11-24 | right-to-left table cells, spaces at number seams, doubled Indic vowel signs, broken-layer give-ups for more scripts (W-155 to W-157) |
+| WP-V | 2026-11-24 | vector charts whose labels are tagged Artifact are kept with their labels (W-152) |
+| WP-J | 2026-11-24 | vertical CJK pages read column by column; bookmarks the PDF maker left are no contents (W-158, W-159) |
+| WP-M | 2026-11-24 | side boxes, pull quotes and card grids read on their own; right-to-left column order from the script (W-170, W-171) |
+| WP-K2 | 2026-11-24 | Artifact-marked sentences kept, margin line numbers dropped, links in table cells (W-160; changes W-05) |
+| WP-P | 2026-11-24 | wide maths accents join their letter; the maths give-up needs stray maths across the book (W-180, W-181) |
+| WP-R | 2026-11-24 | body-size Artifact lines kept, prose pictured whole gives up, watermarks only at watermark size (W-190 to W-192; changes W-159) |
+| WP-C | 2026-11-24 | one-page edge lines kept, small consecutive bold names are not headings (W-200, W-201) |
+| WP-D | 2026-11-24 | display lines cut a picture cluster, entry numbers stay in their column, loose scripts rejoin their line, text sums reach their limits (W-210 to W-213) |
+| WP-E2 | 2026-11-24 | a note label printed over its note's first word is read first (W-220) |
+| WP-F | 2026-11-24 | contents entries claim their nearest heading (W-230) |
+| WP-G2 | 2026-11-24 | tables of wrapped cells without rules, found by how their rows start (W-240) |
+| WP-I | 2026-11-24 | an older edition's page markers dropped through the ledger, side captions tied to their picture, captions end at a paragraph (W-260 to W-262) |
+| WP-H | 2026-11-24 | text tables count as kept text, no links inside contents links, scrambled books give up sooner (W-250, W-251) |
+| WP-K3, WP-K4 | 2026-11-24 | transparency groups clip to their box, hidden hyphen pieces logged right, hidden copies kept only at the same point (W-280 to W-282) |
+| WP-J | 2026-11-24 | stacked limits join their sign's row; Type 3 sums and radicals read as maths (W-270) |
+| WP-F4 | 2026-11-24 | a centred numbered head ends a list; bracketed markers named by the outline are headings (W-290, W-291) |
+| WP-L | 2026-11-24 | panel captions leave the picture, hidden-copy drops explain only kept words, row mates join their display (W-300 to W-302) |
+| WP-Z (proof set) | 2026-11-25 | a closed proof set from publishers in no other set, and a runner that prints aggregates only |
+| WP-M | 2026-11-25 | one-off Artifact lines are content, sequenced folio rows excused (W-310, W-311); closed-set runners print class names only |
+| WP-Y (wide set) | 2026-11-25 | the wide set: an open dev set of press books, magazines, reports, papers, manuals and theses from 55 publishers in no other set |
+| WP-P | 2026-11-25 | label headings take their title block, an inserted scan between text pages is a picture (W-340, W-341) |
+| WP-O | 2026-11-25 | columns re-split inside a column, clean gutters measured at true width (W-320, W-321) |
+| WP-R2 | 2026-11-25 | cut pieces keep their size, pull quotes as boxes, flush-right paragraphs, page gutters over grid gutters (W-380 to W-385) |
+| WP-Q2 | 2026-11-25 | contents blocks rebuilt alone on mixed pages, charts with data lines are figures, small contents words are not titles (W-360 to W-362) |
+| WP-S2 | 2026-11-25 | leader-dot indexes and poorly linked contents kept, repeated body prose is no watermark, footnotes on the folio row are no titles (W-400 to W-403) |
+| WP-T | 2026-11-26 | close justified columns, split titles span, blocks keep their own gutters, set-in insets read apart (W-421 to W-424) |
+| WP-U | 2026-11-26 | link-layer outlines dropped, figures don't swallow heads, bookmark labels and matching, split first letters rejoined (W-440 to W-447); the judge sees invisible OCR layers |
+| WP-V | 2026-11-26 | broken or scrambled pages kept as page pictures instead of giving up on the book (W-450; changes W-84, W-92, W-121) |
+| WP-X | 2026-11-26 | unmatched contents runs stay text, maths letters aren't drop caps, close-column gaps need words both sides (W-480 to W-482) |
+| WP-W2 | 2026-11-26 | justified prose isn't verse, outline matching, asides rejoin only in the body font (W-460 to W-467) |
+| WP-Y | 2026-11-26 | heading levels follow the contents, contents pages hold no sections, bookmarks spelt another way (W-500 to W-502) |
+| WP-Z | 2026-11-26 | side boxes beside a column read as their own column; rows crossing the gutters ordered alone (W-520, W-521) |
+| WP-AB | 2026-11-27 | columns inside columns, side boxes judged one by one, run-on measured by rows (W-560) |
+| WP-AA | 2026-11-27 | contents links land on headings that start with the bookmark's words, label-less titles, magazine page numbers (W-540 to W-542) |
+| WP-AC | 2026-11-27 | JPEG 2000 and JBIG2 pictures decode again, photos kept as JPEG (W-580, W-581); the judge flags blank pictures and broken text layers |
+| WP-AE | 2026-11-27 | list items, terms and numbered lines stay apart again (W-620 to W-624) |
+| WP-AD | 2026-11-27 | ruled grids become text tables, box-and-arrow charts stay one figure, sentence rows aren't headers (W-600 to W-602) |
+| WP-AF | 2026-11-27 | sentences run on past pull quotes, captions and figure pages (W-640 to W-642) |
+| WP-AG | 2026-11-27 | press books read like ebooks: chapter labels set the level, caseless small caps, notes past 999, spread bookmarks (W-660 to W-668) |
+| WP-AH | 2026-11-27 | vector charts clip to their clip, body-size text panels stay text beside figures (W-680, W-681) |
+| WP-AJ | 2026-11-28 | multilingual give-ups: blank ActualText, glyph-order TrueType fonts, page numbers outside vertical columns (W-720 to W-724) |
+| WP-AI | 2026-11-28 | books: notes hyphenate like body text, chapter labels take their titles, no figure entries in the contents, ornaments become breaks (W-700 to W-708) |
+| WP-AK | 2026-11-28 | magazines: lines without a stop run on into lower-case lines, pull quote credits, no repeated cover photo (W-740 to W-745) |
+| WP-AM | 2026-11-28 | reading order: rival gutters give way, side-box gutters found, sentences run on across roomy line ends (W-780 to W-783) |
+| WP-AL | 2026-11-29 | books: letter-spaced headings, contents nesting, far chapter titles, bylines and title-page lines (W-760 to W-771) |
+| WP-AN | 2026-11-29 | reading order: notes are not verse, numbered entries split, bold lead-ins and dash items stay in place (W-800 to W-810) |
+| WP-AO | 2026-11-29 | wrong pictures: bands never join figures, no strip crops, running text inside figures stays text (W-820 to W-823) |
+| WP-AP | 2026-11-29 | books: credit lines kept apart, index turnovers joined, hand-broken section heads, contents turnovers (W-840 to W-850) |
+| WP-AR | 2026-11-30 | books: lost initial letters restored, drop caps joined, spaced headings rebuilt, number heads take titles (W-880 to W-887) |
+| final set | 2026-11-30 | a closed final set from publishers in no other set, to be run once, at the end, for aggregates only |
+| WP-AS | 2026-11-30 | band text longer than a heading stays text, kept bold looks limited to short paragraphs (W-900, W-901) |
+| WP-AT | 2026-11-30 | an overfitting audit of W-600 onward, by how widely each rule reaches (75 broad, 7 broad by estimate, 15 narrow, 4 single); two rules lose their exact numbers (changes W-666, W-770) |
+| WP-AQ | 2026-11-30 | pictures: whole charts with axes and labels, captions in other languages, Note and Source lines as text, page borders out of figures (W-860 to W-875) |
+| WP-AU | 2026-11-30 | books: sentences run on across page tops and hanging margins, colon-split headings joined, ragged headings (W-920 to W-924) |
+| WP-AV | 2026-12-01 | regressions from the previous batch of merges: small captions, tiled cell blocks, number rows, verse-set captions (W-940 to W-943) |
+| WP-AX | 2026-12-02 | pictures: label-line captions take their title, chart legends come whole, framed one-column tables stay text (W-980 to W-984) |
+| WP-AW | 2026-12-02 | paragraphs: sentences run on into a capital across breaks, ragged prose is not verse, poems and item lists keep their lines (W-960 to W-966) |
+| WP-AY | 2026-12-02 | a legend taken into a chart still counts for the column grid (W-1000) |
+| WP-BA | 2026-12-03 | table heads and text kept out of pictures: frames, per-cell rules, wrapped heads, banners above tables (W-1040 to W-1048) |
+| WP-BB | 2026-12-03 | books: every chapter's reference list, entries cut apart and rejoined, author lines as bylines (W-1060 to W-1064) |
+| WP-BC | 2026-12-03 | manuals: a lone monospace command line is code, symbol-font bullets are bullets (W-1080, W-1081) |
+| WP-BE | 2026-12-03 | other languages: CJK joins without spaces, Thai phrase spaces, contents and notes titles in the book's language, other leader dots (W-1120 to W-1124) |
+| WP-BD | 2026-12-04 | magazines: display titles' last letters kept, side page numbers are furniture, soft-hyphen words rejoined (W-1100 to W-1103) |
+| WP-BF | 2026-12-04 | printed contents pages: titles over several rows, chapter labels, subtitles and authors, printed levels (W-1140 to W-1147) |
+| WP-BI | 2026-12-05 | lines joined that should stay apart: verse and addresses, inset entries, numbered heads over a turn, reference entries (changes W-38, W-47, W-115, W-1103, W-1142) |
+| WP-BH | 2026-12-05 | text kept out of pictures: picture bands split, column text around drawings, labelled pictures kept (W-1160 to W-1165) |
+| OSS-B | 2026-12-05 | docs, comments and tests cleaned for publication |
+| OSS-A | 2026-12-05 | publishable packages (command lines, builds, licence metadata, bundled pdf.js data) and the public measuring kit |
+| OSS-C | 2026-12-05 | this method page, this log, the agent map and the public contributing notes |
+| OSS-D | 2026-12-05 | fixes from a review of the public tree: package licence notes, made-up people in tests, plain words for internal milestones, per-package notices, site scripts removed from the saved pages |
+| OSS-E | 2026-12-05 | fixes from a second review: dev-set file names and real organisations out of rules and tests, the end-to-end test on the bench corpus, one worker setup in the docs, the first public changelogs, an honest user agent |

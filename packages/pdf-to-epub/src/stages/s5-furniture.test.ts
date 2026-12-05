@@ -1,0 +1,834 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { corpusPath, hasCorpus } from "../../test/corpus.ts";
+import { bodyText, line, page, run } from "../../test/lines.ts";
+import { extractor } from "../../test/pdf.ts";
+import type { Line, PageLines, PageNumbering } from "../types.ts";
+import { cleanRuns } from "./s2-characters.ts";
+import { buildLines } from "./s3-lines.ts";
+import {
+  detectFurniture,
+  marginLineNumbers,
+  normaliseHead,
+  noteLike,
+  oldPageMarkers,
+  sentenceLike,
+  unlistRepeats,
+} from "./s5-furniture.ts";
+
+/** A book page: running head on top, 20 body lines, a folio at the bottom. */
+function bookPage(i: number, head: string | undefined, folio: string | undefined): PageLines {
+  const lines: Line[] = [];
+  if (head) lines.push(line(head, 60, 40, { size: 9 }));
+  for (let k = 0; k < 20; k++) lines.push(line(bodyText(i, k), 60, 80 + 14 * k));
+  if (folio) lines.push(line(folio, 200, 400));
+  return page(i, lines);
+}
+
+const NAMES8 = ["north", "south", "east", "west", "london", "wales", "midlands", "coast"];
+const roman = ["i", "ii", "iii", "iv", "v", "vi"];
+
+describe("S5 page furniture", () => {
+  it("keeps a section heading a page whose number counts up like a folio (W-18, WP-H round)", () => {
+    const pages = Array.from({ length: 6 }, (_, i) =>
+      bookPage(
+        i,
+        `${i + 1}. About ${["air", "water", "soil", "food", "waste", "people"][i]}`,
+        undefined,
+      ),
+    );
+    const r = detectFurniture(pages);
+    const heads = r.pages.map((p) => p.lines[0]);
+    expect(heads.map((l) => l?.furniture)).toEqual(Array(6).fill(undefined));
+  });
+
+  it("drops a stamp's repeated code tokens and keeps a single one (W-125, new in X4 round)", () => {
+    const stamp = [0, 1, 2, 3, 4].map((k) => line("a1111111111", 36, 300 + 11.5 * k));
+    const body = [0, 1, 2].map((k) => line(bodyText(0, k), 100, 300 + 12 * k));
+    const once = line("x2024abc1", 100, 400);
+    const r = detectFurniture([page(0, [...stamp, ...body, once])]);
+    const lines = r.pages[0]?.lines ?? [];
+    expect(lines.filter((l) => l.furniture === "artifact").map((l) => l.text)).toEqual(
+      Array(5).fill("a1111111111"),
+    );
+    expect(lines.find((l) => l.text === "x2024abc1")?.furniture).toBeUndefined();
+  });
+
+  it("keeps Artifact-marked lines set as the body's prose (W-05, changed in WP-J)", () => {
+    const head = line("Quarterly News", 60, 40, { size: 9, artifact: true });
+    const body = [0, 1, 2, 3, 4].map((k) => line(bodyText(0, k), 60, 80 + 14 * k));
+    const box = [0, 1].map((k) =>
+      line(
+        `A boxed example of the rule set in the body type, marked as Artifact by its producer, line ${k}`,
+        70,
+        200 + 14 * k,
+        {
+          artifact: true,
+        },
+      ),
+    );
+    const r = detectFurniture([page(0, [head, ...body, ...box])]);
+    const marked = (r.pages[0]?.lines ?? []).filter((l) => l.furniture === "artifact");
+    // The short running head is furniture; the boxed prose at body size is not.
+    expect(marked.map((l) => l.text)).toEqual(["Quarterly News"]);
+  });
+
+  it("keeps a boxed Artifact block in another size, not a short stack (W-05, changed in WP-K)", () => {
+    const body = [0, 1, 2, 3, 4].map((k) => line(bodyText(0, k), 60, 80 + 14 * k));
+    // A boxed summary in larger type: short bullet lines, marked as Artifact.
+    const box = [0, 1, 2, 3].map((k) =>
+      line(`Point ${["one", "two", "three", "four"][k]} here`, 70, 250 + 17 * k, {
+        size: 13,
+        artifact: true,
+      }),
+    );
+    // Two Artifact lines in larger type: a stamp, not a block.
+    const stamp = [0, 1].map((k) =>
+      line(`Stamp ${k}`, 300, 420 + 17 * k, { size: 13, artifact: true }),
+    );
+    const r = detectFurniture([page(0, [...body, ...box, ...stamp])]);
+    const marked = (r.pages[0]?.lines ?? []).filter((l) => l.furniture === "artifact");
+    expect(marked.map((l) => l.text)).toEqual(["Stamp 0", "Stamp 1"]);
+  });
+
+  it("keeps a wrapped title's first line though it repeats (W-19, changed in WP-K)", () => {
+    const deck = (wrapped: boolean) =>
+      Array.from({ length: 8 }, (_, i) => {
+        const lines: Line[] = [
+          line(`Slide ${i + 1}. Weekly positivity of confirmed`, 40, 40, { size: 14 }),
+        ];
+        if (wrapped) lines.push(line(`cases by region ${NAMES8[i]}`, 40, 58, { size: 14 }));
+        for (let k = 0; k < 20; k++) lines.push(line(bodyText(i, k), 60, 100 + 14 * k));
+        return page(i, lines);
+      });
+    const kept = detectFurniture(deck(true));
+    expect(kept.pages.map((p) => p.lines[0]?.furniture)).toEqual(Array(8).fill(undefined));
+    // Alone on its line, the same text is a running head.
+    const head = detectFurniture(deck(false));
+    expect(head.pages.map((p) => p.lines[0]?.furniture)).toEqual(Array(8).fill("running-head"));
+  });
+
+  it("keeps page 1's display type, Artifact or a number (W-05, W-18, changed in WP-K)", () => {
+    const pages = Array.from({ length: 6 }, (_, i) =>
+      i === 0
+        ? page(0, [
+            line("Annual tests", 60, 40, { size: 20, artifact: true }),
+            line("Key stage 2", 60, 120, { size: 40, artifact: true }),
+            line("A short note", 60, 300),
+          ])
+        : bookPage(i, undefined, `${i + 1}`),
+    );
+    const r = detectFurniture(pages);
+    expect(r.pages[0]?.lines.map((l) => l.furniture)).toEqual([undefined, undefined, undefined]);
+    expect(r.pages[3]?.lines.at(-1)?.furniture).toBe("page-number");
+  });
+
+  it("keeps a later page's Artifact display heading inside the page, not one at its edge (W-05, WP-K)", () => {
+    const pages = Array.from({ length: 6 }, (_, i) =>
+      i === 3
+        ? page(3, [
+            line("Big Banner", 60, 20, { size: 20, artifact: true }),
+            line("List of figures", 60, 160, { size: 20, artifact: true }),
+            line("120", 60, 300, { size: 40, artifact: true }),
+            line("A short note", 60, 400),
+          ])
+        : bookPage(i, undefined, `${i + 1}`),
+    );
+    const r = detectFurniture(pages);
+    expect(r.pages[3]?.lines.map((l) => l.furniture)).toEqual([
+      "artifact",
+      undefined,
+      "artifact",
+      undefined,
+    ]);
+  });
+
+  it("removes alternating running heads and folios, and nothing else (W-17…W-19)", () => {
+    const pages = Array.from({ length: 12 }, (_, i) =>
+      bookPage(
+        i,
+        i % 2 ? "The Book Title" : `Chapter the ${i % 4 ? "first" : "second"}`,
+        `${i + 1}`,
+      ),
+    );
+    const r = detectFurniture(pages);
+    for (const p of r.pages) {
+      expect(p.lines[0]?.furniture).toBe("running-head");
+      expect(p.lines.at(-1)?.furniture).toBe("page-number");
+      expect(p.lines.slice(1, -1).every((l) => !l.furniture)).toBe(true);
+    }
+    expect(r.numbering.map((n) => n.label)).toEqual(pages.map((_, i) => `${i + 1}`));
+    expect(r.numbering[3]?.source).toBe("printed");
+  });
+
+  it("reads Roman front-matter folios and fills unnumbered pages by offset (W-18, W-104)", () => {
+    const pages = [
+      bookPage(0, undefined, undefined),
+      ...roman.slice(1).map((n, i) => bookPage(i + 1, undefined, n)),
+      ...Array.from({ length: 6 }, (_, i) =>
+        bookPage(i + 6, undefined, i ? `${i + 1}` : undefined),
+      ),
+    ];
+    const r = detectFurniture(pages);
+    expect(r.numbering.map((n) => n.label)).toEqual([...roman, "1", "2", "3", "4", "5", "6"]);
+    expect(r.numbering[0]?.source).toBe("offset");
+    expect(r.numbering[2]?.roman).toBe(true);
+    expect(r.pages[3]?.lines.at(-1)?.furniture).toBe("page-number");
+  });
+
+  it("keeps a number that is body text, and a line too long to be a head", () => {
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, `${i + 1}`);
+      // A centred number in the middle of the page (a section number) is body text.
+      p.lines.splice(10, 0, line("12", 200, 220));
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.every((p) => p.lines[10]?.text === "12" && !p.lines[10]?.furniture)).toBe(true);
+    expect(r.pages.every((p) => p.lines.at(-1)?.furniture === "page-number")).toBe(true);
+  });
+
+  it("uses the PDF's page labels when the folio matches them (W-18)", () => {
+    const pages = Array.from({ length: 5 }, (_, i) => bookPage(i, undefined, `A-${i + 1}`));
+    const labels = pages.map((_, i) => `A-${i + 1}`);
+    const r = detectFurniture(pages, { pageLabels: labels });
+    expect(r.pages.every((p) => p.lines.at(-1)?.furniture === "page-number")).toBe(true);
+    expect(r.numbering.map((n) => n.source)).toEqual(labels.map(() => "pdf-label"));
+  });
+
+  it("removes a watermark repeated on most pages (W-22)", () => {
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      p.lines.splice(8, 0, line("DRAFT COPY — NOT FOR SALE", 120, 190, { size: 20 }));
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.every((p) => p.lines[8]?.furniture === "watermark")).toBe(true);
+    expect(r.removed).toBe(6);
+  });
+
+  it("keeps a repeated line set clear of the text in the page body (W-402)", () => {
+    // A chart's source line under each page's figure, on every page, drawn over nothing.
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      p.lines.push(
+        line("Source: own calculations based on the household panel.", 60, 400 + 10 * i),
+      );
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.some((p) => p.lines.at(-1)?.furniture === "watermark")).toBe(false);
+  });
+
+  it("leaves a repeated line the page prints twice to W-22 (W-402)", () => {
+    // A form's label drawn again on each copy page, once on its own and once in its paragraph.
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      p.lines.push(line("Box 1a", 300, 380 + 10 * i));
+      p.lines.push(line("Box 1a. Shows the total amount paid in the year.", 60, 360));
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages[0]?.lines.at(-2)?.furniture).toBe("watermark");
+    expect(r.pages.every((p) => p.lines.at(-1)?.furniture === undefined)).toBe(true);
+  });
+
+  it("still removes the repeated line at a page edge (W-22 with W-402)", () => {
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      p.lines.push(
+        line("Downloaded from the publisher's archive by a guest reader", 60, 580, { size: 7 }),
+      );
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.every((p) => p.lines.at(-1)?.furniture !== undefined)).toBe(true);
+  });
+
+  it("scans a running head drawn on two rows 1 pt apart as one slot (W-805, WP-AN)", () => {
+    // At the foot: the folio, then the running head, its date set 1 pt lower.
+    const pages = Array.from({ length: 8 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      const lines = [
+        line(`${i + 1}`, i % 2 ? 60 : 340, 372),
+        line(i % 2 ? "THE PLAN SERIES OCTOBER" : "WWW.THEPLAN.EXAMPLE", 120, 388, { size: 8 }),
+      ];
+      lines.push(line("OCTOBER 2026", 220, 389, { size: 8 }));
+      p.lines.push(...lines);
+      return page(i, p.lines);
+    });
+    const r = detectFurniture(pages);
+    for (const p of r.pages) {
+      expect(p.lines.find((l) => l.baseline === 372)?.furniture).toBe("page-number");
+      expect(p.lines.filter((l) => l.baseline < 372).every((l) => !l.furniture)).toBe(true);
+    }
+  });
+
+  it("keeps footnotes set solid at the foot, their boxes overlapping, in the text (W-805, WP-AN)", () => {
+    // Numbered notes 10.5 pt apart whose 11 pt boxes overlap: each is a line of its own.
+    const pages = Array.from({ length: 8 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      const where = NAMES8[i];
+      const notes = [
+        "Ebenda.",
+        `See the ${where} annex.`,
+        `On ${where}, ebenda.`,
+        `${where} report.`,
+      ];
+      notes.forEach((t, k) => {
+        p.lines.push(line(`${12 * i + k + 21} ${t}`, 60, 362 + 10.5 * k, { size: 9, height: 11 }));
+      });
+      return page(i, p.lines);
+    });
+    const r = detectFurniture(pages);
+    for (const p of r.pages)
+      expect(
+        p.lines.filter((l) => l.furniture).map((l) => `${p.index} ${l.furniture} ${l.text}`),
+      ).toEqual([]);
+  });
+
+  it("keeps a first body line drawn as several rows under the running head (W-805, WP-AN)", () => {
+    // A running head, then a caption whose maths symbols sit on rows a fraction of a point off.
+    const pages = Array.from({ length: 8 }, (_, i) => {
+      const lines = [line("Certified Networks: from Checks to Design", 60, 40, { size: 8 })];
+      lines.push(line(`Table ${i + 1}. Policy synthesis for`, 60, 64, { size: 9 }));
+      lines.push(line("P", 200, 63.4, { size: 9 }));
+      lines.push(line(`= ${i}. In all ${NAMES8[i]} inputs we fix`, 210, 64.6, { size: 9 }));
+      lines.push(line("a", 330, 63.2, { size: 9 }));
+      for (let k = 0; k < 20; k++) lines.push(line(bodyText(i, k), 60, 80 + 14 * k));
+      return page(i, lines);
+    });
+    const r = detectFurniture(pages);
+    for (const p of r.pages) {
+      const kept = p.lines.filter((l) => l.baseline > 60 && l.baseline < 70 && l.furniture);
+      expect(kept.map((l) => `${p.index} ${l.furniture} ${l.text}`)).toEqual([]);
+    }
+  });
+
+  it("keeps a table head repeated under a head and folio drawn 1 pt apart (W-805, WP-AN)", () => {
+    // The running title and the folio share the edge slot; the table's head row below them is
+    // repeated on every page of the table but is no furniture.
+    const pages = Array.from({ length: 8 }, (_, i) => {
+      const lines = [
+        line("Survey of rural work and schooling", 60, 40, { size: 8 }),
+        line(`${i + 30}`, 340, 41, { size: 9 }),
+      ];
+      // The table runs over pages 3 to 5; the other pages start with text.
+      if (i >= 3 && i <= 5)
+        lines.push(
+          line("Date", 60, 70, { size: 8 }),
+          line("Activities of the survey teams", 110, 70, { size: 8 }),
+        );
+      else lines.push(line(bodyText(i, 30), 60, 70));
+      for (let k = 0; k < 20; k++) lines.push(line(bodyText(i, k), 60, 90 + 14 * k));
+      return page(i, lines);
+    });
+    const r = detectFurniture(pages);
+    for (const p of r.pages) {
+      const head = p.lines.filter((l) => l.baseline === 70 && l.furniture && l.size === 8);
+      expect(head.map((l) => `${p.index} ${l.furniture} ${l.text}`)).toEqual([]);
+    }
+  });
+
+  it("does not take a note sharing the folio's row for a running title (W-403)", () => {
+    expect(noteLike("See the company website, 7 April 2026, https://example.org/glass.")).toBe(
+      true,
+    );
+    expect(noteLike("For the full survey see the annex to this report.")).toBe(true);
+    expect(noteLike("Journal of Things, November 2013")).toBe(false);
+    expect(noteLike("Chapter 3. Methods.")).toBe(false);
+  });
+
+  it("keeps a repeated word that S3 cut from a justified line (W-22, WP-G; should not fire)", () => {
+    // The same term ends a cut piece of a body row on most pages: it is text, not a watermark.
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      const row = p.lines[8] as Line;
+      const cut = line("superhydrophobic", 60 + row.box.width + 8, row.baseline);
+      p.lines.splice(9, 0, cut);
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.some((p) => p.lines[9]?.furniture === "watermark")).toBe(false);
+  });
+
+  it("normalises heads so folios and case do not matter (W-19)", () => {
+    expect(normaliseHead("CHAPTER 12. The End")).toBe(normaliseHead("Chapter 3 the end"));
+  });
+
+  it("keeps the page-top heading an outline entry points at (W-19, WP-F round)", () => {
+    const names = ["Introduction", "Approach", "Results", "Summary", "Outlook", "Appendix"];
+    // Every page opens with "N.0 Name" in a running head's place; each chapter is two pages.
+    const pages = Array.from({ length: 12 }, (_, i) => {
+      const n = Math.floor(i / 2);
+      return page(i, [
+        line(`${n + 1}.0`, 50, 40, { size: 16 }),
+        line(names[n] as string, 86, 40, { size: 16 }),
+        ...Array.from({ length: 20 }, (_, k) => line(bodyText(i, k), 50, 80 + 14 * k)),
+      ]);
+    });
+    const outlineTitles = names.map((t, n) => `${n + 1}.0 ${t}`);
+    const outlineTargets = outlineTitles.map((title, n) => ({ title, pageIndex: 2 * n }));
+    const top = (r: ReturnType<typeof detectFurniture>, i: number) =>
+      r.pages[i]?.lines.filter((l) => l.baseline <= 41 && !l.furniture).map((l) => l.text);
+    const without = detectFurniture(pages, { outlineTitles });
+    expect(top(without, 0)).toEqual([]);
+    const r = detectFurniture(pages, { outlineTitles, outlineTargets });
+    expect(top(r, 0)).toEqual(["1.0", "Introduction"]);
+    expect(top(r, 2)).toEqual(["2.0", "Approach"]);
+    // The chapter's second page repeats it as a running head.
+    expect(top(r, 1)).toEqual([]);
+  });
+
+  it("an outline title printed at a page top once is a heading, not a head (W-19, WP-K)", () => {
+    const names = ["Methods", "Radiographic data", "Results", "Discussion"];
+    const pages = Array.from({ length: 8 }, (_, i) =>
+      page(i, [
+        line("Journal of Things 12:34", 50, 30, { size: 8 }),
+        ...(i % 2 === 0 ? [line(names[i / 2] as string, 50, 60, { size: 11 })] : []),
+        ...Array.from({ length: 20 }, (_, k) => line(bodyText(i, k), 50, 90 + 14 * k)),
+      ]),
+    );
+    const r = detectFurniture(pages, { outlineTitles: names });
+    expect(r.pages[2]?.lines.find((l) => l.text === "Radiographic data")?.furniture).toBe(
+      undefined,
+    );
+    expect(r.pages[1]?.lines[0]?.furniture).toBe("running-head");
+  });
+});
+
+describe("W-19 one-off lines (WP-K)", () => {
+  it("a line in the heads' slot printed on one page only is no running head", () => {
+    const pages = Array.from({ length: 8 }, (_, i) =>
+      page(i, [
+        line(i === 5 ? "def init(self, width, height)" : "The Python Guide", 50, 30, { size: 8 }),
+        ...Array.from({ length: 20 }, (_, k) => line(bodyText(i, k), 50, 90 + 14 * k)),
+      ]),
+    );
+    const r = detectFurniture(pages);
+    expect(r.pages[4]?.lines[0]?.furniture).toBe("running-head");
+    expect(r.pages[5]?.lines[0]?.furniture).toBe(undefined);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Real books
+
+async function readBook(id: string, to: number) {
+  const session = await extractor.open(new Uint8Array(readFileSync(corpusPath(id))));
+  const pages: PageLines[] = [];
+  try {
+    for await (const p of session.pages()) {
+      if (p.index > to) break;
+      if (p.entry !== "items") continue;
+      const clean = cleanRuns(p);
+      pages.push({
+        ...p,
+        lines: buildLines(clean, p.index),
+        rotated: clean.rotated,
+        triage: {} as PageLines["triage"],
+      } as PageLines);
+    }
+    return { pages, labels: session.info.pageLabels };
+  } finally {
+    await session.close();
+  }
+}
+
+describe("S5 on real books", () => {
+  it.skipIf(!hasCorpus("alice"))(
+    "alice: finds exactly the tagged artifacts, both heads",
+    async () => {
+      const { pages, labels } = await readBook("alice", 15);
+      // Judge geometry alone: hide the tags, then compare with them.
+      const artifact = new Set<string>();
+      const bare = pages.map((p) => ({
+        ...p,
+        lines: p.lines.map((l, k) => {
+          if (l.runs.every((r) => r.artifact)) artifact.add(`${p.index}:${k}`);
+          return { ...l, runs: l.runs.map(({ artifact: _, ...r }) => r) };
+        }),
+      }));
+      const r = detectFurniture(bare, { pageLabels: labels });
+      const found = new Set<string>();
+      r.pages.forEach((p) => {
+        p.lines.forEach((l, k) => {
+          if (l.furniture) found.add(`${p.index}:${k}`);
+        });
+      });
+      expect([...found].sort()).toEqual([...artifact].sort());
+      const heads = r.pages.flatMap((p) => p.lines.filter((l) => l.furniture === "running-head"));
+      expect(heads.some((l) => /Alice’s Adventures in Wonderland/.test(l.text))).toBe(true);
+      expect(heads.some((l) => /Down the Rabbit-Hole/.test(l.text))).toBe(true);
+    },
+  );
+
+  it.skipIf(!hasCorpus("poincare"))("poincare: Roman front-matter folios", async () => {
+    const { pages, labels } = await readBook("poincare", 30);
+    const r = detectFurniture(pages, { pageLabels: labels });
+    const romanPages = r.pages.filter((p) =>
+      p.lines.some(
+        (l) => l.furniture === "page-number" && /^[ivxlc]+$/.test(l.text.split(/\s/).at(-1) ?? ""),
+      ),
+    );
+    expect(romanPages.length).toBeGreaterThanOrEqual(10);
+    // Every removed line is a head or a folio: short, at the page's top.
+    for (const p of r.pages) {
+      for (const l of p.lines.filter((x) => x.furniture)) {
+        expect(l.text.split(/\s+/).length).toBeLessThanOrEqual(8);
+        expect(l.baseline).toBeLessThan(20);
+      }
+    }
+  });
+});
+
+describe("W-104 page list names each number once (check round)", () => {
+  it("keeps the surest of two pages with one number, Roman numerals by value", () => {
+    const n = (
+      pageIndex: number,
+      label: string,
+      source: "printed" | "offset" | "index",
+      roman = false,
+    ): PageNumbering => ({
+      pageIndex,
+      label,
+      source,
+      roman,
+    });
+    const pages = [
+      n(0, "1", "index"),
+      n(1, "ii", "printed", true),
+      n(2, "1", "printed"),
+      n(3, "2", "printed"),
+      n(4, "II", "printed", true),
+    ];
+    unlistRepeats(pages);
+    expect(pages.map((p) => p.listed)).toEqual([false, true, true, true, false]);
+  });
+
+  it("flags an Artifact statement in the page's middle as a sentence (W-05, changed in WP-K2)", () => {
+    const body = (i: number) => [0, 1, 2, 3, 4].map((k) => line(bodyText(i, k), 60, 80 + 14 * k));
+    const statement = [
+      line("Women now hold more of the seats on boards,", 70, 300, { size: 13, artifact: true }),
+      line("but the gap has barely closed.", 70, 317, { size: 13, artifact: true }),
+    ];
+    const label = [
+      line("Share of women", 70, 460, { size: 13, artifact: true }),
+      line("per cent, 2025", 70, 477, { size: 13, artifact: true }),
+    ];
+    // The same statement on the page's bottom edge, and a repeated one on both pages.
+    const edge = line("This report was printed on paper from managed forests.", 70, 580, {
+      size: 13,
+      artifact: true,
+    });
+    const repeated = (i: number) =>
+      line("Every page carries this same notice about the data.", 70, 400 + i, {
+        size: 13,
+        artifact: true,
+      });
+    const r = detectFurniture([
+      page(0, [...body(0), ...statement, ...label, edge, repeated(0)]),
+      page(1, [...body(1), repeated(1)]),
+    ]);
+    const lines = r.pages.flatMap((p) => p.lines).filter((l) => l.furniture === "artifact");
+    // All stay furniture in S5; the statement is flagged for S16 to give back, and (W-191,
+    // WP-R) so is the label at the body's size or larger, in case no picture takes it.
+    // (W-200, WP-C) the edge line printed on this page only is held too; the repeated one is not.
+    expect(lines.filter((l) => l.artifactSentence).map((l) => l.text)).toEqual(
+      [...statement, ...label, edge].map((l) => l.text),
+    );
+    expect(lines.length).toBe(7);
+  });
+
+  it("holds a one-off Artifact stamp at the page edge, not a short label or a repeat (W-200)", () => {
+    const body = (i: number) => [0, 1, 2, 3, 4].map((k) => line(bodyText(i, k), 60, 80 + 14 * k));
+    const stamp = line(
+      "Published in final edited form as: J Hypothetical Res. 2019; 4: 1-9.",
+      60,
+      20,
+      {
+        size: 7,
+        artifact: true,
+      },
+    );
+    const label = line("Open access", 60, 585, { size: 7, artifact: true });
+    const footer = (i: number) =>
+      line(`Journal of Hypothetical Results, volume ${i + 3}`, 60, 585, {
+        size: 7,
+        artifact: true,
+      });
+    const r = detectFurniture([
+      page(0, [stamp, ...body(0), label]),
+      page(1, [...body(1), footer(1)]),
+      page(2, [...body(2), footer(2)]),
+    ]);
+    const held = r.pages.flatMap((p) => p.lines).filter((l) => l.artifactSentence);
+    expect(held.map((l) => l.text)).toEqual([stamp.text]);
+  });
+
+  it("holds one-off Artifact notes in small type anywhere on the page, not labels or repeats (W-310)", () => {
+    const body = (i: number) => [0, 1, 2, 3, 4].map((k) => line(bodyText(i, k), 60, 80 + 14 * k));
+    const small = { size: 7, artifact: true };
+    // An NGO report's footnote set as Artifact, with its second line; a chart's source note
+    // (English, Spanish, French); a chart's tick labels; a notice printed on every page.
+    const note = [
+      line("10 United Nations Office (2021), Global Report on Young People in", 60, 440, small),
+      line("Civic Space", 60, 448, small),
+    ];
+    const sources = [
+      line("Source: Annual data in the statistics office.", 60, 300, small),
+      line("Fuente: Instituto Nacional de Estadística, 2024.", 60, 320, small),
+      line("Note : les données portent sur l’année 2023.", 60, 340, small),
+    ];
+    const ticks = [line("20 to 24", 60, 260, small), line("2024", 120, 260, small)];
+    const notice = (i: number) =>
+      line("Prepared by the statistics office team", 60, 400 + i, small);
+    const r = detectFurniture([
+      page(0, [...body(0), ...ticks, ...sources, ...note, notice(0)]),
+      page(1, [...body(1), notice(1)]),
+      page(2, [...body(2), notice(2)]),
+    ]);
+    const art = r.pages.flatMap((p) => p.lines).filter((l) => l.furniture === "artifact");
+    expect(art.filter((l) => l.artifactSentence).map((l) => l.text)).toEqual(
+      [...sources, ...note].map((l) => l.text),
+    );
+    expect(art.filter((l) => !l.artifactSentence).map((l) => l.text)).toEqual([
+      "20 to 24",
+      "2024",
+      notice(0).text,
+      notice(1).text,
+      notice(2).text,
+    ]);
+  });
+
+  it("names a section head beside a sequenced folio as a pattern (W-311), not a lone folio row (W-18)", () => {
+    // A press's book: every page's top row is the folio and the section the page is in, which
+    // changes every page; a magazine page cut out alone has a folio row with its title.
+    const sections = ["Options", "Character protrusion", "Font expansion", "Tracking", "Kerning"];
+    const top = (i: number) => [
+      line(`CHAPTER : ${sections[i]}`, 60, 30, { size: 8 }),
+      line(String(i + 5), 380, 30, { size: 8 }),
+    ];
+    const body = (i: number) =>
+      Array.from({ length: 12 }, (_, k) => line(bodyText(i, k), 60, 80 + 14 * k));
+    const book = detectFurniture([0, 1, 2, 3, 4].map((i) => page(i, [...top(i), ...body(i)])));
+    const heads = book.pages.flatMap((p) => p.lines).filter((l) => l.furniture === "running-head");
+    expect(heads.map((l) => l.furnitureRule)).toEqual([
+      "W-311",
+      "W-311",
+      "W-311",
+      "W-311",
+      "W-311",
+    ]);
+    const alone = detectFurniture([
+      page(0, [
+        line("Journal Name, November 2013", 60, 580, { size: 8 }),
+        line("15", 380, 580, { size: 8 }),
+        ...body(0),
+      ]),
+    ]);
+    const head = alone.pages[0]?.lines.find((l) => l.text.startsWith("Journal"));
+    expect([head?.furniture, head?.furnitureRule]).toEqual(["running-head", "W-18"]);
+  });
+
+  it("tells a sentence from a label (W-05, WP-K2)", () => {
+    expect(
+      [
+        "the gap has closed by only a few points.",
+        "Women are under-represented in senior management across all sectors",
+        "Share of Women in Senior Management",
+        "Sources and notes",
+        "per cent of firms",
+      ].map(sentenceLike),
+    ).toEqual([true, true, false, false, false]);
+  });
+
+  it("drops a margin column of rising line numbers, not a table's numbers (W-160, WP-K2)", () => {
+    const text = Array.from({ length: 20 }, (_, k) => line(bodyText(0, k), 60, 80 + 14 * k));
+    const numbers = Array.from({ length: 20 }, (_, k) =>
+      line(String(101 + k), 30, 80 + 14 * k, { size: 8 }),
+    );
+    const p = page(0, [...text, ...numbers]);
+    expect(marginLineNumbers(p, 10).map((l) => l.text)).toEqual(numbers.map((l) => l.text));
+    const r = detectFurniture([p]);
+    expect(
+      r.pages[0]?.lines.filter((l) => l.furniture === "line-number").map((l) => l.text),
+    ).toEqual(numbers.map((l) => l.text));
+    // Numbers that do not rise one line at a time (a column of values), or that sit inside
+    // the text block, are not line numbers.
+    const values = Array.from({ length: 20 }, (_, k) =>
+      line(String([12, 7, 30, 4, 18][k % 5]), 30, 80 + 14 * k, { size: 8 }),
+    );
+    expect(marginLineNumbers(page(0, [...text, ...values]), 10)).toEqual([]);
+    const inside = Array.from({ length: 20 }, (_, k) =>
+      line(String(101 + k), 200, 80 + 14 * k + 7, { size: 8 }),
+    );
+    expect(marginLineNumbers(page(0, [...text, ...inside]), 10)).toEqual([]);
+    // A form's item numbers, printed again on the same row by the amount box.
+    const boxes = Array.from({ length: 20 }, (_, k) =>
+      line(String(101 + k), 380, 80 + 14 * k, { size: 8 }),
+    );
+    expect(marginLineNumbers(page(0, [...text, ...numbers, ...boxes]), 10)).toEqual([]);
+    // A list's numbers hanging in the margin, one per item of three lines, count items.
+    const items = Array.from({ length: 6 }, (_, k) =>
+      line(String(k + 1), 30, 80 + 42 * k, { size: 8 }),
+    );
+    expect(marginLineNumbers(page(0, [...text, ...items]), 10)).toEqual([]);
+    // A contents page's page numbers, one per line but jumping pages, are no line count.
+    const refs = Array.from({ length: 20 }, (_, k) =>
+      line(String(3 + k + 2 * Math.floor(k / 2)), 700, 80 + 14 * k, { size: 8 }),
+    );
+    expect(marginLineNumbers(page(0, [...text, ...refs]), 10)).toEqual([]);
+    // Numbers at the text's size are a list's or a form's, not a margin's.
+    const big = Array.from({ length: 20 }, (_, k) => line(String(101 + k), 30, 80 + 14 * k));
+    expect(marginLineNumbers(page(0, [...text, ...big]), 10)).toEqual([]);
+    // The same jumping numbers in the left margin are still found when they rise by one only.
+    expect(
+      marginLineNumbers(
+        page(0, [...text, ...refs.map((r, k) => ({ ...r, text: String(3 + k) }))]),
+        10,
+      ),
+    ).toHaveLength(20);
+  });
+
+  describe("W-260 an older edition's page markers (WP-I)", () => {
+    /** A body line with a small marker run drawn over its right end. */
+    const marked = (text: string, marker: string, y: number) =>
+      line(text, 48, y, {
+        runs: [
+          run(text, 48, y, { size: 12, width: 500 }),
+          run(marker, 528, y, { size: 6.5, width: 10 }),
+        ],
+      });
+    const book = (markers: string[]) =>
+      markers.map((m, i) =>
+        page(i, [
+          ...Array.from({ length: 10 }, (_, k) =>
+            line(bodyText(i, k), 48, 80 + 14 * k + (k >= 5 ? 14 : 0), { size: 12, width: 500 }),
+          ),
+          // In the middle of the page: a marked line at the foot reads as a folio (W-18).
+          marked(`so that Edmund ${NAMES8[i]} only`, m, 150),
+        ]),
+      );
+
+    it("cuts rising markers out of their lines, keeping the sentence, into the ledger", () => {
+      const r = detectFurniture(book(["{ix}", "{x}", "{xi}", "{1}", "{2}", "{3}"]));
+      const p0 = r.pages[0] as PageLines;
+      const kept = p0.lines.find((l) => l.text.startsWith("so that"));
+      expect(kept?.text).toBe("so that Edmund north only");
+      expect(kept?.runs).toHaveLength(1);
+      const cut = p0.lines.find((l) => l.text === "{ix}");
+      expect(cut?.furniture).toBe("page-number");
+      expect(cut?.furnitureRule).toBe("W-260");
+      expect(r.rules["W-260"]).toBe(6);
+    });
+
+    it("leaves markers that do not rise through the book (labels, not pages)", () => {
+      const r = detectFurniture(book(["[1]", "[2]", "[1]", "[2]", "[1]", "[2]"]));
+      expect(r.rules["W-260"]).toBeUndefined();
+    });
+
+    it("leaves a call that follows its word, and a note label beside its note", () => {
+      const pages = Array.from({ length: 6 }, (_, i) =>
+        page(i, [
+          ...Array.from({ length: 10 }, (_, k) =>
+            line(bodyText(i, k), 48, 80 + 14 * k, { size: 12, width: 500 }),
+          ),
+          // A call after its word: it overlaps no run.
+          line("as the author says", 48, 240, {
+            runs: [
+              run("as the author says", 48, 240, { size: 12, width: 110 }),
+              run(`[${i + 1}]`, 158, 236, { size: 7, width: 8 }),
+            ],
+          }),
+          // A note's label, a word space from its note.
+          line(`[${i + 10}]`, 48, 260, { size: 10, width: 12 }),
+          line("Some render it otherwise in the notes", 64, 260, { size: 10, width: 200 }),
+        ]),
+      );
+      expect(oldPageMarkers(pages, 12)).toEqual([]);
+    });
+
+    it("leaves labels gathered on a few pages (a notes section)", () => {
+      const pages = Array.from({ length: 6 }, (_, i) =>
+        page(i, [
+          ...(i === 5
+            ? Array.from({ length: 6 }, (_, k) =>
+                line(`[${k + 40}]`, 52, 60 + 80 * k, { size: 10.8, width: 14 }),
+              )
+            : []),
+          ...Array.from({ length: 10 }, (_, k) =>
+            line(bodyText(i, k), 52, 70 + 14 * k, { size: 12, width: 450 }),
+          ),
+        ]),
+      );
+      expect(oldPageMarkers(pages, 12)).toEqual([]);
+    });
+
+    it("takes a marker alone at the text's edge, clear of its row", () => {
+      const pages = Array.from({ length: 6 }, (_, i) =>
+        page(i, [
+          line(`[${i + 40}]`, 52, 60, { size: 10.8, width: 14 }),
+          ...Array.from({ length: 10 }, (_, k) =>
+            line(bodyText(i, k), 52, 80 + 14 * k, { size: 12, width: 450 }),
+          ),
+        ]),
+      );
+      expect(oldPageMarkers(pages, 12).map((m) => m.value)).toEqual([40, 41, 42, 43, 44, 45]);
+    });
+  });
+});
+
+describe("W-823 text on a repeated band", () => {
+  const band = (id: string, height: number) => ({
+    id,
+    box: { x: 0, y: 0, width: 420, height },
+    pixelWidth: 1240,
+    pixelHeight: 3 * height,
+  });
+  /** Six pages; a coloured band across the top of pages 1, 3 and 5 with a section's title. */
+  function bandPages(titles: Record<number, string[]>, bandHeight = 80, size = 14): PageLines[] {
+    return Array.from({ length: 6 }, (_, i) => {
+      const title = titles[i] ?? [];
+      const lines: Line[] = title.map((t, k) => line(t, 10, 40 + 17 * k, { size }));
+      for (let k = 0; k < 20; k++) lines.push(line(bodyText(i, k), 60, 110 + 14 * k));
+      return page(i, lines, { images: i % 2 === 0 ? [band(`b${i}`, bandHeight)] : [] });
+    });
+  }
+  const heading = ["Building the homes the country needs so housing", "becomes more affordable"];
+
+  it("drops a wrapped band title that repeats on another page as a running head", () => {
+    const pages = bandPages({ 0: heading, 2: heading, 4: ["Another section on its own band"] });
+    const out = detectFurniture(pages);
+    const tagged = out.pages.flatMap((p) =>
+      p.lines
+        .filter((l) => l.furniture)
+        .map((l) => [p.index, l.furniture, l.furnitureRule, l.text]),
+    );
+    expect(tagged).toEqual([
+      [0, "running-head", "W-823", heading[0]],
+      [0, "running-head", "W-823", heading[1]],
+      [2, "running-head", "W-823", heading[0]],
+      [2, "running-head", "W-823", heading[1]],
+    ]);
+  });
+
+  it("keeps a paragraph repeated on a band as text, past a heading's length (W-900)", () => {
+    const notice = [
+      "This site stores small files on your device so that it can work and so",
+      "that we can learn how readers use our pages; we also share what we learn",
+      "with partners who help us measure and improve the service. Read the policy",
+    ];
+    const pages = bandPages({ 0: notice, 2: notice }, 80, 7);
+    expect(detectFurniture(pages).pages.flatMap((p) => p.lines.filter((l) => l.furniture))).toEqual(
+      [],
+    );
+  });
+
+  it("keeps text repeated on a page-high background image", () => {
+    const pages = bandPages({ 0: heading, 2: heading }, 595);
+    expect(detectFurniture(pages).pages.flatMap((p) => p.lines.filter((l) => l.furniture))).toEqual(
+      [],
+    );
+  });
+});

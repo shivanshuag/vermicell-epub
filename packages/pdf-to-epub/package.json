@@ -1,0 +1,105 @@
+{
+  "name": "@vermicell/pdf-to-epub",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "Turns a PDF into a reflowable EPUB 3, in a Web Worker or in Node.",
+  "keywords": [
+    "pdf",
+    "epub",
+    "epub3",
+    "ebook",
+    "e-reader",
+    "e-ink",
+    "converter",
+    "reflow",
+    "pdfjs"
+  ],
+  "homepage": "https://github.com/shivanshuag/vermicell-epub/tree/main/packages/pdf-to-epub#readme",
+  "bugs": {
+    "url": "https://github.com/shivanshuag/vermicell-epub/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivanshuag/vermicell-epub.git",
+    "directory": "packages/pdf-to-epub"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": [
+    "./src/worker.ts",
+    "./dist/worker.js",
+    "./src/cli.ts",
+    "./dist/cli.js"
+  ],
+  "exports": {
+    ".": {
+      "vermicell-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "vermicell-source": "./src/client.ts",
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./worker": {
+      "vermicell-source": "./src/worker.ts",
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
+    },
+    "./liteparse": {
+      "vermicell-source": "./src/extract/liteparse.ts",
+      "types": "./dist/extract/liteparse.d.ts",
+      "default": "./dist/extract/liteparse.js"
+    },
+    "./edgeparse": {
+      "vermicell-source": "./src/extract/edgeparse.ts",
+      "types": "./dist/extract/edgeparse.d.ts",
+      "default": "./dist/extract/edgeparse.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "pdf-to-epub": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "assets",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p .",
+    "check-licences": "node scripts/check-licences.mts",
+    "convert": "node scripts/convert.mts",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@vermicell/epub-narrow": "workspace:^",
+    "fflate": "^0.8.3",
+    "pdfjs-dist": "6.5.438"
+  },
+  "peerDependencies": {
+    "edgeparse-wasm": "0.2.5"
+  },
+  "peerDependenciesMeta": {
+    "edgeparse-wasm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@llamaindex/liteparse-wasm": "2.20.0",
+    "@types/node": "^26.6.6",
+    "edgeparse-wasm": "0.2.5",
+    "pdf-lib": "^1.17.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

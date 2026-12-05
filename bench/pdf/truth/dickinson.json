@@ -1,0 +1,357 @@
+{
+  "id": "dickinson",
+  "title": "Poems: Life and Love",
+  "author": "Emily Dickinson",
+  "method": "derived by make-truth-typst.py from body.json (the typesetting source) and the PDF text layer",
+  "conventions": "page = 1-based physical PDF page index; text is exact (curly quotes, dashes as in the source); paragraph start/end are the first/last 12 words",
+  "chapters": [
+    {
+      "title": "Life",
+      "level": 1
+    },
+    {
+      "title": "Success",
+      "level": 2,
+      "label": "I."
+    },
+    {
+      "title": "II.",
+      "level": 2,
+      "label": "II."
+    },
+    {
+      "title": "Rouge et Noir",
+      "level": 2,
+      "label": "III."
+    },
+    {
+      "title": "Rouge Gagne",
+      "level": 2,
+      "label": "IV."
+    },
+    {
+      "title": "V.",
+      "level": 2,
+      "label": "V."
+    },
+    {
+      "title": "VI.",
+      "level": 2,
+      "label": "VI."
+    },
+    {
+      "title": "Almost!",
+      "level": 2,
+      "label": "VII."
+    },
+    {
+      "title": "VIII.",
+      "level": 2,
+      "label": "VIII."
+    },
+    {
+      "title": "IX.",
+      "level": 2,
+      "label": "IX."
+    },
+    {
+      "title": "In a Library",
+      "level": 2,
+      "label": "X."
+    },
+    {
+      "title": "XI.",
+      "level": 2,
+      "label": "XI."
+    },
+    {
+      "title": "XII.",
+      "level": 2,
+      "label": "XII."
+    },
+    {
+      "title": "Exclusion",
+      "level": 2,
+      "label": "XIII."
+    },
+    {
+      "title": "The Secret",
+      "level": 2,
+      "label": "XIV."
+    },
+    {
+      "title": "The Lonely House",
+      "level": 2,
+      "label": "XV."
+    },
+    {
+      "title": "XVI.",
+      "level": 2,
+      "label": "XVI."
+    },
+    {
+      "title": "Dawn",
+      "level": 2,
+      "label": "XVII."
+    },
+    {
+      "title": "The Book of Martyrs",
+      "level": 2,
+      "label": "XVIII."
+    },
+    {
+      "title": "The Mystery of Pain",
+      "level": 2,
+      "label": "XIX."
+    },
+    {
+      "title": "XX.",
+      "level": 2,
+      "label": "XX."
+    },
+    {
+      "title": "A Book",
+      "level": 2,
+      "label": "XXI."
+    },
+    {
+      "title": "XXII.",
+      "level": 2,
+      "label": "XXII."
+    },
+    {
+      "title": "Unreturning",
+      "level": 2,
+      "label": "XXIII."
+    },
+    {
+      "title": "XXIV.",
+      "level": 2,
+      "label": "XXIV."
+    },
+    {
+      "title": "XXV.",
+      "level": 2,
+      "label": "XXV."
+    },
+    {
+      "title": "XXVI.",
+      "level": 2,
+      "label": "XXVI."
+    },
+    {
+      "title": "Love",
+      "level": 1
+    },
+    {
+      "title": "Mine",
+      "level": 2,
+      "label": "I."
+    },
+    {
+      "title": "Bequest",
+      "level": 2,
+      "label": "II."
+    },
+    {
+      "title": "III.",
+      "level": 2,
+      "label": "III."
+    },
+    {
+      "title": "Suspense",
+      "level": 2,
+      "label": "IV."
+    },
+    {
+      "title": "Surrender",
+      "level": 2,
+      "label": "V."
+    },
+    {
+      "title": "VI.",
+      "level": 2,
+      "label": "VI."
+    },
+    {
+      "title": "With a Flower",
+      "level": 2,
+      "label": "VII."
+    },
+    {
+      "title": "Proof",
+      "level": 2,
+      "label": "VIII."
+    },
+    {
+      "title": "IX.",
+      "level": 2,
+      "label": "IX."
+    },
+    {
+      "title": "Transplanted",
+      "level": 2,
+      "label": "X."
+    },
+    {
+      "title": "The Outlet",
+      "level": 2,
+      "label": "XI."
+    },
+    {
+      "title": "In Vain",
+      "level": 2,
+      "label": "XII."
+    },
+    {
+      "title": "Renunciation",
+      "level": 2,
+      "label": "XIII."
+    },
+    {
+      "title": "Love's Baptism",
+      "level": 2,
+      "label": "XIV."
+    },
+    {
+      "title": "Resurrection",
+      "level": 2,
+      "label": "XV."
+    },
+    {
+      "title": "Apocalypse",
+      "level": 2,
+      "label": "XVI."
+    },
+    {
+      "title": "The Wife",
+      "level": 2,
+      "label": "XVII."
+    },
+    {
+      "title": "Apotheosis",
+      "level": 2,
+      "label": "XVIII."
+    }
+  ],
+  "chaptersNote": "Two books (level 1); each poem is a level-2 heading: its title, or its Roman number when it has none",
+  "runningHeads": {
+    "present": false,
+    "texts": []
+  },
+  "pageNumbers": {
+    "style": "arabic from 1 on every page (the title page is 1), footer centre",
+    "pageLabels": true
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "paragraphs": [],
+  "notes": [
+    "[Published in \"A Masque of Poets\" at the request of \"H.H.,\" the author's fellow-townswoman and friend.]"
+  ],
+  "hyphens": [],
+  "verse": [
+    {
+      "lines": [
+        "Success is counted sweetest",
+        "By those who ne'er succeed.",
+        "To comprehend a nectar",
+        "Requires sorest need."
+      ]
+    },
+    {
+      "lines": [
+        "How they will tell the shipwreck",
+        "When winter shakes the door,",
+        "Till the children ask, \"But the forty?",
+        "Did they come back no more?\""
+      ]
+    },
+    {
+      "lines": [
+        "When Sappho was a living girl,",
+        "And Beatrice wore",
+        "The gown that Dante deified.",
+        "Facts, centuries before,"
+      ]
+    },
+    {
+      "lines": [
+        "How orderly the kitchen 'd look by night,",
+        "With just a clock, —",
+        "But they could gag the tick,",
+        "And mice won't bark;",
+        "And so the walls don't tell,",
+        "None will."
+      ]
+    },
+    {
+      "lines": [
+        "It has no future but itself,",
+        "Its infinite realms contain",
+        "Its past, enlightened to perceive",
+        "New periods of pain."
+      ]
+    },
+    {
+      "lines": [
+        "The brain within its groove",
+        "Runs evenly and true;",
+        "But let a splinter swerve,",
+        "'T were easier for you",
+        "To put the water back",
+        "When floods have slit the hills,",
+        "And scooped a turnpike for themselves,",
+        "And blotted out the mills!"
+      ]
+    },
+    {
+      "lines": [
+        "If only centuries delayed,",
+        "I'd count them on my hand,",
+        "Subtracting till my fingers dropped",
+        "Into Van Diemen's land."
+      ]
+    },
+    {
+      "lines": [
+        "As if some little Arctic flower,",
+        "Upon the polar hem,",
+        "Went wandering down the latitudes,",
+        "Until it puzzled came",
+        "To continents of summer,",
+        "To firmaments of sun,",
+        "To strange, bright crowds of flowers,",
+        "And birds of foreign tongue!",
+        "I say, as if this little flower",
+        "To Eden wandered in —",
+        "What then? Why, nothing, only,",
+        "Your inference therefrom!"
+      ]
+    },
+    {
+      "lines": [
+        "Because you saturated sight,",
+        "And I had no more eyes",
+        "For sordid excellence",
+        "As Paradise."
+      ]
+    },
+    {
+      "lines": [
+        "My second rank, too small the first,",
+        "Crowned, crowing on my father's breast,",
+        "A half unconscious queen;",
+        "But this time, adequate, erect,",
+        "With will to choose or to reject.",
+        "And I choose — just a throne."
+      ]
+    }
+  ],
+  "verseRule": "every source line stays a separate line; stanzas stay separate; no two verse lines may be joined into one paragraph line",
+  "bookmarks": [],
+  "printedContents": false,
+  "cover": false,
+  "giveUp": false
+}

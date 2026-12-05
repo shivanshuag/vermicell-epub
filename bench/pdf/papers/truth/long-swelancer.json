@@ -1,0 +1,369 @@
+{
+  "id": "long-swelancer",
+  "title": "SWE-Lancer: Can Frontier LLMs Earn $1 Million from Real-World Freelance Software Engineering?",
+  "source": "https://arxiv.org/abs/2502.12115v4",
+  "licence": "CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "style": "ICML 2025, two columns, long appendix with many tables",
+  "method": "drafted by a script from the arXiv LaTeX source, every text sample checked against the PDF text layer (pdftotext); finalised by finalize-truth.py with hand-checked additions (headings as printed, running heads, equations, references)",
+  "conventions": "chapters: level 1 = section, 2 = subsection, 3 = subsubsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "Long ICML paper: 11 tables, 12 figures, long appendix with prompt listings; running head is the short title.",
+  "titleBlock": {
+    "title": "SWE-Lancer: Can Frontier LLMs Earn $1 Million from Real-World Freelance Software Engineering?",
+    "authors": ["Samuel Miserendino", "Michele Wang", "Tejal Patwardhan", "Johannes Heidecke"]
+  },
+  "abstract": {
+    "start": "We introduce SWE-Lancer, a benchmark of over 1,400 freelance software",
+    "end": "greater research into the economic impact of AI model development.",
+    "words": 120
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "1."
+    },
+    {
+      "title": "Related Work",
+      "level": 2,
+      "label": "1.1."
+    },
+    {
+      "title": "SWE-Lancer",
+      "level": 1,
+      "label": "2."
+    },
+    {
+      "title": "Evaluation Metrics and Task Types",
+      "level": 2,
+      "label": "2.1."
+    },
+    {
+      "title": "Benchmark Construction",
+      "level": 2,
+      "label": "2.2."
+    },
+    {
+      "title": "Experiments and Results",
+      "level": 1,
+      "label": "3."
+    },
+    {
+      "title": "Experiment Setup",
+      "level": 2,
+      "label": "3.1."
+    },
+    {
+      "title": "Main Results",
+      "level": 2,
+      "label": "3.2."
+    },
+    {
+      "title": "Increasing Number of Attempts",
+      "level": 2,
+      "label": "3.3."
+    },
+    {
+      "title": "Increasing Test Time Compute",
+      "level": 2,
+      "label": "3.4."
+    },
+    {
+      "title": "Removing User Tool",
+      "level": 2,
+      "label": "3.5."
+    },
+    {
+      "title": "Price Analysis",
+      "level": 2,
+      "label": "3.6."
+    },
+    {
+      "title": "Discussion",
+      "level": 2,
+      "label": "3.7."
+    },
+    {
+      "title": "Limitations",
+      "level": 1,
+      "label": "4."
+    },
+    {
+      "title": "Future Work",
+      "level": 1,
+      "label": "5."
+    },
+    {
+      "title": "Conclusion",
+      "level": 1,
+      "label": "6."
+    },
+    {
+      "title": "Impact Statement",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Acknowledgements",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Appendix",
+      "level": 1,
+      "label": "A.",
+      "appendix": true
+    },
+    {
+      "title": "Pass@1 Rate Analysis by Category",
+      "level": 2,
+      "label": "A.1.",
+      "appendix": true
+    },
+    {
+      "title": "Contamination Analysis",
+      "level": 2,
+      "label": "A.2.",
+      "appendix": true
+    },
+    {
+      "title": "Further exploration of SWE Management Tasks",
+      "level": 2,
+      "label": "A.3.",
+      "appendix": true
+    },
+    {
+      "title": "Coding and Software Engineering Evaluations Comparison Table",
+      "level": 2,
+      "label": "A.4.",
+      "appendix": true
+    },
+    {
+      "title": "Additional Scaffold Details",
+      "level": 2,
+      "label": "A.5.",
+      "appendix": true
+    },
+    {
+      "title": "Task Curation Criteria",
+      "level": 2,
+      "label": "A.6.",
+      "appendix": true
+    },
+    {
+      "title": "SWE-Lancer Robustness to Cheating",
+      "level": 2,
+      "label": "A.7.",
+      "appendix": true
+    },
+    {
+      "title": "Prompting",
+      "level": 2,
+      "label": "A.8.",
+      "appendix": true
+    },
+    {
+      "title": "Qualitative Analysis of Rollouts",
+      "level": 2,
+      "label": "A.9.",
+      "appendix": true
+    },
+    {
+      "title": "Model Usage of User Tool",
+      "level": 2,
+      "label": "A.10.",
+      "appendix": true
+    },
+    {
+      "title": "Holdout Set",
+      "level": 2,
+      "label": "A.11.",
+      "appendix": true
+    },
+    {
+      "title": "Additional SWE-Lancer Dataset Details",
+      "level": 2,
+      "label": "A.12.",
+      "appendix": true
+    },
+    {
+      "title": "Example IC SWE and SWE Management Task Prompts",
+      "level": 2,
+      "label": "A.13.",
+      "appendix": true
+    },
+    {
+      "title": "Price Analysis - Additional Details",
+      "level": 2,
+      "label": "A.14.",
+      "appendix": true
+    },
+    {
+      "title": "Evaluation of Open-Source Models",
+      "level": 2,
+      "label": "A.15.",
+      "appendix": true
+    }
+  ],
+  "labelStyle": "ICML: '1. Introduction', '1.1. Related Work' (with a dot after the number)",
+  "figures": {
+    "count": 12,
+    "captions": [
+      "Evaluation flow for IC SWE tasks; the model only earns",
+      "Evaluation flow for SWE Manager tasks; during proposal selection, the",
+      "Breakdown of the different types of IC SWE issues in",
+      "SWE-Lancer issues are dynamically priced based on real-world difficulty. In",
+      "Total payouts earned by each model on the full SWE-Lancer",
+      "Model pass@1 performance on IC SWE and SWE Manager in",
+      "Pass@k performance on IC SWE tasks within the SWE-Lancer Diamond",
+      "o1 pass@1 performance on Diamond IC SWE tasks by price",
+      "Pass@1 performance on Diamond IC SWE tasks slightly decreases when",
+      "Attempting tasks with o1 before passing failed tasks to freelancers",
+      "Real-world illustration of the iteration process for submitting and choosing",
+      "Lifecycle of an Upwork task. First, project maintainers post a"
+    ]
+  },
+  "tables": {
+    "count": 11,
+    "captions": [
+      "Full pass@1 Accuracies and Earnings for IC SWE and SWE",
+      "Diamond Task Pass Rates by Task Type",
+      "Diamond Task Pass Rates by Nature of Work",
+      "Diamond Pass@1 Rate Analysis Based on Task Creation Date.",
+      "Comparison of SWE-Lancer to existing coding and SWE-related benchmarks: SWE-Lancer",
+      "Number of tasks by task type within SWE-Lancer Diamond and",
+      "Number of tasks by task nature within SWE-Lancer Diamond and",
+      "Resolution time and comments count within SWE-Lancer Diamond and SWE-Lancer",
+      "Proportion of Tasks in each Price Range for SWE-Lancer Diamond",
+      "IC SWE statistics for SWE-Lancer Diamond and SWE-Lancer Full datasets",
+      "Preliminary pass@1 Accuracies and Earnings for IC SWE and SWE"
+    ]
+  },
+  "footnotes": {
+    "count": 2,
+    "thanks": 0,
+    "samples": [
+      "Due to rate limits, we evaluated Claude 3.5",
+      "Because pass@1 represents one sample, there can be"
+    ]
+  },
+  "references": {
+    "count": 33,
+    "starts": []
+  },
+  "displayEquations": {
+    "count": 1,
+    "samples": []
+  },
+  "theorems": 0,
+  "runningHeads": {
+    "present": true,
+    "texts": ["SWE-Lancer"],
+    "pageNumbers": "centred footer"
+  },
+  "arxivStamp": "arXiv:2502.12115v4",
+  "paragraphs": [
+    {
+      "start": "We introduce SWE-Lancer, a benchmark of over 1,400 freelance software engineering tasks",
+      "end": "SWE-Lancer enables greater research into the economic impact of AI model development.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "We track the percent of tasks resolved and the total payout earned",
+      "end": "they demand specialized knowledge or remain unresolved for extended periods of time.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "To illustrate model performance across experiments, we present the pass@1 accuracies, corresponding",
+      "end": "full $1 million USD of possible payout on the full SWE-Lancer dataset.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "This preliminary analysis contains many limitations we hope future work can expand",
+      "end": "take over 24 hours. Please see Appendix Section A14 for more detail.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Effective tool use distinguishes top performers. We find that the strongest models",
+      "end": "results when available. An example user tool trajectory is in Appendix A10.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    },
+    {
+      "start": "Scope. Freelance tasks tend to be more self-contained than full-time software engineering",
+      "end": "affect freelance software engineering, we remain cautious about extrapolating impact beyond this.",
+      "why": "spread (LaTeX paragraph, found in the PDF)"
+    }
+  ],
+  "hyphens": [
+    {
+      "lineEnd": "implementa-",
+      "nextLineStart": "tions",
+      "correct": "implementations",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "be-",
+      "nextLineStart": "havior",
+      "correct": "behavior",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "comple-",
+      "nextLineStart": "tion",
+      "correct": "completion",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "log-",
+      "nextLineStart": "ging",
+      "correct": "logging",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "pric-",
+      "nextLineStart": "ing,",
+      "correct": "pricing",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "automa-",
+      "nextLineStart": "tion",
+      "correct": "automation",
+      "kind": "join"
+    },
+    {
+      "lineEnd": "real-",
+      "nextLineStart": "world",
+      "correct": "real-world",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "open-",
+      "nextLineStart": "sourced",
+      "correct": "open-sourced",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "direct-",
+      "nextLineStart": "lookups,",
+      "correct": "direct-lookups",
+      "kind": "keep"
+    },
+    {
+      "lineEnd": "quality-",
+      "nextLineStart": "checking",
+      "correct": "quality-checking",
+      "kind": "keep"
+    }
+  ],
+  "columns": 2
+}

@@ -1,0 +1,211 @@
+{
+  "id": "pp-two-column",
+  "title": "Pride and Prejudice: Chapters I-VI, an annotated reprint",
+  "author": "Jane Austen",
+  "method": "derived from the generator (corpus-src/make-b.py) and the PostScript it writes",
+  "conventions": "page = 1-based physical PDF page; text is ASCII as typeset (straight quotes, '--' for em dashes); paragraph start/end are the first/last 12 words",
+  "chapters": [
+    {
+      "title": "Chapter I",
+      "level": 1,
+      "label": "CHAPTER I."
+    },
+    {
+      "title": "Chapter II",
+      "level": 1,
+      "label": "CHAPTER II."
+    },
+    {
+      "title": "Chapter III",
+      "level": 1,
+      "label": "CHAPTER III."
+    },
+    {
+      "title": "Chapter IV",
+      "level": 1,
+      "label": "CHAPTER IV."
+    },
+    {
+      "title": "Chapter V",
+      "level": 1,
+      "label": "CHAPTER V."
+    },
+    {
+      "title": "Chapter VI",
+      "level": 1,
+      "label": "CHAPTER VI."
+    }
+  ],
+  "runningHeads": {
+    "present": true,
+    "texts": ["PRIDE AND PREJUDICE -- AN ANNOTATED READING"],
+    "rule": "every page: 'PRIDE AND PREJUDICE -- AN ANNOTATED READING' top left, page number top right"
+  },
+  "pageNumbers": {
+    "style": "arabic 1-10, top right in the running header",
+    "pageLabels": false
+  },
+  "footnotes": {
+    "count": 54,
+    "markers": "superscript arabic numerals 1-54 after a word; notes are 8pt below a short rule at the page foot, spanning both columns",
+    "note": "note texts repeat (seven texts cycled)"
+  },
+  "columns": 2,
+  "paragraphs": [
+    {
+      "start": "However little known the feelings or views of such a man may",
+      "end": "as the rightful property of some one or other of their daughters.",
+      "words": 48,
+      "why": "spread"
+    },
+    {
+      "start": "\"I honour your circumspection. A fortnight's acquaintance is certainly very little. One",
+      "end": "kindness, if you decline the office, I will take it on myself.\"",
+      "words": 68,
+      "why": "spread"
+    },
+    {
+      "start": "Mr. Bingley was good-looking and gentlemanlike: he had a pleasant countenance, and",
+      "end": "forbidding, disagreeable countenance, and being unworthy to be compared with his friend.",
+      "words": 167,
+      "why": "spread"
+    },
+    {
+      "start": "The evening altogether passed off pleasantly to the whole family. Mrs. Bennet",
+      "end": "he soon found that he had a very different story to hear.",
+      "words": 190,
+      "why": "spread"
+    },
+    {
+      "start": "\"I know you do: and it is that which makes the wonder.",
+      "end": "man's sisters, too, do you? Their manners are not equal to his.\"",
+      "words": 84,
+      "why": "spread"
+    },
+    {
+      "start": "\"Perhaps you mean what I overheard between him and Mr. Robinson: did",
+      "end": "Bennet, beyond a doubt: there cannot be two opinions on that point.'\"",
+      "words": 74,
+      "why": "spread"
+    },
+    {
+      "start": "\"Perhaps he must, if he sees enough of her. But though Bingley",
+      "end": "will be leisure for falling in love as much as she chooses.\"",
+      "words": 83,
+      "why": "spread"
+    },
+    {
+      "start": "\"I see no occasion for that. You and the girls may go--or",
+      "end": "of them, Mr. Bingley might like you the best of the party.\"",
+      "words": 44,
+      "why": "crosses a column break (page 1)"
+    },
+    {
+      "start": "\"What an excellent father you have, girls,\" said she, when the door",
+      "end": "dare say Mr. Bingley will dance with you at the next ball.\"",
+      "words": 84,
+      "why": "crosses a page break (page 2)"
+    },
+    {
+      "start": "Mr. Bingley had soon made himself acquainted with all the principal people",
+      "end": "sharpened into particular resentment by his having slighted one of her daughters.",
+      "words": 146,
+      "why": "crosses a page break (page 3)"
+    }
+  ],
+  "paragraphCount": 190,
+  "hyphens": [
+    {
+      "page": 1,
+      "lineEnd": "there-",
+      "nextLineStart": "fore",
+      "correct": "therefore",
+      "kind": "join",
+      "note": "split by make-b.py's naive splitter (not at a syllable boundary)"
+    },
+    {
+      "page": 2,
+      "lineEnd": "acquai-",
+      "nextLineStart": "ntance",
+      "correct": "acquaintance",
+      "kind": "join",
+      "note": "split by make-b.py's naive splitter (not at a syllable boundary)"
+    },
+    {
+      "page": 3,
+      "lineEnd": "Nethe-",
+      "nextLineStart": "rfield.",
+      "correct": "Netherfield",
+      "kind": "join",
+      "note": "split by make-b.py's naive splitter (not at a syllable boundary)"
+    },
+    {
+      "page": 5,
+      "lineEnd": "disa-",
+      "nextLineStart": "greeable,",
+      "correct": "disagreeable",
+      "kind": "join",
+      "note": "split by make-b.py's naive splitter (not at a syllable boundary)"
+    },
+    {
+      "page": 6,
+      "lineEnd": "commenda-",
+      "nextLineStart": "tion",
+      "correct": "commendation",
+      "kind": "join",
+      "note": "split by make-b.py's naive splitter (not at a syllable boundary)"
+    },
+    {
+      "page": 7,
+      "lineEnd": "Nethe-",
+      "nextLineStart": "rfield.",
+      "correct": "Netherfield",
+      "kind": "join",
+      "note": "split by make-b.py's naive splitter (not at a syllable boundary)"
+    },
+    {
+      "page": 9,
+      "lineEnd": "any-",
+      "nextLineStart": "body",
+      "correct": "anybody",
+      "kind": "join",
+      "note": "split by make-b.py's naive splitter (not at a syllable boundary)"
+    },
+    {
+      "page": 2,
+      "lineEnd": "with,--",
+      "nextLineStart": "\"I",
+      "correct": "with,--",
+      "kind": "keep",
+      "paragraphEnds": true,
+      "note": "'--' is the text's em dash at a line end; not a hyphen; the paragraph ends here and the next line starts a new one"
+    },
+    {
+      "page": 8,
+      "lineEnd": "said,--",
+      "nextLineStart": "\"Did",
+      "correct": "said,--",
+      "kind": "keep",
+      "paragraphEnds": true,
+      "note": "'--' is the text's em dash at a line end; not a hyphen; the paragraph ends here and the next line starts a new one"
+    },
+    {
+      "page": 9,
+      "lineEnd": "began:--",
+      "nextLineStart": "\"What",
+      "correct": "began:--",
+      "kind": "keep",
+      "paragraphEnds": true,
+      "note": "'--' is the text's em dash at a line end; not a hyphen; the paragraph ends here and the next line starts a new one"
+    }
+  ],
+  "hyphenTotals": {
+    "join": 72,
+    "dashAtLineEnd": 7
+  },
+  "verse": [],
+  "bookmarks": [],
+  "printedContents": false,
+  "cover": false,
+  "giveUp": false
+}

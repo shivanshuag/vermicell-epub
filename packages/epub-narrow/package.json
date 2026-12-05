@@ -1,0 +1,77 @@
+{
+  "name": "@vermicell/epub-narrow",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "Rewrites a standard EPUB for narrow, tall reading screens (about 30-40 characters per line).",
+  "keywords": [
+    "epub",
+    "epub3",
+    "ebook",
+    "e-ink",
+    "e-reader",
+    "narrow-screen",
+    "tables"
+  ],
+  "homepage": "https://github.com/shivanshuag/vermicell-epub/tree/main/packages/epub-narrow#readme",
+  "bugs": {
+    "url": "https://github.com/shivanshuag/vermicell-epub/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivanshuag/vermicell-epub.git",
+    "directory": "packages/epub-narrow"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": [
+    "./src/cli.ts",
+    "./dist/cli.js"
+  ],
+  "exports": {
+    ".": {
+      "vermicell-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./fit": {
+      "vermicell-source": "./src/fit.ts",
+      "types": "./dist/fit.d.ts",
+      "default": "./dist/fit.js"
+    },
+    "./spine": {
+      "vermicell-source": "./src/spine.ts",
+      "types": "./dist/spine.d.ts",
+      "default": "./dist/spine.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "epub-narrow": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p .",
+    "narrow": "node scripts/narrow.mts",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "fflate": "0.8.3",
+    "jpeg-js": "0.4.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

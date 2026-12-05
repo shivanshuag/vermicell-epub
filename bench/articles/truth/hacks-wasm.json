@@ -1,0 +1,40 @@
+{
+  "id": "hacks-wasm",
+  "title": "Why is WebAssembly a second-class language on the web?",
+  "authors": ["Ryan Hunt"],
+  "date": "2026-02-26",
+  "site": "Mozilla Hacks",
+  "first": "This post is an expanded version of a presentation",
+  "last": "WebAssembly has come very far from when it was first released in 2017",
+  "headings": [
+    "What makes WebAssembly second-class?",
+    "Loading of code",
+    "Using Web APIs",
+    "Why does this matter?",
+    "It’s difficult for compilers to provide first-class support",
+    "Standard compilers don’t produce WebAssembly that works on the web",
+    "Web documentation is written for JavaScript developers",
+    "Calling Web APIs can still be slow",
+    "You always need to understand the JavaScript layer",
+    "How can we fix this?",
+    "What is a WebAssembly Component?",
+    "How could they work?",
+    "Next Steps"
+  ],
+  "images": 4,
+  "captions": [],
+  "code": 13,
+  "codeSnippets": [
+    "let bytecode = fetch(import.meta.resolve('./module.wasm'));",
+    "import { run } from \"/module.wasm\";"
+  ],
+  "tables": 0,
+  "footnotes": 0,
+  "mustNotContain": [
+    "Discover great resources for web development",
+    "Please check your inbox",
+    "More articles by Ryan",
+    "Posted on February 26"
+  ],
+  "notes": ""
+}

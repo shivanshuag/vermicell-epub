@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { captionAlt, equationText, floatAlt } from "./s16-float-alt.ts";
+
+describe("W-124 float alt text (new in X4 round)", () => {
+  it("numbers an equation and drops stray brackets at the ends", () => {
+    expect(
+      floatAlt({ kind: "equation", text: ") dρ(u) = Z−1 exp λ u4dx dμ(u),", number: "1.1" }),
+    ).toBe("Equation (1.1): dρ(u) = Z−1 exp λ u4dx dμ(u)");
+  });
+
+  it("reads MathType's brackets and signs back and removes the printed number", () => {
+    expect(equationText("fr ¼ 2p ð13Þ b3 ¼ 2p CfðLi MigÞðLg Migþ LsÞ:", "13")).toBe(
+      "fr = 2p b3 = 2p Cf(Li Mig)(Lg Mig+ Ls)",
+    );
+  });
+
+  it("removes radical extender fragments", () => {
+    expect(equationText("sffiffiffiffi ffi x = y")).toBe("x = y");
+  });
+
+  it("drops MathType brace pieces and finds a number left at the end", () => {
+    expect(equationText("8 Ni(Rg+Rm) > > > F = ; > > < Ng ig")).toBe("8 Ni(Rg+Rm) F = ; Ng ig");
+    expect(equationText("pffiffiffiffiffi P1 I2 THD = I1")).toBe("P1 I2 THD = I1");
+    expect(floatAlt({ kind: "equation", text: "˜Lk = WkBk⊤ + Wk−1. (2)" })).toBe(
+      "Equation (2): ˜Lk = WkBk⊤ + Wk−1.",
+    );
+    expect(floatAlt({ kind: "equation", text: "Recall(s) = δ ≤ s , (10) i ntrue j" })).toBe(
+      "Equation (10): Recall(s) = δ ≤ s , i ntrue j",
+    );
+  });
+
+  it("an unnumbered equation is just 'Equation'", () => {
+    expect(floatAlt({ kind: "equation", text: "a + b" })).toBe("Equation: a + b");
+    expect(floatAlt({ kind: "equation", text: ")" })).toBe("Equation");
+  });
+
+  it("captions read 'Kind N: text'", () => {
+    expect(captionAlt("Fig 7.  Bode diagrams for the four filters.")).toBe(
+      "Figure 7: Bode diagrams for the four filters.",
+    );
+    expect(captionAlt("Table 2. Parameter values for the EMUs inverter.")).toBe(
+      "Table 2: Parameter values for the EMUs inverter.",
+    );
+    expect(captionAlt("TABLE IV: Results")).toBe("Table IV: Results");
+    expect(captionAlt("Algorithm 1 Greedy search")).toBe("Algorithm 1: Greedy search");
+    expect(captionAlt("A plain caption")).toBe("A plain caption");
+    expect(floatAlt({ kind: "table", caption: "Table 1: Results.", text: "a b c" })).toBe(
+      "Table 1: Results.",
+    );
+  });
+
+  it("caps the length", () => {
+    expect([...floatAlt({ kind: "equation", text: "x ".repeat(400) })].length).toBe(300);
+  });
+});

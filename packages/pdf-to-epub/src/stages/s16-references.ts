@@ -1,0 +1,534 @@
+// W-115 reference lists (new in paper round): the entries after a "References" heading (or a
+// run of numbered entries at the end with no heading) become one block per entry, written with
+// a hanging indent, and keep no internal links on bare numbers inside them.
+// W-1060 (WP-BB): every reference list of a book, under a heading in its own language.
+// W-1061 (WP-BB): an entry run into the one above it at a hanging indent's margin is its own.
+// W-1062 (WP-BB): a hanging-indent list S10 took for verse is read line by line.
+
+import { REFERENCE_MIN_ENTRIES } from "../constants.ts";
+import type { Block, Inline, Line, ListBlock, ParagraphBlock } from "../types.ts";
+import { blockText, inlineText } from "./s18-inlines.ts";
+
+export const REFERENCE_HEADING =
+  /^(?:[\dIVX]+\.?\s*)?(references(?: and notes)?|bibliography|works cited|literature cited|cited literature|literatur|références|bibliografía)\s*$/i;
+/**
+ * W-1060 (WP-BB): a reference list's heading in the languages books are printed in, plurals
+ * and long forms included ("Bibliographie", "Bibliografia", "Referências bibliográficas",
+ * "Literaturverzeichnis", "Riferimenti bibliografici"). Used for the lists W-115's own test
+ * does not find, and each such list must also look like one (`looksLikeList`).
+ */
+export const REFERENCE_HEADING_ANY =
+  /^(?:[\dIVX]+\.?\s*)?(?:references?(?:\s+(?:and\s+notes|cited))?|bibliograph(?:y|ie)|bibliograf(?:ia|ie|ía)|works\s+cited|literature(?:\s+cited)?|cited\s+literature|literatur(?:verzeichnis)?|quellen(?:-?\s+und\s+literatur(?:verzeichnis)?)?|r[ée]f[ée]rences(?:\s+bibliographiques)?|referencias(?:\s+bibliogr[aá]ficas)?|refer[êe]ncias(?:\s+bibliogr[aá]ficas)?|riferimenti(?:\s+bibliografici)?|obras\s+citadas|sources(?:\s+and\s+references)?)\s*[:.]?\s*$/iu;
+/**
+ * An entry's printed label: "[12]", "[Smi09]", "12.", "(12)". (Changed in WP-H round) never a
+ * year, 1500 to 2099: "(2016)." or "2019. Title" at a line start is the date of the entry above.
+ */
+export const ENTRY_MARKER =
+  /^(?:\[[\w+.-]{1,12}\]|(?!(?:1[5-9]|20)\d\d\.)\d{1,4}\.(?=\s)|\((?!(?:1[5-9]|20)\d\d\))\d{1,4}\))/u;
+/**
+ * An author-year entry start: "Smith, J.", "Smith J,", "van der Berg, A.", "A. Smith".
+ * (Changed in WP-BB, W-1060) also a full first name before the year: "Butler, Judith (2015)",
+ * "Bishop, Claire Anne:".
+ */
+const AUTHOR_START =
+  /^(?:(?:van|von|de|der|del|da|di|le|la)\s+)*\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)?,?\s+(?:\p{Lu}\.|\p{Lu}[\p{L}'’-]+[,.])|^\p{Lu}\.(?:\s?\p{Lu}\.)*\s+\p{Lu}|^\p{Lu}[\p{L}'’-]+,\s+\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]*\.?)?\s*[(:]/u;
+/**
+ * W-1060: reference headings that can also head prose ("Literature", "Sources"); a list under
+ * one needs a third of its paragraphs to read as entries, under the others a fifth (archive
+ * sources, laws and wrapped lines carry no author and year).
+ */
+const WEAK_HEADING = /^(?:[\dIVX]+\.?\s*)?(?:literature|literatur|sources|quellen)\s*[:.]?\s*$/iu;
+/** W-1060: an entry's year ("2019", "2019a", "(1987)"), or "n.d.", "s.d.", "o.J.". */
+const ENTRY_YEAR = /(?:^|\D)(?:1[5-9]|20)\d\d[a-z]?(?!\d)|\b(?:n\.d|s\.d|o\.J)\./u;
+/** W-1061: how far into a line, in characters, a flush list's entry gives its year. */
+const ENTRY_HEAD = 80;
+/** W-1061: the text before an entry's end: a stop, a closing bracket, a page or a URL. */
+const ENTRY_END = /(?:[.)\]]|\d|\/\S*)\s*$/u;
+
+export interface ReferencesResult {
+  blocks: Block[];
+  /** Entries found (W-115), 0 when the book has no reference list. */
+  entries: number;
+  /** Fragments merged back into their entry. */
+  merged: number;
+  rules: Record<string, number>;
+}
+
+type Para = ParagraphBlock;
+const isPara = (b: Block | undefined): b is Para =>
+  b?.kind === "paragraph" && b.className !== "title-page";
+const isHeadingLike = (b: Block): boolean =>
+  b.kind === "heading" || (isPara(b) && b.className === "heading-like");
+
+/** Where a list that starts at `start` under a heading of `level` ends (W-115). */
+function listEnd(blocks: Block[], start: number, level: number): number {
+  let end = start;
+  while (end < blocks.length) {
+    const b = blocks[end] as Block;
+    if (b.kind === "heading" && b.level <= level) break;
+    // An appendix after the list starts with a heading, even a deeper one, that is not an entry.
+    if (b.kind === "heading" && !ENTRY_MARKER.test(blockText(b))) break;
+    end++;
+  }
+  return end;
+}
+
+/** The [start, end) block range of the reference list, or undefined. */
+export function referenceRange(blocks: Block[]): [number, number] | undefined {
+  let start = -1;
+  let level = 9;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i] as Block;
+    if (isHeadingLike(b) && REFERENCE_HEADING.test(blockText(b).trim())) {
+      start = i + 1;
+      level = b.kind === "heading" ? b.level : 9;
+      break;
+    }
+  }
+  if (start >= 0) {
+    const end = listEnd(blocks, start, level);
+    return end > start ? [start, end] : undefined;
+  }
+  // No heading: a run of numbered entries "[1] … [2] …" in the back half of the book.
+  for (let i = Math.floor(blocks.length / 2); i < blocks.length; i++) {
+    let n = 0;
+    let j = i;
+    while (j < blocks.length) {
+      const b = blocks[j] as Block;
+      if (!isPara(b)) break;
+      if (/^\[\d+\]/.test(blockText(b).trim())) n++;
+      else if (n === 0) break;
+      j++;
+    }
+    if (n >= REFERENCE_MIN_ENTRIES * 2) return [i, j];
+    if (j > i) i = j;
+  }
+  return undefined;
+}
+
+/**
+ * W-1060 (WP-BB): blocks [start, end) read as a reference list: of its paragraphs (and list
+ * items) that open with a capital, a quote, a bracket or a digit, at least
+ * REFERENCE_MIN_ENTRIES, and of them a share (`share`) open with an entry's start (an author or
+ * a label) and carry a year. Prose under a "Literature" or "Sources" heading does not.
+ */
+function looksLikeList(blocks: Block[], start: number, end: number, share: number): boolean {
+  let heads = 0;
+  let entries = 0;
+  const count = (t: string) => {
+    if (!/^[\p{Lu}\p{Lt}"“‘([\d]/u.test(t)) return;
+    heads++;
+    if ((AUTHOR_START.test(t) || ENTRY_MARKER.test(t)) && ENTRY_YEAR.test(t)) entries++;
+  };
+  for (let i = start; i < end; i++) {
+    const b = blocks[i] as Block;
+    if (b.kind === "list") for (const it of b.items) count(inlineText(it.content).trim());
+    else if (b.kind === "verse") {
+      // W-1062: a hanging-indent list read as verse counts by its rows at the margin.
+      const rows = verseRows(b) ?? [];
+      const left = Math.min(...rows.map((r) => r.box?.x ?? 0));
+      for (const r of rows) if ((r.box?.x ?? 0) <= left + 1) count(inlineText(r.content).trim());
+    } else if (isPara(b) && b.className !== "heading-like") count(inlineText(b.content).trim());
+  }
+  return heads >= REFERENCE_MIN_ENTRIES && entries >= share * heads;
+}
+
+/**
+ * W-115 and W-1060 (WP-BB): every reference list of the book. W-115's own list
+ * (`referenceRange`) as before, and each other list under a heading `REFERENCE_HEADING_ANY`
+ * matches that `looksLikeList`: an edited volume or a textbook prints one list per chapter.
+ */
+export function referenceRanges(blocks: Block[], onCut?: () => void): Array<[number, number]> {
+  const own = referenceRange(blocks);
+  const out: Array<[number, number]> = own ? [own] : [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i] as Block;
+    if (!isHeadingLike(b) || !REFERENCE_HEADING_ANY.test(blockText(b).trim())) continue;
+    const start = i + 1;
+    const end = listEnd(blocks, start, b.kind === "heading" ? b.level : 9);
+    if (own && start < own[1] && end > own[0]) continue;
+    // A heading that can name prose ("Literature", "Sources") asks for more entries.
+    const share = WEAK_HEADING.test(blockText(b).trim()) ? 1 / 3 : 1 / 5;
+    if (end > start && looksLikeList(blocks, start, end, share)) {
+      const cut = pageEnd(blocks, start, end);
+      if (cut < end) onCut?.();
+      out.push([start, cut]);
+      i = cut - 1;
+    }
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** Whether a block's text opens like a reference entry: an author, a label, or an early year. */
+function entryLike(b: Block): boolean {
+  const texts =
+    b.kind === "list"
+      ? b.items.map((it) => inlineText(it.content))
+      : b.kind === "verse"
+        ? b.rows.map((r) => inlineText(r))
+        : isPara(b)
+          ? [inlineText(b.content)]
+          : [];
+  return texts.some((s) => {
+    const t = s.trim();
+    return AUTHOR_START.test(t) || ENTRY_MARKER.test(t) || ENTRY_YEAR.test(t.slice(0, ENTRY_HEAD));
+  });
+}
+
+/**
+ * W-1064 (WP-BB): a W-1060 list ends before the first later page whose text holds no block that
+ * opens like an entry: the next chapter whose title is no heading, a back cover, authors' notes.
+ */
+function pageEnd(blocks: Block[], start: number, end: number): number {
+  const first = (blocks[start] as Block).pageIndex;
+  let i = start;
+  while (i < end) {
+    const page = (blocks[i] as Block).pageIndex;
+    let j = i;
+    let text = false;
+    let entry = false;
+    for (; j < end && (blocks[j] as Block).pageIndex === page; j++) {
+      const b = blocks[j] as Block;
+      if (b.kind === "list" || b.kind === "verse" || isPara(b)) text = true;
+      if (entryLike(b)) entry = true;
+    }
+    if (page !== first && text && !entry) return i;
+    i = j;
+  }
+  return end;
+}
+
+/** Whether `next` carries on the entry `prev` started (W-115). */
+function continues(prev: Para, next: Para, bodySize: number): boolean {
+  const text = inlineText(next.content).trim();
+  const before = inlineText(prev.content).trim();
+  if (!text) return true;
+  const p0 = prev.lines?.[0];
+  const n0 = next.lines?.[0];
+  const sameColumn =
+    !!p0 &&
+    !!n0 &&
+    p0.pageIndex === n0.pageIndex &&
+    Math.min(p0.box.x + p0.box.width, n0.box.x + n0.box.width) - Math.max(p0.box.x, n0.box.x) > 0;
+  const dx = p0 && n0 ? n0.box.x - p0.box.x : 0;
+  const hang = sameColumn && dx > 0.4 * bodySize;
+  const sameLeft = sameColumn && Math.abs(dx) <= 0.4 * bodySize;
+  // W-115 (changed in WP-BI): entries numbered with a bare number and no stop ("52 Cody D
+  // Murray …", "21Rezayi, T.") follow on: a part whose number is the entry's own plus one is
+  // the next entry, on the same page or over a column or page turn.
+  const own = BARE_NUMBER.exec(before);
+  const its = BARE_NUMBER.exec(text);
+  if (own && its && Number(its[1]) === Number(own[1]) + 1) return false;
+  if (ENTRY_MARKER.test(text)) {
+    // W-115 (changed in WP-BI): a date or number opening a turnover at the hanging indent
+    // ("… in Kraft seit dem" / "1. 1. 2003, AS 2003 415") of an entry with no marker of its own,
+    // whose line stopped in a word, is no entry marker.
+    return hang && !ENTRY_MARKER.test(before) && /\p{L}$/u.test(before);
+  }
+  // A hanging indent: the entry's first line sticks out; its other lines are indented.
+  if (hang) return true;
+  if (sameLeft && AUTHOR_START.test(text)) return false;
+  // W-115 (changed in WP-BI): on one page, a part at the entry's own left that opens with a
+  // number ("9’71 Vormundschaftsprotokolle …", a shelf mark, a year in a chronology) after an
+  // entry that closed (a stop, a bracket or a number) is the next entry: a turnover at that
+  // left would have filled the line before it, and S9 cut there only because that line had room.
+  // A year opening the part is the entry's date when the entry has none yet ("Smith, J." /
+  // "2017. Title …", W-115's date line).
+  if (
+    sameLeft &&
+    /^\p{N}/u.test(text) &&
+    /[.)\]\p{N}]$/u.test(before) &&
+    !(YEAR_START.test(text) && !YEAR_IN.test(before))
+  )
+    return false;
+  // Across a column or page turn: a line that cannot start an entry.
+  if (/^[\p{Ll}\d(–—,;:./]/u.test(text)) return true;
+  if (/[-‐,/]$|\b(?:and|in|of|the|for|on|to|with|&)$/u.test(before)) return true;
+  if (/^https?:|^doi:/i.test(text)) return true;
+  return false;
+}
+
+/** W-115 (WP-BI): a bare entry number (one to three digits) before a capital, with no stop. */
+const BARE_NUMBER = /^(\d{1,3})\s*(?=\p{Lu})/u;
+/** W-115 (WP-BI): a year (1500 to 2099) opening a part, and one anywhere in an entry. */
+const YEAR_START = /^(?:1[5-9]|20)\d\d\b/u;
+const YEAR_IN = /\b(?:1[5-9]|20)\d\d\b/u;
+
+function glue(a: Inline[], b: Inline[]): Inline[] {
+  const out = a.slice();
+  const lastIndex = out.map((i) => i.kind).lastIndexOf("text");
+  const last = out[lastIndex] as (Inline & { kind: "text" }) | undefined;
+  const first = b.find((i) => i.kind === "text") as (Inline & { kind: "text" }) | undefined;
+  const end = last?.text ?? "";
+  const start = first?.text.trimStart() ?? "";
+  if (last && /\p{Ll}[-‐]$/u.test(end) && /^\p{Ll}/u.test(start)) {
+    // "Computa-" + "tional": a line-end hyphen inside a word (W-50 reading, decided here).
+    out[lastIndex] = { ...last, text: end.replace(/[-‐]$/, "") };
+  } else if (last && /[/_.]$/.test(end) && /\S*:\/\/\S*$|\/$/.test(end)) {
+    // A URL broken at a slash or dot runs on with no space.
+  } else out.push({ kind: "text", text: " " });
+  return [...out, ...b];
+}
+
+/** Characters an inline adds to `inlineText`. */
+function inlineLength(i: Inline): number {
+  if (i.kind === "text") return i.text.length;
+  if (i.kind === "noteref") return i.marker.length;
+  if (i.kind === "break") return 1;
+  return 0;
+}
+
+/** Inlines cut at a character offset of their `inlineText`; the space at the cut is dropped. */
+export function splitInlines(list: Inline[], offset: number): [Inline[], Inline[]] {
+  const a: Inline[] = [];
+  const b: Inline[] = [];
+  let pos = 0;
+  for (const i of list) {
+    const n = inlineLength(i);
+    if (pos + n <= offset && !(n === 0 && pos === offset)) a.push(i);
+    else if (pos >= offset) b.push(i);
+    else if (i.kind === "text") {
+      a.push({ ...i, text: i.text.slice(0, offset - pos) });
+      b.push({ ...i, text: i.text.slice(offset - pos) });
+    } else b.push(i);
+    pos += n;
+  }
+  const trim = (l: Inline[], end: boolean) => {
+    const k = end
+      ? l.map((x) => x.kind).lastIndexOf("text")
+      : l.findIndex((x) => x.kind === "text");
+    const t = l[k] as (Inline & { kind: "text" }) | undefined;
+    if (!t) return;
+    const text = end ? t.text.trimEnd() : t.text.trimStart();
+    if (text) l[k] = { ...t, text };
+    else l.splice(k, 1);
+  };
+  trim(a, true);
+  trim(b, false);
+  return [a, b];
+}
+
+const sameColumn = (a: Line, b: Line) =>
+  a.pageIndex === b.pageIndex &&
+  Math.min(a.box.x + a.box.width, b.box.x + b.box.width) - Math.max(a.box.x, b.box.x) > 0;
+
+/**
+ * W-1061 (WP-BB): the lines of `p` at which a new entry starts. In a list set with a hanging
+ * indent (some lines of the paragraph, in one column, sit at least 0.4 em right of others), a
+ * later line back at the list's margin (within 0.4 em of the leftmost line of its column),
+ * after a line that ends an entry (a stop, a bracket, a number or a URL, no hyphen or comma),
+ * whose text opens with an author or a label, starts an entry of its own. In a list with no
+ * indent at all, the line must also end a sentence before it and carry the entry's year near
+ * its start (`ENTRY_HEAD` characters): "… Suhrkamp." then "Buber, Martin (1995): …".
+ */
+function entryStarts(p: Para, bodySize: number): number[] {
+  const lines = p.lines ?? [];
+  const tol = 0.4 * bodySize;
+  const out: number[] = [];
+  for (let k = 1; k < lines.length; k++) {
+    const l = lines[k] as Line;
+    const prev = lines[k - 1] as Line;
+    if (!sameColumn(prev, l)) continue;
+    const col = lines.filter((m) => sameColumn(m, l));
+    const left = Math.min(...col.map((m) => m.box.x));
+    const hung = col.some((m) => m.box.x > left + tol);
+    if (l.box.x > left + tol) continue;
+    const text = l.text.trim();
+    const before = prev.text.trim();
+    if (!(AUTHOR_START.test(text) || ENTRY_MARKER.test(text))) continue;
+    if (!ENTRY_END.test(before) || /[-‐,]\s*$/u.test(before)) continue;
+    if (!hung && !(/[.)]$/u.test(before) && ENTRY_YEAR.test(text.slice(0, ENTRY_HEAD)))) continue;
+    out.push(k);
+  }
+  return out;
+}
+
+/** W-1061: `p` cut before each line `entryStarts` gives; undefined when a line is not found. */
+function splitEntries(p: Para, bodySize: number): Para[] | undefined {
+  const starts = entryStarts(p, bodySize);
+  if (!starts.length) return undefined;
+  const lines = p.lines ?? [];
+  const text = inlineText(p.content);
+  const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+  const offsets: number[] = [];
+  let cursor = 0;
+  for (const k of starts) {
+    // The line's first words, found after the previous cut.
+    const head = squash((lines[k] as Line).text)
+      .split(" ")
+      .slice(0, 3)
+      .join(" ");
+    const at = text.indexOf(head, cursor);
+    if (head.length < 6 || at <= cursor) return undefined;
+    offsets.push(at);
+    cursor = at + head.length;
+  }
+  const out: Para[] = [];
+  let rest = p.content;
+  let done = 0;
+  let from = 0;
+  offsets.forEach((off, n) => {
+    const [a, b] = splitInlines(rest, off - done);
+    const k = starts[n] as number;
+    out.push({
+      ...p,
+      ...(n ? { id: `${p.id}-e${n}` } : {}),
+      content: a,
+      lines: lines.slice(from, k),
+    });
+    rest = b;
+    done = off;
+    from = k;
+  });
+  out.push({ ...p, id: `${p.id}-e${offsets.length}`, content: rest, lines: lines.slice(from) });
+  for (const q of out.slice(1)) delete q.pageMarkers;
+  return out;
+}
+
+/** W-115 over the book (W-1060: every list). `bodySize` is B (S7). */
+export function markReferences(blocks: Block[], bodySize: number): ReferencesResult {
+  const result: ReferencesResult = { blocks, entries: 0, merged: 0, rules: {} };
+  const ranges = referenceRanges(blocks, () => {
+    result.rules["W-1064"] = (result.rules["W-1064"] ?? 0) + 1;
+  });
+  if (!ranges.length) return result;
+  const own = referenceRange(blocks);
+  const out: Block[] = [];
+  // Where each list starts and ends in `out`; W-115's own list runs on to the book's end, as
+  // it always did, for the joining of lists below.
+  const spans: Array<[number, number | undefined]> = [];
+  let from = 0;
+  for (const [start, end] of ranges) {
+    out.push(...blocks.slice(from, start));
+    const before = result.entries;
+    const listStart = out.length;
+    markRange(blocks.slice(start, end), out, result, bodySize);
+    const isOwn = own !== undefined && own[0] === start;
+    spans.push([listStart, isOwn ? undefined : out.length]);
+    if (!isOwn) result.rules["W-1060"] = (result.rules["W-1060"] ?? 0) + result.entries - before;
+    from = end;
+  }
+  out.push(...blocks.slice(from));
+  // Lists split by a column turn are one list again (from the last list back, so the indices
+  // of the earlier ones hold).
+  for (const [s, e] of spans.reverse()) {
+    let stop = e ?? out.length;
+    for (let i = s; i < stop - 1; i++) {
+      const a = out[i] as Block;
+      const b = out[i + 1] as Block;
+      if (a.kind === "list" && b.kind === "list" && a.ordered === b.ordered) {
+        out[i] = { ...a, items: [...a.items, ...b.items] } as ListBlock;
+        out.splice(i + 1, 1);
+        stop--;
+        i--;
+      }
+    }
+  }
+  result.blocks = out;
+  if (result.entries) result.rules["W-115"] = result.entries;
+  return result;
+}
+
+/**
+ * W-1062 (WP-BB): a reference list set with a hanging indent that S10 took for verse (one row
+ * per printed line, rows indented) is read as one paragraph per line, so W-115 rejoins each
+ * entry from its lines. Only a left-aligned block whose rows match its lines.
+ */
+function verseRows(b: Block): Para[] | undefined {
+  if (b.kind !== "verse" || b.align === "center") return undefined;
+  const lines = b.lines ?? [];
+  if (lines.length < 2 || lines.length !== b.rows.length) return undefined;
+  return b.rows.map((content, k) => {
+    const line = lines[k] as Line;
+    const p: Para = {
+      kind: "paragraph",
+      id: k ? `${b.id}-r${k}` : b.id,
+      pageIndex: line.pageIndex,
+      box: line.box,
+      lines: [line],
+      content,
+    };
+    if (b.flow) p.flow = b.flow;
+    if (!k && b.pageMarkers) p.pageMarkers = b.pageMarkers;
+    return p;
+  });
+}
+
+function markRange(range: Block[], out: Block[], result: ReferencesResult, bodySize: number) {
+  let entry: Para | undefined;
+  for (let i = 0; i < range.length; i++) {
+    const b = range[i] as Block;
+    const rows = verseRows(b);
+    if (rows) result.rules["W-1062"] = (result.rules["W-1062"] ?? 0) + 1;
+    if (rows || (isPara(b) && b.className !== "heading-like")) {
+      // W-1061 (WP-BB): entries run together at the hanging indent's margin come apart first.
+      const parts = rows ?? splitEntries(b as Para, bodySize) ?? [b as Para];
+      if (!rows && parts.length > 1)
+        result.rules["W-1061"] = (result.rules["W-1061"] ?? 0) + parts.length - 1;
+      for (const part of parts) {
+        if (entry && continues(entry, part, bodySize)) {
+          entry.content = glue(entry.content, part.content);
+          entry.lines = [...(entry.lines ?? []), ...(part.lines ?? [])];
+          if (part.pageMarkers)
+            entry.pageMarkers = [...(entry.pageMarkers ?? []), ...part.pageMarkers];
+          result.merged++;
+          continue;
+        }
+        entry = { ...part, className: "reference" };
+        delete entry.indented;
+        out.push(entry);
+        result.entries++;
+      }
+      continue;
+    }
+    if (b.kind === "list") {
+      // A marked list (W-62) already has one entry per item; a fragment after it joins the last.
+      result.entries += b.items.length;
+      out.push(b);
+      entry = undefined;
+      const next = range[i + 1];
+      const last = b.items[b.items.length - 1];
+      if (
+        last &&
+        isPara(next) &&
+        !ENTRY_MARKER.test(inlineText(next.content).trim()) &&
+        /^[\p{Ll}\d(]/u.test(inlineText(next.content).trim())
+      ) {
+        last.content = glue(last.content, next.content);
+        result.merged++;
+        i++;
+      }
+      continue;
+    }
+    entry = undefined;
+    out.push(b);
+  }
+}
+
+/**
+ * W-115: inside a reference entry, an internal link on a bare number ("5", "2019") is a
+ * citation link that landed on the wrong text; it is removed. Links to the web stay.
+ * (Changed in WP-BB: in every list W-1060 finds.)
+ */
+export function unlinkReferenceNumbers(blocks: Block[]): { blocks: Block[]; removed: number } {
+  const ranges = referenceRanges(blocks);
+  let removed = 0;
+  if (!ranges.length) return { blocks, removed };
+  const strip = (list: Inline[]): Inline[] =>
+    list.map((i) => {
+      if (i.kind !== "text" || !i.href || /^(https?:|mailto:)/i.test(i.href)) return i;
+      if (!/^[\s\d.,;:()[\]–-]*$/.test(i.text)) return i;
+      removed++;
+      const { href: _drop, ...rest } = i;
+      return rest;
+    });
+  const inside = (k: number) => ranges.some(([s, e]) => k >= s && k < e);
+  const out = blocks.map((b, k) => {
+    if (!inside(k)) return b;
+    if (b.kind === "paragraph") return { ...b, content: strip(b.content) };
+    if (b.kind === "list")
+      return { ...b, items: b.items.map((it) => ({ ...it, content: strip(it.content) })) };
+    return b;
+  });
+  return { blocks: out, removed };
+}

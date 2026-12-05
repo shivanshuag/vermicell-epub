@@ -1,0 +1,822 @@
+// The strict allow-list sanitiser: walks the article DOM and writes XHTML that only uses the
+// elements and attributes below, with a valid content model (blocks never inside phrasing,
+// links never nested). No scripts, styles, forms, iframes, event handlers or classes survive.
+//
+// Images are not written here: each becomes a token (\u0001n\u0001) and the converter puts
+// the final <img> (or a placeholder) in once the image has been fetched.
+
+import { all, classAndId, isElement, TEXT, tag, textOf } from "./dom.ts";
+import type { Note } from "./footnotes.ts";
+
+export interface ImageRef {
+  url: string;
+  alt: string;
+  /** Inside a link: a placeholder must not be a link itself. */
+  inLink: boolean;
+  /** Width and height attributes from the page, when given. */
+  w?: number;
+  h?: number;
+  /** The page's lead image, added before the text: dropped rather than linked if unusable. */
+  lead?: boolean;
+}
+
+export interface Heading {
+  level: number;
+  text: string;
+  id: string;
+}
+
+export interface Sanitised {
+  body: string;
+  notes: string;
+  images: ImageRef[];
+  headings: Heading[];
+  stats: {
+    paragraphs: number;
+    codeBlocks: number;
+    tables: number;
+    footnotes: number;
+    embeds: number;
+  };
+}
+
+const BLOCK_TAGS = new Set([
+  "p",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "ul",
+  "ol",
+  "dl",
+  "blockquote",
+  "pre",
+  "figure",
+  "table",
+  "hr",
+  "div",
+  "section",
+  "article",
+  "main",
+  "header",
+  "footer",
+  "aside",
+  "center",
+  "address",
+  "details",
+  "summary",
+  "hgroup",
+  "fieldset",
+  "figcaption",
+  "li",
+  "dt",
+  "dd",
+  "caption",
+  "tr",
+  "td",
+  "th",
+  "tbody",
+  "thead",
+  "tfoot",
+  "legend",
+  "menu",
+  "dialog",
+  "search",
+]);
+const INLINE_KEEP: Record<string, string> = {
+  em: "em",
+  i: "i",
+  strong: "strong",
+  b: "b",
+  u: "u",
+  s: "s",
+  strike: "s",
+  del: "del",
+  ins: "ins",
+  mark: "mark",
+  small: "small",
+  sub: "sub",
+  sup: "sup",
+  q: "q",
+  cite: "cite",
+  abbr: "abbr",
+  dfn: "dfn",
+  code: "code",
+  kbd: "kbd",
+  samp: "samp",
+  var: "var",
+  tt: "code",
+};
+const DROP = new Set([
+  "script",
+  "style",
+  "noscript",
+  "template",
+  "form",
+  "input",
+  "button",
+  "select",
+  "textarea",
+  "option",
+  "nav",
+  "svg",
+  "canvas",
+  "map",
+  "area",
+  "head",
+  "meta",
+  "link",
+  "title",
+  "object",
+  "embed",
+  "iframe",
+  "video",
+  "audio",
+  "source",
+  "track",
+  "picture",
+  "dialog",
+  "menu",
+  "slot",
+  "frame",
+  "frameset",
+  "applet",
+  "param",
+  "base",
+  "rp",
+]);
+const CODE_FURNITURE =
+  /(example-header|code-header|codeblock-header|code-toolbar__|language-name|copy-?button|clipboard|code-lang|highlight-title)/i;
+const CREDIT =
+  /(^|[\s_-])(credit|credits|source|copyright|attribution|photographer|courtesy|photo-?by)([\s_-]|$)/i;
+const CAPTION =
+  /(^|[\s_-])(caption|figcaption|wp-caption-text|image-caption|photo-caption|media-caption|credit|thumbcaption|gallery-caption)([\s_-]|$)/i;
+const LINE_NUMBER =
+  /(^|[\s_-])(line-?numbers?|linenos?|lineno|gutter|ln-num|hljs-ln-numbers|blob-num|line-number)([\s_-]|$)/i;
+
+// The characters XML 1.0 forbids, and lone surrogates.
+const INVALID_XML =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the forbidden ones.
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+export function escapeText(s: string): string {
+  return s
+    .replace(INVALID_XML, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+export function escapeAttr(s: string): string {
+  return escapeText(s).replace(/"/g, "&quot;");
+}
+
+export interface SanitiseOptions {
+  title: string;
+  notes: Map<string, Note>;
+  notesHeading?: string;
+  /** Author names: an image whose alt is one is a portrait, not content. */
+  authors?: string[];
+}
+
+export function sanitise(article: Element, opts: SanitiseOptions): Sanitised {
+  return new Sanitiser(article, opts).run();
+}
+
+class Sanitiser {
+  images: ImageRef[] = [];
+  headings: Heading[] = [];
+  stats = { paragraphs: 0, codeBlocks: 0, tables: 0, footnotes: 0, embeds: 0 };
+  private wanted = new Set<string>();
+  private idMap = new Map<string, string>();
+  private usedIds = new Set<string>();
+  private headingShift = 0;
+  private titleDropped = false;
+  private refCount = new Map<string, number>();
+  private noteOrder: string[] = [];
+  private inLink = 0;
+  private inNotes = false;
+
+  private article: Element;
+  private opts: SanitiseOptions;
+
+  constructor(article: Element, opts: SanitiseOptions) {
+    this.article = article;
+    this.opts = opts;
+    for (const a of all(article, 'a[href^="#"]')) {
+      if (a.hasAttribute("data-h2e-noteref")) continue;
+      let f = (a.getAttribute("href") ?? "").slice(1);
+      try {
+        f = decodeURIComponent(f);
+      } catch {}
+      if (f) this.wanted.add(f);
+    }
+    const levels = all(article, "h1, h2, h3, h4, h5, h6")
+      .filter((h) => !this.isTitle(h))
+      .map((h) => Number(tag(h)[1]));
+    const min = levels.length ? Math.min(...levels) : 2;
+    this.headingShift = 2 - min;
+  }
+
+  run(): Sanitised {
+    let body = this.flow(this.article, true);
+    let notes = "";
+    if (this.noteOrder.length) {
+      const items: string[] = [];
+      this.inNotes = true;
+      for (const key of this.noteOrder) {
+        const note = this.opts.notes.get(key);
+        if (!note) continue;
+        const content = this.flow(note.content, false).trim();
+        items.push(
+          `<li id="fn-${key}" epub:type="footnote"><a class="note-label" href="#fnref-${key}">${escapeText(note.label)}</a> ${content}</li>`,
+        );
+      }
+      this.inNotes = false;
+      const heading =
+        this.opts.notesHeading && this.opts.notesHeading.length < 40
+          ? this.opts.notesHeading
+          : "Notes";
+      notes = `<section class="notes" epub:type="endnotes" id="notes">\n<h2 id="h-notes">${escapeText(heading)}</h2>\n<ol class="notes">\n${items.join("\n")}\n</ol>\n</section>`;
+      this.headings.push({ level: 2, text: heading, id: "h-notes" });
+    }
+    // Internal links whose target didn't survive become plain text (EPUBCheck RSC-012).
+    const ids = new Set([...`${body}${notes}`.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+    const fix = (s: string) =>
+      s.replace(/<a href="#([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g, (m, id: string, _a, inner: string) =>
+        ids.has(id) ? m : inner,
+      );
+    body = fix(body);
+    notes = fix(notes);
+    return { body, notes, images: this.images, headings: this.headings, stats: this.stats };
+  }
+
+  private isTitle(h: Element): boolean {
+    return norm(textOf(h)) === norm(this.opts.title);
+  }
+
+  private idFor(el: Element): string | undefined {
+    for (const raw of [el.getAttribute("id"), tag(el) === "a" ? el.getAttribute("name") : null]) {
+      if (!raw || !this.wanted.has(raw)) continue;
+      if (this.idMap.has(raw)) continue; // only the first element with an id keeps it
+      let id = `a-${raw.replace(/[^A-Za-z0-9_.-]/g, "_")}`;
+      while (this.usedIds.has(id)) id += "_";
+      this.usedIds.add(id);
+      this.idMap.set(raw, id);
+      return id;
+    }
+    return undefined;
+  }
+
+  private skip(el: Element): boolean {
+    const t = tag(el);
+    if (DROP.has(t)) return true;
+    if (el.hasAttribute("data-h2e-notes") && !this.inNotes) return true;
+    if (el.hasAttribute("data-h2e-note") && !this.inNotes) return true;
+    if (CODE_FURNITURE.test(classAndId(el)) && textOf(el).length < 40 && !el.querySelector("pre"))
+      return true;
+    return false;
+  }
+
+  /** Flow content: blocks, with stray phrasing wrapped in <p> when `wrap` is set. */
+  flow(parent: Node, wrap: boolean): string {
+    let out = "";
+    let buf = "";
+    const flush = () => {
+      const t = tidyInline(buf);
+      buf = "";
+      if (!t) return;
+      if (wrap) {
+        if (onlyImages(t)) out += `<figure>${t}</figure>\n`;
+        else {
+          out += `<p>${t}</p>\n`;
+          this.stats.paragraphs++;
+        }
+      } else out += t;
+    };
+    for (const child of Array.from(parent.childNodes)) {
+      if (child.nodeType === TEXT) {
+        buf += escapeText(collapse(child.textContent ?? ""));
+        continue;
+      }
+      if (!isElement(child) || this.skip(child)) continue;
+      const t = tag(child);
+      if (BLOCK_TAGS.has(t) || this.blockish(child)) {
+        flush();
+        out += this.block(child, wrap);
+      } else buf += this.inline(child);
+    }
+    flush();
+    return out;
+  }
+
+  /** Inline elements that act as blocks: display-block code, lone images in a figure-ish span. */
+  private blockish(el: Element): boolean {
+    const t = tag(el);
+    if (t === "code" && (el.textContent ?? "").includes("\n") && !el.closest("p, li, td, th"))
+      return true;
+    if (t === "math" && el.getAttribute("display") === "block") return true;
+    return false;
+  }
+
+  private block(el: Element, wrap: boolean): string {
+    const t = tag(el);
+    const id = this.idFor(el);
+    const idAttr = id ? ` id="${id}"` : "";
+    switch (t) {
+      case "p": {
+        if (el.hasAttribute("data-h2e-embed")) {
+          this.stats.embeds++;
+          return `<p class="embed"${idAttr}>${tidyInline(this.inlineChildren(el))}</p>\n`;
+        }
+        // Readability turns <div><h2>…</h2></div> into <p><h2>…</h2></p>: treat as flow.
+        if (Array.from(el.children).some((c) => BLOCK_TAGS.has(tag(c)))) {
+          return `${id ? `<div${idAttr}></div>\n` : ""}${this.flow(el, wrap)}`;
+        }
+        const inner = tidyInline(this.inlineChildren(el));
+        if (!inner) return id ? `<div${idAttr}></div>\n` : "";
+        if (onlyImages(inner)) return `<figure${idAttr}>${inner}</figure>\n`;
+        this.stats.paragraphs++;
+        return `<p${idAttr}>${inner}</p>\n`;
+      }
+      case "h1":
+      case "h2":
+      case "h3":
+      case "h4":
+      case "h5":
+      case "h6": {
+        if (!this.titleDropped && this.isTitle(el)) {
+          this.titleDropped = true;
+          return "";
+        }
+        const inner = tidyInline(this.inlineChildren(el));
+        if (!inner) return "";
+        const level = Math.min(6, Math.max(2, Number(t[1]) + this.headingShift));
+        const hid = id ?? `h-${this.headings.length + 1}`;
+        this.headings.push({ level, text: textOf(el), id: hid });
+        return `<h${level} id="${hid}">${inner}</h${level}>\n`;
+      }
+      case "ul":
+      case "ol":
+      case "menu":
+        return this.list(el, idAttr);
+      case "dl":
+        return this.dl(el, idAttr, wrap);
+      case "blockquote": {
+        const inner = this.flow(el, true);
+        if (!inner.trim()) return "";
+        if (el.hasAttribute("data-h2e-embed")) this.stats.embeds++;
+        return `<blockquote${idAttr}>\n${inner}</blockquote>\n`;
+      }
+      case "pre":
+        return this.pre(el, idAttr);
+      case "code":
+        return this.pre(el, idAttr);
+      case "figure":
+        return this.figure(el, idAttr, wrap);
+      case "table":
+        return this.table(el, idAttr, wrap);
+      case "hr":
+        return "<hr/>\n";
+      case "summary":
+      case "legend":
+      case "caption":
+      case "figcaption": {
+        const inner = tidyInline(this.inlineChildren(el));
+        return inner
+          ? `<p class="${t === "figcaption" || t === "caption" ? "caption" : "summary"}"${idAttr}>${inner}</p>\n`
+          : "";
+      }
+      case "math":
+        return `<p${idAttr}>${escapeText(mathText(el))}</p>\n`;
+      default: {
+        // A discussion thread's blocks (thread.ts): the link, the opening post, each comment
+        // with its depth class, and the small author · time line.
+        const role = el.getAttribute("data-h2e-thread");
+        if (role) return this.threadBlock(el, role, wrap);
+        // Containers (div, section, li or cells out of place …): a figure when they hold one
+        // image and its caption, else their content.
+        const fig = this.figureLike(el);
+        if (fig) return this.figure(el, idAttr, wrap, fig);
+        const inner = this.flow(el, wrap);
+        return id ? `<div${idAttr}>\n${inner}</div>\n` : inner;
+      }
+    }
+  }
+
+  private threadBlock(el: Element, role: string, wrap: boolean): string {
+    if (role === "meta" || role === "link") {
+      const inner = tidyInline(this.inlineChildren(el));
+      return inner
+        ? `<p class="${role === "meta" ? "comment-meta" : "thread-link"}">${inner}</p>\n`
+        : "";
+    }
+    const inner = this.flow(el, wrap);
+    if (!inner.trim()) return "";
+    const depth = /^c(\d+)$/.exec(role)?.[1];
+    if (role === "op") return `<div class="thread-op">\n${inner}</div>\n`;
+    if (depth === undefined) return inner;
+    return `<div class="comment c${Math.min(Number(depth), THREAD_INDENT)}">\n${inner}</div>\n`;
+  }
+
+  private list(el: Element, idAttr: string): string {
+    const items: string[] = [];
+    let stray = "";
+    for (const child of Array.from(el.childNodes)) {
+      if (isElement(child) && tag(child) === "li") {
+        if (this.skip(child)) continue;
+        if (stray.trim()) items.push(`<li>${tidyInline(stray)}</li>`);
+        stray = "";
+        const lid = this.idFor(child);
+        const inner = this.flow(child, false).trim();
+        const value = child.getAttribute("value");
+        if (inner || lid)
+          items.push(
+            `<li${lid ? ` id="${lid}"` : ""}${value && /^-?\d+$/.test(value) ? ` value="${value}"` : ""}>${inner}</li>`,
+          );
+      } else if (child.nodeType === TEXT) stray += escapeText(collapse(child.textContent ?? ""));
+      else if (isElement(child) && !this.skip(child)) {
+        if (BLOCK_TAGS.has(tag(child))) {
+          const inner = this.flow(child, false).trim();
+          if (inner) items.push(`<li>${inner}</li>`);
+        } else stray += this.inline(child);
+      }
+    }
+    if (stray.trim()) items.push(`<li>${tidyInline(stray)}</li>`);
+    if (!items.length) return "";
+    const t = tag(el) === "ol" ? "ol" : "ul";
+    const start = el.getAttribute("start");
+    const attrs = `${idAttr}${t === "ol" && start && /^-?\d+$/.test(start) ? ` start="${start}"` : ""}${t === "ol" && el.hasAttribute("reversed") ? ' reversed="reversed"' : ""}`;
+    return `<${t}${attrs}>\n${items.join("\n")}\n</${t}>\n`;
+  }
+
+  private dl(el: Element, idAttr: string, wrap: boolean): string {
+    const parts: Array<[string, string]> = [];
+    for (const child of Array.from(el.children)) {
+      const t = tag(child);
+      if (t === "dt") parts.push(["dt", tidyInline(this.inlineChildren(child))]);
+      else if (t === "dd") parts.push(["dd", this.flow(child, false).trim()]);
+      else if (t === "div") {
+        for (const c of Array.from(child.children)) {
+          if (tag(c) === "dt") parts.push(["dt", tidyInline(this.inlineChildren(c))]);
+          else if (tag(c) === "dd") parts.push(["dd", this.flow(c, false).trim()]);
+        }
+      }
+    }
+    const kept = parts.filter(([, v]) => v);
+    const valid = kept.length > 1 && kept[0]?.[0] === "dt" && kept[kept.length - 1]?.[0] === "dd";
+    if (!valid) return this.flow(el, wrap);
+    return `<dl${idAttr}>\n${kept.map(([t, v]) => `<${t}>${v}</${t}>`).join("\n")}\n</dl>\n`;
+  }
+
+  private pre(el: Element, idAttr: string): string {
+    let text = codeText(el).replace(/^\n/, "").replace(/\s+$/, "");
+    if (!text.trim()) return "";
+    text = text.replace(/\t/g, "    ");
+    this.stats.codeBlocks++;
+    return `<pre${idAttr}><code>${escapeText(text)}</code></pre>\n`;
+  }
+
+  /** A container that is really a figure: one image (maybe in a link) plus a caption. */
+  private figureLike(el: Element): Element | undefined {
+    const imgs = all(el, "img").filter((i) => i.getAttribute("src"));
+    if (imgs.length !== 1) return undefined;
+    const caption = all(el, "*").find((c) => CAPTION.test(classAndId(c)) && textOf(c));
+    if (!caption) return undefined;
+    if (textOf(el).length > textOf(caption).length + 40) return undefined;
+    return caption;
+  }
+
+  /**
+   * A caption's markup, with the photo credit kept apart from the text: sites print it in its
+   * own element ("The mayor after the vote Wednesday." + "Jane Doe / Photo Agency"), which would
+   * otherwise run into the last word.
+   */
+  private captionHtml(caption: Element): string {
+    const credits = all(caption, "*").filter(
+      (c) =>
+        CREDIT.test(classAndId(c)) &&
+        textOf(c).trim() &&
+        textOf(caption).trim() !== textOf(c).trim(),
+    );
+    if (!credits.length) return tidyInline(this.inlineChildren(caption));
+    credits.splice(
+      0,
+      credits.length,
+      ...credits.filter((c) => !credits.some((o) => o !== c && o.contains(c))),
+    );
+    const parts = credits.map((c) => tidyInline(this.inlineChildren(c)));
+    for (const c of credits) c.remove();
+    const text = tidyInline(this.inlineChildren(caption));
+    const credit = `<span class="credit">${parts.join(" ")}</span>`;
+    return text ? `${text} ${credit}` : credit;
+  }
+
+  private figure(el: Element, idAttr: string, _wrap: boolean, captionEl?: Element): string {
+    const imgs = all(el, "img").filter((i) => i.getAttribute("src") && !this.skip(i));
+    const caption =
+      captionEl ??
+      el.querySelector("figcaption") ??
+      all(el, "*").find((c) => CAPTION.test(classAndId(c)) && textOf(c)) ??
+      undefined;
+    if (!imgs.length) {
+      // A figure around a table, a code sample or a quote.
+      let inner = "";
+      for (const child of Array.from(el.childNodes)) {
+        if (isElement(child) && child === caption) continue;
+        if (isElement(child))
+          inner += this.skip(child)
+            ? ""
+            : BLOCK_TAGS.has(tag(child))
+              ? this.block(child, true)
+              : wrapP(this.inline(child));
+        else if (child.nodeType === TEXT && child.textContent?.trim())
+          inner += wrapP(escapeText(collapse(child.textContent)));
+      }
+      const cap = caption ? this.captionHtml(caption) : "";
+      return `${inner}${cap ? `<p class="caption">${cap}</p>\n` : ""}`;
+    }
+    const tokens = imgs
+      .map((img) => this.image(img, false))
+      .filter(Boolean)
+      .join("");
+    const cap = caption ? this.captionHtml(caption) : "";
+    if (!tokens && !cap) return "";
+    return `<figure${idAttr}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n`;
+  }
+
+  private table(el: Element, idAttr: string, wrap: boolean): string {
+    // Code with a line-number gutter: just the code.
+    if (
+      el.querySelector(
+        "td.gutter, td.line-numbers, td.linenos, td.blob-num, td.hljs-ln-numbers, .lineno",
+      )
+    ) {
+      const pres = all(el, "pre").filter(
+        (p) =>
+          !LINE_NUMBER.test(classAndId(p)) && !LINE_NUMBER.test(classAndId(p.parentElement ?? p)),
+      );
+      if (pres.length) return pres.map((p) => this.pre(p, "")).join("");
+      const code = all(el, "td").filter((td) => !LINE_NUMBER.test(classAndId(td)));
+      return `<pre><code>${escapeText(
+        code
+          .map((c) => codeText(c))
+          .join("\n")
+          .replace(/\s+$/, ""),
+      )}</code></pre>\n`;
+    }
+    const rows: Array<{ section: "thead" | "tbody" | "tfoot"; tr: Element }> = [];
+    const visit = (parent: Element, section: "thead" | "tbody" | "tfoot") => {
+      for (const c of Array.from(parent.children)) {
+        const t = tag(c);
+        if (t === "tr") rows.push({ section, tr: c });
+        else if (t === "thead" || t === "tbody" || t === "tfoot") visit(c, t);
+      }
+    };
+    visit(el, "tbody");
+    const cellsOf = (tr: Element) =>
+      Array.from(tr.children).filter((c) => tag(c) === "td" || tag(c) === "th");
+    const cellCount = rows.reduce((n, r) => n + cellsOf(r.tr).length, 0);
+    const heavy = rows.some((r) =>
+      cellsOf(r.tr).some(
+        (c) => c.querySelector("table") || textOf(c).length > 1500 || all(c, "p").length > 3,
+      ),
+    );
+    // Cladograms (tree diagrams drawn with nested tables) make no sense as text.
+    if (/(^|\s)clade(\s|$)/.test(el.getAttribute("class") ?? "")) return "";
+    const layout =
+      el.getAttribute("role") === "presentation" ||
+      cellCount <= 1 ||
+      (rows.length <= 1 && cellCount <= 2 && !el.querySelector("th")) ||
+      heavy;
+    if (layout) {
+      let out = "";
+      for (const r of rows) for (const c of cellsOf(r.tr)) out += this.flow(c, wrap);
+      return id2div(idAttr, out);
+    }
+    const sections: Record<string, string[]> = { thead: [], tbody: [], tfoot: [] };
+    for (const r of rows) {
+      const cells = cellsOf(r.tr)
+        .map((c) => {
+          const t = tag(c);
+          const span = (k: string) => {
+            const v = Number(c.getAttribute(k));
+            return Number.isInteger(v) && v > 1 && v <= 1000 ? ` ${k}="${v}"` : "";
+          };
+          const cid = this.idFor(c);
+          return `<${t}${cid ? ` id="${cid}"` : ""}${span("colspan")}${span("rowspan")}>${this.flow(c, false).trim()}</${t}>`;
+        })
+        .join("");
+      if (cells) sections[r.section]?.push(`<tr>${cells}</tr>`);
+    }
+    if (!sections.tbody?.length) {
+      sections.tbody = [...(sections.thead ?? [])];
+      sections.thead = [];
+    }
+    if (!sections.tbody.length) return "";
+    const captionEl = Array.from(el.children).find((c) => tag(c) === "caption");
+    const caption = captionEl ? tidyInline(this.inlineChildren(captionEl)) : "";
+    this.stats.tables++;
+    const part = (k: string) =>
+      sections[k]?.length ? `<${k}>\n${sections[k].join("\n")}\n</${k}>\n` : "";
+    return `<table${idAttr}>\n${caption ? `<caption>${caption}</caption>\n` : ""}${part("thead")}${part("tbody")}${part("tfoot")}</table>\n`;
+  }
+
+  inlineChildren(el: Element): string {
+    let out = "";
+    for (const child of Array.from(el.childNodes)) {
+      if (child.nodeType === TEXT) out += escapeText(collapse(child.textContent ?? ""));
+      else if (isElement(child) && !this.skip(child)) out += this.inline(child);
+    }
+    return out;
+  }
+
+  /** Phrasing content. Blocks met here are flattened into their phrasing. */
+  inline(el: Element): string {
+    const t = tag(el);
+    if (t === "br") return "<br/>";
+    if (t === "wbr") return "";
+    if (t === "img") return this.image(el, this.inLink > 0);
+    if (t === "math") return escapeText(mathText(el));
+    if (t === "a") return this.link(el);
+    const id = this.idFor(el);
+    if (t === "ruby" || t === "rt") {
+      const inner = this.inlineChildren(el);
+      return inner ? `<${t}>${inner}</${t}>` : "";
+    }
+    const keep = INLINE_KEEP[t];
+    if (keep) {
+      const inner = this.inlineChildren(el);
+      if (!inner.trim() && !id) return inner;
+      return `<${keep}${id ? ` id="${id}"` : ""}>${inner}</${keep}>`;
+    }
+    if (BLOCK_TAGS.has(t)) {
+      if (t === "pre") return `<code>${escapeText(codeText(el))}</code>`;
+      const inner = this.inlineChildren(el);
+      return ` ${id ? `<span id="${id}">${inner}</span>` : inner} `;
+    }
+    // span, font, label, time, bdi … : just the content.
+    const inner = this.inlineChildren(el);
+    return id ? `<span id="${id}">${inner}</span>` : inner;
+  }
+
+  private link(a: Element): string {
+    const key = a.getAttribute("data-h2e-noteref");
+    if (key && this.opts.notes.has(key) && !this.inNotes && !this.inLink) {
+      const n = (this.refCount.get(key) ?? 0) + 1;
+      this.refCount.set(key, n);
+      if (n === 1) this.noteOrder.push(key);
+      this.stats.footnotes += n === 1 ? 1 : 0;
+      const id = n === 1 ? `fnref-${key}` : `fnref-${key}-${n}`;
+      const label = escapeText(textOf(a)) || key;
+      const ref = `<a epub:type="noteref" href="#fn-${key}" id="${id}">${label}</a>`;
+      return a.closest("sup") ? ref : `<sup>${ref}</sup>`;
+    }
+    const id = this.idFor(a);
+    const href = (a.getAttribute("href") ?? "").trim();
+    let target: string | undefined;
+    if (href.startsWith("#") && href.length > 1 && !this.inNotes) {
+      let f = href.slice(1);
+      try {
+        f = decodeURIComponent(f);
+      } catch {}
+      target = `#${this.mapId(f)}`;
+    } else if (/^(https?:|mailto:)/i.test(href))
+      // A bare "%" ("…#40%") or a space is not a valid URL in an EPUB: encode them.
+      target = href.replace(/%(?![0-9A-Fa-f]{2})/g, "%25").replace(/\s/g, "%20");
+    if (this.inLink || !target) {
+      const inner = this.inlineChildren(a);
+      return id ? `<span id="${id}">${inner}</span>` : inner;
+    }
+    // A link around an image that only opens the image itself.
+    const imgs = all(a, "img");
+    if (
+      imgs.length &&
+      !textOf(a) &&
+      /\.(jpe?g|png|gif|webp|avif|svg)(\?|$)|\/image\/|\/images?\//i.test(href)
+    ) {
+      return this.inlineChildren(a);
+    }
+    this.inLink++;
+    const inner = this.inlineChildren(a);
+    this.inLink--;
+    if (!inner.trim()) return id ? `<span id="${id}"></span>` : "";
+    return `<a href="${escapeAttr(target)}"${id ? ` id="${id}"` : ""}>${inner}</a>`;
+  }
+
+  /** Internal link targets map to the ids written for them (filled in as elements are met). */
+  private mapId(raw: string): string {
+    const known = this.idMap.get(raw);
+    if (known) return known;
+    // Not yet written (a link to a later element): reserve the same name idFor will give it.
+    let id = `a-${raw.replace(/[^A-Za-z0-9_.-]/g, "_")}`;
+    while (this.usedIds.has(id) && this.idMap.get(raw) !== id) id += "_";
+    return id;
+  }
+
+  private image(img: Element, inLink: boolean): string {
+    const src = img.getAttribute("src");
+    if (!src || !/^https?:/i.test(src)) return "";
+    const alt = (img.getAttribute("alt") ?? "").replace(/\s+/g, " ").trim();
+    const cls = classAndId(img);
+    // Emoji and maths images read better as their text.
+    if (/(^|\s)(emoji|wp-smiley)(\s|$)/.test(cls) || /\/emoji\//.test(src)) return escapeText(alt);
+    if (/mwe-math-fallback/.test(cls) || /\/math\/render\//.test(src))
+      return escapeText(latexText(alt));
+    const num = (k: string) => {
+      const v = Number.parseInt(img.getAttribute(k) ?? "", 10);
+      return Number.isFinite(v) && v > 0 ? v : undefined;
+    };
+    // Avatars and icons: small declared size (unless it is a figure of its own, like the
+    // thumbnails in a comparison table), or an author photo.
+    const w = num("width");
+    const h = num("height");
+    if (w && h && w <= 100 && h <= 100 && !(img.closest("figure") && Math.min(w, h) >= 40))
+      return "";
+    if (
+      /avatar|author-?photo|authorPhoto|profile-?pic/i.test(
+        `${cls} ${img.getAttribute("data-testid") ?? ""}`,
+      )
+    )
+      return "";
+    if (alt && this.opts.authors?.some((a) => a.toLowerCase() === alt.toLowerCase())) return "";
+    const ref: ImageRef = { url: src, alt, inLink, w, h };
+    this.images.push(ref);
+    return `\u0001${this.images.length - 1}\u0001`;
+  }
+}
+
+/** A thread's deepest indented level (deeper replies say their level in their meta line). */
+export const THREAD_INDENT = 8;
+
+function id2div(idAttr: string, inner: string): string {
+  return idAttr ? `<div${idAttr}>\n${inner}</div>\n` : inner;
+}
+
+function wrapP(s: string): string {
+  const t = tidyInline(s);
+  return t ? `<p>${t}</p>\n` : "";
+}
+
+function collapse(s: string): string {
+  return s.replace(/[ \t\n\r\f\v]+/g, " ");
+}
+
+/** Trims phrasing and drops leading/trailing <br/>. */
+function tidyInline(s: string): string {
+  return s
+    .replace(/^(\s|<br\/>)+/, "")
+    .replace(/(\s|<br\/>)+$/, "")
+    .replace(/ {2,}/g, " ")
+    .replace(/(<br\/>\s*){3,}/g, "<br/><br/>");
+}
+
+function onlyImages(s: string): boolean {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: \u0001 delimits image tokens.
+  return /^(\s*\u0001\d+\u0001\s*)+$/.test(s);
+}
+
+function codeText(el: Node): string {
+  let out = "";
+  const walk = (n: Node) => {
+    if (n.nodeType === TEXT) {
+      out += n.textContent ?? "";
+      return;
+    }
+    if (!isElement(n)) return;
+    const t = tag(n);
+    if (t === "br") {
+      out += "\n";
+      return;
+    }
+    if (t === "script" || t === "style" || t === "button") return;
+    if (LINE_NUMBER.test(classAndId(n)) || n.hasAttribute("data-line-number")) return;
+    for (const c of Array.from(n.childNodes)) walk(c);
+    if ((t === "div" || t === "p" || t === "li" || t === "tr") && !out.endsWith("\n")) out += "\n";
+  };
+  for (const c of Array.from(el.childNodes)) walk(c);
+  return out.replace(/ /g, " ");
+}
+
+function mathText(el: Element): string {
+  const alt = el.getAttribute("alttext");
+  return alt ? latexText(alt) : textOf(el);
+}
+
+function latexText(s: string): string {
+  return s
+    .replace(/^\s*\{\\displaystyle\s*/, "")
+    .replace(/\}\s*$/, "")
+    .replace(/\\,|\\;|\\!/g, " ")
+    .trim();
+}
+
+function norm(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[‘’“”"']/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}

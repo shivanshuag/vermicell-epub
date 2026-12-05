@@ -1,0 +1,40 @@
+Vermicell EPUB converters
+Copyright 2026 Vermicell
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party files under their own licences:
+
+packages/pdf-to-epub/assets/pdfjs/
+  Data files copied unchanged from the pdfjs-dist package (Mozilla, https://github.com/mozilla/pdf.js),
+  each folder with its licence files:
+  - cmaps/          Adobe CMap resources, Copyright 1990-2009 Adobe Systems Incorporated,
+                    BSD-style licence (cmaps/LICENSE)
+  - standard_fonts/ Foxit fonts from PDFium, Copyright 2014 PDFium Authors,
+                    BSD-style licence (standard_fonts/LICENSE_FOXIT)
+  - wasm/           image and colour decoders compiled to WebAssembly: OpenJPEG (BSD-2-Clause),
+                    the PDFium JBIG2 decoder (BSD-style), qcms (MIT), QuickJS (MIT), with
+                    Mozilla's wrappers (Apache-2.0, BSD-2-Clause, MIT); see wasm/LICENSE_*
+
+packages/pdf-to-epub/src/stages/s2-glyphs.ts
+  A short subset of the glyph-name to Unicode mappings of the Adobe Glyph List
+  (https://github.com/adobe-type-tools/agl-aglfn), Copyright 2002-2019 Adobe,
+  BSD-3-Clause licence.
+
+packages/html-to-epub/src/cover/font-data.ts
+  Roboto Bold, Copyright 2011 Google Inc., Apache License 2.0, taken from the roboto-fontface
+  npm package 0.10.0. Used only to draw article title cards.
+
+The test corpus under bench/ is not part of the packages. Its sources (Project Gutenberg texts,
+CC BY 4.0 papers, Wikisource and Aozora Bunko texts, Noto fonts under the SIL Open Font Licence)
+are downloaded by its build scripts and listed with their licences in bench/pdf/corpus.json,
+bench/pdf/papers/corpus.json and bench/pdf/langs/corpus.json. One PDF is committed:
+bench/pdf/corpus-src/pp-two-column.pdf, the public-domain text of Pride and Prejudice (Project
+Gutenberg eBook #1342) typeset as PostScript by bench/pdf/corpus-src/make-b.py and converted to
+PDF with Ghostscript.
+
+The saved web pages in bench/articles/pages and the answer keys in bench/articles/truth (which
+quote them) are not under the Apache License: each keeps its own licence (CC BY-SA, CC BY,
+public domain), listed with its source and attribution in bench/articles/sources.json. The
+pages are saved copies of the articles with the sites' scripts removed. Site names and logos
+in them are their owners' trademarks; images are referenced by URL only and not stored.

@@ -1,0 +1,119 @@
+{
+  "id": "zh-typeset",
+  "title": "呐喊（选）",
+  "author": "鲁迅",
+  "language": "zh",
+  "method": "derived by make-truth-langs.py from body.json (the typesetting source)",
+  "conventions": "text is NFC; paragraph start/end are the first/last 12 characters (zh, ja) or 8 words; textFidelity entries are exact substrings in logical order (whitespace-insensitive for CJK)",
+  "chapters": [
+    {
+      "title": "狂人日记",
+      "level": 1,
+      "label": "第一篇"
+    },
+    {
+      "title": "孔乙己",
+      "level": 1,
+      "label": "第二篇"
+    },
+    {
+      "title": "药",
+      "level": 1,
+      "label": "第三篇"
+    },
+    {
+      "title": "故乡",
+      "level": 1,
+      "label": "第四篇"
+    },
+    {
+      "title": "一件小事",
+      "level": 1,
+      "label": "第五篇"
+    }
+  ],
+  "sections": {
+    "count": 17,
+    "note": "numbered section breaks (h2) inside chapters"
+  },
+  "runningHeads": {
+    "present": true,
+    "texts": ["呐喊（选）", "狂人日记", "孔乙己", "药", "故乡", "一件小事"]
+  },
+  "footnotes": {
+    "count": 3
+  },
+  "paragraphs": [
+    {
+      "start": "我不见他，已是三十多年；",
+      "end": "家的狗，何以看我两眼呢？"
+    },
+    {
+      "start": "早上，我静坐了一会。陈老",
+      "end": "，便把他兜肚连肠的吐出。"
+    },
+    {
+      "start": "我直跳起来，张开眼，这人",
+      "end": "孩子，也都恶狠狠的看我。"
+    },
+    {
+      "start": "我捏起筷子，便想起我大哥",
+      "end": "。如果还能过意不去，……"
+    },
+    {
+      "start": "自此以后，又长久没有看见",
+      "end": "，再到年关也没有看见他。"
+    },
+    {
+      "start": "老栓走到家，店面早经收拾",
+      "end": "睁着眼睛，嘴唇有些发抖。"
+    },
+    {
+      "start": "‘谁的？不就是夏四奶奶的",
+      "end": "独自落腰包，一文不花。’"
+    },
+    {
+      "start": "华大妈见这样子，生怕他伤",
+      "end": "，——我们还是回去罢。’"
+    },
+    {
+      "start": "第二日清早晨我到了我家的",
+      "end": "便飞出了八岁的侄儿宏儿。"
+    },
+    {
+      "start": "我那时并不知道这所谓猹的",
+      "end": "的觉得状如小狗而很凶猛。"
+    },
+    {
+      "start": "『阿呀呀，你放了道台了，",
+      "end": "？吓，什么都瞒不过我。』"
+    },
+    {
+      "start": "宏儿听得这话，便来招水生",
+      "end": "在桌旁，递过纸包来，说："
+    },
+    {
+      "start": "我在朦胧中，眼前展开一片",
+      "end": "走的人多了，也便成了路。"
+    },
+    {
+      "start": "这事到了现在，还是时时记",
+      "end": "并且增长我的勇气和希望。"
+    }
+  ],
+  "textFidelity": [
+    "爽快。才知道以前的三十多年，",
+    "头，都细细嚼烂，咽下肚子去，",
+    "，可爱可怜的样子，还在眼前。",
+    "明明白白横着。他便退了几步，",
+    "……’华大妈也很感激的谢他。",
+    "出一块一块的黄土，煞是难看。",
+    "匾，撒下秕谷，看鸟雀来吃时，",
+    "着喝茶，觉得外面有人进来了，",
+    "在黄昏中，都装成了深黛颜色，",
+    "年七月。）初次发表时无此文，"
+  ],
+  "printedContents": false,
+  "cover": false,
+  "giveUp": false
+}

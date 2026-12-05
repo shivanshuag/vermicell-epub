@@ -1,0 +1,152 @@
+// W-103 (link round): a citation link covers exactly the whole citation, on the right
+// occurrence, however the run's glyph widths fall. Two-column papers had "[2<a>9],</a>",
+// "(1<a>3)</a>" and "Aachen<a>,</a> Germany" before.
+
+import { describe, expect, it } from "vitest";
+import { line, run } from "../../test/lines.ts";
+import type { Block, Inline, Line, ParagraphBlock } from "../types.ts";
+import { anchorInBox, charWeight, placeLinks, snapAnchor } from "./s18-links.ts";
+
+const para = (text: string): ParagraphBlock => ({
+  kind: "paragraph",
+  id: "a",
+  pageIndex: 0,
+  content: [{ kind: "text", text }],
+  box: { x: 60, y: 140, width: 400, height: 40 },
+});
+const refs: Block = {
+  kind: "paragraph",
+  id: "r",
+  pageIndex: 1,
+  content: [{ kind: "text", text: "[29] A. Author." }],
+  box: { x: 60, y: 100, width: 300, height: 12 },
+};
+
+/** A box over `from`…`to` (UTF-16, end exclusive) of a one-run line, by real proportional widths. */
+function boxOver(l: Line, from: number, to: number, shift = 0) {
+  const r = l.runs[0] as Line["runs"][number];
+  // Glyph widths the PDF really has: digits 0.5 em, brackets and commas 0.3 em.
+  const w = (c: string) => (/\d/.test(c) ? 5 : /[[\](),. ]/.test(c) ? 3 : 5.5);
+  const xs = [...r.text].map(w);
+  const at = (k: number) => r.x + xs.slice(0, k).reduce((a, b) => a + b, 0);
+  return { x: at(from) + shift, y: 140, width: at(to) - at(from), height: 12 };
+}
+
+const linked = (content: Inline[]) =>
+  content.filter((i) => i.kind === "text" && i.href).map((i) => (i as { text: string }).text);
+
+function place(text: string, spans: Array<[number, number]>) {
+  const r = run(text, 60, 150);
+  // The run's real width, from the same proportional widths.
+  const width = [...text].reduce(
+    (a, c) => a + (/\d/.test(c) ? 5 : /[[\](),. ]/.test(c) ? 3 : 5.5),
+    0,
+  );
+  const l = line(text, 60, 150, { runs: [{ ...r, width }], pageIndex: 0 });
+  const out = placeLinks({
+    blocks: [para(text), refs],
+    pages: [
+      {
+        index: 0,
+        lines: [l],
+        links: spans.map(([a, b]) => ({ box: boxOver(l, a, b), target: { pageIndex: 1 } })),
+      },
+    ],
+  });
+  return linked((out.blocks[0] as ParagraphBlock).content);
+}
+
+describe("W-103 citation links (link round)", () => {
+  it("links the whole number in [29] and (13), not a character to the right", () => {
+    const t = "as in dynamic networks [2, 29, 35]. Also (13) and [6, 22].";
+    const span = (s: string) => {
+      const i = t.indexOf(s);
+      return [i, i + s.length] as [number, number];
+    };
+    expect(place(t, [span("29"), span("35"), span("13"), span("22")])).toEqual([
+      "29",
+      "35",
+      "13",
+      "22",
+    ]);
+  });
+  it("finds the occurrence the link is on, not the first one in the block", () => {
+    const t = "During COVID-19 the rate rose, Aachen, Germany [1].";
+    const i = t.indexOf("[1]") + 1;
+    expect(place(t, [[i, i + 1]])).toEqual(["1"]);
+  });
+  it("snaps to whole words and balanced brackets", () => {
+    const s = "see [27], and 9], here";
+    expect(s.slice(...(snapAnchor(s, 5, 9) as [number, number]))).toBe("[27]"); // "27]," takes its opener
+    expect(s.slice(...(snapAnchor(s, 4, 7) as [number, number]))).toBe("[27]"); // "[27"
+    expect(snapAnchor(s, 8, 9)).toBeUndefined(); // ","
+    expect(s.slice(...(snapAnchor(s, 14, 17) as [number, number]))).toBe("9"); // "9],"
+    const y = "in 1999 now";
+    expect(y.slice(...(snapAnchor(y, 5, 7) as [number, number]))).toBe("1999"); // "99"
+  });
+  it("weights narrow and wide characters", () => {
+    expect(charWeight(",")).toBeLessThan(charWeight("2"));
+    expect(charWeight("W")).toBeGreaterThan(charWeight("i"));
+    const l = line("ab [12] cd", 60, 150, { pageIndex: 0 });
+    expect(anchorInBox([l], { x: 0, y: 0, width: 0, height: 0 })).toBeUndefined();
+  });
+});
+
+describe("W-103 whole words and full stops (check round)", () => {
+  it("links the whole word a line-end hyphen joined", () => {
+    const text = "as in Edit-";
+    const r = run(text, 60, 150);
+    const width = [...text].reduce((a, c) => a + (/[[\](),. ]/.test(c) ? 3 : 5.5), 0);
+    const l = line(text, 60, 150, { runs: [{ ...r, width }], pageIndex: 0 });
+    const out = placeLinks({
+      blocks: [para("as in Editing models"), refs],
+      pages: [
+        {
+          index: 0,
+          lines: [l],
+          links: [{ box: boxOver(l, 6, 10), target: { pageIndex: 1 } }],
+        },
+      ],
+    });
+    expect(linked((out.blocks[0] as ParagraphBlock).content)).toEqual(["Editing"]);
+  });
+
+  it("leaves a sentence's full stop out of the link, but keeps an abbreviation's", () => {
+    const s = "see Attention is all you need. Next";
+    const end = s.indexOf(".") + 1;
+    expect(s.slice(...(snapAnchor(s, 4, end) as [number, number]))).toBe(
+      "Attention is all you need",
+    );
+    const t = "in Smith et al. 2020";
+    expect(t.slice(...(snapAnchor(t, 3, 15) as [number, number]))).toBe("Smith et al.");
+  });
+});
+
+describe("W-103 links in a table written as text (changed in WP-K2)", () => {
+  it("links a word in a table cell when its float is a text table", () => {
+    const cell = line("Reference", 100, 150, { pageIndex: 0 });
+    cell.furniture = "float";
+    cell.float = "float-p1-1";
+    const figure: Block = {
+      kind: "figure",
+      id: "t",
+      pageIndex: 0,
+      imageId: "",
+      alt: "",
+      grid: { head: 0, rows: [[{ content: [{ kind: "text", text: "Reference" }] }]] },
+      box: { x: 90, y: 130, width: 200, height: 40 },
+    } as Block;
+    const link = { box: { x: 100, y: 140, width: 45, height: 12 }, url: "https://example.org/" };
+    const run = (textFloats?: Set<string>) =>
+      placeLinks({
+        blocks: [figure],
+        pages: [{ index: 0, lines: [cell], links: [link], textFloats }],
+      });
+    const out = run(new Set(["float-p1-1"]));
+    const grid = (out.blocks[0] as Block & { kind: "figure" }).grid;
+    expect(linked(grid?.rows[0]?.[0]?.content ?? [])).toEqual(["Reference"]);
+    // A float drawn as a picture: its lines are not linked as text.
+    const drawn = (run().blocks[0] as Block & { kind: "figure" }).grid;
+    expect(linked(drawn?.rows[0]?.[0]?.content ?? [])).toEqual([]);
+  });
+});

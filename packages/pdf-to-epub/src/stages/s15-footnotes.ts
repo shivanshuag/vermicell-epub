@@ -1,0 +1,501 @@
+// S15 Footnote linking (W-71…W-76), whole book. Takes the body block stream (after S12/S13)
+// and the raw note-zone lines S8 removed from each page, splits the zones into notes, finds each
+// note's reference marker in the same page's body, and links them as pop-up footnotes.
+//
+// Notes come out as `note` blocks placed right after the block holding their reference; S18
+// moves them to the end of the chapter file (W-75, W-86). If too few notes find a reference, the
+// zones were probably not notes (W-73), and their text goes back as small paragraphs.
+
+import { LINK_RECT_OVERLAP, NOTE_MATCH_MIN } from "../constants.ts";
+import type { Block, Box, Inline, Line, NoteBlock, ParagraphBlock, PdfLink } from "../types.ts";
+import { blockPages, inlineLists, inlineText, linesToInlines } from "./s18-inlines.ts";
+
+/** W-668: fewest lines off the margin, and their share, for a zone's hanging edge. */
+const HANG_MIN_LINES = 2;
+const HANG_SHARE = 0.6;
+/** W-668: fewest zones with a hanging edge of their own for the book's edge to stand. */
+const HANG_MIN_ZONES = 3;
+
+/** The lines S8 took from one page's foot (W-33), in reading order. */
+export interface NoteZone {
+  pageIndex: number;
+  lines: Line[];
+}
+
+export interface FootnoteInput {
+  /** The body block stream; paragraphs that run over a page carry `page` inlines (W-48). */
+  blocks: Block[];
+  zones: NoteZone[];
+  /** Each page's PDF links and body lines, so marker → note links pair first (W-72, W-103). */
+  pages?: Array<{ index: number; links: PdfLink[]; lines: Line[] }>;
+  /** The first note number for `fn-k` ids (W-75). */
+  firstNote?: number;
+}
+
+export interface FootnoteResult {
+  blocks: Block[];
+  /** Notes found in the zones (continuations of a previous page's note are not counted). */
+  found: number;
+  linked: number;
+  /** W-73: at least NOTE_MATCH_MIN of the notes found a reference. */
+  trusted: boolean;
+  /** PDF links used as note pairs or note back links; W-103 must not place them again. */
+  usedLinks: Set<PdfLink>;
+  warnings: string[];
+}
+
+/** A note as split from its zone (W-71), possibly continued from the next page (W-74). */
+interface RawNote {
+  pageIndex: number;
+  /** Empty for zone text with no marker that continues nothing. */
+  marker: string;
+  paragraphs: Line[][];
+  /** Runs to skip on the first line: a superscript marker run. */
+  skipRuns: number;
+  /** A text prefix to strip from the first line: a plain marker such as "1." or "*". */
+  stripPrefix?: RegExp;
+  /** A PDF link points from a body marker to this note. */
+  linked?: boolean;
+}
+
+const SYMBOLS = "*†‡§¶‖";
+
+/** The value of a number written in any script's decimal digits ("१२" → 12). */
+export function digitValue(text: string): number {
+  let v = 0;
+  for (const c of text) {
+    const cp = c.codePointAt(0) as number;
+    let zero = cp;
+    while (zero > cp - 9 && /\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+    v = v * 10 + (cp - zero);
+  }
+  return v;
+}
+// (Changed in language round) note numbers in any script's digits: १, ٣ as well as 1.
+// W-666 (WP-AG): law books and theses number their notes through the whole book, past 999.
+// (Changed in WP-AT) a raised marker may have any number of digits: being raised sets it apart.
+// A plain number at a line's start stays at three (a year opens many a note's second line).
+const SUP_MARKER_TOKEN = /^(?:\p{Nd}+|[*†‡§¶‖]{1,3}|[a-z])$/u;
+
+/** W-71: a note marker at the start of a line — superscript, or followed by ".", ")" or a space. */
+function lineMarker(line: Line): Pick<RawNote, "marker" | "skipRuns" | "stripPrefix"> | undefined {
+  const first = line.runs[0];
+  if (!first) return undefined;
+  if (first.script === "sup") {
+    const token = first.text.trim().replace(/[.)]$/, "");
+    if (SUP_MARKER_TOKEN.test(token)) return { marker: token, skipRuns: 1 };
+  }
+  const m = /^\s*(\p{Nd}{1,3}|[*†‡§¶‖]{1,3}|[a-z])([.)]\s*|\s+)/u.exec(line.text);
+  if (!m?.[1]) return undefined;
+  // A bare letter must be followed by "." or ")", not just a space ("a man…").
+  if (/^[a-z]$/.test(m[1]) && !/[.)]/.test(m[2] ?? "")) return undefined;
+  const symbol = SYMBOLS.includes(m[1][0] ?? "");
+  // A symbol may be glued to the text ("*It is…"); numbers need their separator.
+  return {
+    marker: m[1],
+    skipRuns: 0,
+    stripPrefix: new RegExp(`^\\s*${escapeRegExp(m[1])}${symbol ? "" : "[.)]?"}\\s*`),
+  };
+}
+
+const endsSentence = (text: string) => /[.!?…][”’"')\]]*\s*$/.test(text);
+
+/**
+ * W-668: the hanging edge of a note zone, where the lines after a marker line start when the notes
+ * hang their text past the marker ("1110 Chiti, … / ····2005, 54 …"): most of the zone's lines
+ * without a marker that are not at the margin start there, and they are most of those lines.
+ */
+export function hangingEdge(lines: Line[], left: number, tol: number): number | undefined {
+  const rest = lines.filter((l, i) => i > 0 && !lineMarker(l));
+  const off = rest.filter((l) => l.box.x > left + tol).map((l) => l.box.x);
+  if (off.length < HANG_MIN_LINES || off.length < HANG_SHARE * rest.length) return undefined;
+  const edge = median(off);
+  const at = off.filter((x) => Math.abs(x - edge) <= tol).length;
+  return at >= HANG_SHARE * off.length ? edge : undefined;
+}
+
+/** W-71 and W-74: split every zone into notes, carrying unfinished notes over the page break. */
+function splitZones(zones: NoteZone[]): RawNote[] {
+  const notes: RawNote[] = [];
+  let open: RawNote | undefined; // the last note of the previous page with notes
+  const geometry = (zone: NoteZone) => {
+    const lines = zone.lines.filter((l) => l.text.trim() !== "");
+    const left = lines.length ? Math.min(...lines.map((l) => l.box.x)) : 0;
+    const em = median(lines.map((l) => l.size)) || 10;
+    const tol = Math.max(1.5, 0.3 * em);
+    return { lines, left, em, tol, hang: lines.length ? hangingEdge(lines, left, tol) : undefined };
+  };
+  const shapes = new Map(zones.map((z) => [z, geometry(z)]));
+  // W-668: a zone with too few lines to show its hanging edge takes the book's, as an offset
+  // from its margin, when enough zones show one and a line of its own sits there.
+  const offsets = [...shapes.values()].flatMap((s) =>
+    s.hang === undefined ? [] : [s.hang - s.left],
+  );
+  const bookOffset = offsets.length >= HANG_MIN_ZONES ? median(offsets) : undefined;
+  for (const zone of [...zones].sort((a, b) => a.pageIndex - b.pageIndex)) {
+    const { lines, left, em, tol, hang: own } = shapes.get(zone) as ReturnType<typeof geometry>;
+    if (!lines.length) continue;
+    // The first-line indent: where marker lines start, if not at the margin.
+    const markerXs = lines.filter((l) => lineMarker(l)).map((l) => l.box.x);
+    const indent = markerXs.length ? Math.min(...markerXs) : left;
+    const borrowed = own === undefined && bookOffset !== undefined ? left + bookOffset : undefined;
+    const hang =
+      own ??
+      (borrowed !== undefined &&
+      lines.some((l, i) => i > 0 && !lineMarker(l) && Math.abs(l.box.x - borrowed) <= tol)
+        ? borrowed
+        : undefined);
+    let current: RawNote | undefined;
+    const continuesFrom = open && open.pageIndex === zone.pageIndex - 1 ? open : undefined;
+    lines.forEach((line, i) => {
+      const marker = lineMarker(line);
+      const atStart = Math.abs(line.box.x - left) <= tol || Math.abs(line.box.x - indent) <= tol;
+      if (marker && atStart && line.box.x <= left + 3 * em) {
+        current = { pageIndex: zone.pageIndex, paragraphs: [[line]], ...marker };
+        notes.push(current);
+        return;
+      }
+      const indented = line.box.x > left + tol;
+      if (!current) {
+        if (i === 0 && continuesFrom) {
+          // W-74: the top of the zone has no marker. It continues the previous page's last
+          // note when that note did not end a sentence. Our extension: an indented first line
+          // (a new paragraph) also continues it, for multi-paragraph notes split at a
+          // paragraph end.
+          const lastPara = continuesFrom.paragraphs.at(-1) ?? [];
+          const lastText = lastPara.at(-1)?.text ?? "";
+          if (!endsSentence(lastText)) {
+            lastPara.push(line);
+            current = continuesFrom;
+            return;
+          }
+          if (indented) {
+            continuesFrom.paragraphs.push([line]);
+            current = continuesFrom;
+            return;
+          }
+        }
+        current = { pageIndex: zone.pageIndex, marker: "", paragraphs: [[line]], skipRuns: 0 };
+        notes.push(current);
+        return;
+      }
+      // An indented line without a marker starts a new paragraph of the same note. W-668
+      // (WP-AG): in notes set with a hanging indent, a line at the hanging edge runs on.
+      if (indented && (hang === undefined || line.box.x > hang + tol))
+        current.paragraphs.push([line]);
+      else (current.paragraphs.at(-1) as Line[]).push(line);
+    });
+    open = current;
+  }
+  return notes;
+}
+
+/** Where a marker token sits in the block stream. */
+interface Spot {
+  block: number;
+  list: number;
+  inline: number;
+  start: number;
+  end: number;
+}
+
+const spotKey = (s: Spot) => `${s.block}:${s.list}:${s.inline}:${s.start}`;
+
+/**
+ * W-72: candidate places for `marker` in page `page`'s body, in reading order. Superscripts
+ * first-class; plain symbols glued to a word; plain numbers glued to a word only when allowed.
+ */
+function findMarker(
+  blocks: Block[],
+  page: number,
+  marker: string,
+  allowPlainNumber: boolean,
+  used: Set<string>,
+): Spot | undefined {
+  const isSymbol = SYMBOLS.includes(marker[0] ?? "");
+  const isNumber = /^\p{Nd}+$/u.test(marker);
+  const esc = escapeRegExp(marker);
+  for (let b = 0; b < blocks.length; b++) {
+    const block = blocks[b] as Block;
+    if (block.kind === "note") continue;
+    const span = blockPages(block);
+    if (page < span.first || page > span.last) continue;
+    const lists = inlineLists(block);
+    for (let l = 0; l < lists.length; l++) {
+      let current = block.pageIndex;
+      const list = lists[l] as Inline[];
+      for (let i = 0; i < list.length; i++) {
+        const inline = list[i] as Inline;
+        if (inline.kind === "page") current = inline.pageIndex;
+        if (inline.kind !== "text" || current !== page || inline.href) continue;
+        const candidates: Array<[number, number]> = [];
+        if (inline.style?.sup) {
+          const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, "gu");
+          for (const m of inline.text.matchAll(re))
+            candidates.push([m.index, m.index + m[0].length]);
+        } else if (isSymbol) {
+          const sym = escapeRegExp(marker[0] as string);
+          const re = new RegExp(`(?<=[\\p{L}\\p{N}\\p{P}])${esc}(?!${sym})`, "gu");
+          for (const m of inline.text.matchAll(re))
+            candidates.push([m.index, m.index + m[0].length]);
+        } else if (isNumber && allowPlainNumber) {
+          const re = new RegExp(`(?<=\\p{L}[.,;:!?’”"')]?)${esc}(?=[\\s.,;:!?’”"')]|$)`, "gu");
+          for (const m of inline.text.matchAll(re))
+            candidates.push([m.index, m.index + m[0].length]);
+        }
+        for (const [start, end] of candidates) {
+          const spot = { block: b, list: l, inline: i, start, end };
+          if (!used.has(spotKey(spot))) return spot;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+/** W-72: do the book's numeric markers count up (1, 2, 3…), possibly restarting per page? */
+function sequential(notes: RawNote[]): boolean {
+  const numeric = notes.filter((n) => n.marker !== "");
+  if (!numeric.length || !numeric.every((n) => /^\p{Nd}+$/u.test(n.marker))) return false;
+  let ok = 0;
+  let prev: RawNote | undefined;
+  for (const n of numeric) {
+    const v = digitValue(n.marker);
+    const pv = prev ? digitValue(prev.marker) : 0;
+    if (v === pv + 1 || (v === 1 && prev?.pageIndex !== n.pageIndex)) ok++;
+    prev = n;
+  }
+  return ok / numeric.length >= 0.9;
+}
+
+/** The part of each run inside `box`, by character position, in reading order (W-103). */
+export function textInBox(lines: Line[], box: Box): string {
+  const parts: string[] = [];
+  for (const line of lines) {
+    for (const run of line.runs) {
+      const top = Math.max(run.y, box.y);
+      const bottom = Math.min(run.y + run.height, box.y + box.height);
+      if (bottom - top < LINK_RECT_OVERLAP * run.height) continue;
+      const chars = [...run.text];
+      if (!chars.length || run.width <= 0) continue;
+      const w = run.width / chars.length;
+      let picked = "";
+      chars.forEach((c, k) => {
+        const x0 = run.x + k * w;
+        const covered = Math.min(x0 + w, box.x + box.width) - Math.max(x0, box.x);
+        if (covered >= LINK_RECT_OVERLAP * w) picked += c;
+      });
+      if (picked) parts.push(picked);
+    }
+  }
+  return parts.join(" ").trim();
+}
+
+function boxContainsY(box: Box, y: number, slack: number) {
+  return y >= box.y - slack && y <= box.y + box.height + slack;
+}
+
+function overlaps(a: Box, b: Box) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+export function linkFootnotes(input: FootnoteInput): FootnoteResult {
+  const warnings: string[] = [];
+  const usedLinks = new Set<PdfLink>();
+  const notes = splitZones(input.zones);
+  const blocks = input.blocks;
+
+  // W-103 → W-72: a link from a body marker to a note's first line pairs them first.
+  const zoneLines = new Map<number, Line[]>();
+  for (const z of input.zones) zoneLines.set(z.pageIndex, z.lines);
+  for (const page of input.pages ?? []) {
+    for (const link of page.links) {
+      if (!link.target) continue;
+      const fromZone = (zoneLines.get(page.index) ?? []).some((l) => overlaps(l.box, link.box));
+      const target = link.target;
+      const note = notes.find((n) => {
+        const top = n.paragraphs[0]?.[0];
+        return (
+          !!n.marker &&
+          !!top &&
+          n.pageIndex === target.pageIndex &&
+          target.y !== undefined &&
+          boxContainsY(top.box, target.y, top.size)
+        );
+      });
+      if (fromZone) {
+        // A back link from the note to its marker: the note's own markup replaces it.
+        if (notes.some((n) => n.pageIndex === page.index)) usedLinks.add(link);
+        continue;
+      }
+      if (!note) continue;
+      const anchor = textInBox(page.lines, link.box).replace(/[\s.)]/g, "");
+      if (anchor === note.marker || anchor === "") {
+        note.linked = true;
+        usedLinks.add(link);
+      }
+    }
+  }
+
+  // W-72: match each note to the first unused marker on its page.
+  const allowPlain = sequential(notes);
+  const used = new Set<string>();
+  const matches = new Map<RawNote, Spot>();
+  let previousPage = -1;
+  for (const note of notes) {
+    if (!note.marker) continue;
+    let spot = findMarker(blocks, note.pageIndex, note.marker, allowPlain || !!note.linked, used);
+    // W-72 (changed in X4 round): notes set at a chapter's end. In a book whose notes count
+    // up, a note with no reference on its own page takes the first unused superscript with its
+    // marker on the pages since the previous note's page.
+    if (!spot && allowPlain && /^\p{Nd}+$/u.test(note.marker)) {
+      for (let p = Math.max(0, previousPage); p < note.pageIndex && !spot; p++)
+        spot = findMarker(blocks, p, note.marker, false, used);
+    }
+    previousPage = note.pageIndex;
+    if (!spot) continue;
+    used.add(spotKey(spot));
+    matches.set(note, spot);
+  }
+  const found = notes.filter((n) => n.marker).length;
+  const linked = matches.size;
+  // W-73: trust the zones only when most notes found their reference.
+  const trusted = found > 0 && linked / found >= NOTE_MATCH_MIN;
+  if (found > 0 && !trusted) {
+    warnings.push(
+      `notes-unlinked: only ${linked} of ${found} notes found a reference; kept as small text`,
+    );
+  }
+
+  // Build the output: notes after their reference's block, other zone text at the page foot.
+  const after = new Map<number, Block[]>(); // block index → blocks inserted after it
+  const insertAfter = (index: number, block: Block) => {
+    const list = after.get(index) ?? [];
+    list.push(block);
+    after.set(index, list);
+  };
+  const lastBlockOfPage = (page: number): number => {
+    let best = -1;
+    blocks.forEach((b, i) => {
+      if (b.kind === "note") return;
+      if (blockPages(b).first <= page) best = i;
+    });
+    return best;
+  };
+
+  let counter = input.firstNote ?? 1;
+  let small = 0;
+  // Apply splits from the end of each inline list, so earlier spots keep their offsets.
+  const refs: Array<{ spot: Spot; noteId: string; marker: string }> = [];
+  for (const note of notes) {
+    const spot = trusted ? matches.get(note) : undefined;
+    const paragraphs = note.paragraphs.map((lines, k) =>
+      noteInlines(lines, k === 0 ? note : undefined),
+    );
+    if (spot) {
+      const noteId = `fn-${counter++}`;
+      refs.push({ spot, noteId, marker: note.marker });
+      const first = note.paragraphs[0]?.[0] as Line;
+      const block: NoteBlock = {
+        kind: "note",
+        id: noteId,
+        noteId,
+        pageIndex: note.pageIndex,
+        marker: note.marker,
+        content: paragraphs[0] ?? [],
+        box: first.box,
+        lines: note.paragraphs.flat(),
+      };
+      if (paragraphs.length > 1) block.more = paragraphs.slice(1);
+      insertAfter(spot.block, block);
+    } else {
+      // W-73 (or an unmatched note): back in place as small text that never joins.
+      const at = lastBlockOfPage(note.pageIndex);
+      note.paragraphs.forEach((lines, k) => {
+        const content =
+          k === 0 && note.marker
+            ? [{ kind: "text", text: `${note.marker} ` } as Inline, ...(paragraphs[k] ?? [])]
+            : (paragraphs[k] ?? []);
+        const p: ParagraphBlock = {
+          kind: "paragraph",
+          id: `fnz-${note.pageIndex + 1}-${++small}`,
+          pageIndex: note.pageIndex,
+          small: true,
+          content,
+          box: (lines[0] as Line).box,
+          lines,
+        };
+        insertAfter(at, p);
+      });
+    }
+  }
+  const out = applyRefs(blocks, refs);
+  const result: Block[] = [...(after.get(-1) ?? [])];
+  out.forEach((b, i) => {
+    result.push(b);
+    result.push(...(after.get(i) ?? []));
+  });
+  return { blocks: result, found, linked: trusted ? linked : 0, trusted, usedLinks, warnings };
+}
+
+function noteInlines(lines: Line[], first: RawNote | undefined): Inline[] {
+  // W-700 (WP-AI): line-end hyphens get join markers; S13 decides them after S15.
+  const inlines = linesToInlines(lines, first?.skipRuns ?? 0, true);
+  if (first?.stripPrefix) {
+    const head = inlines[0];
+    if (head?.kind === "text") head.text = head.text.replace(first.stripPrefix, "");
+  }
+  return inlines.filter((i) => i.kind !== "text" || i.text !== "");
+}
+
+/** Replaces each matched marker with a noteref inline, on copies of the affected blocks. */
+function applyRefs(
+  blocks: Block[],
+  refs: Array<{ spot: Spot; noteId: string; marker: string }>,
+): Block[] {
+  const out = [...blocks];
+  const byList = new Map<string, typeof refs>();
+  for (const r of refs) {
+    const key = `${r.spot.block}:${r.spot.list}`;
+    byList.set(key, [...(byList.get(key) ?? []), r]);
+  }
+  const cloned = new Set<number>();
+  for (const [, group] of byList) {
+    const { block: b, list: l } = (group[0] as (typeof refs)[number]).spot;
+    if (!cloned.has(b)) {
+      // Pure: copy the block before changing its inlines (`lines` are shared, not copied).
+      const { lines, ...rest } = out[b] as Block;
+      out[b] = { ...structuredClone(rest), lines } as Block;
+      cloned.add(b);
+    }
+    const list = inlineLists(out[b] as Block)[l] as Inline[];
+    group.sort((x, y) => y.spot.inline - x.spot.inline || y.spot.start - x.spot.start);
+    for (const { spot, noteId, marker } of group) {
+      const inline = list[spot.inline];
+      if (inline?.kind !== "text") continue;
+      const before = inline.text.slice(0, spot.start);
+      const after = inline.text.slice(spot.end);
+      const pieces: Inline[] = [];
+      if (before) pieces.push({ ...inline, text: before });
+      pieces.push({ kind: "noteref", noteId, marker });
+      if (after) pieces.push({ ...inline, text: after });
+      list.splice(spot.inline, 1, ...pieces);
+    }
+  }
+  return out;
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0;
+  const s = [...values].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)] as number;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** For tests and the report: the plain text of a note. */
+export function noteText(note: NoteBlock): string {
+  return [note.content, ...(note.more ?? [])].map(inlineText).join("\n");
+}

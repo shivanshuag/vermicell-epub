@@ -1,0 +1,1052 @@
+// S3 Lines (W-10…W-13, with W-08/W-09 from S2): clean runs → visual lines, sorted by
+// position rather than drawing order.
+
+import {
+  BASELINE_TOL,
+  BASELINE_TOL_ACROSS_GAP,
+  DROPCAP_MAX_LETTERS,
+  DROPCAP_MAX_LINES,
+  DROPCAP_MIN_LINES,
+  DROPCAP_MIN_RATIO,
+  GUTTER_MIN_EM,
+  ROW_OVERLAP,
+  SMALL_LINE_MIN_CHARS,
+  SUP_RAISE_EM,
+  SUPSUB_MIN_SHIFT_EM,
+  SUPSUB_SIZE_RATIO,
+} from "../constants.ts";
+import type { Box, CleanRuns, Gap, Line, LineRun, Run } from "../types.ts";
+import {
+  closeLetterSpacing,
+  closeSpacedNumerals,
+  insertSpaces,
+  lineText,
+  spaceInGap,
+} from "./s2-characters.ts";
+
+/** A neighbouring run is horizontally "near" a line when within this many em (W-11 step 2). */
+const ATTACH_REACH_EM = 2;
+
+interface Cluster {
+  runs: Run[];
+  /** The baseline of the run with the most characters so far (never chained, W-11). */
+  ref: number;
+  refSize: number;
+  refChars: number;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  /** W-11 (WP-M): the ink a hanging sign covers, which its box does not show. */
+  ink?: Map<Run, { top: number; bottom: number }>;
+}
+
+export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
+  const runs = clean.runs.map(wideAccent);
+  if (runs.length === 0) return [];
+  const pageSize = modeBy(runs, (r) => round(r.size, 0.5), charCount) ?? 10;
+
+  // Drop-cap candidates are held back: their baseline usually sits on the line they reach
+  // down to, and they would otherwise join it (W-10).
+  const dropcaps = runs.filter(
+    (r) => DROPCAP_TEXT.test(r.text.trim()) && r.size >= DROPCAP_MIN_RATIO * pageSize,
+  );
+  const held = new Set(dropcaps);
+  // W-11: cluster the full-size runs by baseline, then attach the small ones (super and
+  // subscripts) to the cluster they overlap most.
+  const main = runs.filter((r) => !held.has(r) && r.size >= SUPSUB_SIZE_RATIO * pageSize);
+  const small = runs.filter((r) => !held.has(r) && r.size < SUPSUB_SIZE_RATIO * pageSize);
+
+  const clusters = clusterWithHanging(main, small);
+  let leftovers: Run[] = [];
+  for (const run of small) {
+    // W-270: a limit stacked over or under a big operator in the line goes with the sign.
+    const limit = stackedLimit(clusters, run);
+    if (limit) {
+      addToCluster(limit.cluster, limit.run);
+      continue;
+    }
+    const target = bestOverlap(clusters, run);
+    if (target) addToCluster(target, run);
+    else leftovers.push(run);
+  }
+  // W-11 (changed in X4 round, fourth pass): the small runs left over (a page's footnotes,
+  // set smaller than the body) are lines of their own, with their own super- and subscripts:
+  // they are grouped the same way, the larger of them first, so an exponent over a footnote's
+  // line ("(1 − ∆ + ε∆²)⁻¹") joins it rather than making a line of its own.
+  for (let pass = 0; pass < 3 && leftovers.length; pass++) {
+    const size = modeBy(leftovers, (r) => round(r.size, 0.5), charCount) ?? 0;
+    const big = leftovers.filter((r) => r.size >= SUPSUB_SIZE_RATIO * size);
+    const rest = leftovers.filter((r) => r.size < SUPSUB_SIZE_RATIO * size);
+    const own = clusterByBaseline(big);
+    clusters.push(...own);
+    leftovers = [];
+    for (const run of rest) {
+      const target = bestOverlap(own, run);
+      if (target) addToCluster(target, run);
+      else leftovers.push(run);
+    }
+  }
+  clusters.push(...clusterByBaseline(leftovers));
+
+  let lines: Line[] = [];
+  clusters.sort((a, b) => a.ref - b.ref || a.left - b.left);
+  clusters.forEach((cluster, row) => {
+    lines.push(...splitAtTabs(cluster.runs, pageIndex, row, clean.spaces));
+  });
+
+  lines = attachDropcaps(lines, dropcaps, pageIndex, clusters.length, clean.spaces);
+  lines.sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x);
+  return lines;
+}
+
+/**
+ * W-11 (changed in WP-M): a sign drawn hanging from its baseline. A TeX extension font's sum,
+ * product, integral or big bracket ("P", "∑", "R", "∫") has almost no ascent: its baseline is
+ * the top of the glyph and its box lies under it. A text-style "∑" in a sentence sits 7 pt above
+ * the sentence's baseline; clustered by baseline it made a line of its own ("P" over
+ * "where z = i=1 xi"), and the row split at the gap it left. A hanging sign is at most
+ * `HANG_MAX_CHARS` characters, big-operator or bracket signs (or one of `HANG_TEX` in a maths font), with
+ * more than `HANG_MIN_BELOW` of its box under its baseline (a text run has about a quarter).
+ */
+export function hangs(r: Run): boolean {
+  const t = r.text.replace(/\s+/g, "");
+  return (
+    r.height > 0 &&
+    t.length >= 1 &&
+    t.length <= HANG_MAX_CHARS &&
+    (HANG_SIGN.test(t) || HANG_PIECE.test(t) || (r.style?.math === true && HANG_TEX.test(t))) &&
+    r.y + r.height - r.baseline > HANG_MIN_BELOW * r.height
+  );
+}
+const HANG_MAX_CHARS = 2;
+const HANG_MIN_BELOW = 0.75;
+const HANG_SIGN = /^[∑∏∐∫∬∭∮⋃⋂⋁⋀⨀⨁⨂⨄⨆()[\]{}⟨⟩|‖√⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭]+$/u;
+/** The letters a TeX extension font with no Unicode map gives its sums, products, integrals,
+ * unions and the like (P–Z); its wide accents ("b", "e") sit over a letter, not on the axis. */
+const HANG_TEX = /^[P-Z]$/;
+/**
+ * W-180 (WP-P): a TeX extension font with no Unicode map gives its wide accents as letters:
+ * "b" "c" "d" are the wide hats, "e" "f" "g" the wide tildes (\\widehat, \\widetilde). Such a
+ * glyph, alone in a maths font and drawn hanging from its baseline like the big signs, is the
+ * spacing accent it draws, so W-11 keeps it on the row of the symbol under it and W-12 puts it
+ * on that symbol ("μ" with "b" over it was cut out of its sentence as a line of its own, and
+ * the sentence split there).
+ */
+const TEX_WIDE_ACCENT: Record<string, string> = {
+  b: "\u02C6",
+  c: "\u02C6",
+  d: "\u02C6",
+  e: "\u02DC",
+  f: "\u02DC",
+  g: "\u02DC",
+  // W-270 (WP-J): "p" to "t" are its radical signs, from text size up; drawn hanging like the
+  // sums, a lone "p" over "(h - X)" made a line of its own and read as a letter.
+  p: "\u221A",
+  q: "\u221A",
+  r: "\u221A",
+  s: "\u221A",
+  t: "\u221A",
+};
+export function wideAccent(r: Run): Run {
+  const accent = TEX_WIDE_ACCENT[r.text];
+  if (!accent || r.style?.math !== true || r.height <= 0) return r;
+  if (r.y + r.height - r.baseline <= HANG_MIN_BELOW * r.height) return r;
+  return { ...r, text: accent };
+}
+/** The signs at those letters in a TeX extension font: text-style P–W, display X–Z. */
+const TEX_SIGN: Record<string, string> = {
+  P: "∑",
+  Q: "∏",
+  R: "∫",
+  S: "⋃",
+  T: "⋂",
+  U: "⨄",
+  V: "⋀",
+  W: "⋁",
+  X: "∑",
+  Y: "∏",
+  Z: "∫",
+};
+/** W-11 (changed in WP-M): a glyph with no Unicode value (private use), drawn hanging: the
+ * pieces of a big brace or bracket ("" over a cases system), which joined the line above. */
+const HANG_PIECE = /^[\u{E000}-\u{F8FF}]+$/u;
+/** Where the row's maths axis may lie under a hanging sign's top, in its size. */
+const HANG_AXIS_MIN_EM = 0.2;
+const HANG_AXIS_MAX_EM = 1.4;
+/** The axis of a row, over its baseline, in its size. */
+const AXIS_EM = 0.25;
+
+/**
+ * W-11 (changed in WP-M): clusters by baseline, but a hanging sign goes with the row it is
+ * drawn across: the nearest row whose maths axis (a quarter em over its baseline) lies
+ * `HANG_AXIS_MIN_EM`–`HANG_AXIS_MAX_EM` of the sign's size under the sign's top, within
+ * `ATTACH_REACH_EM` across. A sign with no such row is clustered by baseline as before.
+ */
+function clusterWithHanging(main: Run[], small: Run[] = []): Cluster[] {
+  const loose = looseSigns(main, small);
+  const hanging = main.filter((r) => hangs(r) || loose.has(r));
+  if (!hanging.length) return clusterByBaseline(main);
+  const rest = main.filter((r) => !hanging.includes(r));
+  const first = clusterByBaseline(rest);
+  const target = new Map<Run, Run>();
+  for (const sign of hanging) {
+    const reach = ATTACH_REACH_EM * sign.size;
+    const run = withLimits(sign, small);
+    let best: Cluster | undefined;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const c of first) {
+      if (run.x > c.right + reach || run.x + run.width < c.left - reach) continue;
+      const local = localRow(c, run, reach);
+      if (!local) continue;
+      const below = local.ref - AXIS_EM * local.refSize - run.baseline;
+      if (below < HANG_AXIS_MIN_EM * run.size || below > HANG_AXIS_MAX_EM * run.size) continue;
+      // Nearest across first (the sign's own column), then nearest under its top.
+      const across = c.runs.reduce((m, r) => Math.min(m, horizontalGap(r, run)), Infinity);
+      const dist = across * 1000 + below;
+      if (dist < bestDist) {
+        best = c;
+        bestDist = dist;
+      }
+    }
+    if (best) target.set(sign, best.runs[0] as Run);
+  }
+  // W-11 (changed in WP-M): an extension font's unmapped sign attached to a row reads as the
+  // sign it draws ("P" as ∑), not a capital letter in the sentence ("Pnf i=1 Φ(ki)").
+  for (const [run, anchor] of [...target]) {
+    const sign = TEX_SIGN[run.text.trim()];
+    if (!sign || (run.style?.math !== true && !loose.has(run))) continue;
+    // W-270: a loose sign's box (a Type 3 font's, which pdf.js cannot measure) is set to hang
+    // from its baseline, as the glyph is drawn, so W-12 keeps it level with its row.
+    const signed = loose.has(run)
+      ? { ...run, text: sign, y: run.baseline - LOOSE_SIGN_TOP * run.height }
+      : { ...run, text: sign };
+    target.delete(run);
+    target.set(signed, anchor);
+    main[main.indexOf(run)] = signed;
+  }
+  const clusters = clusterByBaseline(main.filter((r) => !target.has(r)));
+  const home = new Map<Run, Cluster>();
+  for (const c of clusters) for (const r of c.runs) home.set(r, c);
+  for (const [run, anchor] of target) {
+    const c = home.get(anchor);
+    if (!c) {
+      clusters.push(newCluster(run));
+      continue;
+    }
+    // The sign is drawn centred on the row's axis: its ink reaches as far under the axis as
+    // its top is over it, so the limits set under it (an integral's "D") overlap the row.
+    const local = localRow(c, run, ATTACH_REACH_EM * run.size);
+    const axis = (local?.ref ?? c.ref) - AXIS_EM * (local?.refSize ?? c.refSize);
+    addToCluster(c, run);
+    c.ink ??= new Map();
+    c.ink.set(run, { top: run.baseline, bottom: 2 * axis - run.baseline });
+  }
+  return clusters;
+}
+
+/**
+ * W-213 (new in WP-D): a hanging sign with the limits set after it (text style: "∑" then
+ * "e∈E(G)" in small type, hanging under the sign's top) reaches as far as those limits: a
+ * wide limit put the row's next full-size run out of the sign's reach, and the sign made a
+ * line of its own ("P" over "(G) w(e). The weight"). The small runs taken are those that start
+ * within `LIMIT_CHAIN_EM` of the sign's (or the last limit's) end, with their top in the
+ * sign's lower half (a subscript limit) and above half an em under its foot. A small run by
+ * the sign's top is a script of what follows (an integral over "T" with a "d" set high
+ * beside it), not a limit.
+ */
+function withLimits(sign: Run, small: Run[]): Run {
+  let end = sign.x + sign.width;
+  const mid = sign.y + sign.height / 2;
+  const low = sign.y + sign.height + 0.5 * sign.size;
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const r of small) {
+      const re = r.x + r.width;
+      if (re <= end || r.x > end + LIMIT_CHAIN_EM * sign.size || r.x < sign.x) continue;
+      if (r.y < mid || r.y > low) continue;
+      end = re;
+      grew = true;
+    }
+  }
+  return end > sign.x + sign.width ? { ...sign, width: end - sign.x } : sign;
+}
+const LIMIT_CHAIN_EM = 0.3;
+
+/**
+ * W-270 (new in WP-J): a TeX extension font set as a Type 3 font has no glyph boxes pdf.js
+ * can read, so its sums ("X", "P") get a box over their baseline like a letter's and fail the
+ * hanging test: the sign and the limit over it made a line of their own ("Xk+1") between two
+ * lines of a sentence. Such a sign is a single P–Z letter in a font that draws nothing but
+ * such letters on the page (so not a maths italic capital), alone on its baseline (no other
+ * full-size run shares it within `ATTACH_REACH_EM`), with a small run stacked on it as a
+ * limit. It then goes through the hanging test's row search like any hanging sign, and stays
+ * where it was when no row's axis lies under its top.
+ */
+function looseSigns(main: Run[], small: Run[]): Set<Run> {
+  const out = new Set<Run>();
+  const signOnly = new Map<string, boolean>();
+  for (const r of [...main, ...small]) {
+    const t = r.text.replace(/\s+/g, "");
+    if (!t) continue;
+    signOnly.set(r.font, (signOnly.get(r.font) ?? true) && HANG_TEX.test(t));
+  }
+  for (const r of main) {
+    if (!signOnly.get(r.font) || hangs(r) || r.height <= 0) continue;
+    const alone = !main.some(
+      (o) =>
+        o !== r &&
+        Math.abs(o.baseline - r.baseline) < BASELINE_TOL * Math.min(o.size, r.size) &&
+        horizontalGap(o, r) < ATTACH_REACH_EM * r.size,
+    );
+    // A Type 3 font carries no maths flag, so a limit stacked on the sign says what it is: a
+    // small run across it whose foot meets the sign's top (the glyph's baseline), or whose
+    // top lies where a hanging sign's foot is (1–2.2 em under its baseline).
+    const limited = small.some((s) => {
+      const mid = s.x + s.width / 2;
+      if (mid < r.x || mid > r.x + r.width) return false;
+      const foot = s.y + s.height - r.baseline;
+      const under = s.y - r.baseline;
+      return (
+        Math.abs(foot) < LOOSE_LIMIT_FOOT_EM * r.size ||
+        (under > LOOSE_LIMIT_UNDER_EM[0] * r.size && under < LOOSE_LIMIT_UNDER_EM[1] * r.size)
+      );
+    });
+    if (alone && limited) out.add(r);
+  }
+  return out;
+}
+/** A loose sign's upper limit ends within this of its baseline, × its size. */
+const LOOSE_LIMIT_FOOT_EM = 0.4;
+/** A loose sign's lower limit starts this far under its baseline, × its size (a text-style
+ * sign is about 1 em tall, a display one 1.4 em; the limit sits a thin space under it). */
+const LOOSE_LIMIT_UNDER_EM = [0.8, 2.2] as const;
+/** Where a loose sign's box top is put over its baseline, × its height (W-11 wants it hanging). */
+const LOOSE_SIGN_TOP = 0.05;
+
+/** The big operators that take limits over and under them (not brackets). */
+const LIMIT_SIGN = /^[∑∏∐∫∬∭∮⋃⋂⋁⋀⨀⨁⨂⨄⨆]$/u;
+
+/**
+ * W-270 (new in WP-J): limits stacked over and under a big operator in a line of text
+ * (`\sum\limits`, or a display-style sum inline: "∑" with "k=0" under it and "n" over it). A
+ * small run whose middle lies across the sign (within its width) and whose box starts within
+ * `LIMIT_STACK_GAP_EM` of the sign's size under the sign's ink (or ends that close over its
+ * top) is the sign's limit. It joins the sign's row, placed at the sign's end so it reads
+ * straight after it (W-12 sets it as a subscript or superscript, the lower one first). Before,
+ * a limit under the row's ink made a line of its own ("k=0" between two lines of the
+ * paragraph), or joined the line over it as a superscript ("Substituting i=1").
+ */
+function stackedLimit(clusters: Cluster[], run: Run): { cluster: Cluster; run: Run } | undefined {
+  const mid = run.x + run.width / 2;
+  for (const c of clusters) {
+    if (!c.ink) continue;
+    for (const [sign, ink] of c.ink) {
+      if (!LIMIT_SIGN.test(sign.text.trim())) continue;
+      if (mid < sign.x || mid > sign.x + sign.width) continue;
+      const gap = LIMIT_STACK_GAP_EM * sign.size;
+      const slack = LIMIT_STACK_OVERLAP_EM * sign.size;
+      const under = run.y - ink.bottom;
+      const over = ink.top - (run.y + run.height);
+      const lower = under > -slack && under < gap;
+      const upper = over > -slack && over < gap;
+      if (!lower && !upper) continue;
+      // Both limits sit just inside the sign's end, the lower one first (W-12 reads a stacked
+      // subscript before its superscript).
+      const at = sign.x + sign.width - (lower ? 0.02 : 0.01) * sign.size;
+      return { cluster: c, run: { ...run, x: at, stackedLimit: true } };
+    }
+  }
+  return undefined;
+}
+const LIMIT_STACK_GAP_EM = 0.6;
+const LIMIT_STACK_OVERLAP_EM = 0.3;
+
+const CJK_PUNCT_RUN = /^[\u3000-\u303F\uFF00-\uFF60\uFE30-\uFE4F・…]{1,2}$/u;
+
+function clusterByBaseline(runs: Run[]): Cluster[] {
+  const sorted = [...runs].sort(
+    (a, b) => a.baseline - b.baseline || a.x - b.x || a.order - b.order,
+  );
+  const clusters: Cluster[] = [];
+  for (const run of sorted) {
+    let best: Cluster | undefined;
+    let bestDist = Number.POSITIVE_INFINITY;
+    // Only recent clusters can be within tolerance, since runs come in baseline order.
+    for (let i = clusters.length - 1; i >= 0 && i >= clusters.length - 8; i--) {
+      const c = clusters[i] as Cluster;
+      const dist = Math.abs(run.baseline - c.ref);
+      const em = Math.min(run.size, c.refSize);
+      // W-11 (changed in integration): across a gutter-wide gap the
+      // baselines must agree closely, or two columns' lines set a little apart are one row.
+      const near = c.runs.some(
+        (r) => horizontalGap(r, run) < GUTTER_MIN_EM * Math.max(run.size, r.size),
+      );
+      const tol = (near ? BASELINE_TOL : BASELINE_TOL_ACROSS_GAP) * em;
+      if (dist >= tol || dist >= bestDist) continue;
+      // Two runs over the same x are on different lines, however close their baselines.
+      // W-11 (changed in language round): except CJK punctuation on the same baseline, which
+      // is set in half a cell and drawn over the end of the character before it ("。』").
+      const squeezed = dist < 0.05 * em && CJK_PUNCT_RUN.test(run.text.trim());
+      // W-11 (changed in X4 round): nor a run on the same baseline that starts past the middle
+      // of the run it overlaps: it carries on from that run, whose width the PDF overstated (a
+      // symbol with a subscript measured at the symbol's size, "GLLCL" over "(s)").
+      // (Changed in check round) either way round: a symbol under an accent that ends the run
+      // before it ("matrix ˜" over "𝑩") carries that run on, whichever comes first.
+      // (Changed in WP-M) or a run that only ends in the accent ("(˜" over "x" in "ϕ(˜x)").
+      // (Changed in check round) measured against that run's own baseline, not the row's (the
+      // other column's line may set the row a little higher).
+      const onward = (r: Run) =>
+        Math.abs(run.baseline - r.baseline) < 0.05 * em &&
+        (run.x > r.x + 0.5 * r.width ||
+          r.x > run.x + 0.5 * run.width ||
+          endsInAccent(r.text) ||
+          endsInAccent(run.text));
+      if (
+        !squeezed &&
+        c.runs.some(
+          (r) => horizontalOverlap(r, run) > 0.5 * Math.min(r.width, run.width) && !onward(r),
+        )
+      ) {
+        continue;
+      }
+      best = c;
+      bestDist = dist;
+    }
+    if (best) addToCluster(best, run);
+    else clusters.push(newCluster(run));
+  }
+  return clusters;
+}
+
+/** The horizontal gap between two runs (0 when they overlap). */
+function horizontalGap(a: Run, b: Run): number {
+  return Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.width, b.x + b.width));
+}
+
+function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
+  let best: Cluster | undefined;
+  let bestScore = 0;
+  const reach = ATTACH_REACH_EM * run.size;
+  for (const c of clusters) {
+    if (run.x > c.right + reach || run.x + run.width < c.left - reach) continue;
+    // W-11 (changed in WP-M): measured against the cluster's runs near this one (within the
+    // reach), not the whole cluster: a row can hold both columns' lines, set a few points
+    // apart (a narrow gutter), and its union box then reached down to the next row of the
+    // other column, which took a subscript ("‖yk − Θ d∗k‖" lost its "k"s to the line under).
+    const local = localRow(c, run, reach);
+    if (!local) continue;
+    const overlap = Math.min(local.bottom, run.y + run.height) - Math.max(local.top, run.y);
+    const minHeight = Math.min(local.bottom - local.top, run.height);
+    const byOverlap = overlap > ROW_OVERLAP * minHeight;
+    const byBaseline =
+      Math.abs(run.baseline - local.ref) < BASELINE_TOL * Math.min(run.size, local.refSize);
+    // W-11 (changed in paper round): a long small run is a line of small type (a footnote in
+    // the next column, a caption), not a super- or subscript. It joins a full-size line only
+    // on the same baseline and a word space from one of its runs, as small capitals or a
+    // smaller font inside the line are.
+    if (charCount(run) >= SMALL_LINE_MIN_CHARS) {
+      const tight = BASELINE_TOL_ACROSS_GAP * Math.min(run.size, local.refSize);
+      const beside = c.runs.some((r) => horizontalGap(r, run) < Math.max(r.size, run.size));
+      if (!beside || Math.abs(run.baseline - local.ref) >= tight) continue;
+    }
+    if (!byOverlap && !byBaseline) continue;
+    const score = Math.max(overlap, 0) / Math.max(minHeight, 1e-6) + (byBaseline ? 1 : 0);
+    if (score > bestScore) {
+      best = c;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** The extent and reference baseline of a cluster's runs within `reach` of `run` across. */
+function localRow(
+  c: Cluster,
+  run: Run,
+  reach: number,
+): { top: number; bottom: number; ref: number; refSize: number } | undefined {
+  let top = Number.POSITIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  let ref: Run | undefined;
+  for (const r of c.runs) {
+    if (horizontalGap(r, run) > reach) continue;
+    top = Math.min(top, c.ink?.get(r)?.top ?? r.y);
+    bottom = Math.max(bottom, c.ink?.get(r)?.bottom ?? r.y + r.height);
+    if (!c.ink?.has(r) && (!ref || charCount(r) > charCount(ref))) ref = r;
+  }
+  if (top > bottom) return undefined;
+  return ref
+    ? { top, bottom, ref: ref.baseline, refSize: ref.size }
+    : { top, bottom, ref: c.ref, refSize: c.refSize };
+}
+
+function newCluster(run: Run): Cluster {
+  return {
+    runs: [run],
+    ref: run.baseline,
+    refSize: run.size,
+    refChars: charCount(run),
+    top: run.y,
+    bottom: run.y + run.height,
+    left: run.x,
+    right: run.x + run.width,
+  };
+}
+
+function addToCluster(c: Cluster, run: Run) {
+  c.runs.push(run);
+  if (charCount(run) > c.refChars) {
+    c.ref = run.baseline;
+    c.refSize = run.size;
+    c.refChars = charCount(run);
+  }
+  c.top = Math.min(c.top, run.y);
+  c.bottom = Math.max(c.bottom, run.y + run.height);
+  c.left = Math.min(c.left, run.x);
+  c.right = Math.max(c.right, run.x + run.width);
+}
+
+/** Orders a row's runs, inserts spaces, and cuts it at tab gaps into line pieces (W-11). */
+function splitAtTabs(runs: Run[], pageIndex: number, row: number, spaces: Box[]): Line[] {
+  const rtl = isMostlyRtl(runs);
+  // W-13: RTL rows read right to left; we never split a row because the direction changes.
+  const ordered = [...runs].sort((a, b) => (rtl ? b.x - a.x : a.x - b.x) || a.order - b.order);
+  const closed = closeSpacedNumerals(closeLetterSpacing(insertSpaces(ordered, rtl, spaces), rtl));
+  const spaced = rtl ? leftToRightRuns(closed) : closed;
+  const pieces: LineRun[][] = [];
+  for (const run of spaced) {
+    if (run.gapBefore === "tab" || pieces.length === 0) pieces.push([]);
+    (pieces.at(-1) as LineRun[]).push(run);
+  }
+  return pieces.map((piece, i) => makeLine(piece, pageIndex, row, i > 0, rtl));
+}
+
+function makeLine(
+  runs: LineRun[],
+  pageIndex: number,
+  row: number,
+  tabBefore: boolean,
+  rtl: boolean,
+): Line {
+  const first = runs[0] as LineRun;
+  if (first.gapBefore === "tab") runs[0] = { ...first, gapBefore: "none" };
+  // W-07: a soft hyphen survives only at the end of a line.
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i] as LineRun;
+    if (i < runs.length - 1 && run.text.includes("­")) {
+      runs[i] = { ...run, text: run.text.replace(/­/g, "") };
+    }
+  }
+  // W-12: reference baseline and size are the ones carrying the most characters.
+  // W-270: a stacked limit never sets it (a long "k=1" under a sum outweighed "bkδk").
+  const refRuns = runs.some((r) => !r.stackedLimit) ? runs.filter((r) => !r.stackedLimit) : runs;
+  let baseline = modeBy(refRuns, (r) => round(r.baseline, 0.5), charCount) ?? first.baseline;
+  let onBaseline = runs.filter((r) => Math.abs(r.baseline - baseline) <= 0.5);
+  let size =
+    modeBy(onBaseline.length ? onBaseline : runs, (r) => round(r.size, 0.25), charCount) ??
+    first.size;
+  // W-12 (changed in X4 round, fourth pass): in a short piece (a table cell's "V_gg", "C_dc")
+  // the script can carry more letters than its symbol. When the reference holds at most 4
+  // characters and a letter run on another baseline is larger by the script ratio, that run
+  // is the reference: the symbol, not its subscript, sets the line.
+  const big = runs.filter(
+    (r) => /\p{L}/u.test(r.text) && r.size * SUPSUB_SIZE_RATIO >= size && r.size > size,
+  );
+  const refChars = onBaseline.reduce((n, r) => n + charCount(r), 0);
+  const top = big.reduce<LineRun | undefined>((a, b) => (!a || b.size > a.size ? b : a), undefined);
+  if (top && refChars <= 4 && Math.abs(top.baseline - baseline) > 0.5) {
+    baseline = top.baseline;
+    size = top.size;
+    onBaseline = runs.filter((r) => Math.abs(r.baseline - baseline) <= 0.5);
+  }
+  for (const run of runs) {
+    const script = supSub(run, baseline, size);
+    if (script) run.script = script;
+  }
+  stackScripts(runs);
+  overAccents(runs);
+  notSigns(runs);
+  return {
+    pageIndex,
+    runs,
+    text: lineText(runs),
+    box: unionBox(runs),
+    baseline,
+    size,
+    dir: rtl ? "rtl" : "ltr",
+    row,
+    tabBefore,
+  };
+}
+
+/**
+ * W-12 (changed in check round): a subscript and a superscript stacked over the same place
+ * ("𝑾" with "𝑘−1" below and "−1" above) come from the PDF interleaved by x. In a run of
+ * scripts that overlap each other, the subscripts read first, then the superscripts, each in
+ * x order: "W_{k−1}^{−1}", not "W_k−−11".
+ */
+function stackScripts(runs: LineRun[]): void {
+  for (let i = 0; i < runs.length; ) {
+    let j = i;
+    while (j < runs.length && (runs[j] as LineRun).script) j++;
+    const group = runs.slice(i, j);
+    const stacked =
+      group.some((r) => r.script === "sub") &&
+      group.some((r) => r.script === "sup") &&
+      group.some((a, k) => group.slice(k + 1).some((b) => horizontalOverlap(a, b) > 0)) &&
+      // Only index text: a big delimiter piece ("⎛") set low is not a subscript to move.
+      group.every((r) => SCRIPT_TEXT.test(r.text));
+    if (stacked) {
+      const lead = (group[0] as LineRun).gapBefore;
+      const order = [
+        ...group.filter((r) => r.script === "sub"),
+        ...group.filter((r) => r.script === "sup"),
+      ];
+      order.forEach((r, k) => {
+        runs[i + k] = { ...r, gapBefore: k === 0 ? lead : "none" };
+      });
+    }
+    i = Math.max(j, i + 1);
+  }
+}
+
+const SCRIPT_TEXT = /^[\p{L}\p{N}\p{M}\s\u2212+\-=*,.'\u2032()]+$/u;
+
+/** Spacing accents and the combining marks they stand for over a symbol (W-12). */
+const SPACING_ACCENT: Record<string, string> = {
+  "\u02DC": "\u0303",
+  "~": "\u0303",
+  "\u02C6": "\u0302",
+  "^": "\u0302",
+  "\u00AF": "\u0304",
+  "\u02C9": "\u0304",
+  "\u02D9": "\u0307",
+  "\u00A8": "\u0308",
+  "\u00B4": "\u0301",
+  "`": "\u0300",
+  "\u02C7": "\u030C",
+  "\u02D8": "\u0306",
+};
+
+/**
+ * W-12 (changed in check round): a spacing accent drawn over the symbol after it ("˜" over
+ * "𝑩", from \tilde{B}) is that symbol's combining mark: "𝑩̃", one word, never an accent left
+ * on its own when the line wraps.
+ */
+function isAccent(text: string): boolean {
+  return SPACING_ACCENT[text.trim()] !== undefined;
+}
+
+/** A run whose last character is a spacing accent, drawn over the next symbol (W-11). */
+function endsInAccent(text: string): boolean {
+  const t = text.trim();
+  return isAccent(t) || (t.length > 1 && isAccent(t.slice(-1)));
+}
+
+function overAccents(runs: LineRun[]): void {
+  // An accent the PDF placed just after its symbol goes before it, as it is drawn over it.
+  for (let i = 0; i + 1 < runs.length; i++) {
+    const run = runs[i] as LineRun;
+    const next = runs[i + 1] as LineRun;
+    if (isAccent(next.text) && !isAccent(run.text) && [...run.text].length === 1) {
+      if (next.x < run.x + run.width - 0.1 && next.x + next.width > run.x + 0.1) {
+        runs[i] = { ...next, gapBefore: run.gapBefore };
+        runs[i + 1] = { ...run, gapBefore: "none" };
+      }
+    }
+  }
+  for (let i = 0; i + 1 < runs.length; i++) {
+    const run = runs[i] as LineRun;
+    const next = runs[i + 1] as LineRun;
+    const accent = run.text.at(-1) ?? "";
+    const mark = SPACING_ACCENT[accent];
+    if (!mark || next.gapBefore !== "none" || next.x >= run.x + run.width - 0.1) continue;
+    const chars = [...next.text];
+    if (chars.length === 0 || !/[\p{L}\p{N}]/u.test(chars[0] as string)) continue;
+    const before = run.text.slice(0, -accent.length);
+    runs[i] = { ...run, text: before };
+    runs[i + 1] = {
+      ...next,
+      text: (chars[0] as string) + mark + chars.slice(1).join(""),
+      gapBefore:
+        before.trim() === "" ? run.gapBefore : /\s$/.test(before) ? "space" : next.gapBefore,
+    };
+    if (before.trim() === "") {
+      runs.splice(i, 1);
+      i--;
+    } else if (/\s$/.test(before)) runs[i] = { ...run, text: before.trimEnd() };
+  }
+}
+
+/** W-12 (changed in WP-M): a sign and its negation, drawn as the sign with a slash over it. */
+const NEGATED: Record<string, string> = {
+  "=": "≠",
+  "<": "≮",
+  ">": "≯",
+  "∈": "∉",
+  "∋": "∌",
+  "≤": "≰",
+  "≥": "≱",
+  "≡": "≢",
+  "∼": "≁",
+  "≈": "≉",
+  "≃": "≄",
+  "≅": "≇",
+  "⊂": "⊄",
+  "⊃": "⊅",
+  "⊆": "⊈",
+  "⊇": "⊉",
+  "∃": "∄",
+  "|": "∤",
+  "∥": "∦",
+  "→": "↛",
+};
+const NOT_IN_RUN = /̸(\s*)(.)/gu;
+
+/**
+ * W-12 (changed in WP-M): TeX's \not is a zero-width slash (U+0338) drawn over the sign after
+ * it, so the text reads "x̸ = y": the slash on the letter before and the sign apart. A slash
+ * and the sign it is drawn over are the one negated sign ("x ≠ y").
+ */
+function notSigns(runs: LineRun[]): void {
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i] as LineRun;
+    if (!run.text.includes("̸")) continue;
+    const text = run.text.replace(NOT_IN_RUN, (m, s: string, c: string) =>
+      NEGATED[c] ? s + NEGATED[c] : m,
+    );
+    if (text !== run.text) runs[i] = { ...run, text };
+    const cur = runs[i] as LineRun;
+    const next = runs[i + 1];
+    const t = cur.text.trimEnd();
+    if (!next || !t.endsWith("̸")) continue;
+    const sign = NEGATED[next.text.trimStart()[0] ?? ""];
+    if (!sign) continue;
+    const before = t.slice(0, -1);
+    runs[i + 1] = {
+      ...next,
+      text: sign + next.text.trimStart().slice(1),
+      gapBefore: before.trim() === "" ? cur.gapBefore : "space",
+    };
+    if (before.trim() === "") {
+      runs.splice(i, 1);
+      i--;
+    } else runs[i] = { ...cur, text: before };
+  }
+}
+
+const JOINED_LETTER =
+  /(?=[\p{L}\p{M}])[\u0590-\u05FF\u0600-\u06FF\u0750-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u0900-\u0DFF]/u;
+
+/** W-12, measured against the line's reference baseline and size (not its first run). */
+function supSub(run: Run, baseline: number, size: number): "sup" | "sub" | undefined {
+  // (Changed in language round) dots, marks and letter pieces of joined scripts sit above and
+  // below the line by design: a run of Arabic, Hebrew or Devanagari letters, or of marks
+  // alone, is never a superscript or subscript. Note markers (digits) still are.
+  if (JOINED_LETTER.test(run.text) || /^[\p{M}\s]+$/u.test(run.text)) return undefined;
+  // (Changed in WP-M) a hanging sign (W-11) is level with the row it is drawn across.
+  if (hangs(run)) return undefined;
+  const raise = baseline - run.baseline;
+  const smaller = run.size <= SUPSUB_SIZE_RATIO * size;
+  const minShift = SUPSUB_MIN_SHIFT_EM * size;
+  if (raise > minShift && (smaller || raise >= SUP_RAISE_EM * size)) return "sup";
+  if (-raise > minShift && (smaller || -raise >= SUP_RAISE_EM * size)) return "sub";
+  return undefined;
+}
+
+/**
+ * W-10: a big letter (or two) whose top aligns with a line and which reaches down over 2–4
+ * lines to its right is glued to the start of the first of them.
+ */
+/** 1 to DROPCAP_MAX_LETTERS letters, optionally after an opening quote (W-107). */
+const DROPCAP_TEXT = new RegExp(`^[\\p{Pi}\\p{Ps}"']?\\p{L}{1,${DROPCAP_MAX_LETTERS}}$`, "u");
+
+/** W-481: maths letters (Mathematical Alphanumeric Symbols, Letterlike Symbols). */
+const MATH_LETTER = /[\u{1D400}-\u{1D7FF}\u2100-\u214F]/u;
+/** W-481: how far, in the letter's size, the line's first run may sit off its baseline. */
+const DROPCAP_REST_BASELINE_EM = 0.1;
+
+/**
+ * W-107: a large initial beside 2–5 lines (its right edge within 1 em of their left edge), or
+ * a raised initial sitting on the first line's baseline, is glued to that line's first word.
+ */
+function attachDropcaps(
+  lines: Line[],
+  candidates: Run[],
+  pageIndex: number,
+  rows: number,
+  spaces: Box[] = [],
+): Line[] {
+  let nextRow = rows;
+  // W-1100 (WP-BD): left to right along each baseline, so a title's last two letters held
+  // apart ("EDITORI" + "A" + "L") rejoin it one after the other.
+  const ordered = [...candidates].sort((a, b) => Math.round(a.baseline - b.baseline) || a.x - b.x);
+  for (const cap of ordered) {
+    const right = cap.x + cap.width;
+    const beside = lines
+      .filter(
+        (l) =>
+          l.box.x >= right - 0.25 * cap.size &&
+          l.box.x <= right + cap.size &&
+          l.box.y < cap.y + cap.height &&
+          l.box.y + l.box.height > cap.y,
+      )
+      .sort((a, b) => a.baseline - b.baseline);
+    const first = beside[0];
+    const pitch = beside.length > 1 ? (beside[1] as Line).baseline - (first as Line).baseline : 0;
+    const dropped =
+      first !== undefined &&
+      beside.length >= DROPCAP_MIN_LINES &&
+      beside.length <= DROPCAP_MAX_LINES &&
+      Math.abs(first.box.y - cap.y) <= Math.max(pitch, first.size * 1.2);
+    const raised =
+      first !== undefined && Math.abs(first.baseline - cap.baseline) <= 0.25 * first.size;
+    // W-880 (WP-AR): the cap's em box reaches well above its letter, so a cap whose top is
+    // level with the first line can miss the top test. Its baseline then sits on a lower
+    // line's beside it (the classic drop cap, 2–5 lines deep), and its top reaches the first.
+    const sunk =
+      first !== undefined &&
+      beside.length >= DROPCAP_MIN_LINES &&
+      beside.length <= DROPCAP_MAX_LINES &&
+      cap.baseline - cap.size <= first.baseline &&
+      beside.some((l) => l !== first && Math.abs(l.baseline - cap.baseline) <= 0.25 * l.size);
+    // W-880 (WP-AR): a capital set apart from the rest of its word ("C" + "hapter 1", "T" +
+    // "ransformation"): the line nearest its right, within its height, starts in lower case
+    // half an em or less from it, with another letter than the capital's own.
+    const left = Math.min(...beside.map((l) => l.box.x));
+    const nearest = beside.find((l) => l.box.x <= left + 0.5);
+    const letter = cap.text.trim();
+    const lowerRest =
+      nearest !== undefined &&
+      /^\p{Lu}$/u.test(letter) &&
+      /^\p{Ll}/u.test(nearest.text) &&
+      (nearest.text[0] as string).toUpperCase() !== letter &&
+      nearest.box.x - right <= 0.5 * nearest.size &&
+      cap.size >= DROPCAP_MIN_RATIO * nearest.size;
+    const ok =
+      first !== undefined &&
+      (dropped || raised || sunk) &&
+      cap.size >= DROPCAP_MIN_RATIO * first.size;
+    if (!ok && lowerRest && nearest) {
+      const runs = [
+        { ...cap, text: letter, gapBefore: "none" as const },
+        { ...(nearest.runs[0] as LineRun), gapBefore: "none" as const },
+        ...nearest.runs.slice(1),
+      ];
+      lines[lines.indexOf(nearest)] = {
+        ...nearest,
+        runs,
+        text: lineText(runs),
+        dropcap: true,
+      };
+      continue;
+    }
+    if (!ok) {
+      // W-443 (WP-U): no initial but a word's first letter drawn on its own (a tagged PDF's
+      // marked-content break inside "K|iCad"): a line on its baseline, in its size, starting at
+      // its right edge takes it back as its first letter.
+      // W-481 (WP-X): only a letter of the text's alphabet, not a maths letter (U+1D400–1D7FF,
+      // ℱ ℒ ℝ…: a variable before its subscript), and only onto a line that goes on with a
+      // letter on the same baseline (a subscript's "m]}" sits below it).
+      const rest = MATH_LETTER.test(cap.text)
+        ? undefined
+        : lines.find((l) => {
+            const head = l.runs[0];
+            return (
+              Math.abs(l.baseline - cap.baseline) <= 0.25 * cap.size &&
+              Math.abs(l.size - cap.size) <= 0.1 * cap.size &&
+              l.box.x >= right - 0.25 * cap.size &&
+              l.box.x <= right + 0.15 * cap.size &&
+              head !== undefined &&
+              /^\p{L}/u.test(head.text) &&
+              !MATH_LETTER.test(head.text) &&
+              Math.abs(head.baseline - cap.baseline) <= DROPCAP_REST_BASELINE_EM * cap.size
+            );
+          });
+      if (rest) {
+        const runs = [
+          { ...cap, text: cap.text.trim(), gapBefore: "none" as const },
+          { ...(rest.runs[0] as LineRun), gapBefore: "none" as const },
+          ...rest.runs.slice(1),
+        ];
+        lines[lines.indexOf(rest)] = {
+          ...rest,
+          runs,
+          text: lineText(runs),
+          box: unionBox([rest.box, { x: cap.x, y: cap.y, width: cap.width, height: cap.height }]),
+        };
+        continue;
+      }
+      const lead = endsAtCap(lines, cap, spaces);
+      if (lead) {
+        const runs = [...lead.line.runs, { ...cap, gapBefore: lead.gap }];
+        lines[lines.indexOf(lead.line)] = {
+          ...lead.line,
+          runs,
+          text: lineText(runs),
+          box: unionBox([
+            lead.line.box,
+            { x: cap.x, y: cap.y, width: cap.width, height: cap.height },
+          ]),
+        };
+        continue;
+      }
+      lines.push(makeLine([{ ...cap, gapBefore: "none" }], pageIndex, nextRow++, false, false));
+      continue;
+    }
+    const capRun: LineRun = { ...cap, text: cap.text.trim(), gapBefore: "none" };
+    const runs = [
+      capRun,
+      { ...(first.runs[0] as LineRun), gapBefore: "none" as const },
+      ...first.runs.slice(1),
+    ];
+    const glued: Line = {
+      ...first,
+      runs,
+      text: lineText(runs),
+      box: first.box,
+      dropcap: true,
+    };
+    lines[lines.indexOf(first)] = glued;
+  }
+  return lines;
+}
+
+/**
+ * W-1100 (WP-BD): a big letter or two held as a drop-cap candidate that is no drop cap and starts
+ * no line is the end of a display line on its baseline, in its size (within a tenth), that
+ * stops within half an em of its left edge in a letter: a title's last letter or ligature drawn
+ * apart ("EDITORI" + "A" + "L", "Wassersto" + "ff"). It rejoins that line, spaced as S2 spaces
+ * a run (a word space only where the gap is one). Left alone it was a line, then a paragraph, of
+ * its own.
+ */
+function endsAtCap(lines: Line[], cap: Run, spaces: Box[]): { line: Line; gap: Gap } | undefined {
+  if (MATH_LETTER.test(cap.text)) return undefined;
+  for (const line of lines) {
+    const last = line.runs.at(-1);
+    if (!last || line.furniture) continue;
+    const right = last.x + last.width;
+    if (
+      Math.abs(line.baseline - cap.baseline) > 0.25 * cap.size ||
+      Math.abs(line.size - cap.size) > TRAILING_CAP_SIZE_TOL * cap.size ||
+      cap.x < right - 0.25 * cap.size ||
+      cap.x > right + TRAILING_CAP_GAP_EM * cap.size ||
+      !/\p{L}$/u.test(last.text) ||
+      MATH_LETTER.test(last.text)
+    )
+      continue;
+    const [, joined] = insertSpaces([last, cap], false, spaces);
+    const gap = joined?.gapBefore ?? "none";
+    if (gap === "tab") continue;
+    // A space character drawn in the gap is a word space however narrow the gap: the display
+    // line's last word set apart ("Raspberry" + "Pi"), not a letter held apart.
+    if (gap === "none" && spaceInGap(spaces, right, cap.x - right, cap.baseline, cap.size))
+      return { line, gap: "space" };
+    return { line, gap };
+  }
+  return undefined;
+}
+/** W-1100: the size a trailing letter shares with its line, and its farthest gap (× its size). */
+const TRAILING_CAP_SIZE_TOL = 0.1;
+const TRAILING_CAP_GAP_EM = 0.5;
+
+const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+const LETTER = /\p{L}/u;
+
+const LTR_STRONG = /[0-9\p{L}]/u;
+const runDir = (text: string): "rtl" | "ltr" | "neutral" =>
+  RTL.test(text) ? "rtl" : LTR_STRONG.test(text) ? "ltr" : "neutral";
+
+/**
+ * W-146 (WP-L2): in a right-to-left row (runs ordered right to left), a stretch of left-to-
+ * right runs (Latin words, numbers; neutral runs between two of them) reads left to right:
+ * "World Bank 2019" drawn as three runs comes back in that order, not "2019 Bank World". Each
+ * run keeps its letters; the gaps move with the runs, the stretch's first gap staying first.
+ */
+export function leftToRightRuns<R extends { text: string; gapBefore?: Gap }>(runs: R[]): R[] {
+  const dirs = runs.map((r) => runDir(r.text));
+  const out = [...runs];
+  for (let i = 0; i < runs.length; ) {
+    if (dirs[i] !== "ltr") {
+      i++;
+      continue;
+    }
+    // The stretch: ltr runs, with neutral runs only between two of them.
+    let end = i + 1;
+    let last = i;
+    while (end < runs.length && dirs[end] !== "rtl") {
+      if (dirs[end] === "ltr") last = end;
+      end++;
+    }
+    const seq = runs.slice(i, last + 1);
+    if (seq.length > 1) {
+      const gaps = seq.map((r) => r.gapBefore);
+      const rev = [...seq].reverse();
+      rev.forEach((r, k) => {
+        const gap = k === 0 ? gaps[0] : gaps[seq.length - k];
+        out[i + k] = (r.gapBefore === gap ? r : { ...r, gapBefore: gap }) as R;
+      });
+    }
+    i = last + 1;
+  }
+  return out;
+}
+
+function isMostlyRtl(runs: Run[]): boolean {
+  let rtl = 0;
+  let letters = 0;
+  for (const run of runs) {
+    for (const ch of run.text) {
+      if (!LETTER.test(ch)) continue;
+      letters++;
+      if (RTL.test(ch)) rtl++;
+    }
+  }
+  return letters > 0 && rtl * 2 > letters;
+}
+
+function horizontalOverlap(a: Box, b: Box): number {
+  return Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+}
+
+function unionBox(boxes: Box[]): Box {
+  let x0 = Number.POSITIVE_INFINITY;
+  let y0 = Number.POSITIVE_INFINITY;
+  let x1 = Number.NEGATIVE_INFINITY;
+  let y1 = Number.NEGATIVE_INFINITY;
+  for (const b of boxes) {
+    x0 = Math.min(x0, b.x);
+    y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.width);
+    y1 = Math.max(y1, b.y + b.height);
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+function charCount(run: { text: string }): number {
+  return run.text.replace(/\s/g, "").length;
+}
+
+function round(value: number, step: number): number {
+  return Math.round(value / step) * step;
+}
+
+/** The key with the largest total weight; ties go to the smaller key (W-96). */
+function modeBy<T>(
+  items: T[],
+  key: (item: T) => number,
+  weight: (item: T) => number,
+): number | undefined {
+  const totals = new Map<number, number>();
+  for (const item of items) totals.set(key(item), (totals.get(key(item)) ?? 0) + weight(item));
+  let best: number | undefined;
+  let bestWeight = -1;
+  for (const [k, w] of totals) {
+    if (w > bestWeight || (w === bestWeight && best !== undefined && k < best)) {
+      best = k;
+      bestWeight = w;
+    }
+  }
+  return best;
+}

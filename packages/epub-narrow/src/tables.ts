@@ -1,0 +1,685 @@
+// Step 1: wide tables. A table that fits the line stays a table; a wider one becomes one block per
+// row, each cell a "Column: value" line labelled from the header row; a table used for layout
+// (one column, no header) is unwrapped.
+
+import {
+  addClass,
+  append,
+  attr,
+  childEls,
+  clone,
+  type El,
+  el,
+  findAll,
+  insertBefore,
+  local,
+  type Node,
+  parseXml,
+  replaceWith,
+  serialize,
+  setAttr,
+  text,
+  textOf,
+} from "./xml.ts";
+
+export interface TableStats {
+  /** Tables that fit and were left alone. */
+  kept: number;
+  /** Tables rewritten as row blocks. */
+  rows: number;
+  /** Layout tables unwrapped. */
+  unwrapped: number;
+  /** Per rewritten table: where, columns, and the width it needed in characters. */
+  details: Array<{ where: string; columns: number; needed: number }>;
+}
+
+export const newTableStats = (): TableStats => ({ kept: 0, rows: 0, unwrapped: 0, details: [] });
+
+/** Characters an image in a cell is counted as (it shrinks with its column). */
+const IMAGE_CHARS = 6;
+/** A column wants its longest word, and its text up to this many characters before wrapping. */
+const COLUMN_SOFT_CHARS = 8;
+/** Padding and rule between columns, in characters. */
+const COLUMN_GAP_CHARS = 1.5;
+/** Table text is set a little smaller than body text. */
+const TABLE_FONT_SCALE = 0.9;
+
+const BLOCKS = new Set([
+  "p",
+  "div",
+  "figure",
+  "figcaption",
+  "ul",
+  "ol",
+  "li",
+  "dl",
+  "dt",
+  "dd",
+  "blockquote",
+  "pre",
+  "table",
+  "section",
+  "aside",
+  "header",
+  "footer",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "hr",
+]);
+
+interface Row {
+  tr: El;
+  section: "thead" | "tbody" | "tfoot";
+}
+
+/** The rows of `table` in display order (thead, then body rows, then tfoot), not nested ones. */
+function rowsOf(table: El): Row[] {
+  const head: Row[] = [];
+  const body: Row[] = [];
+  const foot: Row[] = [];
+  for (const c of childEls(table)) {
+    const n = local(c);
+    if (n === "tr") body.push({ tr: c, section: "tbody" });
+    else if (n === "thead" || n === "tbody" || n === "tfoot") {
+      const list = n === "thead" ? head : n === "tfoot" ? foot : body;
+      for (const tr of childEls(c)) if (local(tr) === "tr") list.push({ tr, section: n });
+    }
+  }
+  return [...head, ...body, ...foot];
+}
+
+const cellsOf = (tr: El) => childEls(tr).filter((c) => local(c) === "td" || local(c) === "th");
+
+function span(cell: El, name: string, max: number): number {
+  const v = Number(attr(cell, name));
+  return Number.isInteger(v) && v > 1 ? Math.min(v, max) : 1;
+}
+
+/** Each row's cells laid out on the column grid (a spanning cell fills every slot it covers). */
+function gridOf(rows: Row[]): El[][] {
+  const grid: El[][] = rows.map(() => []);
+  rows.forEach((r, ri) => {
+    let c = 0;
+    for (const cell of cellsOf(r.tr)) {
+      while (grid[ri]?.[c]) c++;
+      const cs = span(cell, "colspan", 1000);
+      const rs = Math.min(span(cell, "rowspan", 1000), rows.length - ri);
+      for (let dr = 0; dr < rs; dr++)
+        for (let dc = 0; dc < cs; dc++) {
+          const line = grid[ri + dr];
+          if (line) line[c + dc] = cell;
+        }
+      c += cs;
+    }
+  });
+  return grid;
+}
+
+const norm = (s: string) => s.replace(/[\s ]+/g, " ").trim();
+const plain = (n: Node) => norm(textOf(n));
+
+/** Chinese and Japanese characters: a reader may break a line before or after any of them. */
+const CJK = "[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Bopomofo}ー]";
+const BREAK = new RegExp(`[ \\t\\r\\n]+|(?<=[-/–—])|(?<=${CJK})|(?=${CJK})`, "u");
+
+/**
+ * The longest run a reader cannot break (it may break after a hyphen, dash or slash, and
+ * beside a Chinese or Japanese character: a run of them, written without spaces, is no word).
+ */
+export function longestWord(s: string): number {
+  let best = 0;
+  for (const w of s.split(BREAK)) best = Math.max(best, [...w].length);
+  return best;
+}
+
+/**
+ * Each column's width in characters: `min`, the least it can be read at (its longest word, and
+ * its text up to COLUMN_SOFT_CHARS), and `natural`, its widest cell on one line; both with the
+ * gap. `longestCell` is the longest body cell's text outside the first column (header rows
+ * left out): row labels may wrap in a table of short values.
+ */
+export function columnWidths(table: El): { min: number[]; natural: number[]; longestCell: number } {
+  const rows = rowsOf(table);
+  const grid = gridOf(rows);
+  const head = new Set(headerRows(rows, grid));
+  const columns = Math.max(0, ...grid.map((g) => g.length));
+  const min: number[] = [];
+  const natural: number[] = [];
+  let longestCell = 0;
+  for (let c = 0; c < columns; c++) {
+    let word = 0;
+    let soft = 0;
+    let line = 0;
+    grid.forEach((cells, ri) => {
+      const cell = cells[c];
+      if (!cell) return;
+      // A cell spanning columns shares its width among them.
+      const share = 1 / span(cell, "colspan", 1000);
+      const t = plain(cell);
+      const images = findAll(cell, (e) => local(e) === "img" || local(e) === "svg").length;
+      const n = [...t].length;
+      word = Math.max(word, Math.max(longestWord(t), images ? IMAGE_CHARS : 0) * share);
+      soft = Math.max(soft, Math.min(n, COLUMN_SOFT_CHARS) * share);
+      line = Math.max(line, Math.max(n, images ? IMAGE_CHARS : 0) * share);
+      if (c > 0 && !head.has(ri) && span(cell, "colspan", 1000) < columns)
+        longestCell = Math.max(longestCell, n);
+    });
+    min.push(Math.max(word, soft) + COLUMN_GAP_CHARS);
+    natural.push(Math.max(word, soft, line) + COLUMN_GAP_CHARS);
+  }
+  return { min, natural, longestCell };
+}
+
+/** The width in characters `table` needs to be read as a table. */
+export function neededChars(table: El): { columns: number; needed: number } {
+  const { min } = columnWidths(table);
+  const needed = min.reduce((a, b) => a + b, 0);
+  return { columns: min.length, needed: Math.round(needed * 10) / 10 };
+}
+
+/** The rows that make up the header: the thead, else the leading rows made only of th. */
+function headerRows(rows: Row[], grid: El[][]): number[] {
+  let head = rows.flatMap((r, i) => (r.section === "thead" ? [i] : []));
+  if (!head.length) {
+    for (let i = 0; i < rows.length - 1; i++) {
+      const cells = cellsOf((rows[i] as Row).tr);
+      if (cells.length && cells.every((c) => local(c) === "th")) head.push(i);
+      else break;
+    }
+  }
+  head = head.filter((i) => (grid[i]?.length ?? 0) > 0);
+  return head;
+}
+
+/**
+ * A label is the header's own text the first time; every later label is a copy, marked
+ * `narrow-repeat` so a word count can leave the repeats out (they are not new text).
+ */
+export const REPEAT_CLASS = "narrow-repeat";
+const labelClass = (again: boolean) => (again ? `narrow-label ${REPEAT_CLASS}` : "narrow-label");
+
+const isNoteRef = (e: El) =>
+  /\bnoteref\b/.test(attr(e, "epub:type") ?? "") || attr(e, "role") === "doc-noteref";
+
+/** `nodes` as inline content: blocks give way to their children; images and breaks to spaces. */
+function inline(nodes: Node[], copy: boolean): Node[] {
+  const out: Node[] = [];
+  for (const n of nodes) {
+    if (n.kind !== "el") {
+      out.push(copy ? clone(n) : n);
+      continue;
+    }
+    const name = local(n);
+    if (name === "br" || name === "hr") {
+      out.push(text(" "));
+      continue;
+    }
+    if (copy && (isNoteRef(n) || (name === "sup" && findAll(n, isNoteRef).length))) continue;
+    if (copy && (name === "img" || name === "svg" || name === "figure")) continue;
+    if (BLOCKS.has(name)) {
+      const inner = inline([...n.children], copy);
+      const id = copy ? undefined : attr(n, "id");
+      out.push(text(" "), ...(id ? [el("span", { id }, inner)] : inner), text(" "));
+      continue;
+    }
+    if (copy && name === "a") {
+      // A repeated label is plain text: its link is in the first copy.
+      out.push(...inline([...n.children], true));
+      continue;
+    }
+    if (copy) {
+      const c = clone(n);
+      for (const e of findAll(c)) setAttr(e, "id", undefined);
+      out.push(c);
+    } else out.push(n);
+  }
+  return out;
+}
+
+const hasBlocks = (nodes: Node[]) =>
+  nodes.some(
+    (n) =>
+      n.kind === "el" && (BLOCKS.has(local(n)) || findAll(n, (e) => BLOCKS.has(local(e))).length),
+  );
+
+/** Trims leading and trailing white space text nodes. */
+function trimNodes(nodes: Node[]): Node[] {
+  const isBlank = (n: Node | undefined) => n?.kind === "text" && !/\S/.test(textOf(n));
+  while (nodes.length && isBlank(nodes[0])) nodes.shift();
+  while (nodes.length && isBlank(nodes[nodes.length - 1])) nodes.pop();
+  return nodes;
+}
+
+/**
+ * The table as row blocks. Each cell's own content is moved (its ids and note marks stay
+ * unique); a cell met again (a row or column span) and every header label after the first row
+ * are copies without ids or note marks.
+ */
+function asRows(table: El, labelSep: string): El | undefined {
+  const rows = rowsOf(table);
+  const grid = gridOf(rows);
+  const width = Math.max(0, ...grid.map((g) => g.length));
+  const head = headerRows(rows, grid);
+  const body = rows.map((_, i) => i).filter((i) => !head.includes(i));
+  // One data row (often a header row a converter left as data, its values outside the table)
+  // reads no better as a block: the table is left as it is.
+  if (body.length < 2) return undefined;
+
+  // Neighbouring columns under the same header cells read as one ("Name and pronunciation").
+  const groups: number[][] = [];
+  const keyOf = (c: number) => head.map((h) => grid[h]?.[c]);
+  for (let c = 0; c < width; c++) {
+    const last = groups[groups.length - 1];
+    const prev = last?.[last.length - 1];
+    if (head.length && last && prev !== undefined && keyOf(prev).every((k, i) => k === keyOf(c)[i]))
+      last.push(c);
+    else groups.push([c]);
+  }
+
+  /** Cells already used, with a copy of each taken before its content was moved. */
+  const moved = new Map<El, El>();
+  /** A cell's content: the original the first time, a copy after that. */
+  const contentOf = (cell: El, asInline: boolean): Node[] => {
+    const copy = moved.get(cell);
+    if (copy) return trimNodes(inline([...clone(copy).children], true));
+    moved.set(cell, clone(cell));
+    const nodes = [...cell.children];
+    const out = asInline ? inline(nodes, false) : nodes;
+    // The cell's own id goes on a span (or div) around its content.
+    const id = attr(cell, "id");
+    if (id) {
+      const wrapper = el(hasBlocks(out) ? "div" : "span", { id });
+      for (const n of trimNodes(out)) append(wrapper, n);
+      return [wrapper];
+    }
+    return trimNodes(out);
+  };
+  const labelCells = (g: number[]) =>
+    [...new Set(head.map((h) => grid[h]?.[g[0] as number]).filter(Boolean))] as El[];
+  const label = (g: number[], again: boolean): Node[] => {
+    const out: Node[] = [];
+    for (const c of labelCells(g)) {
+      if (!plain(moved.get(c) ?? c)) continue;
+      if (out.length) out.push(text(" "));
+      // A header cell over several columns ("Group" over "Model A" and "Model B") is a copy from
+      // its second label on, even when the label's other cell is new.
+      if (moved.has(c) && !again) out.push(el("span", { class: REPEAT_CLASS }, contentOf(c, true)));
+      else out.push(...contentOf(c, true));
+    }
+    return out;
+  };
+  const cellsIn = (ri: number, g: number[], used: Set<El>) => [
+    ...new Set(g.map((c) => grid[ri]?.[c]).filter((c): c is El => !!c && !used.has(c))),
+  ];
+
+  const out = el("div", { class: "narrow-table" });
+  const id = attr(table, "id");
+  if (id) setAttr(out, "id", id);
+  const caption = childEls(table).find((c) => local(c) === "caption");
+  if (caption) {
+    const p = el(hasBlocks(caption.children) ? "div" : "p", { class: "narrow-caption" });
+    const cid = attr(caption, "id");
+    if (cid) setAttr(p, "id", cid);
+    for (const n of [...caption.children]) append(p, n);
+    append(out, p);
+  }
+
+  // The lead of a row without header cells: the first column, and the second too when every
+  // first cell is only a short label such as "I" or "1" (decided once, so every row reads alike).
+  const firstShort = body.every((ri) => {
+    const line = grid[ri] ?? [];
+    const c = line[0];
+    return !c || new Set(line).size === 1 || plain(c).length <= 4;
+  });
+  const defaultLead = firstShort && groups.length > 2 ? 2 : 1;
+  // A short header over the lead column labels each lead ("Dataset: Dw") instead of heading
+  // the table on a line of its own, where it reads as a stray word.
+  const leadHeads = (n: number) =>
+    groups
+      .slice(0, n)
+      .flatMap((g) => [...new Set(head.map((h) => grid[h]?.[g[0] as number]))])
+      .filter((c): c is El => !!c && !!plain(moved.get(c) ?? c));
+  const LEAD_LABEL_CHARS = 20;
+  const labelLead = (n: number) => {
+    const cells = [...new Set(leadHeads(n))];
+    return (
+      cells.length > 0 &&
+      cells.map((c) => plain(moved.get(c) ?? c)).join(" · ").length <= LEAD_LABEL_CHARS &&
+      cells.every(
+        (c) => !findAll(moved.get(c) ?? c, (e) => local(e) === "a" || local(e) === "sup").length,
+      )
+    );
+  };
+  for (const ri of body) {
+    const line = grid[ri] ?? [];
+    const row = el("div", { class: "narrow-row" });
+    const rid = attr((rows[ri] as Row).tr, "id");
+    if (rid) setAttr(row, "id", rid);
+    append(out, row);
+    const distinct = [...new Set(line.filter(Boolean))];
+    // A cell across the whole row (a note, a picture): as it is.
+    if (distinct.length === 1 && distinct[0] && width > 1) {
+      const div = el("div", { class: "narrow-cell" });
+      for (const n of contentOf(distinct[0], false)) append(div, n);
+      append(row, div);
+      continue;
+    }
+    // The lead: the row's own header cells, else the first column (and the second when the
+    // first is only a short label such as "I" or "1").
+    const used = new Set<El>();
+    let leadGroups = 0;
+    while (leadGroups < groups.length) {
+      const g = groups[leadGroups] as number[];
+      const cell = line[g[0] as number];
+      if (cell && local(cell) === "th") leadGroups++;
+      else break;
+    }
+    if (!leadGroups) leadGroups = defaultLead;
+    const lead: Node[] = [];
+    for (const g of groups.slice(0, leadGroups))
+      for (const cell of cellsIn(ri, g, used)) {
+        used.add(cell);
+        const f = moved.get(cell) ?? cell;
+        if (!plain(f) && !findAll(f, (e) => local(e) === "img").length) continue;
+        if (lead.length) lead.push(text(" · "));
+        lead.push(...contentOf(cell, false));
+      }
+    if (lead.length) {
+      const block = hasBlocks(lead);
+      const p = el(block ? "div" : "p", { class: "narrow-lead" });
+      if (!block && labelLead(leadGroups)) {
+        const lbl: Node[] = [];
+        const heads = [...new Set(leadHeads(leadGroups))];
+        const again = heads.every((c) => moved.has(c));
+        for (const c of heads) {
+          if (lbl.length) lbl.push(text(" · "));
+          lbl.push(...contentOf(c, true));
+        }
+        append(p, el("span", { class: labelClass(again) }, [...lbl, text(labelSep)]));
+        append(p, text(" "));
+      }
+      if (block) for (const n of lead) append(p, n);
+      else append(p, el("b", {}, lead));
+      append(row, p);
+    }
+    for (const g of groups.slice(leadGroups)) {
+      const cells = cellsIn(ri, g, used);
+      for (const c of cells) used.add(c);
+      const value: Node[] = [];
+      for (const c of cells) {
+        const f = moved.get(c) ?? c;
+        if (!plain(f) && !findAll(f, (e) => local(e) === "img" || local(e) === "svg").length) {
+          if (attr(c, "id")) value.push(...contentOf(c, false));
+          continue;
+        }
+        if (value.length) value.push(text(" "));
+        value.push(...contentOf(c, false));
+      }
+      if (!value.length) continue;
+      const again =
+        head.length > 0 &&
+        labelCells(g)
+          .filter((c) => plain(moved.get(c) ?? c))
+          .every((c) => moved.has(c));
+      const lbl = head.length ? label(g, again) : [];
+      const block = hasBlocks(value);
+      const p = el(block ? "div" : "p", { class: "narrow-cell" });
+      if (lbl.length) {
+        append(p, el("b", { class: labelClass(again) }, [...lbl, text(labelSep)]));
+        append(p, text(" "));
+      }
+      for (const n of value) append(p, n);
+      append(row, p);
+    }
+  }
+  // Header cells that never became a label (those over the lead, or over no value) head the
+  // table once, in a line of their own ("Step · Type"), so no header text or id is lost.
+  const unused: El[] = [];
+  for (const h of head)
+    for (const cell of grid[h] ?? [])
+      if (
+        !moved.has(cell) &&
+        !unused.includes(cell) &&
+        (plain(cell) || findAll(cell, (e) => !!attr(e, "id")).length > 1)
+      )
+        unused.push(cell);
+  if (unused.length) {
+    const p = el("p", { class: "narrow-head" });
+    for (const cell of unused) {
+      if (p.children.length) append(p, text(" · "));
+      for (const n of contentOf(cell, true)) append(p, n);
+    }
+    out.children.splice(caption ? 1 : 0, 0, p);
+    p.parent = out;
+  }
+  return out;
+}
+
+/** A table that only lays out its content: one column and no header cells, or marked so. */
+function isLayoutTable(table: El): boolean {
+  const rows = rowsOf(table);
+  if (!rows.length) return false;
+  // A converter's marker (W-131): role="presentation" lays out; data-kind="table" holds data.
+  const role = attr(table, "role");
+  if (role === "presentation" || role === "none") return true;
+  if (attr(table, "data-kind") === "table" || attr(table.parent as El, "data-kind") === "table")
+    return false;
+  if (findAll(table, (e) => local(e) === "th" || local(e) === "caption").length) return false;
+  if (rows.some((r) => r.section === "thead")) return false;
+  return rows.every((r) => cellsOf(r.tr).length <= 1);
+}
+
+function unwrap(table: El): void {
+  const out: Node[] = [];
+  const id = attr(table, "id");
+  const wrapper = el("div", { class: "narrow-unwrapped" });
+  if (id) setAttr(wrapper, "id", id);
+  for (const r of rowsOf(table))
+    for (const cell of cellsOf(r.tr)) {
+      const div = el("div");
+      const cid = attr(cell, "id") ?? attr(r.tr, "id");
+      if (cid) setAttr(div, "id", cid);
+      for (const n of [...cell.children]) append(div, n);
+      append(wrapper, div);
+    }
+  out.push(wrapper);
+  replaceWith(table, out);
+}
+
+/** Runs step 1 over a document's body. Returns true when anything changed. */
+export function narrowTables(
+  body: El,
+  chars: number,
+  stats: TableStats,
+  where: string,
+  labelSep = ":",
+): boolean {
+  let changed = false;
+  // Innermost first, so a nested table is settled before the one around it is measured.
+  const tables = findAll(body, (e) => local(e) === "table").reverse();
+  const available = chars / TABLE_FONT_SCALE;
+  for (const table of tables) {
+    if (isLayoutTable(table)) {
+      unwrap(table);
+      stats.unwrapped++;
+      changed = true;
+      continue;
+    }
+    const { columns, needed } = neededChars(table);
+    if (columns <= 1 || needed <= available) {
+      stats.kept++;
+      continue;
+    }
+    const rows = asRows(table, labelSep);
+    if (!rows) {
+      stats.kept++;
+      continue;
+    }
+    replaceWith(table, [rows]);
+    stats.rows++;
+    stats.details.push({
+      where: `${where}${attr(table, "id") ? `#${attr(table, "id")}` : ""}`,
+      columns,
+      needed,
+    });
+    changed = true;
+  }
+  return changed;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The fit pass: every table in a standard EPUB, for a 6-inch screen (W-135 in the converters'
+// rules). A table that fits stays a table (its cells wrap at set column widths when it is wider
+// than the line with each cell on one line); a table of short cells that fits in smaller type
+// is set smaller; any other table too wide for the line becomes row blocks as above.
+
+export interface FitStats {
+  /** Data tables seen (layout tables are left alone). */
+  tables: number;
+  /** Tables that fit the line as they are. */
+  fit: number;
+  /** Tables that fit only with their cells wrapped at set column widths. */
+  wrapped: number;
+  /** Tables of short cells that fit in smaller type. */
+  small: number;
+  /** Tables too wide for the line, written as row blocks. */
+  rows: number;
+  /** Tables too wide for the line that stay tables (a single data row): wrapped, words broken. */
+  wide: number;
+  /** Per table that did not fit as it was: its columns, the width it needed and what was done. */
+  details: Array<{ columns: number; needed: number; as: "small" | "rows" | "wide" }>;
+}
+
+export const newFitStats = (): FitStats => ({
+  tables: 0,
+  fit: 0,
+  wrapped: 0,
+  small: 0,
+  rows: 0,
+  wide: 0,
+  details: [],
+});
+
+/** A table of short cells may be set this much smaller than body text. */
+export const SMALL_TABLE_FONT_SCALE = 0.75;
+/** A body cell is short when its text is at most two soft column widths. */
+const SHORT_CELL_CHARS = 2 * COLUMN_SOFT_CHARS;
+
+/** The stylesheet rules the fit pass relies on; a converter adds them to its own stylesheet. */
+export const FIT_TABLE_CSS =
+  "table.fit th, table.fit td { overflow-wrap: break-word; word-wrap: break-word; text-indent: 0; }\n" +
+  // A paragraph's indent and justification inside a cell eat a narrow column's room.
+  "table.fit th p, table.fit td p { text-indent: 0; text-align: left; margin: 0; }\n" +
+  "table.fit-wrap { width: 100%; table-layout: fixed; }\n" +
+  "table.fit.fit-small { font-size: 0.75em; }\n" +
+  ".narrow-table { margin: 1em 0; text-align: left; }\n" +
+  ".narrow-caption { font-size: 0.9em; margin: 0 0 0.4em; text-indent: 0; }\n" +
+  ".narrow-row { margin: 0 0 0.5em; padding: 0.3em 0 0; border-top: thin solid; }\n" +
+  ".narrow-row p, .narrow-row div { margin: 0.1em 0; text-indent: 0; text-align: left; }\n" +
+  ".narrow-lead { font-weight: bold; }\n" +
+  ".narrow-cell { padding-left: 1em; text-indent: -1em; }\n" +
+  ".narrow-cell figure, .narrow-cell img { text-indent: 0; margin: 0.2em 0; }\n" +
+  ".narrow-head { font-size: 0.85em; text-indent: 0; }\n";
+
+/**
+ * Sets `table` to wrap within `available` characters: full width, fixed layout, each column
+ * its least width and a share of the room left in proportion to how much more it wants.
+ */
+function wrapColumns(table: El, min: number[], natural: number[], available: number): void {
+  addClass(table, "fit-wrap");
+  const want = natural.map((n, i) => n - (min[i] ?? 0));
+  const room = Math.max(0, available - min.reduce((a, b) => a + b, 0));
+  const totalWant = want.reduce((a, b) => a + b, 0);
+  const widths = min.map((m, i) => m + (totalWant > 0 ? (room * (want[i] ?? 0)) / totalWant : 0));
+  const total = widths.reduce((a, b) => a + b, 0) || 1;
+  // Our column widths replace any the table had.
+  for (const c of childEls(table))
+    if (local(c) === "colgroup" || local(c) === "col") replaceWith(c, []);
+  const group = el(
+    "colgroup",
+    {},
+    widths.map((w) => {
+      const col = el("col", { style: `width:${Math.round((1000 * w) / total) / 10}%` });
+      col.selfClosing = true;
+      return col;
+    }),
+  );
+  const first = childEls(table).find((c) => local(c) !== "caption");
+  if (first) insertBefore(first, group);
+  else append(table, group);
+}
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+/** Runs the fit pass over `root` for a line of `chars` body characters. True when it changed. */
+export function fitTables(root: El, chars: number, stats: FitStats, labelSep = ":"): boolean {
+  let changed = false;
+  // Innermost first, as narrowTables.
+  const tables = findAll(root, (e) => local(e) === "table").reverse();
+  const available = chars / TABLE_FONT_SCALE;
+  const smallAvailable = chars / SMALL_TABLE_FONT_SCALE;
+  for (const table of tables) {
+    if (isLayoutTable(table)) continue;
+    stats.tables++;
+    changed = true;
+    const { min, natural, longestCell } = columnWidths(table);
+    const needed = sum(min);
+    const detail = (as: "small" | "rows" | "wide") =>
+      stats.details.push({ columns: min.length, needed: Math.round(needed * 10) / 10, as });
+    addClass(table, "fit");
+    if (min.length <= 1 || needed <= available) {
+      if (sum(natural) > available) {
+        wrapColumns(table, min, natural, available);
+        stats.wrapped++;
+      } else stats.fit++;
+      continue;
+    }
+    // Short cells (numbers, codes, single words): smaller type, when that is enough.
+    if (longestCell <= SHORT_CELL_CHARS && needed <= smallAvailable) {
+      addClass(table, "fit-small");
+      if (sum(natural) > smallAvailable) wrapColumns(table, min, natural, smallAvailable);
+      stats.small++;
+      detail("small");
+      continue;
+    }
+    const rows = asRows(table, labelSep);
+    if (rows) {
+      // The table's width in columns, for a later count (data-columns).
+      setAttr(rows, "data-columns", String(min.length));
+      replaceWith(table, [rows]);
+      stats.rows++;
+      detail("rows");
+      continue;
+    }
+    // Too wide, and not row blocks either (one data row): wrapped to the line, words broken.
+    wrapColumns(table, min, min, available);
+    stats.wide++;
+    detail("wide");
+  }
+  return changed;
+}
+
+/**
+ * The fit pass over a fragment of XHTML (a document's body content), for a converter that
+ * writes its documents as text. Markup it cannot read is returned as it is.
+ */
+export function fitTablesXhtml(
+  xhtml: string,
+  chars: number,
+  stats: FitStats = newFitStats(),
+  labelSep = ":",
+): string {
+  if (!/<table[\s>]/.test(xhtml)) return xhtml;
+  let root: El;
+  try {
+    root = parseXml(`<fit-root>${xhtml}</fit-root>`).root;
+  } catch {
+    return xhtml;
+  }
+  if (!fitTables(root, chars, stats, labelSep)) return xhtml;
+  return serialize(root.children);
+}

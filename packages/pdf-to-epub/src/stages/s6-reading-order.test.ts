@@ -1,0 +1,760 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { corpusPath, hasCorpus, truth } from "../../test/corpus.ts";
+import { bodyText, line, page, run } from "../../test/lines.ts";
+import { extractor } from "../../test/pdf.ts";
+import type { Line, PageLines } from "../types.ts";
+import { cleanRuns } from "./s2-characters.ts";
+import { buildLines } from "./s3-lines.ts";
+import { detectFurniture } from "./s5-furniture.ts";
+import {
+  columnGrid,
+  groupRows,
+  movedGutter,
+  orderPage,
+  overprintOrder,
+  shortColumn,
+} from "./s6-reading-order.ts";
+
+const textOf = (layout: ReturnType<typeof orderPage>) =>
+  layout.regions.flatMap((r) => r.lines.map((l) => l.text));
+
+/** Two columns of `rows` lines (left x 50–250, right x 280–480), drawn row by row. */
+function twoColumns(rows: number, top = 100, opts: { stagger?: number } = {}): Line[] {
+  const lines: Line[] = [];
+  for (let k = 0; k < rows; k++) {
+    const y = top + 12 * k;
+    lines.push(line(`L${k} ${bodyText(0, k, 36)}`, 50, y, { width: 200, row: k }));
+    lines.push(
+      line(`R${k} ${bodyText(1, k, 36)}`, 280, y + (opts.stagger ?? 0), { width: 200, row: k }),
+    );
+  }
+  return lines;
+}
+
+describe("S6 reading order and columns", () => {
+  it("reads two columns left then right, not row by row (W-23, W-25)", () => {
+    const layout = orderPage(page(0, twoColumns(20)));
+    expect(layout.columns).toBe(2);
+    expect(layout.gutters[0]).toBeGreaterThan(250);
+    expect(layout.gutters[0]).toBeLessThan(280);
+    const t = textOf(layout);
+    expect(t.slice(0, 20).every((s) => s.startsWith("L"))).toBe(true);
+    expect(t.slice(20).every((s) => s.startsWith("R"))).toBe(true);
+  });
+
+  it("handles staggered baselines and full-width title and notes bands", () => {
+    const lines = [
+      line("A TITLE THAT SPANS THE WHOLE PAGE WIDTH FROM LEFT TO RIGHT", 50, 60, { width: 430 }),
+      ...twoColumns(15, 100, { stagger: 5 }),
+      line(`1 ${bodyText(3, 1, 90)}`, 50, 300, { width: 430, size: 8 }),
+      line(`2 ${bodyText(3, 2, 90)}`, 50, 310, { width: 430, size: 8 }),
+    ];
+    const layout = orderPage(page(0, lines));
+    expect(layout.regions.map((r) => [r.kind, r.band, r.column])).toEqual([
+      ["band", 0, 0],
+      ["column", 1, 0],
+      ["column", 1, 1],
+      ["band", 2, 0],
+    ]);
+    expect(layout.regions[1]?.lines.every((l) => l.text.startsWith("L"))).toBe(true);
+  });
+
+  it("keeps a single column with a tab gap as one column (W-24)", () => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 20; k++)
+      lines.push(line(bodyText(2, k, 70), 50, 100 + 12 * k, { width: 350 }));
+    // A short table: label, gap, value. Too few rows and characters to be a column.
+    for (let k = 0; k < 3; k++) {
+      lines.push(line(`Item ${k}`, 50, 360 + 12 * k, { row: 100 + k }));
+      lines.push({ ...line(`${k * 10}`, 330, 360 + 12 * k, { row: 100 + k }), tabBefore: true });
+    }
+    const layout = orderPage(page(0, lines));
+    expect(layout.columns).toBe(1);
+    const joined = layout.regions.flatMap((r) => r.lines).filter((l) => l.text.startsWith("Item"));
+    expect(joined.map((l) => l.text)).toEqual(["Item 0 0", "Item 1 10", "Item 2 20"]);
+    expect(joined[0]?.runs[1]?.gapBefore).toBe("tab");
+  });
+
+  it("splits a line that bridges the gutter with one drawn space", () => {
+    const lines = twoColumns(12);
+    // Row 3 arrives as one line: its two halves share it across the gutter.
+    const left = lines[6] as Line;
+    const right = lines[7] as Line;
+    lines.splice(6, 2, {
+      ...left,
+      runs: [...left.runs, { ...(right.runs[0] as Line["runs"][0]), gapBefore: "space" }],
+      text: `${left.text} ${right.text}`,
+      box: { ...left.box, width: right.box.x + right.box.width - left.box.x },
+    });
+    const t = textOf(orderPage(page(0, lines)));
+    expect(t.indexOf(left.text)).toBeLessThan(t.indexOf(right.text));
+    expect(t.slice(0, 12).every((s) => s.startsWith("L"))).toBe(true);
+  });
+
+  it("finds columns below a full-width table that covers the gutter (W-23 by blocks)", () => {
+    const table: Line[] = [];
+    for (let k = 0; k < 8; k++) {
+      table.push(
+        line(`Row ${k} 1.00 2.00 3.00 4.00 5.00 6.00 7.00 8.00 9.00 10.0`, 50, 60 + 10 * k, {
+          width: 430,
+        }),
+      );
+    }
+    const layout = orderPage(page(0, [...table, ...twoColumns(10, 180)]));
+    const t = textOf(layout);
+    expect(layout.columns).toBe(2);
+    expect(t.slice(8, 18).every((s) => s.startsWith("L"))).toBe(true);
+  });
+
+  it("reads three justified columns with gutters under 1.5 em (W-23, changed in WP-C)", () => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 30; k++)
+      for (const [c, x] of [54, 227, 400].entries())
+        lines.push(
+          line(`C${c}-${k} ${bodyText(c, k, 34)}`, x, 120 + 10.5 * k, { width: 158, size: 9 }),
+        );
+    const layout = orderPage(page(0, lines));
+    expect(layout.columns).toBe(3);
+    const t = textOf(layout);
+    expect(t.slice(0, 30).every((s) => s.startsWith("C0-"))).toBe(true);
+    expect(t.slice(30, 60).every((s) => s.startsWith("C1-"))).toBe(true);
+  });
+
+  it("reads the left column whole beside captions over two of three columns (W-25, WP-C)", () => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 30; k++)
+      lines.push(
+        line(`C0-${k} ${bodyText(0, k, 34)}`, 54, 120 + 10.5 * k, { width: 158, size: 9 }),
+      );
+    for (let k = 0; k < 12; k++)
+      for (const [c, x] of [227, 400].entries())
+        lines.push(
+          line(`C${c + 1}-${k} ${bodyText(c + 1, k, 34)}`, x, 120 + 10.5 * k, {
+            width: 158,
+            size: 9,
+          }),
+        );
+    for (let k = 0; k < 4; k++)
+      lines.push(
+        line(`CAP-${k} ${bodyText(3, k, 70)}`, 227, 300 + 10.5 * k, { width: 331, size: 9 }),
+      );
+    const layout = orderPage(page(0, lines));
+    expect(layout.columns).toBe(3);
+    const t = textOf(layout);
+    expect(t.slice(0, 30).every((s) => s.startsWith("C0-"))).toBe(true);
+  });
+
+  it("reads three columns above two on one page block by block (W-23, WP-C)", () => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 20; k++)
+      for (const [c, x] of [54, 227, 400].entries())
+        lines.push(
+          line(`T${c}-${k} ${bodyText(c, k, 34)}`, x, 80 + 10.5 * k, { width: 158, size: 9 }),
+        );
+    for (let k = 0; k < 24; k++) {
+      lines.push(line(`L-${k} ${bodyText(4, k, 34)}`, 54, 330 + 10.5 * k, { width: 158, size: 9 }));
+      lines.push(
+        line(`R-${k} ${bodyText(5, k, 70)}`, 227, 330 + 10.5 * k, { width: 331, size: 9 }),
+      );
+    }
+    const t = textOf(orderPage(page(0, lines)));
+    expect(t.slice(0, 20).every((s) => s.startsWith("T0-"))).toBe(true);
+    expect(t.slice(20, 40).every((s) => s.startsWith("T1-"))).toBe(true);
+    expect(t.slice(40, 60).every((s) => s.startsWith("T2-"))).toBe(true);
+  });
+
+  it("keeps a ragged narrow gap one column: justified measures only (W-23, WP-C)", () => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 20; k++) {
+      const w = k % 5 < 2 ? 150 : 80 + ((k * 37) % 50);
+      lines.push(line(`L${k} ${bodyText(0, k, 20)}`, 50, 100 + 12 * k, { width: w }));
+      lines.push(line(`R${k} ${bodyText(1, k, 36)}`, 210, 100 + 12 * k, { width: 200 }));
+    }
+    expect(orderPage(page(0, lines)).columns).toBe(1);
+  });
+
+  it("reads a narrow gap whose left side ends up to 2 em short as columns (W-23, WP-F2)", () => {
+    // Run widths off by up to 2 em: the left column never ends flush; the right one starts flush.
+    const lines: Line[] = [];
+    for (let k = 0; k < 24; k++)
+      for (const [c, x] of [48, 224, 400].entries())
+        lines.push(
+          line(`C${c}-${k} ${bodyText(c, k, 34)}`, x, 120 + 11.5 * k, {
+            width: 145 + ((k * 7) % 20),
+            size: 9.5,
+          }),
+        );
+    const layout = orderPage(page(0, lines));
+    expect(layout.columns).toBe(3);
+    const t = textOf(layout);
+    expect(t.slice(0, 24).every((s) => s.startsWith("C0-"))).toBe(true);
+    expect(t.slice(24, 48).every((s) => s.startsWith("C1-"))).toBe(true);
+  });
+
+  it("reads on beside a float wider than its column (W-114 barrier, changed in WP-C)", () => {
+    const rowOf = (l: Line) => Number(l.text.slice(1).split(" ")[0]);
+    const lines = twoColumns(20)
+      .filter((l) => !(l.text.startsWith("R") && rowOf(l) >= 5 && rowOf(l) < 12))
+      .map((l) =>
+        // Rows 5-11: the picture covers the right column and a third of the left one.
+        l.text.startsWith("L") && rowOf(l) >= 5 && rowOf(l) < 12
+          ? line(l.text, 50, l.baseline, { width: 120, row: l.row })
+          : l,
+      );
+    const float = {
+      id: "f1",
+      kind: "figure",
+      box: { x: 180, y: 155, width: 300, height: 84 },
+      pageIndex: 0,
+    } as unknown as NonNullable<PageLines["floats"]>[number];
+    const layout = orderPage(page(0, lines, { floats: [float] }));
+    expect(layout.columns).toBe(2);
+    const t = textOf(layout);
+    expect(t.slice(0, 20).every((s) => s.startsWith("L"))).toBe(true);
+  });
+
+  it("reads a full-width caption set close above two columns as a band (W-23, WP-C)", () => {
+    const caption = [0, 1, 2, 3, 4, 5].map((k) =>
+      line(`Cap${k} ${bodyText(4, k, 90)}`, 50, 60 + 10 * k, { width: 430, size: 8 }),
+    );
+    const layout = orderPage(page(0, [...caption, ...twoColumns(20, 125)]));
+    expect(layout.regions.map((r) => [r.kind, r.band, r.column])).toEqual([
+      ["band", 0, 0],
+      ["column", 1, 0],
+      ["column", 1, 1],
+    ]);
+  });
+
+  it("reads glosses at their own pitch beside numbered verse after it (W-24, WP-C)", () => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 30; k++) {
+      const w = 180 + ((k * 41) % 60);
+      lines.push(line(`V${k} ${bodyText(0, k, 40)}`, 135, 100 + 15 * k, { width: w, size: 12 }));
+      if (k % 5 === 4) lines.push(line(`${k + 1}`, 93, 100 + 15 * k, { width: 10, size: 10.8 }));
+    }
+    for (let k = 0; k < 30; k++)
+      lines.push(line(`G${k} gloss ${k}`, 417, 102 + 13 * k, { width: 75, size: 10.8 }));
+    const layout = orderPage(page(0, lines));
+    expect(layout.columns).toBe(2);
+    const t = textOf(layout);
+    const lastVerse = Math.max(...t.flatMap((x, i) => (x.includes("V") ? [i] : [])));
+    const firstGloss = t.findIndex((x) => x.startsWith("G"));
+    expect(firstGloss).toBeGreaterThan(lastVerse);
+  });
+
+  it("reads a table of rates row by row: its label gap fails with its figures' (W-24, WP-O)", () => {
+    // Labels, some of them headings with no figures beside them, and two columns of figures on
+    // the labels' rows. The label gap alone shares few baselines; the figures' gap shares all.
+    const lines: Line[] = [];
+    for (let k = 0; k < 30; k++) {
+      const y = 100 + 11 * k;
+      const heading = k % 2 === 0;
+      lines.push(line(heading ? `HEAD${k} RATES` : `Label${k} rate`, 50, y, { width: 120 }));
+      if (heading) continue;
+      lines.push(line(`${100 + k}.50`, 330, y, { width: 30 }));
+      lines.push(line(`${110 + k}.25`, 420, y, { width: 30 }));
+    }
+    const layout = orderPage(page(0, lines));
+    expect(layout.columns).toBe(1);
+    const t = textOf(layout);
+    expect(t.indexOf("Label1 rate")).toBeLessThan(t.indexOf("HEAD2 RATES"));
+  });
+
+  it("reads a table's rows of figures under its caption as one block (W-23, WP-O)", () => {
+    const lines: Line[] = [
+      line(`Cap0 ${bodyText(4, 0, 90)}`, 68, 48, { width: 476, size: 11 }),
+      line(`Cap1 ${bodyText(4, 1, 90)}`, 68, 60, { width: 476, size: 10 }),
+      line("points.", 68, 72, { width: 30, size: 10 }),
+    ];
+    // Rows of figures narrower than the caption, each one line of cells apart at tab gaps.
+    const cells = (y: number, xs: [string, number, number][]) =>
+      line("", xs[0]?.[1] ?? 0, y, {
+        runs: xs.map(([c, x, w]) => run(c, x, y, { width: w, size: 9 })),
+      });
+    lines.push(
+      cells(94, [
+        ["Year", 173, 17],
+        ["Band", 201, 21],
+        ["Dates", 235, 22],
+        ["All (%)", 268, 28],
+        ["Low (%)", 306, 34],
+        ["High (%)", 350, 36],
+        ["Score (bp)", 396, 41],
+      ]),
+    );
+    for (let k = 0; k < 8; k++) {
+      lines.push(
+        cells(110 + 11 * k, [
+          [`${2020 + k}`, 173, 18],
+          k % 2 ? ["Range", 201, 25] : ["Raw", 201, 18],
+          ["221", 244, 13],
+          ["98.53", 276, 20],
+          ["98.48", 320, 20],
+          [`9${k}.74`, 366, 20],
+          [`${300 + k}.43`, 412, 25],
+        ]),
+      );
+    }
+    for (let k = 0; k < 20; k++)
+      lines.push(line(bodyText(5, k, 90), 68, 220 + 14 * k, { width: 475, size: 11 }));
+    const layout = orderPage(page(0, lines));
+    expect(layout.columns).toBe(1);
+    const t = textOf(layout);
+    expect(t.findIndex((x) => x.includes("2021 Range"))).toBe(
+      t.findIndex((x) => x.includes("301.43")),
+    );
+  });
+
+  it("groups pieces of a row by overlap, without chaining (W-11)", () => {
+    // b is within BASELINE_TOL of a and of c, but c is not of a: c starts a new row.
+    const rows = groupRows([line("a", 10, 100), line("b", 100, 107), line("c", 200, 114)]);
+    expect(rows.map((r) => r.length)).toEqual([2, 1]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Real books: sample paragraphs come out contiguous.
+
+async function readPages(id: string, to: number) {
+  const session = await extractor.open(new Uint8Array(readFileSync(corpusPath(id))));
+  const pages: PageLines[] = [];
+  try {
+    for await (const p of session.pages()) {
+      if (p.index > to) break;
+      if (p.entry !== "items") continue;
+      const clean = cleanRuns(p);
+      pages.push({
+        ...p,
+        lines: buildLines(clean, p.index),
+        rotated: clean.rotated,
+        triage: {} as PageLines["triage"],
+      } as PageLines);
+    }
+    return pages;
+  } finally {
+    await session.close();
+  }
+}
+
+const norm = (s: string) =>
+  s
+    .replace(/(\p{L})\d+\b/gu, "$1") // footnote markers glued to words
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[^\p{L}\p{N}' ]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+async function contiguous(id: string, pagesTo: number, bodyMin: number) {
+  const pages = detectFurniture(await readPages(id, pagesTo)).pages;
+  const text = norm(
+    pages
+      .flatMap((p) => orderPage(p).regions.flatMap((r) => r.lines))
+      .filter((l) => l.size >= bodyMin)
+      .map((l) => l.text.replace(/-$/, "~~HY~~"))
+      .join(" ")
+      .replace(/~~HY~~ /g, ""),
+  );
+  const samples = (
+    truth(id).paragraphs as Array<{ page: number; start: string; end: string; words: number }>
+  ).filter((p) => p.page === undefined || p.page <= pagesTo + 1);
+  const bad: string[] = [];
+  for (const p of samples) {
+    const i = text.indexOf(norm(p.start));
+    const j = text.indexOf(norm(p.end), Math.max(0, i));
+    const span =
+      i >= 0 && j >= 0
+        ? text.slice(i, j).split(" ").length + norm(p.end).split(" ").length - 1
+        : -1;
+    if (span < 0 || Math.abs(span - p.words) > Math.max(3, 0.12 * p.words))
+      bad.push(`${p.start} (${span}/${p.words})`);
+  }
+  return { samples: samples.length, bad };
+}
+
+describe("S6 on real books", () => {
+  it.skipIf(!hasCorpus("pp-two-column"))("pp-two-column: paragraphs read in order", async () => {
+    const r = await contiguous("pp-two-column", 9, 9.5);
+    expect(r.samples).toBeGreaterThanOrEqual(8);
+    expect(r.bad.length).toBeLessThanOrEqual(1);
+  });
+
+  it.skipIf(!hasCorpus("arxiv-bambidrop"))(
+    "a two-column paper: paragraphs read in order",
+    async () => {
+      const r = await contiguous("arxiv-bambidrop", 4, 8.5);
+      expect(r.samples).toBe(8);
+      expect(r.bad.length).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it("finds narrow gutters on a book-wide grid, three columns (W-117, paper round)", () => {
+    // Three 130 pt columns with 8 pt (0.8 em) gutters: too narrow for W-23 alone.
+    const xs = [50, 188, 326];
+    const pages = [0, 1, 2, 3].map((p) => {
+      const ls: Line[] = [];
+      for (let k = 0; k < 40; k++) {
+        xs.forEach((x, c) => {
+          ls.push(line(`C${c}-${k} ${bodyText(c, k, 26)}`, x, 80 + 12 * k, { width: 130, row: k }));
+        });
+      }
+      return page(p, ls, { width: 506 });
+    });
+    const grid = columnGrid(pages);
+    expect(grid.gutters.length).toBe(2);
+    const layout = orderPage(pages[0] as PageLines, { grid });
+    expect(layout.columns).toBe(3);
+    const t = textOf(layout);
+    expect(t.slice(0, 40).every((s) => s.startsWith("C0-"))).toBe(true);
+    expect(t.slice(40, 80).every((s) => s.startsWith("C1-"))).toBe(true);
+  });
+});
+
+describe("W-220 overprinted labels", () => {
+  it("reads a note label drawn over the note's first word before the note", () => {
+    const note = line("A small village not far from the town where the country", 100, 333, {
+      width: 300,
+      size: 11,
+    });
+    const label = line("[3]", 110, 332.2, { width: 11, size: 9.8 });
+    const next = line("seat of the bishop, who was a friend of the author", 100, 346, {
+      width: 300,
+      size: 11,
+    });
+    const layout = orderPage(page(0, [note, label, next]));
+    expect(textOf(layout)).toEqual([label.text, note.text, next.text]);
+  });
+
+  it("keeps left-edge order for pieces side by side and for pieces of one formula", () => {
+    const a = line("x", 100, 300, { width: 6 });
+    const b = line("´", 101, 300.5, { width: 4 });
+    expect(overprintOrder(a, b)).toBe(0);
+    const left = line("left words here", 50, 300, { width: 80 });
+    const right = line("[4]", 140, 300, { width: 12 });
+    expect(overprintOrder(left, right)).toBe(0);
+    // A maths letter drawn over a line of a formula with words is no note label.
+    const formula = line("where the sum runs over every vertex of the graph", 100, 300, {
+      width: 250,
+    });
+    const letter = line("λ", 110, 300, { width: 6 });
+    expect(overprintOrder(formula, letter)).toBe(0);
+    expect(overprintOrder(line("[3]", 110, 300, { width: 11 }), formula)).toBeLessThan(0);
+    // A script's digits over a formula line that starts with a sign, or far into a line.
+    const arrow = line("→ χ , with dim(Θ) − dim(Θ0) = the rank", 100, 300, { width: 200 });
+    expect(overprintOrder(line("22", 112, 300, { width: 8 }), arrow)).toBe(0);
+    expect(overprintOrder(line("[3]", 200, 300, { width: 11 }), formula)).toBe(0);
+  });
+
+  it("reads a column's own columns beside a full-height side column (W-320)", () => {
+    const lines: Line[] = [];
+    // A side column of key points, full height, at its own pitch.
+    for (let k = 0; k < 50; k++)
+      lines.push(line(`S${k} ${bodyText(4, k, 24)}`, 40, 100 + 11 * k, { width: 100 }));
+    // A title and deck across the two inner columns.
+    for (let k = 0; k < 12; k++)
+      lines.push(line(`D${k} ${bodyText(5, k, 80)}`, 160, 100 + 14 * k, { width: 400 }));
+    // Two inner columns on shared baselines; on some rows S3 built the pair as one wide line.
+    for (let k = 0; k < 20; k++) {
+      const y = 290 + 12 * k;
+      const lt = `L${k} ${bodyText(0, k, 36)}`;
+      const rt = `R${k} ${bodyText(1, k, 36)}`;
+      if (Math.floor(k / 5) % 2 === 0)
+        lines.push(
+          line("", 160, y, {
+            runs: [run(lt, 160, y, { width: 190 }), run(rt, 370, y, { width: 190 })],
+          }),
+        );
+      else {
+        lines.push(line(lt, 160, y, { width: 190 }));
+        lines.push(line(rt, 370, y, { width: 190 }));
+      }
+    }
+    const t = textOf(orderPage(page(0, lines, { width: 600, height: 800 })));
+    const firsts = t.map((s) => s[0]).join("");
+    expect(firsts).toBe(`${"S".repeat(50)}${"D".repeat(12)}${"L".repeat(20)}${"R".repeat(20)}`);
+  });
+
+  it("measures a narrow gutter by its own width, not its whole 1 pt cells (W-321)", () => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 20; k++) {
+      const y = 100 + 9 * k;
+      const lt = `L${k} ${bodyText(0, k, 56)}`;
+      const rt = `R${k} ${bodyText(1, k, 30)}`;
+      // Justified measures 8 pt apart in 9.5 pt type (0.84 em), S3 built each row as one line.
+      lines.push(
+        line("", 74.99, y, {
+          runs: [
+            run(lt, 74.99, y, { width: 275.87, size: 9.5 }),
+            run(rt, 358.85, y, { width: 155.77, size: 9.5 }),
+          ],
+        }),
+      );
+    }
+    const layout = orderPage(page(0, lines, { width: 600, height: 800 }));
+    expect(layout.columns).toBe(2);
+    const t = textOf(layout);
+    expect(t.slice(0, 20).every((s) => s.startsWith("L"))).toBe(true);
+  });
+});
+
+describe("WP-R2 pull quotes and big labels", () => {
+  it("W-381: a pull quote in display type with the text wrapped round it is read whole", () => {
+    // One column 50–450; rows 8–12 are set narrower (from x 230) beside an 18 pt quote.
+    const lines: Line[] = [];
+    for (let k = 0; k < 24; k++) {
+      const narrow = k >= 8 && k <= 12;
+      lines.push(
+        line(`B${k} ${bodyText(0, k, narrow ? 40 : 80)}`, narrow ? 230 : 50, 100 + 12 * k, {
+          width: narrow ? 220 : 400,
+          order: k,
+        }),
+      );
+    }
+    const quote = ["“The quote runs", "over three lines", "of display type.”"];
+    quote.forEach((t, i) => {
+      lines.push(line(t, 50, 202 + 18 * i, { size: 18, width: 160, order: 100 + i }));
+    });
+    const t = textOf(orderPage(page(0, lines)));
+    const body = t.filter((s) => s.startsWith("B"));
+    expect(body.map((s) => Number(s.split(" ")[0]?.slice(1)))).toEqual(
+      Array.from({ length: 24 }, (_, k) => k),
+    );
+    const at = t.indexOf(quote[0] as string);
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(t.slice(at, at + 3)).toEqual(quote);
+  });
+
+  it("W-381: a heading in one column of two stays in place", () => {
+    const lines = twoColumns(20).filter((l) => !/^R(8|9|10) /.test(l.text));
+    lines.push(line("A Heading Set", 280, 196, { size: 18, width: 150 }));
+    lines.push(line("Over Two Lines", 280, 218, { size: 18, width: 150 }));
+    const t = textOf(orderPage(page(0, lines)));
+    const h = t.indexOf("A Heading Set");
+    expect(h).toBeGreaterThan(t.findIndex((s) => s.startsWith("R7 ")));
+    expect(h).toBeLessThan(t.findIndex((s) => s.startsWith("R11 ")));
+  });
+
+  it("W-382: a big label over a line of words reads before it", () => {
+    const lines = [
+      line("2015", 108, 258, { size: 40, width: 62 }),
+      line("A big year for the", 92, 271, { size: 8.5, width: 78 }),
+      line("society after decades", 68, 283, { size: 8.5, width: 102 }),
+    ];
+    const t = textOf(orderPage(page(0, lines)));
+    expect(t.slice(0, 2)).toEqual(["2015", "A big year for the"]);
+  });
+});
+
+describe("WP-R2 gutters a page's own columns set", () => {
+  it("moves a grid gutter that a column runs through to the column's gap (W-384)", () => {
+    const left = [0, 1, 2, 3].map((k) =>
+      line(bodyText(0, k, 40), 51, 640 + 12 * k, { width: 195 }),
+    );
+    const right = [0, 1, 2, 3].map((k) =>
+      line(bodyText(1, k, 40), 261, 640 + 12 * k, { width: 195 }),
+    );
+    const g = { mid: 222, left: 213, right: 229 };
+    const moved = movedGutter([...left, ...right], left, g, 9, 330);
+    expect(moved?.left).toBeCloseTo(246);
+    expect(moved?.right).toBeCloseTo(261);
+    // Without the next column beside them the lines are a column the grid gutter is not in.
+    expect(movedGutter(left, left, g, 9, 330)).toBeUndefined();
+  });
+
+  it("splits a gap a short column stands in into two gutters (W-385)", () => {
+    const inner = [0, 1, 2, 3].map((k) =>
+      line(bodyText(2, k, 40), 221, 100 + 12 * k, { width: 171 }),
+    );
+    const g = { mid: 305, left: 207, right: 404, width: 197 };
+    const parts = shortColumn(g, inner, 9.5);
+    expect(parts.map((p) => [p.left, p.right])).toEqual([
+      [207, 221],
+      [392, 404],
+    ]);
+    // Two lines are not a column: the gap stays whole.
+    expect(shortColumn(g, inner.slice(0, 2), 9.5)).toEqual([g]);
+  });
+});
+
+describe("WP-AM gutters beside small blocks and rival grid gutters", () => {
+  /** True when the texts `want` come out in order with nothing else between them. */
+  const together = (out: string[], want: string[]) => {
+    const at = want.map((t) => out.indexOf(t));
+    return at.every((i, k) => i >= 0 && (k === 0 || i === (at[k - 1] as number) + 1));
+  };
+
+  it("takes the grid rival a body column does not run through (W-780)", () => {
+    const body = Array.from({ length: 45 }, (_, k) =>
+      line(bodyText(0, k, 50), 51, 40 + 12.5 * k, { width: 249, size: 10.5 }),
+    );
+    const chart = [
+      line("Chart 2.2", 315, 40, { width: 52, size: 8 }),
+      line("long-term interest rates, world", 315, 60, { width: 198, size: 11 }),
+      line("Chart 2.3", 315, 298, { width: 52, size: 8 }),
+      line("long-term interest rates, europe", 315, 320, { width: 200, size: 11 }),
+      line("Implied volatility (right-hand scale)", 342, 552, { width: 146, size: 8 }),
+      line("Source: a data service.", 315, 566, { width: 78, size: 6.5 }),
+    ];
+    const grid = {
+      gutters: [
+        { mid: 287, left: 280, right: 294, fromText: 236 },
+        { mid: 307, left: 300, right: 314, fromText: 256 },
+      ],
+      pages: [0, 1, 2],
+      eligible: 3,
+    };
+    const layout = orderPage(page(0, [...body, ...chart]), { grid });
+    expect(
+      together(
+        textOf(layout),
+        body.map((l) => l.text),
+      ),
+    ).toBe(true);
+  });
+
+  it("finds the gutter of a pull quote that stands on the page's thin side (W-781)", () => {
+    const body = Array.from({ length: 40 }, (_, k) =>
+      line(bodyText(1, k, 46), 50, 100 + 12 * k, { width: 230 }),
+    );
+    const quote = [
+      "»Compared with plants",
+      "on land our algae",
+      "have a content ten",
+      "times higher in",
+      "valuable substances.«",
+    ].map((t, k) => line(t, 300, 205 + 20 * k, { width: 150, size: 16 }));
+    const layout = orderPage(page(0, [...body, ...quote]));
+    const out = textOf(layout);
+    expect(
+      together(
+        out,
+        body.map((l) => l.text),
+      ),
+    ).toBe(true);
+    expect(
+      together(
+        out,
+        quote.map((l) => l.text),
+      ),
+    ).toBe(true);
+  });
+
+  it("measures a side block's gutter by its real width, not its whole cells (W-782)", () => {
+    const body = Array.from({ length: 30 }, (_, k) =>
+      line(bodyText(2, k, 80), 60, 100 + 11 * k, { width: 355.1, size: 9 }),
+    );
+    const quote = [
+      "“the trading system was",
+      "never built for an economy",
+      "of this size and the rules",
+      "that bind its members are",
+      "now tested as never before",
+      "in all the years since",
+    ].map((t, k) => line(t, 428.9, 199 + 11 * k, { width: 110, size: 9 }));
+    const layout = orderPage(page(0, [...body, ...quote], { width: 600 }));
+    const out = textOf(layout);
+    expect(
+      together(
+        out,
+        body.map((l) => l.text),
+      ),
+    ).toBe(true);
+    expect(
+      together(
+        out,
+        quote.map((l) => l.text),
+      ),
+    ).toBe(true);
+  });
+
+  it("finds no gutter beside a byline that ends above the column (W-781)", () => {
+    // [text, x, right, baseline, size]: a review's first page. The byline ends above the
+    // column, and the column's paragraph runs on into the page-wide text under it.
+    const spec: Array<[string, number, number, number, number]> = [
+      ["Journal of Arts", 62, 189, 99, 9.8],
+      ["REVIEWS", 491, 534, 98.5, 8],
+      ["ISSN: 1234-5678", 62, 182, 109, 7],
+      ["A Title on Space, between Art", 91, 504, 150.5, 17],
+      ["and Architecture. An Author (2025).", 98, 497, 168.5, 17],
+      ["A Publisher. 244 pages. ISBN: 978-1-00000-000-0", 75, 520, 186.5, 17],
+      ["A. Reviewer", 65, 182, 215, 8],
+      ["A University", 65, 158, 224.5, 8],
+      ["https://doi.example/10.0000/123", 57, 176, 247, 7],
+      ...Array.from({ length: 19 }, (_, k): [string, number, number, number, number] => [
+        bodyText(3, k, 60),
+        k === 16 ? 277 : 263,
+        k === 15 ? 431 : 539,
+        269 + 11 * k,
+        9.8,
+      ]),
+      ...Array.from({ length: 14 }, (_, k): [string, number, number, number, number] => [
+        bodyText(4, k, 100),
+        k === 7 ? 71 : 57,
+        k === 6 ? 371 : k === 13 ? 459 : 539,
+        478 + 11 * k,
+        9.8,
+      ]),
+      ["Journal of Arts 1 (2026): 1-2", 57, 175, 809, 7],
+    ];
+    const lines = spec.map(([t, x, r, y, size]) => line(t, x, y, { width: r - x, size }));
+    const layout = orderPage(page(0, lines, { width: 595 }));
+    expect(layout.gutters).toEqual([]);
+  });
+});
+
+describe("W-807 a credit set between the columns (WP-AN)", () => {
+  const together = (out: string[], want: string[]) => {
+    const at = want.map((t) => out.indexOf(t));
+    return at.every((i, k) => i >= 0 && (k === 0 || i === (at[k - 1] as number) + 1));
+  };
+  // Two columns; rows 12–16 are set short round a picture across the gutter, with its credit
+  // under it, between the columns' short lines.
+  const page2 = (creditX: number, creditW: number) => {
+    const left: Line[] = [];
+    const right: Line[] = [];
+    for (let k = 0; k < 30; k++) {
+      const short = k >= 12 && k <= 16;
+      left.push(line(`L${k} ${bodyText(0, k, 36)}`, 50, 100 + 12 * k, { width: short ? 90 : 200 }));
+      right.push(
+        line(`R${k} ${bodyText(1, k, 36)}`, short ? 390 : 280, 100 + 12 * k, {
+          width: short ? 90 : 200,
+        }),
+      );
+    }
+    const credit = line("Photo: A. Photographer", creditX, 100 + 12 * 15 + 4, {
+      width: creditW,
+      size: 7,
+    });
+    return { left, right, credit, lines: [...left, ...right, credit] };
+  };
+
+  it("reads each column whole and the credit after them (should fire)", () => {
+    const p = page2(170, 180);
+    const out = textOf(orderPage(page(0, p.lines, { width: 530 })));
+    expect(
+      together(
+        out,
+        p.left.map((l) => l.text),
+      ),
+    ).toBe(true);
+    expect(
+      together(
+        out,
+        p.right.map((l) => l.text),
+      ),
+    ).toBe(true);
+    expect(out).toContain(p.credit.text);
+  });
+
+  it("still lets a line across the gutter with no column text beside it part the bands (should not fire)", () => {
+    const p = page2(60, 400);
+    const out = textOf(orderPage(page(0, p.lines, { width: 530 })));
+    expect(
+      together(
+        out,
+        p.left.map((l) => l.text),
+      ),
+    ).toBe(false);
+  });
+});

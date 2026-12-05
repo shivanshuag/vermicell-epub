@@ -1,0 +1,265 @@
+{
+  "id": "poincare",
+  "title": "Science and Hypothesis",
+  "author": "Henri Poincaré",
+  "method": "hand-written from a careful reading of the PDF (pdftotext and pdftohtml -xml: text, font sizes and positions, outline), with each sample checked against the page; hyphen join/keep decided by hand from the word's unbroken use elsewhere in the book",
+  "conventions": "page = 1-based physical PDF page; printed folio = PDF page - 24 in the main matter, roman PDF page - 2 in the front matter; text exact (curly quotes, em dashes, accents); paragraph start/end are the first/last 12 words; footnote markers are not part of the text",
+  "chapters": [
+    { "title": "Translator’s Note", "level": 1, "page": 7 },
+    { "title": "Introduction", "level": 1, "page": 8 },
+    { "title": "Author’s Preface", "level": 1, "page": 18 },
+    { "title": "Number and Magnitude", "level": 1, "label": "Part I", "page": 25 },
+    {
+      "title": "On the Nature of Mathematical Reasoning",
+      "level": 2,
+      "label": "Chapter I",
+      "page": 25
+    },
+    {
+      "title": "Mathematical Magnitude and Experiment",
+      "level": 2,
+      "label": "Chapter II",
+      "page": 46
+    },
+    { "title": "Space", "level": 1, "label": "Part II", "page": 66 },
+    { "title": "Non-Euclidean Geometries", "level": 2, "label": "Chapter III", "page": 66 },
+    { "title": "Space and Geometry", "level": 2, "label": "Chapter IV", "page": 84 },
+    { "title": "Experiment and Geometry", "level": 2, "label": "Chapter V", "page": 107 },
+    { "title": "Force", "level": 1, "label": "Part III", "page": 125 },
+    { "title": "The Classical Mechanics", "level": 2, "label": "Chapter VI", "page": 125 },
+    { "title": "Relative and Absolute Motion", "level": 2, "label": "Chapter VII", "page": 149 },
+    { "title": "Energy and Thermo-dynamics", "level": 2, "label": "Chapter VIII", "page": 162 },
+    { "title": "Nature", "level": 1, "label": "Part IV", "page": 180 },
+    { "title": "Hypotheses in Physics", "level": 2, "label": "Chapter IX", "page": 180 },
+    { "title": "The Theories of Modern Physics", "level": 2, "label": "Chapter X", "page": 202 },
+    { "title": "The Calculus of Probabilities", "level": 2, "label": "Chapter XI", "page": 228 },
+    { "title": "Optics and Electricity", "level": 2, "label": "Chapter XII", "page": 259 },
+    { "title": "Electro-Dynamics", "level": 2, "label": "Chapter XIII", "page": 275 }
+  ],
+  "chaptersNote": "Printed headings are upper case ('PART I.' / 'NUMBER AND MAGNITUDE.', 'CHAPTER I.' / 'ON THE NATURE OF MATHEMATICAL REASONING.'); case and trailing full stops may differ in a converter's titles. Parts and their first chapter start on the same page. Before the book: PG header (page 1), transcriber's note (2), title page (3), contents (4-6). After: PG end text and licence (297-306), back matter that may be kept or dropped. Chapters also have numbered sub-sections (I., II., ...) and italic run-in heads ('Visual Space.—') that are not chapters",
+  "runningHeads": {
+    "present": true,
+    "texts": [
+      "science and hypothesis",
+      "contents.",
+      "introduction.",
+      "author’s preface.",
+      "nature of mathematical reasoning.",
+      "mathematical magnitude.",
+      "non-euclidean geometries.",
+      "space and geometry.",
+      "experiment and geometry.",
+      "the classical mechanics.",
+      "relative and absolute motion.",
+      "energy and thermo-dynamics.",
+      "hypotheses in physics.",
+      "the theories of modern physics.",
+      "the calculus of probabilities.",
+      "optics and electricity.",
+      "electro-dynamics."
+    ],
+    "rule": "small caps (lower case in the text layer). Main matter: even (left) pages 'science and hypothesis', odd (right) pages the chapter's short title; front matter: the section name on both. Page number with the head, on the outside. None on the opening page of a part, chapter or front-matter section. Must not appear in the body text"
+  },
+  "pageNumbers": {
+    "style": "roman front matter (printed iii-xxii on PDF pages 5-24; ii and xvi unprinted on openings), then arabic 1-272 on PDF pages 25-296, in the running head",
+    "pageLabels": false
+  },
+  "footnotes": {
+    "count": 8,
+    "markers": "superscript arabic '1', restarting on each page; notes in a smaller font below a short rule at the page foot",
+    "notes": [
+      {
+        "page": 20,
+        "text": "Cf. M. le Roy: “Science et Philosophie,” Revue de Métaphysique et de Morale, 1901."
+      },
+      { "page": 33, "text": "For (γ + 1) + 1 = (1 + γ) + 1 = 1 + (γ + 1).—[Tr.]" },
+      { "page": 76, "text": "Logic, c. viii., cf. Definitions, §5–6.—[Tr.]" },
+      {
+        "page": 126,
+        "text": "Revue de Métaphysique et de Morale, t. vi., pp. 1–13, January, 1898."
+      },
+      { "page": 181, "text": "V. Past and Present, end of Chapter I., Book II.—[Tr.]" },
+      {
+        "page": 223,
+        "text": "Clerk-Maxwell imagined some supernatural agency at work, sorting molecules in a gas of uniform temperature into (a) those possessing kinetic energy above the average, (b) those possessing kinetic energy below the average.—[Tr.]",
+        "referencedFrom": "…One can almost see Maxwell’s demon at work."
+      },
+      {
+        "page": 259,
+        "text": "This chapter is mainly taken from the prefaces of two of my books—Théorie Mathématique de la lumière (Paris: Naud, 1889), and Électricité et Optique (Paris: Naud, 1901)."
+      },
+      {
+        "page": 268,
+        "text": "We may add that U will depend only on the q parameters, that T will depend on them and their derivatives with respect to time, and will be a homogeneous polynomial of the second degree with respect to these derivatives."
+      }
+    ]
+  },
+  "paragraphs": [
+    {
+      "page": 26,
+      "start": "No doubt we may refer back to axioms which are at the",
+      "end": "to axioms, and that is all we should find in the conclusions.",
+      "words": 141,
+      "why": "spread"
+    },
+    {
+      "page": 38,
+      "start": "I asked at the outset why we cannot conceive of a mind",
+      "end": "would be no science at all, because there would be nothing general.",
+      "words": 210,
+      "why": "crosses page break 38->39; contains 'chess-player' broken at a line end"
+    },
+    {
+      "page": 85,
+      "start": "Visual Space.—First of all let us consider a purely visual impression, due",
+      "end": "before from geometrical space, but we may treat this remark as incidental.",
+      "words": 196,
+      "why": "italic run-in head; crosses page break 85->86"
+    },
+    {
+      "page": 147,
+      "start": "The ideas expounded by M. Andrade are none the less very interesting.",
+      "end": "mind passed from a naïve anthropomorphism to the present conception of science.",
+      "words": 57,
+      "why": "crosses page break 147->148"
+    },
+    {
+      "page": 178,
+      "start": "We now understand why the teaching of mechanics should remain experimental. Thus",
+      "end": "particular to the general, instead of from the general to the particular.",
+      "words": 111,
+      "why": "spread"
+    },
+    {
+      "page": 195,
+      "start": "First, with respect to time. Instead of embracing in its entirety the",
+      "end": "equation; for the laws of Kepler we substitute the law of Newton.",
+      "words": 93,
+      "why": "only the last word 'Newton.' is on page 196, after the running head and folio; italic 'differential equation'"
+    },
+    {
+      "page": 212,
+      "start": "Does our ether actually exist? We know the origin of our belief",
+      "end": "must be somewhere, and supported, so to speak, by some material agency.",
+      "words": 53,
+      "why": "spread"
+    },
+    {
+      "page": 223,
+      "start": "Let us notice, however, the original ideas of M. Gouy on the",
+      "end": "course of the universe. One can almost see Maxwell’s demon at work.",
+      "words": 69,
+      "why": "ends in a footnote reference"
+    },
+    {
+      "page": 265,
+      "start": "We must not flatter ourselves that we have avoided every contradiction, but",
+      "end": "fundamental idea consists; but for that purpose a short digression is necessary.",
+      "words": 136,
+      "why": "spread"
+    }
+  ],
+  "hyphens": [
+    {
+      "page": 28,
+      "lineEnd": "an-",
+      "nextLineStart": "alytical.",
+      "correct": "analytical",
+      "kind": "join"
+    },
+    {
+      "page": 53,
+      "lineEnd": "there-",
+      "nextLineStart": "fore",
+      "correct": "therefore",
+      "kind": "join"
+    },
+    {
+      "page": 80,
+      "lineEnd": "trian-",
+      "nextLineStart": "gle",
+      "correct": "triangle",
+      "kind": "join"
+    },
+    {
+      "page": 153,
+      "lineEnd": "Coper-",
+      "nextLineStart": "nicus;",
+      "correct": "Copernicus",
+      "kind": "join"
+    },
+    {
+      "page": 232,
+      "lineEnd": "cal-",
+      "nextLineStart": "culus",
+      "correct": "calculus",
+      "kind": "join"
+    },
+    {
+      "page": 38,
+      "lineEnd": "chess-",
+      "nextLineStart": "player",
+      "correct": "chess-player",
+      "kind": "keep"
+    },
+    {
+      "page": 84,
+      "lineEnd": "non-",
+      "nextLineStart": "Euclidean",
+      "correct": "non-Euclidean",
+      "kind": "keep"
+    },
+    {
+      "page": 151,
+      "lineEnd": "co-",
+      "nextLineStart": "ordinates,",
+      "correct": "co-ordinates",
+      "kind": "keep"
+    },
+    {
+      "page": 208,
+      "lineEnd": "thermo-",
+      "nextLineStart": "dynamics.",
+      "correct": "thermo-dynamics",
+      "kind": "keep"
+    },
+    { "page": 223, "lineEnd": "X-", "nextLineStart": "rays,", "correct": "X-rays", "kind": "keep" }
+  ],
+  "hyphensNote": "about 1040 line-end hyphens in all, all U+002D; most are LaTeX hyphenation and must be joined, but compounds broken at their own hyphen must keep it (the book writes 'non-Euclidean', 'co-ordinates', 'thermo-dynamics', 'electro-dynamical', 'starting-point', 'common-sense' mid-line). Poppler's pdftotext gets these wrong ('nonEuclidean', 'Xrays')",
+  "verse": [],
+  "maths": "inline symbols (γ, α, β, U, T, q) and display equations (e.g. 'a + b = b + a.' on page 33) must keep their characters; layout may be lost",
+  "bookmarks": [
+    { "page": 1, "title": "PG Boilerplate.", "level": 1 },
+    { "page": 2, "title": "Transcriber's Note.", "level": 1 },
+    { "page": 3, "title": "Front Matter.", "level": 1 },
+    { "page": 4, "title": "Contents.", "level": 2 },
+    { "page": 7, "title": "Translator's Note.", "level": 2 },
+    { "page": 8, "title": "Introduction.", "level": 2 },
+    { "page": 18, "title": "Author's Preface.", "level": 2 },
+    { "page": 25, "title": "Main Matter.", "level": 1 },
+    { "page": 25, "title": "Part I. Number and Magnitude.", "level": 2 },
+    { "page": 25, "title": "Chapter I: On the Nature of Mathematical Reasoning.", "level": 3 },
+    { "page": 46, "title": "Chapter II: Mathematical Magnitude and Experiment.", "level": 3 },
+    { "page": 66, "title": "Part II. Space.", "level": 2 },
+    { "page": 66, "title": "Chapter III: Non-Euclidean Geometries.", "level": 3 },
+    { "page": 84, "title": "Chapter IV: Space and Geometry.", "level": 3 },
+    { "page": 107, "title": "Chapter V: Experiment and Geometry.", "level": 3 },
+    { "page": 125, "title": "Part III. Force.", "level": 2 },
+    { "page": 125, "title": "Chapter VI: The Classical Mechanics.", "level": 3 },
+    { "page": 149, "title": "Chapter VII: Relative and Absolute Motion.", "level": 3 },
+    { "page": 162, "title": "Chapter VIII: Energy and Thermo-dynamics.", "level": 3 },
+    { "page": 180, "title": "Part IV. Nature.", "level": 2 },
+    { "page": 180, "title": "Chapter IX: Hypotheses in Physics.", "level": 3 },
+    { "page": 202, "title": "Chapter X: The Theories of Modern Physics.", "level": 3 },
+    { "page": 228, "title": "Chapter XI: The Calculus of Probabilities.", "level": 3 },
+    { "page": 259, "title": "Chapter XII: Optics And Electricity.", "level": 3 },
+    { "page": 275, "title": "Chapter XIII: Electro-Dynamics.", "level": 3 },
+    { "page": 297, "title": "PG License.", "level": 1 }
+  ],
+  "bookmarksNote": "Part and Main Matter titles are as read from the PDF outline; levels from its nesting",
+  "printedContents": true,
+  "printedContentsPages": [4, 5, 6],
+  "cover": false,
+  "coverNote": "page 1 is PG boilerplate text, not a cover; the title page (3) is text",
+  "giveUp": false
+}

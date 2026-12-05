@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { fitTablesXhtml, newFitStats, SIX_INCH_CHARS } from "../src/fit.ts";
+
+const table = (head: string[], rows: string[][]) =>
+  `<table><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows
+    .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+    .join("")}</tbody></table>`;
+
+const fit = (xhtml: string) => {
+  const stats = newFitStats();
+  return { html: fitTablesXhtml(xhtml, SIX_INCH_CHARS, stats), stats };
+};
+
+describe("fit pass (6-inch screen)", () => {
+  it("measures a 6-inch line at 52 characters", () => {
+    expect(SIX_INCH_CHARS).toBe(52);
+  });
+
+  it("keeps a table that fits on one line per cell, only marking it", () => {
+    const { html, stats } = fit(
+      table(
+        ["Moon", "Diameter", "Mass"],
+        [
+          ["Phobos", "22.2", "1.07"],
+          ["Deimos", "12.6", "1.5"],
+        ],
+      ),
+    );
+    expect(stats).toMatchObject({ tables: 1, fit: 1, wrapped: 0, small: 0, rows: 0 });
+    expect(html).toContain('<table class="fit"><thead>');
+    expect(html).not.toContain("colgroup");
+  });
+
+  it("breaks Chinese and Japanese cell text anywhere, not as one long word", () => {
+    // Five columns of unspaced text, each cell 14 characters: one "word" each, 70 in all.
+    const cell = "及查詢平臺中央通訊社工會網站";
+    const { stats } = fit(table(["甲", "乙", "丙", "丁", "戊"], [[cell, cell, cell, cell, cell]]));
+    expect(stats).toMatchObject({ tables: 1, wrapped: 1, rows: 0 });
+  });
+
+  it("wraps a table that fits only with its cells wrapped, at set column widths", () => {
+    const prose = "a longer sentence of ordinary words that has to wrap in its cell";
+    const { html, stats } = fit(
+      table(
+        ["Name", "Notes"],
+        [
+          ["Phobos", prose],
+          ["Deimos", prose],
+        ],
+      ),
+    );
+    expect(stats).toMatchObject({ tables: 1, wrapped: 1 });
+    expect(html).toContain('<table class="fit fit-wrap"><colgroup>');
+    const widths = [...html.matchAll(/width:([\d.]+)%/g)].map((m) => Number(m[1]));
+    expect(widths).toHaveLength(2);
+    // The prose column gets most of the room; the widths fill the line.
+    expect(widths[1]).toBeGreaterThan(widths[0] as number);
+    expect(widths.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 0);
+  });
+
+  it("sets a table of short cells smaller when that is enough", () => {
+    const head = ["Model", "P", "R", "F1", "Acc", "AUC", "MAE", "RMSE", "Time"];
+    const row = (m: string) => [
+      m,
+      "0.912",
+      "0.887",
+      "0.899",
+      "0.934",
+      "0.951",
+      "0.121",
+      "0.233",
+      "12.4",
+    ];
+    const { html, stats } = fit(table(head, [row("Baseline"), row("Ours"), row("Ours+")]));
+    expect(stats).toMatchObject({ tables: 1, small: 1, rows: 0 });
+    expect(html).toContain('class="fit fit-small');
+    expect(stats.details[0]).toMatchObject({ columns: 9, as: "small" });
+  });
+
+  it("writes a wide table of prose cells as row blocks with header labels", () => {
+    // Table 1 of a review paper: eight columns, sentences in most cells.
+    const head = [
+      "",
+      "Modality",
+      "Physics",
+      "Application",
+      "Advantages",
+      "Disadvantages",
+      "Sensitivity",
+      "Specificity",
+    ];
+    const r1 = [
+      "Examinations",
+      "SBE",
+      "Self-physical examination for detecting breast lesions",
+      "Prescreening",
+      "Increases public awareness",
+      "No effect on mortality of breast cancer",
+      "12%–14%",
+      "–",
+    ];
+    const r2 = [
+      "",
+      "CBE",
+      "Clinical breast examination for detecting breast lesions",
+      "Prescreening",
+      "Reduced breast cancer mortality",
+      "Does not permit one to determine malignancy with assurance",
+      "40%–69%",
+      "86%–99%",
+    ];
+    const { html, stats } = fit(table(head, [r1, r2]));
+    expect(stats).toMatchObject({ tables: 1, rows: 1 });
+    expect(html).not.toContain("<table");
+    expect(html).toContain('<p class="narrow-lead"><b>Examinations</b></p>');
+    expect(html).toContain('<b class="narrow-label">Advantages:</b> Increases public awareness');
+    expect(html).toContain('<b class="narrow-label narrow-repeat">Specificity:</b> 86%–99%');
+  });
+
+  it("marks a spanning header's words as a copy from its second label on", () => {
+    const sentence = "a long sentence of words that must wrap";
+    const html = fit(
+      `<table><thead><tr><th>Task type</th><th colspan="3">Individual contributor</th><th colspan="3">Manager</th></tr><tr><th></th>${["Alpha", "Beta", "Gamma", "Alpha", "Beta", "Gamma"].map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${[
+        1, 2,
+      ]
+        .map(
+          (i) =>
+            `<tr><td>Row ${i} ${sentence}</td>${"<td>12.5% of all the tasks</td>".repeat(6)}</tr>`,
+        )
+        .join("")}</tbody></table>`,
+    ).html;
+    expect(html).toContain('<b class="narrow-label">Individual contributor Alpha:</b>');
+    expect(html).toContain(
+      '<b class="narrow-label"><span class="narrow-repeat">Individual contributor</span> Beta:</b>',
+    );
+  });
+
+  it("wraps a too-wide table with one data row instead (nothing to label)", () => {
+    const head = Array.from({ length: 10 }, (_, i) => `Heading number ${i}`);
+    const { html, stats } = fit(table(head, [head.map(() => "an ordinary value")]));
+    expect(stats).toMatchObject({ tables: 1, wide: 1 });
+    expect(html).toContain('<table class="fit fit-wrap"><colgroup>');
+  });
+
+  it("leaves layout tables, markup it cannot read and text without tables alone", () => {
+    const layout = "<table><tr><td><p>Only a column.</p></td></tr></table>";
+    expect(fit(layout).html).toBe(layout);
+    const broken = "<table><tr><td>open";
+    expect(fit(broken).html).toBe(broken);
+    expect(fit("<p>No tables &amp; no change.</p>").html).toBe("<p>No tables &amp; no change.</p>");
+  });
+
+  it("keeps the rest of the fragment byte for byte", () => {
+    const before =
+      '<p class="x">Before&#160;it.</p>\n<aside epub:type="footnote" id="n1"><p>N</p></aside>\n';
+    const { html } = fit(`${before}${table(["A", "B"], [["1", "2"]])}`);
+    expect(html.startsWith(before)).toBe(true);
+  });
+});

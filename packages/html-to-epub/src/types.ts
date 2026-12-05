@@ -1,0 +1,124 @@
+// Public types of html-to-epub.
+
+export interface Author {
+  name: string;
+}
+
+/** What the caller already knows; every field given here wins over what the page says. */
+export interface MetadataOverride {
+  title?: string;
+  authors?: Author[];
+  site?: string;
+  published?: string;
+  language?: string;
+  description?: string;
+}
+
+/** Fetches one image. Returns null (or throws) when it can't; the image is then left out. */
+export type FetchImage = (url: string) => Promise<Uint8Array | null>;
+
+export interface ConvertOptions {
+  /** The page's HTML, as served or as captured from the live DOM. */
+  html: string;
+  /** The page's address: resolves relative links and is the book's source. */
+  url: string;
+  /** Downloads images. Without it the book has no images (a title card is the cover). */
+  fetchImage?: FetchImage;
+  metadata?: MetadataOverride;
+  /** The modification time written into the book; defaults to the current time. */
+  now?: Date;
+  /** Limits (defaults in `DEFAULT_LIMITS`). */
+  limits?: Partial<Limits>;
+  /**
+   * The following pages of a multi-page article, in order (fetched by the caller from
+   * `report.nextPages`): their text is added to the first page's, in one book.
+   */
+  pages?: Array<{ html: string; url: string }>;
+}
+
+export interface Limits {
+  /** Images fetched at most (the rest are left out). */
+  maxImages: number;
+  /** Bytes of images kept in the book, in total. */
+  maxImageBytes: number;
+  /** Longest side of an image in the book, in pixels. */
+  maxImageSide: number;
+  /** Images fetched at the same time. */
+  concurrency: number;
+}
+
+export type GiveUpCode =
+  | "no-article"
+  | "too-short"
+  | "mostly-links"
+  | "paywalled"
+  | "blocked"
+  | "bad-input";
+
+export interface GiveUp {
+  code: GiveUpCode;
+  message: string;
+}
+
+export type Source = "override" | "json-ld" | "opengraph" | "meta" | "page" | "readability" | "url";
+
+export interface ArticleMetadata {
+  title: string;
+  authors: Author[];
+  site: string;
+  /** ISO 8601 date or date-time, as the page gave it (normalised). */
+  published?: string;
+  modified?: string;
+  language: string;
+  description?: string;
+  url: string;
+  canonicalUrl: string;
+  leadImage?: string;
+  dir?: "ltr" | "rtl";
+}
+
+export interface ImageReport {
+  url: string;
+  status: "kept" | "duplicate" | "dropped";
+  reason?: string;
+  /** Format in the book (after any conversion). */
+  type?: string;
+  width?: number;
+  height?: number;
+  bytes?: number;
+  converted?: string;
+}
+
+export interface Report {
+  metadata?: ArticleMetadata;
+  /** Where each metadata field came from. */
+  sources: Partial<Record<keyof ArticleMetadata, Source>>;
+  wordCount: number;
+  readingMinutes: number;
+  headings: number;
+  paragraphs: number;
+  codeBlocks: number;
+  tables: number;
+  footnotes: number;
+  embeds: number;
+  images: ImageReport[];
+  imageBytes: number;
+  cover: "lead-image" | "content-image" | "title-card" | "none";
+  removed: string[];
+  warnings: string[];
+  /** Pages of the article in the book (1 unless `pages` were given). */
+  pages: number;
+  /**
+   * Further pages of a multi-page article that were not given, in order (from rel=next,
+   * "Next page" and numbered page links); fetch them and pass them as `pages`.
+   */
+  nextPages: string[];
+  timings: Record<string, number>;
+  epubBytes?: number;
+  /** Set when the page was read as a discussion thread: its comments, and a submitted link. */
+  thread?: { comments: number; link: boolean };
+}
+
+export type ConvertResult =
+  | { epub: Uint8Array; report: Report; gaveUp?: undefined }
+  | { gaveUp: GiveUp; report: Report; epub?: undefined };

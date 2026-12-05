@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { line, para, show, textPara } from "../../test/stream.ts";
+import type { Block, ParagraphBlock } from "../types.ts";
+import { buildLexicon, decideHyphen, lineJoin, resolveHyphens } from "./s13-hyphenation.ts";
+
+/** A paragraph from printed lines, then S13 over it plus the given context paragraphs. */
+function resolve(lines: string[], ...context: string[]): string {
+  const p = para(lines.map((t, i) => line(t, 50, 60 + 12 * i)));
+  const blocks: Block[] = [p, ...context.map((t) => textPara(t))];
+  resolveHyphens(blocks);
+  return show(p.content);
+}
+
+describe("S13 line joins (W-50, W-53)", () => {
+  it("marks hyphen and dash line ends only", () => {
+    expect(lineJoin("a beauti-", "ful")).toEqual({ kind: "join", mark: "hyphen" });
+    expect(lineJoin("a beauti­", "ful")).toEqual({ kind: "join", mark: "hyphen" });
+    expect(lineJoin("and then—", "nothing")).toEqual({ kind: "join", mark: "dash" });
+    expect(lineJoin("and then", "— nothing")).toEqual({ kind: "join", mark: "dash" });
+    expect(lineJoin("with,--", "I")).toEqual({ kind: "join", mark: "dash" });
+    expect(lineJoin("a non‑", "breaking")).toBeUndefined();
+    expect(lineJoin("plain", "words")).toBeUndefined();
+  });
+});
+
+describe("S13 hyphenation (W-50…W-53)", () => {
+  it("joins a word the book spells whole elsewhere", () => {
+    expect(resolve(["it was beauti-", "ful today"], "a beautiful day")).toBe(
+      "it was beautiful today",
+    );
+  });
+
+  it("never touches a mid-line hyphen", () => {
+    expect(resolve(["a heaven-sent gift", "came"])).toBe("a heaven-sent gift came");
+  });
+
+  it("keeps a compound the book writes hyphenated mid-line", () => {
+    expect(resolve(["it was heaven-", "sent, they said"], "a heaven-sent gift")).toBe(
+      "it was heaven-sent, they said",
+    );
+  });
+
+  it("keeps the hyphen before a capital or a digit", () => {
+    expect(resolve(["the Anglo-", "Saxon kings"])).toBe("the Anglo-Saxon kings");
+    expect(resolve(["in the non-", "Euclidean case"])).toBe("in the non-Euclidean case");
+    expect(resolve(["COVID-", "19 cases"])).toBe("COVID-19 cases");
+  });
+
+  it("joins when there is no evidence either way", () => {
+    expect(resolve(["we must re-", "examine it"])).toBe("we must reexamine it");
+  });
+
+  it("keeps two frequent words apart", () => {
+    expect(
+      resolve(["she was self-", "aware now"], "the self is", "self and self", "aware, aware"),
+    ).toBe("she was self-aware now");
+  });
+
+  it("joins at a soft hyphen whatever the evidence", () => {
+    expect(resolve(["she was self­", "aware now"], "self self aware aware")).toBe(
+      "she was selfaware now",
+    );
+  });
+
+  it("joins with an inflection as evidence", () => {
+    // "pass" and "age" are both frequent, so without "passages" the hyphen would stay.
+    expect(resolve(["the pass-", "age was dark"], "pass pass age age")).toBe(
+      "the pass-age was dark",
+    );
+    expect(resolve(["the pass-", "age was dark"], "pass pass age age passages")).toBe(
+      "the passage was dark",
+    );
+  });
+
+  it("does not count the halves of line-end hyphens as words", () => {
+    const p = para([line("the self-", 50, 60), line("aware cat", 50, 72)]);
+    const lex = buildLexicon([p]);
+    expect(lex.words.get("self")).toBeUndefined();
+    expect(lex.words.get("cat")).toBe(1);
+    expect(decideHyphen("self", "aware", lex).step).toBe("no-evidence");
+  });
+
+  it("puts no space at a dash in an unspaced book, and a space in a spaced one", () => {
+    expect(resolve(["and then—", "nothing at all"], "it was—so to speak—gone")).toBe(
+      "and then—nothing at all",
+    );
+    expect(resolve(["and then —", "nothing at all"], "it was — so to speak — gone")).toBe(
+      "and then — nothing at all",
+    );
+    expect(resolve(["and then—", "nothing at all"], "it was — so — gone")).toBe(
+      "and then— nothing at all",
+    );
+  });
+
+  it("keeps a hyphen that W-50 does not cover, with no space", () => {
+    expect(resolve(["in 1990-", "91 it rained"])).toBe("in 1990-91 it rained");
+  });
+
+  it("removes every join marker and counts the decisions", () => {
+    const p = para([
+      line("a beauti-", 50, 60),
+      line("ful and self-", 50, 72),
+      line("aware day", 50, 84),
+    ]);
+    const r = resolveHyphens([p, textPara("self self aware aware beautiful")]);
+    expect(p.content.some((i) => i.kind === "join")).toBe(false);
+    expect([r.joined, r.kept]).toEqual([1, 1]);
+    expect(r.rules).toEqual({ "W-52.4": 1, "W-52.5": 1 });
+    expect(show((p as ParagraphBlock).content)).toBe("a beautiful and self-aware day");
+  });
+});

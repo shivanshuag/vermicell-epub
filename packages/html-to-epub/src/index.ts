@@ -1,0 +1,1043 @@
+// html-to-epub: a saved web article in, a clean EPUB 3 out (or a reasoned give-up).
+
+import { Readability } from "@mozilla/readability";
+import { FIT_TABLE_CSS, fitTablesXhtml, SIX_INCH_CHARS } from "@vermicell/epub-narrow/fit";
+import { cardCanDraw, titleCard } from "./cover/titlecard.ts";
+import { all, linkedLength, parseHtml, tag, textOf } from "./dom.ts";
+import { type EpubWriter, minimalWriter, type NavEntry, type Resource } from "./epub/writer.ts";
+import { findFootnotes } from "./footnotes.ts";
+import { type BookImage, prepareImage, processImages } from "./images/process.ts";
+import {
+  accessSignals,
+  collectCandidates,
+  MONTHS,
+  plainDate,
+  resolveMetadata,
+} from "./metadata.ts";
+import {
+  dropAuthorBio,
+  dropBylineEcho,
+  dropTrustBox,
+  figuresFromCaptions,
+  fixUrlsAndImages,
+  flattenRepeatedItems,
+  postClean,
+  removeBoilerplate,
+  replaceEmbeds,
+  unwrapInline,
+} from "./preclean.ts";
+import { escapeAttr, escapeText, type Heading, sanitise } from "./sanitize.ts";
+import { DISCUSSION, findThread, type Thread, threadArticle, threadText } from "./thread.ts";
+import type {
+  ArticleMetadata,
+  ConvertOptions,
+  ConvertResult,
+  GiveUp,
+  Limits,
+  Report,
+} from "./types.ts";
+
+export type { EpubPackage, EpubWriter } from "./epub/writer.ts";
+export { minimalWriter } from "./epub/writer.ts";
+export { plainDate } from "./metadata.ts";
+export type * from "./types.ts";
+
+export const DEFAULT_LIMITS: Limits = {
+  maxImages: 100,
+  maxImageBytes: 20_000_000,
+  maxImageSide: 1600,
+  concurrency: 4,
+};
+
+const BLOCKED =
+  /access denied|attention required|are you a robot|verify (that )?you are (a )?human|please enable js and disable any ad ?blocker|request (was )?blocked|403 forbidden|just a moment\.\.\.|unusual traffic|captcha/i;
+const ADBLOCK_WALL =
+  /(disable|turn off|pause|whitelist|allow ?list)[\w\s]{0,30}ad ?-?block|ad ?-?block(er|ing)?[\w\s]{0,30}(detected|enabled|is on)|חוסם (ה)?פרסומות|werbeblocker|bloqueur de pub|bloqueador de anuncios|blocco degli annunci|блокировщик рекламы/i;
+const PAYWALL =
+  /(continue|keep) reading (with|for|by subscribing)|subscribe (now )?to (continue|read|keep)|already (a subscriber|have an account|subscribed)|this (article|story|content) is (only )?(available |reserved )?(for|to) (subscribers|members)|weiterlesen mit|zum weiterlesen|abonnieren sie|pour lire la suite|abonnez-vous|continua a leggere|sigue leyendo|suscríbete/i;
+
+/**
+ * Page 2 of a multi-page article: a rel=next link or a "Next page" link whose address extends
+ * this page's path (`/review/x` → `/review/x/2`) or only adds a page number to its query.
+ */
+export function nextPageUrl(doc: Document, pageUrl: string | undefined): string | undefined {
+  if (!pageUrl) return undefined;
+  let here: URL;
+  try {
+    here = new URL(pageUrl);
+  } catch {
+    return undefined;
+  }
+  const links = [
+    ...all(doc, 'link[rel~="next" i][href], a[rel~="next" i][href]'),
+    ...all(doc, "a[href]").filter((a) =>
+      /^(next page|next ›|next »|next →|nächste seite|page suivante|página siguiente)\s*[›»→>]?$/i.test(
+        textOf(a).trim() || (a.getAttribute("title") ?? ""),
+      ),
+    ),
+  ];
+  for (const a of links) {
+    let u: URL;
+    try {
+      u = new URL(a.getAttribute("href") ?? "", here);
+    } catch {
+      continue;
+    }
+    if (u.host !== here.host) continue;
+    const base = here.pathname.replace(/\/(\d+)?\/?$/, "");
+    const samePathPaged =
+      u.pathname.startsWith(base) && /^\/?\d+\/?$/.test(u.pathname.slice(base.length));
+    const sameQueryPaged =
+      u.pathname === here.pathname && /(^|&)(page|p|pg|num)=\d+/.test(u.search.slice(1));
+    if (samePathPaged || sameQueryPaged) return u.href;
+  }
+  return undefined;
+}
+
+/**
+ * Every later page of a multi-page article linked from this page, in page order: the
+ * rel=next / "Next page" link and numbered links (`/review/x/3`, `?page=3`) beside it.
+ */
+export function laterPageUrls(doc: Document, pageUrl: string): string[] {
+  const next = nextPageUrl(doc, pageUrl);
+  if (!next) return [];
+  const here = new URL(pageUrl);
+  const nextU = new URL(next);
+  const numberOf = (u: URL): number | undefined => {
+    if (u.host !== here.host) return undefined;
+    if (nextU.pathname !== here.pathname) {
+      const base = nextU.pathname.replace(/\/\d+\/?$/, "");
+      const m = u.pathname.slice(base.length).match(/^\/(\d+)\/?$/);
+      return u.pathname.startsWith(base) && m ? Number(m[1]) : undefined;
+    }
+    if (u.pathname !== here.pathname) return undefined;
+    const m = u.search.match(/[?&](?:page|p|pg|num)=(\d+)/);
+    return m ? Number(m[1]) : undefined;
+  };
+  const hereN = numberOf(here) ?? 1;
+  const byNumber = new Map<number, string>();
+  for (const a of all(doc, "a[href]")) {
+    let u: URL;
+    try {
+      u = new URL(a.getAttribute("href") ?? "", here);
+    } catch {
+      continue;
+    }
+    u.hash = "";
+    const n = numberOf(u);
+    if (n !== undefined && n > hereN && n < hereN + 50 && !byNumber.has(n)) byNumber.set(n, u.href);
+  }
+  const nextN = numberOf(nextU);
+  if (nextN !== undefined) byNumber.set(nextN, next);
+  const urls = [...byNumber].sort((a, b) => a[0] - b[0]).map(([, u]) => u);
+  return urls.length ? urls : [next];
+}
+
+/** Words per minute used for the reading time. */
+export const READING_SPEED = 238;
+
+export const STYLESHEET = `@namespace epub "http://www.idpf.org/2007/ops";
+h1, h2, h3, h4, h5, h6 { text-align: left; text-indent: 0; hyphens: none; -webkit-hyphens: none; }
+header.title-block { margin-bottom: 1.5em; text-align: left; }
+header.title-block h1 { margin-bottom: 0.3em; }
+header.title-block p { margin: 0.2em 0; text-indent: 0; font-size: 0.9em; }
+header.title-block .source { font-size: 0.8em; }
+figure { margin: 1em 0; text-align: center; }
+figure img, p img { max-width: 100%; }
+img { max-width: 100%; height: auto; max-height: 24em; max-height: 60vh; }
+header.title-block + figure img { max-height: 18em; max-height: 45vh; }
+p.continues { margin-top: 2em; text-indent: 0; font-style: italic; }
+figcaption, p.caption { font-size: 0.85em; text-align: center; margin-top: 0.3em; }
+figcaption .credit, p.caption .credit { font-size: 0.85em; font-style: italic; }
+pre { white-space: pre-wrap; font-family: monospace; font-size: 0.85em; margin: 1em 0; padding: 0.4em; border-left: 2px solid #999; }
+code, kbd, samp { font-family: monospace; }
+table { border-collapse: collapse; margin: 1em 0; font-size: 0.9em; }
+th, td { border: 1px solid #888; padding: 0.2em 0.4em; vertical-align: top; }
+th { font-weight: bold; }
+caption { font-size: 0.85em; margin-bottom: 0.3em; }
+${FIT_TABLE_CSS}blockquote { margin: 1em 1.5em; }
+p.embed { font-style: italic; }
+sup, sub { line-height: 0; }
+section.notes { margin-top: 2em; font-size: 0.9em; }
+ol.notes { list-style: none; padding-left: 0; }
+ol.notes li { margin-bottom: 0.5em; }
+.note-label { margin-right: 0.3em; }
+p.thread-link { text-indent: 0; margin: 0 0 1em 0; font-weight: bold; }
+div.thread-op { margin-bottom: 1.5em; }
+div.thread-op p, div.comment p { text-indent: 0; margin: 0.35em 0; }
+div.comment { margin: 1em 0 0 0; }
+p.comment-meta { font-family: sans-serif; font-size: 0.75em; margin: 0 0 0.2em 0; color: #555; }
+div.c1, div.c2, div.c3, div.c4, div.c5, div.c6, div.c7, div.c8 { padding-left: 0.5em; border-left: 1px solid #888; }
+div.c1 { margin-left: 0.8em; }
+div.c2 { margin-left: 1.6em; }
+div.c3 { margin-left: 2.4em; }
+div.c4 { margin-left: 3.2em; }
+div.c5 { margin-left: 4em; }
+div.c6 { margin-left: 4.8em; }
+div.c7 { margin-left: 5.6em; }
+div.c8 { margin-left: 6.4em; }
+`;
+
+export interface ConvertExtras {
+  /** Writes the EPUB; defaults to the minimal built-in writer. */
+  writer?: EpubWriter;
+  /** Called with the signals behind each give-up decision (for tests and corpus checks). */
+  trace?: (decision: string, signals: Record<string, unknown>) => void;
+}
+
+function emptyReport(): Report {
+  return {
+    sources: {},
+    wordCount: 0,
+    readingMinutes: 0,
+    headings: 0,
+    paragraphs: 0,
+    codeBlocks: 0,
+    tables: 0,
+    footnotes: 0,
+    embeds: 0,
+    images: [],
+    imageBytes: 0,
+    cover: "none",
+    removed: [],
+    warnings: [],
+    pages: 1,
+    nextPages: [],
+    timings: {},
+  };
+}
+
+export async function convertHtml(
+  options: ConvertOptions,
+  extras: ConvertExtras = {},
+): Promise<ConvertResult> {
+  try {
+    return await convertPage(options, extras);
+  } catch (e) {
+    // No page shape may crash the converter: an error the rules did not foresee is a give-up,
+    // with the error in the message (and the report's warnings) to find it again.
+    const report = emptyReport();
+    const why = e instanceof Error ? e.message : String(e);
+    report.warnings.push(`Internal error: ${why}`);
+    return {
+      gaveUp: { code: "no-article", message: `The page could not be read (${why}).` },
+      report,
+    };
+  }
+}
+
+async function convertPage(options: ConvertOptions, extras: ConvertExtras): Promise<ConvertResult> {
+  const report = emptyReport();
+  const limits = { ...DEFAULT_LIMITS, ...options.limits };
+  const t0 = now();
+  let t = t0;
+  const lap = (name: string) => {
+    const n = now();
+    report.timings[name] = Math.round(n - t);
+    t = n;
+  };
+  const giveUp = (code: GiveUp["code"], message: string): ConvertResult => {
+    report.timings.total = Math.round(now() - t0);
+    return { gaveUp: { code, message }, report };
+  };
+  if (typeof options.html !== "string" || !options.html.trim())
+    return giveUp("bad-input", "The page is empty.");
+  let pageUrl: string;
+  try {
+    pageUrl = new URL(options.url).href;
+  } catch {
+    return giveUp("bad-input", `Not a URL: ${options.url}`);
+  }
+
+  const doc = await parseHtml(options.html);
+  const pageTitle = textOf(doc.querySelector("title"));
+  // A bot wall or error page instead of the article (the reader may still see it in a browser).
+  const pageWords = countWords(textOf(doc.body ?? doc.documentElement));
+  if (pageWords < 150 && BLOCKED.test(textOf(doc.body ?? doc.documentElement)))
+    return giveUp("blocked", "The site sent a bot check or an error page instead of the article.");
+  const firstLater = laterPageUrls(doc, pageUrl);
+  const notFree = /"isAccessibleForFree"\s*:\s*"?false/i.test(options.html);
+  // What the page itself holds, before any clean-up: its paragraph words (furniture rarely
+  // sits in <p>) and whether it shows a subscription prompt anywhere.
+  const pageParaWords = countWords(
+    all(doc, "p")
+      .map((p) => textOf(p))
+      .join(" "),
+  );
+  const access = accessSignals(doc);
+  // Words the page holds in its parts marked not free (none when the part is not sent).
+  const closedWords = access.closedParts.reduce((n, s) => {
+    try {
+      // Paragraph by paragraph: an element's text runs one paragraph's last word into the next.
+      const inside = (el: Element) => {
+        const ps = all(el, "p, li");
+        return ps.length
+          ? ps.reduce((m, p) => m + countWords(textOf(p)), 0)
+          : countWords(textOf(el));
+      };
+      return n + all(doc, s).reduce((m, el) => m + inside(el), 0);
+    } catch {
+      return n; // not a selector this DOM understands
+    }
+  }, 0);
+  const pagePrompt = PAYWALL.test(textOf(doc.body));
+  lap("parse");
+  const candidates = collectCandidates(doc, pageUrl);
+  unwrapInline(doc);
+  fixUrlsAndImages(doc, pageUrl);
+  // The lead image's alt and caption, read before clean-up and Readability (which often drop
+  // the hero and its caption).
+  const leadInfo = leadImageInfo(doc, candidates.leadImage[0]?.[0]);
+  const { notes, heading: notesHeading } = findFootnotes(doc);
+  report.embeds = replaceEmbeds(doc, pageUrl);
+  figuresFromCaptions(doc);
+  removeBoilerplate(doc, report.removed);
+  flattenRepeatedItems(doc);
+  lap("clean");
+
+  // Figures and paragraphs in page order, to find a hero figure Readability leaves out.
+  const order = new Map<Element, number>();
+  for (const [i, el] of all(doc, "figure, p, h1").entries()) order.set(el, i);
+  const blocks: Block[] = [...order].map(([el, i]) => ({
+    el,
+    i,
+    kind: tag(el),
+    clone: el.cloneNode(true) as Element,
+    text: textOf(el).replace(/\s+/g, " ").trim(),
+    src: tag(el) === "figure" ? (el.querySelector("img[src]")?.getAttribute("src") ?? "") : "",
+  }));
+  // Readability changes the page as it reads it; keep a copy for a second look (below).
+  const spare = doc.cloneNode(true) as Document;
+  // Readability throws on shapes it does not expect: that is no article found, not a crash.
+  const readability = (d: Document, charThreshold: number) => {
+    try {
+      return new Readability(d, {
+        keepClasses: true,
+        charThreshold,
+        serializer: (el: Node) => el as Element,
+      }).parse();
+    } catch (e) {
+      report.warnings.push(`Readability failed: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  };
+  let parsed = readability(doc, 400);
+  // When its best block is under 400 characters (a short link post), Readability tries again
+  // with looser rules and keeps the longest result, which can be the footer or a sidebar. If
+  // the page's own description opens its first pick and not the result, the first pick is the
+  // post: take it.
+  const parsedText = textOf(parsed?.content);
+  // A copy for a look without class names (below); taken before the looser retry uses `spare`.
+  const bare = countWords(parsedText) < 150 ? (spare.cloneNode(true) as Document) : undefined;
+  if (countWords(parsedText) < 150) {
+    const opens = (text: string) => {
+      const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      return candidates.description.some(([d]) => {
+        const k = key(String(d)).slice(0, 40);
+        return k.length >= 20 && key(text).includes(k);
+      });
+    };
+    if (!opens(parsedText)) {
+      const first = readability(spare, 1);
+      if (first && opens(textOf(first.content))) parsed = first;
+    }
+  }
+  // Still short: Readability marks blocks down by words in their class names ("media",
+  // "meta", "header", "extra"), which component names hold ("media-detail__description"), so
+  // a page can lose its whole text that way. Our clean-up has already removed boilerplate by
+  // class, so look once more with the class names set aside, and keep that result when it
+  // holds at least twice the words.
+  const shortWords = countWords(textOf(parsed?.content));
+  if (bare && shortWords < 150) {
+    for (const el of all(bare, "[class]")) {
+      el.setAttribute("data-h2e-class", el.getAttribute("class") ?? "");
+      el.removeAttribute("class");
+    }
+    const again = readability(bare, 400);
+    // It must also hold most of the first find's words: a retry that lands on the site's
+    // footer instead (a short link post) is not the article.
+    const firstWords = new Set(textOf(parsed?.content).toLowerCase().split(/\s+/).filter(Boolean));
+    const againText = textOf(again?.content).toLowerCase();
+    const kept = [...firstWords].filter((w) => againText.includes(w)).length;
+    // And what it adds must be prose (paragraphs of 25+ words), not a footer's short lines.
+    const firstText = textOf(parsed?.content).replace(/\s+/g, " ");
+    const prose = again?.content
+      ? all(again.content, "p")
+          .map((p) => textOf(p).replace(/\s+/g, " ").trim())
+          .filter((t) => countWords(t) >= 25 && !firstText.includes(t))
+          .reduce((n, t) => n + countWords(t), 0)
+      : 0;
+    if (
+      again?.content &&
+      countWords(textOf(again.content)) >= 2 * shortWords + 20 &&
+      kept >= 0.6 * firstWords.size &&
+      prose >= shortWords + 20
+    ) {
+      for (const el of all(again.content, "[data-h2e-class]")) {
+        el.setAttribute("class", el.getAttribute("data-h2e-class") ?? "");
+        el.removeAttribute("data-h2e-class");
+      }
+      parsed = again;
+    }
+  }
+  lap("readability");
+  // A discussion thread (a link aggregator's item page, a forum topic): the opening post and
+  // the comments, read from a fresh copy of the page (the clean-up above drops comments). Taken
+  // when the page says it is a discussion, or when it would otherwise give up as an article.
+  const threadFrom = async (declared: boolean): Promise<Thread | undefined> => {
+    const tdoc = await parseHtml(options.html);
+    unwrapInline(tdoc);
+    fixUrlsAndImages(tdoc, pageUrl);
+    replaceEmbeds(tdoc, pageUrl);
+    const t = findThread(tdoc, pageTitle);
+    if (!t) return undefined;
+    if (declared) return t.comments.length ? t : undefined;
+    if (!t.replyMarks) return undefined;
+    return t.comments.length || t.link || countWords(threadText(t)) >= 50 ? t : undefined;
+  };
+  let thread = DISCUSSION.test(options.html) ? await threadFrom(true) : undefined;
+  let article = thread ? threadArticle(doc, thread) : parsed?.content;
+  if (!article) {
+    thread = await threadFrom(false);
+    if (!thread) return giveUp("no-article", "No article was found on this page.");
+    article = threadArticle(doc, thread);
+  }
+  const { metadata, sources } = resolveMetadata(
+    candidates,
+    pageUrl,
+    parsed ?? { title: pageTitle },
+    options.metadata,
+  );
+  report.metadata = metadata;
+  report.sources = sources;
+  const authorNames = metadata.authors.map((a) => a.name);
+  if (!thread) {
+    restoreLead(article, blocks);
+    postClean(article, report.removed);
+    dropAuthorBio(article, authorNames, report.removed);
+    dropTrustBox(article, report.removed);
+    dropBylineEcho(article, authorNames, report.removed);
+    dropLeadingJunk(article, authorNames);
+  }
+
+  // The following pages of a multi-page article, given by the caller: their text goes after
+  // this page's (a heading repeating the title, as most paged sites print, is left out).
+  if (!thread && (firstLater.length || options.pages?.length)) dropPageNav(article, report.removed);
+  let later = thread ? [] : firstLater;
+  const given = new Set([pageUrl]);
+  for (const [i, more] of (thread ? [] : (options.pages ?? [])).entries()) {
+    const got = await laterPage(more, metadata.title, authorNames, report.removed);
+    if (typeof got === "string") {
+      report.warnings.push(`Page ${i + 2} (${more.url}) left out: ${got}`);
+      continue;
+    }
+    const part = doc.createElement("div");
+    part.setAttribute("class", "page-part");
+    part.innerHTML = got.article.innerHTML;
+    article.append(part);
+    given.add(got.url);
+    later = got.later;
+    report.pages++;
+  }
+  report.nextPages = later.filter((u) => !given.has(u));
+  const nextPage = report.nextPages[0];
+
+  // Essays that only print "July 2023" or "13th May, 2021" as a line near the top.
+  if (!metadata.published && !thread) {
+    const lines = all(article, "p, div, time, span, h2, h3, h4, h5, h6")
+      .filter((e) => !e.children.length || tag(e) === "time")
+      .map((e) => [e, textOf(e).replace(/\s+/g, " ").trim()] as const)
+      .filter(([, t]) => t)
+      .slice(0, 3);
+    for (const [el, line] of lines) {
+      const d = plainDate(line);
+      if (d) {
+        metadata.published = d;
+        report.sources.published = "page";
+        // The title block shows it now.
+        el.remove();
+        report.removed.push(`date line "${line}"`);
+        break;
+      }
+    }
+  }
+  if (!thread) {
+    const words = countWords(textOf(article));
+    const linkText = linkedLength(article);
+    const text = textOf(article).length;
+    const articleText = textOf(article);
+    extras.trace?.("article", {
+      words,
+      linkShare: text ? linkText / text : 0,
+      notFree,
+      promptInArticle: PAYWALL.test(articleText),
+      promptAtEnd: PAYWALL.test(articleText.slice(-400)),
+      endsCut: /(…|\.\.\.)$/.test(articleText),
+      promptInPage: pagePrompt,
+      adblock: ADBLOCK_WALL.test(articleText),
+      pageParaWords,
+      ldWords: access.words,
+      closedParts: access.closedParts,
+      closedWords,
+      wiki: candidates.wiki,
+    });
+    // An ad-blocker wall in place of the article ("turn off your ad blocker to continue").
+    if (words < 150 && ADBLOCK_WALL.test(articleText))
+      return giveUp("blocked", "The site showed an ad-blocker wall instead of the article.");
+    // Only the teaser of a subscriber article: a short text, marked not free or showing a
+    // subscription prompt, and evidence that the text is cut off. A paywall flag alone is not
+    // enough: metered sites flag every article, and send the whole text to every reader.
+    const prompt = PAYWALL.test(articleText);
+    const cutOff =
+      // a prompt inside the text read, where the rest of the article would be;
+      prompt ||
+      // the text stops mid-sentence ("…"), as teasers are cut;
+      /(…|\.\.\.)$/.test(articleText) ||
+      // the page marks a part not free, and that part holds less than what was read (nothing,
+      // or the teaser alone): the rest was not sent;
+      (access.closedParts.length > 0 && closedWords < words) ||
+      // the page's structured data gives a longer article than the page shows.
+      access.words > words * 1.5 + 50 ||
+      // (Under 50 words, too short to read anyway: a prompt anywhere on the page names why.)
+      (words < 50 && pagePrompt);
+    if (words < 400 && (notFree || prompt) && cutOff)
+      return giveUp("paywalled", `Only a ${words}-word teaser: the article is for subscribers.`);
+    // A wiki's list article (years, centuries, "list of …") is mostly links to other articles,
+    // and is still read as an article.
+    const fail: [GiveUp["code"], string] | undefined =
+      words < 50
+        ? ["too-short", `The article has only ${words} words.`]
+        : text && linkText / text > 0.5 && !candidates.wiki
+          ? ["mostly-links", "The page is mostly links, not an article."]
+          : undefined;
+    if (fail) {
+      thread = await threadFrom(false);
+      if (!thread) return giveUp(...fail);
+      article = threadArticle(doc, thread);
+    }
+  }
+  // A submitted link nobody has answered yet: nothing to read but the link.
+  if (thread && !thread.comments.length && countWords(threadText(thread)) < 50)
+    return giveUp("too-short", "The thread is only a link, with no comments yet.");
+  if (thread) {
+    // "Title | Site": the submitted link's text is the title without the site's name.
+    const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    const linkText = thread.link?.text ?? "";
+    if (
+      linkText &&
+      options.metadata?.title === undefined &&
+      key(metadata.title).startsWith(key(linkText)) &&
+      key(metadata.title) !== key(linkText)
+    )
+      metadata.title = linkText;
+    // The opening post's author and time stand for the thread's when the page names none.
+    if (!metadata.authors.length && thread.op.author && !options.metadata?.authors) {
+      metadata.authors = [{ name: thread.op.author }];
+      report.sources.authors = "page";
+    }
+    if (!metadata.published && thread.op.date && !options.metadata?.published) {
+      metadata.published = thread.op.date;
+      report.sources.published = "page";
+    }
+    report.thread = { comments: thread.comments.length, link: !!thread.link };
+  }
+
+  const s = sanitise(article, {
+    title: metadata.title,
+    notes,
+    notesHeading,
+    authors: metadata.authors.map((a) => a.name),
+  });
+  lap("sanitise");
+  // No picture in the text but a real lead image (often outside the article element): put it first.
+  // Or a hero shown on the page above the text but outside what Readability kept (a news site's hero image).
+  const pathKey = (u: string | undefined) => (u ? u.replace(/[?#].*$/, "").toLowerCase() : "");
+  const heroOutside =
+    leadInfo.src !== undefined && !s.images.some((i) => pathKey(i.url) === pathKey(leadInfo.src));
+  if (
+    metadata.leadImage &&
+    (!s.images.length || heroOutside) &&
+    !GENERIC_IMAGE.test(metadata.leadImage)
+  ) {
+    s.images.push({
+      url: leadInfo.src ?? metadata.leadImage,
+      alt: leadInfo.alt,
+      inLink: false,
+      lead: true,
+    });
+    const cap = leadInfo.caption ? `<figcaption>${escapeText(leadInfo.caption)}</figcaption>` : "";
+    s.body = `<figure class="lead">\u0001${s.images.length - 1}\u0001${cap}</figure>\n${s.body}`;
+  }
+  report.headings = s.headings.length;
+  report.paragraphs = s.stats.paragraphs;
+  report.codeBlocks = s.stats.codeBlocks;
+  report.tables = s.stats.tables;
+  report.footnotes = s.stats.footnotes;
+  report.embeds = s.stats.embeds;
+
+  // Images, then the cover.
+  const processed = await processImages(s.images, options.fetchImage, limits);
+  report.images = processed.report;
+  report.imageBytes = processed.bytes;
+  const resources: Resource[] = processed.images.map((img, i) => ({
+    id: `img${i + 1}`,
+    href: img.href,
+    mediaType: img.mediaType,
+    bytes: img.bytes,
+  }));
+  const fill = (html: string) =>
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: \u0001 delimits image tokens.
+    html.replace(/\u0001(\d+)\u0001/g, (_, n: string) => {
+      const ref = s.images[Number(n)];
+      if (!ref) return "";
+      const got = processed.byUrl.get(ref.url);
+      if (got && "href" in got) {
+        if (ref.lead && got.width < 400) return "";
+        return `<img src="${escapeAttr(got.href)}" alt="${escapeAttr(ref.alt)}"/>`;
+      }
+      if (ref.lead) return "";
+      const reason = got?.dropped ?? "";
+      if (/tracking|tiny|spacer/.test(reason)) return "";
+      // An SVG with no alt text is decoration (theme shapes, icons).
+      if (/svg/.test(reason) && !ref.alt) return "";
+      const label = `[Image${ref.alt ? `: ${escapeText(ref.alt)}` : ""}]`;
+      return ref.inLink ? label : `<a href="${escapeAttr(ref.url)}">${label}</a>`;
+    });
+  let body = dropEmptySections(fill(s.body), s.headings);
+  const notesHtml = fill(s.notes);
+  body = body.replace(
+    /<figure( class="lead")?>\s*(<figcaption>[^<]*<\/figcaption>)?\s*<\/figure>\n?/g,
+    "",
+  );
+  lap("images");
+  // A multi-page article whose next page was not given: say so at the end, with its address.
+  if (nextPage) {
+    body += `\n<p class="continues">The article continues on the next page: <a href="${escapeAttr(nextPage)}">${escapeText(nextPage.replace(/^https?:\/\/(www\.)?/, ""))}</a></p>`;
+    report.warnings.push(
+      report.pages > 1
+        ? `Only ${report.pages} pages of a multi-page article: ${nextPage} is next`
+        : `Only the first page of a multi-page article: ${nextPage}`,
+    );
+  }
+
+  let coverDone = false;
+  if (metadata.leadImage && options.fetchImage && !GENERIC_IMAGE.test(metadata.leadImage)) {
+    const inBook =
+      processed.byUrl.get(metadata.leadImage) ??
+      (leadInfo.src ? processed.byUrl.get(leadInfo.src) : undefined);
+    if (inBook && "href" in inBook && inBook.mediaType !== "image/gif" && inBook.width >= 400) {
+      const r = resources.find((x) => x.href === inBook.href);
+      if (r) {
+        r.properties = "cover-image";
+        coverDone = true;
+        report.cover = "lead-image";
+      }
+    } else if (!inBook) {
+      const cover = await fetchCover(
+        leadInfo.src ?? metadata.leadImage,
+        options.fetchImage,
+        limits.maxImageSide,
+      );
+      if (cover) {
+        resources.push({
+          id: "cover",
+          href: `images/cover.${cover.mediaType === "image/png" ? "png" : "jpg"}`,
+          mediaType: cover.mediaType,
+          bytes: cover.bytes,
+          properties: "cover-image",
+        });
+        coverDone = true;
+        report.cover = "lead-image";
+      }
+    }
+  }
+  if (!coverDone) {
+    const big = resources.find((_r, i) => {
+      const img = processed.images[i];
+      return img && img.mediaType !== "image/gif" && img.width >= 600 && img.height >= 300;
+    });
+    if (big) {
+      big.properties = "cover-image";
+      report.cover = "content-image";
+    } else if (cardCanDraw(metadata.title)) {
+      resources.push({
+        id: "cover",
+        href: "images/cover.png",
+        mediaType: "image/png",
+        bytes: titleCard({
+          title: metadata.title,
+          site: metadata.site,
+          date: humanDate(metadata.published, metadata.language),
+          byline:
+            metadata.authors.length && cardCanDraw(joinNames(metadata.authors.map((a) => a.name)))
+              ? `By ${joinNames(metadata.authors.map((a) => a.name))}`
+              : undefined,
+        }),
+        properties: "cover-image",
+      });
+      report.cover = "title-card";
+    }
+  }
+  lap("cover");
+
+  report.wordCount = countWords(stripTags(body));
+  report.readingMinutes = Math.max(1, Math.round(report.wordCount / READING_SPEED));
+  // Every table fitted to a 6-inch screen: kept, wrapped, set smaller or written as row blocks
+  // (epub-narrow's fit pass; the same one pdf-to-epub uses).
+  const fitted = fitTablesXhtml(body, SIX_INCH_CHARS);
+  const xhtml = `<article>\n${titleBlock(metadata, report.readingMinutes)}\n${fitted}</article>\n${notesHtml}`;
+  const pkg = {
+    metadata: {
+      identifier: `urn:uuid:${uuidFrom(metadata.canonicalUrl || pageUrl)}`,
+      title: metadata.title,
+      creators: metadata.authors.map((a) => a.name),
+      language: metadata.language,
+      date: metadata.published,
+      publisher: metadata.site,
+      source: metadata.canonicalUrl || pageUrl,
+      description: metadata.description,
+      modified: options.now ?? new Date(),
+      dir: metadata.dir,
+    },
+    documents: [{ id: "article", href: "article.xhtml", title: metadata.title, body: xhtml }],
+    resources,
+    toc: toc(metadata.title, s.headings),
+    stylesheet: STYLESHEET,
+  };
+  const epub = (extras.writer ?? minimalWriter).write(pkg);
+  lap("write");
+  report.epubBytes = epub.length;
+  report.timings.total = Math.round(now() - t0);
+  return { epub, report };
+}
+
+/**
+ * Lines at the top of the text that repeat what the title block already says: "9 min read",
+ * a bare "--", or the authors' names (with their job titles run on).
+ */
+/** "Page 5 of 6", "10 Comments - Next Page": the page's own navigation, left out of the book. */
+function dropPageNav(article: Element, removed: string[]): void {
+  const NAV =
+    /\bpage \d+ of \d+\b|^(\d+ comments?\s*[-–|·]?\s*)?(next|previous) page\s*[›»→>]?$|^(next|previous) page\b.{0,80}$/i;
+  for (const el of all(article, "p, div, nav, ul")) {
+    if (!article.contains(el)) continue;
+    const t = textOf(el).replace(/\s+/g, " ").trim();
+    if (t && countWords(t) <= 30 && NAV.test(t)) {
+      el.remove();
+      removed.push(`page navigation "${t.slice(0, 60)}"`);
+    }
+  }
+}
+
+/** A later page of a multi-page article: its text, cleaned as the first page's is. */
+async function laterPage(
+  page: { html: string; url: string },
+  title: string,
+  authors: string[],
+  removed: string[],
+): Promise<{ article: Element; later: string[]; url: string } | string> {
+  let url: string;
+  try {
+    url = new URL(page.url).href;
+  } catch {
+    return "not a URL";
+  }
+  if (typeof page.html !== "string" || !page.html.trim()) return "empty";
+  const doc = await parseHtml(page.html);
+  // Read before clean-up, which drops the page links.
+  const later = laterPageUrls(doc, url);
+  unwrapInline(doc);
+  fixUrlsAndImages(doc, url);
+  replaceEmbeds(doc, url);
+  figuresFromCaptions(doc);
+  removeBoilerplate(doc, removed);
+  flattenRepeatedItems(doc);
+  const parsed = new Readability(doc, {
+    keepClasses: true,
+    charThreshold: 400,
+    serializer: (el: Node) => el as Element,
+  }).parse();
+  const article = parsed?.content;
+  if (!parsed || !article) return "no article found";
+  postClean(article, removed);
+  dropAuthorBio(article, authors, removed);
+  dropTrustBox(article, removed);
+  dropBylineEcho(article, authors, removed);
+  dropLeadingJunk(article, authors);
+  dropPageNav(article, removed);
+  const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  for (const h of all(article, "h1, h2").slice(0, 2))
+    if (key(textOf(h)).startsWith(key(title)) && key(title).length > 8) h.remove();
+  if (countWords(textOf(article)) < 30) return "no text";
+  return { article, later, url };
+}
+
+function dropLeadingJunk(article: Element, authors: string[]): void {
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+  const names = authors.map(norm).filter(Boolean);
+  // Everything before the first real paragraph.
+  for (const el of all(article, "p, div, span")) {
+    if (el.closest("figure, figcaption")) continue;
+    if (tag(el) === "p" && textOf(el).trim().length >= 60 && !el.querySelector("p, div")) break;
+    if (!article.contains(el) || !textOf(el).trim()) continue;
+    if (el.querySelector("img, picture, figure")) continue;
+    const t = norm(textOf(el));
+    if (t.length > 120) continue;
+    const junk =
+      /^\d+\s*min(ute)?s?\s+read\b/.test(t) ||
+      !/[\p{L}\p{N}]/u.test(t) ||
+      /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2},? \d{4}$/.test(t) ||
+      (names.length > 0 &&
+        names.every((n) => t.includes(n)) &&
+        t.length < names.join(" ").length + 40);
+    if (junk) el.remove();
+  }
+}
+
+interface Block {
+  el: Element;
+  i: number;
+  kind: string;
+  clone: Element;
+  text: string;
+  src: string;
+}
+
+/**
+ * What sits between the page's headline and the article's container, which Readability leaves
+ * out: a standfirst or summary paragraph right under the <h1>, and a hero figure (the last one
+ * before the text, with its caption). Both go back at the top, in page order.
+ */
+function restoreLead(article: Element, blocks: Block[]): void {
+  const long = (b: Block) => b.kind === "p" && b.text.length > 100;
+  // Readability may re-parse the page on a retry, so match by text as well as by node.
+  const inArticle = new Set(
+    all(article, "p, h1").map((e) => textOf(e).replace(/\s+/g, " ").trim()),
+  );
+  const kept = (b: Block) => article.contains(b.el) || (b.text !== "" && inArticle.has(b.text));
+  const first = blocks.find((b) => long(b) && kept(b));
+  if (!first) return;
+  const before = blocks.filter((b) => b.i < first.i && !kept(b));
+  const h1 = before.findLast((b) => b.kind === "h1");
+  const isLede = (b: Block) => {
+    if (!h1 || b.i < h1.i || b.kind !== "p" || b.text.length < 60) return false;
+    const links = all(b.clone, "a").reduce((n, a) => n + textOf(a).length, 0);
+    return links / b.text.length < 0.3;
+  };
+  // Only paragraphs directly under the headline: the first non-lede paragraph ends the run.
+  const ledes: Block[] = [];
+  const aside = (b: Block) =>
+    b.el.closest("figure, figcaption, details, aside, nav, footer, form, button") !== null;
+  for (const b of before.filter((x) => h1 && x.i > h1.i && x.kind === "p" && !aside(x))) {
+    if (!isLede(b)) break;
+    ledes.push(b);
+  }
+  const prevPara = before.findLast((b) => long(b) && !ledes.includes(b));
+  const srcs = new Set(all(article, "img").map((i) => i.getAttribute("src")));
+  const hero = before.findLast(
+    (b) =>
+      b.kind === "figure" &&
+      b.src &&
+      b.i > (prevPara?.i ?? -1) &&
+      !srcs.has(b.src) &&
+      !GENERIC_IMAGE.test(b.src),
+  );
+  const add = [...ledes, ...(hero ? [hero] : [])].sort((a, b) => a.i - b.i);
+  if (!add.length) return;
+  const at =
+    article.childElementCount === 1 && article.firstElementChild?.firstElementChild
+      ? article.firstElementChild
+      : article;
+  const anchor = at.firstChild;
+  for (const b of add) {
+    const node = article.ownerDocument.importNode(b.clone, true) as Element;
+    if (b.kind === "p") node.setAttribute("class", "lede");
+    at.insertBefore(node, anchor);
+  }
+}
+
+/** Site-wide share images: a logo is neither a cover nor a picture of the article. */
+const GENERIC_IMAGE =
+  /(logo|social[-_]?image|meta[-_]?image|default[-_]?(og|share|image)|og[-_]?default|placeholder|fallback|site[-_]?image|share[-_]?image)[^/]*$/i;
+
+function leadImageInfo(
+  doc: Document,
+  url: string | undefined,
+): { alt: string; caption?: string; src?: string } {
+  if (!url) return { alt: "" };
+  const key = (u: string) => {
+    try {
+      const x = new URL(u);
+      return `${x.host}${x.pathname}`.replace(/-\d+x\d+(?=\.\w+$)/, "");
+    } catch {
+      return u;
+    }
+  };
+  const want = key(url);
+  const img = all(doc, "img").find((i) => key(i.getAttribute("src") ?? "") === want);
+  if (!img) return { alt: "" };
+  const caption = captionNear(img);
+  return {
+    alt: (img.getAttribute("alt") ?? "").replace(/\s+/g, " ").trim(),
+    caption: caption || undefined,
+    src: img.getAttribute("src") ?? undefined,
+  };
+}
+
+/**
+ * The caption of a hero image: its figure's figcaption, else a caption-like element (a class
+ * naming a caption, or <small>) beside it within a few levels up.
+ */
+function captionNear(img: Element): string | undefined {
+  const clean = (e: Element | null | undefined) => {
+    const t = e ? textOf(e).replace(/\s+/g, " ").trim() : "";
+    return t.length >= 3 && t.length <= 400 ? t : undefined;
+  };
+  const fig = img.closest("figure");
+  if (fig) return clean(fig.querySelector("figcaption"));
+  let up: Element | null = img.parentElement;
+  for (let i = 0; i < 8 && up && all(up, "img").length === 1; i++, up = up.parentElement) {
+    const near = all(up, 'figcaption, [class*="caption" i], small').find((e) => !e.contains(img));
+    if (near) return clean(near);
+  }
+  return undefined;
+}
+
+async function fetchCover(
+  url: string,
+  fetchImage: NonNullable<ConvertOptions["fetchImage"]>,
+  maxSide: number,
+): Promise<BookImage | undefined> {
+  try {
+    const bytes = await fetchImage(url);
+    if (!bytes?.length) return undefined;
+    const p = prepareImage(bytes, maxSide);
+    if (!p.ok || p.image.mediaType === "image/gif" || p.image.width < 400 || p.image.height < 200)
+      return undefined;
+    return { ...p.image, href: "" };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Headings left with nothing under them (their link lists were removed) go too. */
+function dropEmptySections(html: string, headings: Heading[]): string {
+  const re = /<h([2-6]) id="([^"]+)">(?:(?!<\/h\1>)[\s\S])*<\/h\1>\n(?=<h([2-6])[ >]|\s*$)/g;
+  for (;;) {
+    let changed = false;
+    html = html.replace(re, (all, level: string, id: string, next?: string) => {
+      if (next && Number(next) > Number(level)) return all;
+      const i = headings.findIndex((h) => h.id === id);
+      if (i >= 0) headings.splice(i, 1);
+      changed = true;
+      return "";
+    });
+    if (!changed) return html;
+  }
+}
+
+function titleBlock(m: ArticleMetadata, minutes: number): string {
+  const lines = [`<header class="title-block">`, `<h1 id="title">${escapeText(m.title)}</h1>`];
+  if (m.authors.length)
+    lines.push(
+      m.dir === "rtl"
+        ? `<p class="byline" dir="auto">By <bdi>${escapeText(joinNames(m.authors.map((a) => a.name)))}</bdi></p>`
+        : `<p class="byline">By ${escapeText(joinNames(m.authors.map((a) => a.name)))}</p>`,
+    );
+  const date = humanDate(m.published, m.language);
+  const bits = [
+    escapeText(m.site),
+    date ? `<time datetime="${escapeAttr(m.published ?? "")}">${escapeText(date)}</time>` : "",
+    `${minutes} min read`,
+  ].filter(Boolean);
+  // In a right-to-left book each part keeps its own direction (an Arabic site name beside an
+  // English date and "2 min read").
+  const rtl = m.dir === "rtl";
+  lines.push(
+    rtl
+      ? `<p class="site" dir="auto">${bits.map((b) => `<bdi>${b}</bdi>`).join(" · ")}</p>`
+      : `<p class="site">${bits.join(" · ")}</p>`,
+  );
+  const link = m.canonicalUrl || m.url;
+  lines.push(
+    `<p class="source"${rtl ? ' dir="ltr"' : ""}><a href="${escapeAttr(link)}">${escapeText(displayUrl(link))}</a></p>`,
+  );
+  lines.push("</header>");
+  return lines.join("\n");
+}
+
+function toc(title: string, headings: Heading[]): NavEntry[] {
+  const top: NavEntry[] = [{ label: title, href: "article.xhtml#title" }];
+  let current: NavEntry | undefined;
+  for (const h of headings) {
+    const entry: NavEntry = {
+      label: h.text.slice(0, 120) || "Section",
+      href: `article.xhtml#${h.id}`,
+    };
+    if (h.level <= 2 || !current) {
+      top.push(entry);
+      current = entry;
+    } else {
+      current.children = [...(current.children ?? []), entry];
+    }
+  }
+  return top;
+}
+
+function joinNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+function displayUrl(u: string): string {
+  try {
+    const url = new URL(u);
+    let path = url.pathname === "/" ? "" : url.pathname;
+    // Non-Latin addresses as their readers know them, not as %d8%a3…
+    try {
+      path = decodeURI(path);
+    } catch {}
+    const s = `${url.hostname.replace(/^www\./, "")}${path}`;
+    return s.length > 70 ? `${s.slice(0, 69)}…` : s;
+  } catch {
+    return u;
+  }
+}
+
+/** "18 November 2026" (fixed English format, so output never depends on the runtime's locale). */
+export function humanDate(iso: string | undefined, _lang: string): string | undefined {
+  const ym = iso && /^(\d{4})-(\d{2})$/.exec(iso);
+  if (ym) return `${MONTHS[Number(ym[2]) - 1]} ${ym[1]}`;
+  const m = iso && /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return undefined;
+  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+}
+
+export function countWords(text: string): number {
+  const cjk = (text.match(/[぀-ヿ㐀-鿿가-힯]/g) ?? []).length;
+  const rest = text.replace(/[぀-ヿ㐀-鿿가-힯]/g, " ");
+  return (rest.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length + Math.round(cjk / 2);
+}
+
+function stripTags(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&[a-z#0-9]+;/gi, " ")
+    .replace(/\s+/g, " ");
+}
+
+/** A stable UUID (v5-shaped) from a string, so the same article keeps the same identifier. */
+function uuidFrom(s: string): string {
+  const h = [0x811c9dc5, 0x01000193, 0x5bd1e995, 0x27d4eb2d];
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    for (let k = 0; k < 4; k++)
+      h[k] = Math.imul((h[k] ?? 0) ^ (c + k * 131), 0x01000193 + k * 2654435761);
+  }
+  const hex = h.map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${((Number.parseInt(hex[16] ?? "0", 16) & 3) | 8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function now(): number {
+  return typeof performance !== "undefined" ? performance.now() : Date.now();
+}

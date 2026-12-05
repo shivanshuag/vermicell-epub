@@ -1,0 +1,152 @@
+{
+  "id": "plos-llcl",
+  "title": "High-frequency harmonics suppression in high-speed railway through magnetic integrated LLCL filter",
+  "source": "https://doi.org/10.1371/journal.pone.0304464 (PDF: https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0304464&type=printable; PubMed Central PMC11146739)",
+  "licence": "CC BY 4.0 (stated on the article page and in the PDF)",
+  "style": "PLOS ONE journal article (publisher PDF)",
+  "method": "written by hand from the PDF (pdftotext and page renders)",
+  "conventions": "chapters: level 1 = section, 2 = subsection, 3 = subsubsection; 'label' is the number as printed; paragraph start/end are the first/last ~12 words",
+  "notes": "No LaTeX source: written from the PDF. Single text column with a left margin column on page 1 (citation, dates, licence, funding). Equations use a font whose text layer is garbage.",
+  "titleBlock": {
+    "title": "High-frequency harmonics suppression in high-speed railway through magnetic integrated LLCL filter",
+    "authors": ["Maged Al-Barashi", "Yongjun Wang", "Muhammad Shoaib Bhutta"]
+  },
+  "abstract": {
+    "start": "The traction converter modulation generates switching-frequencies current harmonics. The",
+    "end": "THD) of 2.15% of the grid-side current."
+  },
+  "chapters": [
+    {
+      "title": "Abstract",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Introduction",
+      "level": 1,
+      "label": "1"
+    },
+    {
+      "title": "System structure and analysis of magnetic circuit",
+      "level": 1,
+      "label": "2"
+    },
+    {
+      "title": "System structure",
+      "level": 2,
+      "label": "2.1"
+    },
+    {
+      "title": "Proposed magnetic integration approach of LLCL filter",
+      "level": 2,
+      "label": "2.2"
+    },
+    {
+      "title": "Properties and filtering effectiveness of the proposed filter",
+      "level": 2,
+      "label": "2.3"
+    },
+    {
+      "title": "Integrated LLCL filter design and modeling",
+      "level": 1,
+      "label": "3"
+    },
+    {
+      "title": "Simulation and HIL experimental verification",
+      "level": 1,
+      "label": "4"
+    },
+    {
+      "title": "Simulation results",
+      "level": 2,
+      "label": "4.1"
+    },
+    {
+      "title": "HIL experimental results",
+      "level": 2,
+      "label": "4.2"
+    },
+    {
+      "title": "Conclusion",
+      "level": 1,
+      "label": "5"
+    },
+    {
+      "title": "Supporting information",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "Author Contributions",
+      "level": 1,
+      "label": null
+    },
+    {
+      "title": "References",
+      "level": 1,
+      "label": null
+    }
+  ],
+  "labelStyle": "PLOS: '1. Introduction', '2.1. System structure' (bold, sans)",
+  "figures": {
+    "count": 22,
+    "captions": [
+      "Fig 1. Paper outline processes and technical route.",
+      "Fig 2. Structure of traction power supply substation.",
+      "Fig 7. Bode diagrams for the four filters.",
+      "Fig 22. Experimental dynamic results."
+    ]
+  },
+  "tables": {
+    "count": 3,
+    "captions": [
+      "Table 1. Parameters values of the filters.",
+      "Table 2. Parameter values for the EMUs inverter.",
+      "Table 3. Performance indicators of the filters."
+    ]
+  },
+  "footnotes": {
+    "count": 0,
+    "samples": []
+  },
+  "references": {
+    "count": 84,
+    "starts": ["Hu H., Shao Y., Tang L.", "Zhang R., Lin F., Yang Z."]
+  },
+  "displayEquations": {
+    "count": 15,
+    "samples": [
+      {
+        "before": "can lead to the high-voltage installations and HST either damaged or blockaded",
+        "after": "The TT might be viewed as a typical transformer",
+        "tag": "(1)",
+        "want": "THD = √(Σn=2 In2) / I1",
+        "note": "the PDF's text layer for this equation is broken (radical drawn as 'ffiffiffi', '=' as '¼', '(1)' as 'ð1Þ'): only a picture of it is right"
+      }
+    ]
+  },
+  "runningHeads": {
+    "present": true,
+    "texts": [
+      "PLOS ONE",
+      "Harmonics suppression in HSR through integrated LLCL filter",
+      "PLOS ONE | https://doi.org/10.1371/journal.pone.0304464 June 3, 2024"
+    ],
+    "pageNumbers": "'n / 33' in the footer"
+  },
+  "arxivStamp": null,
+  "paragraphs": [
+    {
+      "start": "The electric multiple units (EMUs) with pulse width modulation (PWM) traction converters",
+      "end": "When connected to the TPSS, traction converters must adhere to the grid codes.",
+      "why": "crosses page 1 -> 2 past the footer, running head and the page-1 margin column"
+    },
+    {
+      "start": "To reduce the size and weight of the inductors because high-speed trains have minimal space,",
+      "end": "the verification results were provided to verify the following merits of the integrated LLCL filter:",
+      "why": "conclusion, followed by a numbered list"
+    }
+  ],
+  "hyphens": [],
+  "columns": 1
+}

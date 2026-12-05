@@ -1,0 +1,61 @@
+{
+  "note": "Test pages for html-to-epub. Each page was saved once from its source URL; all are openly licensed (see sources.json).",
+  "pages": [
+    {
+      "id": "wp-tardigrade",
+      "kind": "encyclopedia (images, footnotes)",
+      "url": "https://en.wikipedia.org/wiki/Tardigrade",
+      "licence": "CC BY-SA 4.0 (Wikipedia contributors)",
+      "commit": true
+    },
+    {
+      "id": "wp-moons-of-mars",
+      "kind": "encyclopedia (tables)",
+      "url": "https://en.wikipedia.org/wiki/Moons_of_Mars",
+      "licence": "CC BY-SA 4.0 (Wikipedia contributors)",
+      "commit": true
+    },
+    {
+      "id": "wikinews-saturn",
+      "kind": "wiki news",
+      "url": "https://en.wikinews.org/wiki/20-year-old_astrophotographer_captures_rare_solar_eclipse_on_Saturn",
+      "licence": "CC BY 4.0 (Wikinews; the footer of the saved page)",
+      "commit": true
+    },
+    {
+      "id": "nasa-voyager",
+      "kind": "US government (public domain)",
+      "url": "https://www.nasa.gov/image-article/empire-state-building-goes-gold-for-voyager/",
+      "licence": "Public domain (NASA, US government work)",
+      "commit": true
+    },
+    {
+      "id": "cc-focus-2025",
+      "kind": "CC-licensed blog",
+      "url": "https://creativecommons.org/2025/03/03/from-strategy-to-action-focus-areas-for-2025/",
+      "licence": "CC BY 4.0 (Creative Commons)",
+      "commit": true
+    },
+    {
+      "id": "hacks-wasm",
+      "kind": "CC-licensed tech blog (code)",
+      "url": "https://hacks.mozilla.org/2026/02/making-webassembly-a-first-class-language-on-the-web/",
+      "licence": "CC BY-SA 3.0 (Mozilla Hacks)",
+      "commit": true
+    },
+    {
+      "id": "eff-outage",
+      "kind": "CC-licensed blog",
+      "url": "https://www.eff.org/deeplinks/2026/11/outage-chaos-when-tech-too-big-fail",
+      "licence": "CC BY 3.0 US (EFF)",
+      "commit": true
+    },
+    {
+      "id": "mdn-array-map",
+      "kind": "docs with code and tables",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map",
+      "licence": "CC BY-SA 2.5 (Mozilla contributors)",
+      "commit": true
+    }
+  ]
+}

@@ -1,0 +1,904 @@
+// Cleaning before (and again after) Readability: absolute URLs, lazy-loaded images, embeds
+// turned into links, and boilerplate (share bars, newsletter boxes, related lists, cookie
+// banners) removed.
+
+import {
+  all,
+  classAndId,
+  isElement,
+  linkDensity,
+  pageKey,
+  remove,
+  resolveUrl,
+  tag,
+  textOf,
+  unwrap,
+} from "./dom.ts";
+
+export interface Srcset {
+  url: string;
+  w?: number;
+  x?: number;
+}
+
+export function parseSrcset(s: string, base: string): Srcset[] {
+  const out: Srcset[] = [];
+  // URLs may contain commas (some image CDNs): split on commas followed by whitespace,
+  // or on commas after a descriptor.
+  const parts = s.split(/,\s+|,(?=\s*https?:)|(?<=\s\d+(?:\.\d+)?[wx]),/);
+  for (const raw of parts) {
+    const p = raw.trim();
+    if (!p) continue;
+    const m = /^(\S+)(?:\s+(\d+(?:\.\d+)?)([wxh]))?\s*$/.exec(p);
+    if (!m?.[1]) continue;
+    const url = resolveUrl(m[1], base);
+    if (!url) continue;
+    const n = m[2] ? Number(m[2]) : undefined;
+    out.push({ url, w: m[3] === "w" ? n : undefined, x: m[3] === "x" ? n : m[3] ? undefined : 1 });
+  }
+  return out;
+}
+
+const WEBP = /\.webp(\?|$)|[,/_]f_webp\b|format[:=]webp|fm=webp|\/format:webp\/|output=webp/i;
+const AVIF = /\.avif(\?|$)|f_avif|format[:=]avif|fm=avif/i;
+
+/**
+ * The JPEG/PNG twin of a WebP/AVIF address on image CDNs that derive the format from the URL:
+ * `photo.jpg.webp` → `photo.jpg` (several news CDNs), Cloudinary `f_avif`/`f_webp`/`f_auto` →
+ * `f_jpg`, imgix `fm=webp` → `fm=jpg`. Any other address is returned unchanged.
+ */
+export function plainImageUrl(url: string): string {
+  return url
+    .replace(/\.(jpe?g|png|gif)\.(webp|avif)(?=\?|#|$)/i, ".$1")
+    .replace(/([,/])f_(avif|webp|auto)(?=[,/])/i, "$1f_jpg")
+    .replace(/([?&])fm=(webp|avif)\b/i, "$1fm=jpg");
+}
+
+/** The best candidate: the widest up to `maxSide` px (or the highest density), avoiding WebP/AVIF. */
+export function bestCandidate(list: Srcset[], maxSide = 1600): string | undefined {
+  if (!list.length) return undefined;
+  list = list.map((c) => ({ ...c, url: plainImageUrl(c.url) }));
+  const plain = list.filter((c) => !WEBP.test(c.url) && !AVIF.test(c.url));
+  const pool = plain.length ? plain : list;
+  const score = (c: Srcset) => {
+    const w = c.w ?? (c.x ?? 1) * 800;
+    return w <= maxSide ? w : maxSide - (w - maxSide) / 100; // prefer the closest above the cap
+  };
+  return [...pool].sort((a, b) => score(b) - score(a))[0]?.url;
+}
+
+export function isWebpUrl(url: string): boolean {
+  return WEBP.test(url) || AVIF.test(url);
+}
+
+const LAZY_SRC = [
+  "data-src",
+  "data-lazy-src",
+  "data-original",
+  "data-orig-src",
+  "data-hi-res-src",
+  "data-full-src",
+  "data-url",
+  "data-lazy",
+  "data-echo",
+  "data-original-src",
+];
+const LAZY_SRCSET = ["data-srcset", "data-lazy-srcset", "data-original-srcset"];
+
+function isPlaceholder(src: string | null): boolean {
+  if (!src) return true;
+  if (/^data:/i.test(src)) return src.length < 3000; // tiny inline gif/svg placeholders
+  return /(^|[/_.-])(blank|spacer|placeholder|transparent|lazy|grey|gray|pixel|loading)[._-]/i.test(
+    src,
+  );
+}
+
+/** Wrappers whose tag is dropped and whose text is kept, before anything reads the page. */
+const UNWRAP =
+  // <font> is not phrasing content to Readability, which then splits a paragraph around it
+  // (hand-written footnote marks are often coloured with <font>). It carries nothing we keep.
+  "font, " +
+  // A saved page can keep the marks a site search put on the words searched for (Sphinx's
+  // span.highlighted, mark.js): they show as boxes in a heading or the text, not emphasis.
+  "span.highlighted, mark.highlighted, span.search-highlight, mark.search-highlight, mark[data-markjs]";
+
+export function unwrapInline(doc: Document): void {
+  for (const el of all(doc, UNWRAP)) el.replaceWith(...Array.from(el.childNodes));
+  linkCardTitles(doc);
+}
+
+/**
+ * Cards whose link is an empty box laid over the card ("stretched link"), named by the card's
+ * title through aria-labelledby: the title is read as plain text, so a grid of such cards
+ * (related reads, a playlist) looks like prose to Readability and to the link-density rules.
+ * The title goes inside a link to the same address, as a reader sees it.
+ */
+export function linkCardTitles(doc: Document): void {
+  for (const a of all(doc, "a[href][aria-labelledby]")) {
+    if (textOf(a).trim() || a.querySelector("img")) continue;
+    const id = (a.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/)[0];
+    if (!id) continue;
+    let title: Element | null = null;
+    try {
+      title = doc.getElementById(id);
+    } catch {}
+    if (!title || title.closest("a") || title.querySelector("a") || !textOf(title).trim()) continue;
+    const link = doc.createElement("a");
+    link.setAttribute("href", a.getAttribute("href") ?? "");
+    link.append(...Array.from(title.childNodes));
+    title.append(link);
+  }
+}
+
+/** Resolves every link and image address, and gives each image its best real source. */
+export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
+  const baseEl = doc.querySelector("base[href]");
+  const base = (baseEl && resolveUrl(baseEl.getAttribute("href") ?? "", pageUrl)) || pageUrl;
+  const here = pageKey(pageUrl);
+  const canonical = doc.querySelector('link[rel~="canonical" i]')?.getAttribute("href");
+  const canonicalKey = canonical ? pageKey(resolveUrl(canonical, base) ?? "") : "";
+
+  for (const a of all(doc, "a[href]")) {
+    const href = a.getAttribute("href") ?? "";
+    if (href.startsWith("#")) continue;
+    const abs = resolveUrl(href, base);
+    if (!abs) {
+      a.removeAttribute("href");
+      continue;
+    }
+    const hash = abs.indexOf("#");
+    if (hash > 0 && (pageKey(abs) === here || (canonicalKey && pageKey(abs) === canonicalKey))) {
+      a.setAttribute("href", abs.slice(hash));
+    } else a.setAttribute("href", abs);
+  }
+
+  // <noscript><img></noscript> after a lazy placeholder: the noscript image is the real one.
+  for (const ns of all(doc, "noscript")) {
+    const inner = ns.querySelector("img");
+    let html = "";
+    if (!inner) {
+      // Some parsers keep noscript content as text.
+      html = ns.textContent ?? "";
+      if (!/<img\b/i.test(html)) {
+        remove(ns);
+        continue;
+      }
+    }
+    const prev = ns.previousElementSibling;
+    const prevImg = prev && (tag(prev) === "img" ? prev : prev.querySelector?.("img"));
+    const replacement = inner ?? imgFromHtml(doc, html);
+    if (!replacement) {
+      remove(ns);
+      continue;
+    }
+    if (prevImg && isPlaceholder(prevImg.getAttribute("src"))) {
+      prevImg.replaceWith(replacement);
+      remove(ns);
+    } else if (prevImg) {
+      remove(ns);
+    } else {
+      ns.replaceWith(replacement);
+    }
+  }
+
+  // <picture>: the img inside, given a non-WebP source when the img has none.
+  for (const pic of all(doc, "picture")) {
+    const img = pic.querySelector("img");
+    if (!img) {
+      remove(pic);
+      continue;
+    }
+    if (!img.getAttribute("srcset")) {
+      const sources = all(pic, "source").filter(
+        (s) => !/webp|avif/i.test(s.getAttribute("type") ?? ""),
+      );
+      const set = sources
+        .map((s) => s.getAttribute("srcset") ?? s.getAttribute("data-srcset") ?? "")
+        .filter(Boolean);
+      if (set.length) img.setAttribute("data-h2e-srcset", set.join(", "));
+    }
+    pic.replaceWith(img);
+  }
+
+  for (const img of all(doc, "img")) {
+    let src = img.getAttribute("src");
+    for (const k of LAZY_SRC) {
+      const v = img.getAttribute(k);
+      if (
+        v &&
+        !/^data:/.test(v) &&
+        (isPlaceholder(src) || k === "data-src" || k === "data-lazy-src")
+      ) {
+        src = v;
+        break;
+      }
+    }
+    const sets = [
+      ...LAZY_SRCSET.map((k) => img.getAttribute(k)),
+      img.getAttribute("srcset"),
+      img.getAttribute("data-h2e-srcset"),
+    ].filter((s): s is string => !!s);
+    const candidates = sets.flatMap((s) => parseSrcset(s, base));
+    const abs = src && !/^data:/i.test(src) ? resolveUrl(src, base) : undefined;
+    if (abs) candidates.push({ url: abs, x: 1 });
+    const best = bestCandidate(candidates) ?? abs;
+    for (const k of [...LAZY_SRC, ...LAZY_SRCSET, "srcset", "data-h2e-srcset", "sizes", "loading"])
+      img.removeAttribute(k);
+    if (best) img.setAttribute("src", best);
+    else img.removeAttribute("src");
+  }
+}
+
+function imgFromHtml(doc: Document, html: string): Element | undefined {
+  const m = /<img\b[^>]*>/i.exec(html);
+  if (!m) return undefined;
+  const img = doc.createElement("img");
+  for (const attr of m[0].matchAll(/([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+    const name = attr[1]?.toLowerCase();
+    if (
+      name === "src" ||
+      name === "alt" ||
+      name === "srcset" ||
+      name === "width" ||
+      name === "height"
+    )
+      img.setAttribute(name, attr[3] ?? attr[4] ?? attr[5] ?? "");
+  }
+  return img;
+}
+
+const VIDEO_HOSTS =
+  /(youtube(-nocookie)?\.com|youtu\.be|vimeo\.com|dailymotion\.com|twitch\.tv|ted\.com|bilibili\.com|loom\.com|wistia|brightcove|jwplayer|spotify\.com|soundcloud\.com|podcasts\.apple|codepen\.io|twitter\.com|x\.com|instagram\.com|tiktok\.com|facebook\.com\/plugins|datawrapper|flourish|observablehq|bsky\.app|mastodon)/i;
+
+function embedLabel(src: string, title: string | null): string {
+  let host = "";
+  try {
+    host = new URL(src).hostname.replace(/^www\./, "");
+  } catch {}
+  const kind =
+    /youtube|youtu\.be|vimeo|dailymotion|twitch|ted\.com|bilibili|loom|wistia|brightcove|jwplayer/i.test(
+      host,
+    )
+      ? "Video"
+      : /spotify|soundcloud|podcasts/i.test(host)
+        ? "Audio"
+        : /twitter|x\.com|bsky|mastodon|instagram|tiktok|facebook/i.test(host)
+          ? "Post"
+          : "Embedded content";
+  const t = (title ?? "").trim();
+  return t && !/^(youtube video player|embedded content|iframe)$/i.test(t)
+    ? `${kind}: ${t}`
+    : `${kind} (${host})`;
+}
+
+/** The address a viewer would open for an embed (YouTube embed → watch page). */
+function embedLink(src: string): string {
+  const yt = /youtube(?:-nocookie)?\.com\/embed\/([\w-]{6,})/.exec(src);
+  if (yt) return `https://www.youtube.com/watch?v=${yt[1]}`;
+  const vimeo = /player\.vimeo\.com\/video\/(\d+)/.exec(src);
+  if (vimeo) return `https://vimeo.com/${vimeo[1]}`;
+  return src;
+}
+
+/** Replaces videos, iframes and social embeds by a paragraph linking to them. */
+export function replaceEmbeds(doc: Document, base: string): number {
+  let n = 0;
+  const make = (el: Element, href: string, label: string) => {
+    const p = doc.createElement("p");
+    p.setAttribute("data-h2e-embed", "1");
+    const a = doc.createElement("a");
+    a.setAttribute("href", href);
+    a.textContent = label;
+    p.appendChild(a);
+    el.replaceWith(p);
+    n++;
+  };
+  for (const el of all(doc, "iframe, video, audio, embed, object, lite-youtube, lite-vimeo")) {
+    if (!el.isConnected) continue;
+    const t = tag(el);
+    let src =
+      el.getAttribute("src") ??
+      el.getAttribute("data-src") ??
+      el.querySelector("source[src]")?.getAttribute("src") ??
+      el.getAttribute("data") ??
+      "";
+    if (t === "lite-youtube" && el.getAttribute("videoid"))
+      src = `https://www.youtube.com/embed/${el.getAttribute("videoid")}`;
+    const abs = src ? resolveUrl(src, base) : undefined;
+    if (!abs || !/^https?:/.test(abs)) {
+      remove(el);
+      continue;
+    }
+    if (t === "iframe" && !VIDEO_HOSTS.test(abs)) {
+      // Ads, trackers and widgets: only keep iframes that look like content.
+      if (!el.getAttribute("title") || /ad|track|pixel|widget|consent|newsletter/i.test(abs)) {
+        remove(el);
+        continue;
+      }
+    }
+    make(
+      el,
+      embedLink(abs),
+      embedLabel(abs, el.getAttribute("title") ?? el.getAttribute("aria-label")),
+    );
+  }
+  // Tweets and other quoted posts are blockquotes with text and links: keep them, marked.
+  for (const bq of all(
+    doc,
+    "blockquote.twitter-tweet, blockquote.instagram-media, blockquote.tiktok-embed, blockquote.bluesky-embed, blockquote.mastodon-embed",
+  )) {
+    bq.setAttribute("data-h2e-embed", "1");
+    n++;
+  }
+  return n;
+}
+
+// Boilerplate. Matched against class and id words; only removed when the element is small or
+// mostly links, so an article body that happens to carry such a class survives.
+const JUNK =
+  /(^|[\s_-])(share|sharing|sharebar|share-tools|social|socials|extras|social-share|newsletter|subscribe|subscription|signup|sign-up|optin|opt-in|related|recommended|recommendations|more-stories|read-next|readnext|promo|promoted|cta|donate|donation|adblock|ad-block|buybox|buy-box|post-actions|entry-actions|article-actions|story-actions|action-bar|actions-bar|sponsor|sponsored|advert|advertisement|ad-slot|ad-container|adslot|ads|dfp|cookie|cookies|consent|gdpr|cmp|paywall|piano|modal|popup|toolbar|breadcrumbs?|comments?|disqus|author-bio|author-box|tags|tag-list|topics|follow|print-only|skip-link|screen-reader-text|sr-only|visually-?hidden[a-z]*|(?<!overflow-)hidden|jump-link|edit-link|post-navigation|pagination|nav-links|subscribe-widget|button-wrapper|subscription-widget|post-footer|footer|masthead|site-header|header-nav|menu|navbar|mw-editsection|navbox|vertical-navbox|metadata|ambox|sistersitebox|noprint|mw-jump-link|shortdescription|hatnote|infobox|sidebar|toc|mw-toc|catlinks|printfooter|reflist-talk|portal|mw-empty-elt|key-events|liveblog-key-events|no-print|print-button|jump-to-recipe)([\s_-]|$)/i;
+// Never removed by the rule above (footnotes and figures often carry "hidden"-ish helper classes).
+const KEEP =
+  /(footnote|reference|cite_note|endnote|caption|figure|article-body|post-content|entry-content|story-body)/i;
+
+const JUNK_TEXT =
+  /^(share( this( article| story| post)?)?|share on \w+|subscribe( now| today)?|sign up( now| for our newsletter)?|follow us( on \w+)?|advertisement|related( articles| stories| posts| content)?|read more|more from [\w\s]+|more (articles|posts|stories) by [\p{L}\s.-]+|about the author|(image|video|photo|audio|podcast|gallery|interactive) (article|story|gallery|feature|essay)|recommended( for you)?|you (may|might) also like|most (read|popular)|listen to this article|copy link|leave a comment|comments?|newsletter|subscribe to (our|the) newsletter|accept( all)? cookies|cookie settings|skip to (main )?content|advertisement - scroll to continue|tags|tagged|topics|related topics|categories|filed under|print( recipe)?|pin( recipe)?|jump to recipe|cook mode( prevent your screen from going dark)?|sponsored( content)?|(story|article) continues (below|after advertisement)( advertisement)?|continue reading below|scroll to continue( with content)?|ad feedback|key events|أخبار مقترحة|اقرأ أيضا|اقرأ أيضاً|مواضيع ذات صلة|相关新闻|相关报道|推荐阅读|延伸阅读|相關新聞|延伸閱讀|熱門新聞|發燒新聞|আরও প(?:ড়|ড়)ুন|altre notizie( su [\p{L}\p{N}.-]+)?|posted by|written by|संबंधित खबरें|ये भी पढ़ें|यह भी पढ़ें|mehr zum thema|das könnte sie auch interessieren|lesen sie auch|lire aussi|à lire aussi|leggi anche|te puede interesar|trending( now| videos| stories| news)?|विज्ञापन|إعلان|广告|廣告|anzeige|publicité|publicidad|pubblicità|реклама|werbung|article continues below( this)? ad|(new)?\s*you can now listen to [\p{L}\s]+ articles!?|click here to (download|get|sign up|subscribe)[\p{L}\s']*|\d+ min|(reading time|read time)\s*:?\s*\d+\s*min(ute)?s?|from|(from\s+)?\d+\s?(s|m|min|h|d|w)\s+ago)$/iu;
+
+const RELATED_PREFIX =
+  /^(read more|read also|also read|related|see also|more|watch|listen|recommended|lesen sie auch|mehr zum thema|lire aussi|à lire aussi|leggi anche|lee también|ये भी पढ़ें|यह भी पढ़ें|اقرأ أيضا|اقرأ أيضاً|相关报道|延伸阅读)\s*[:：|»>-]/iu;
+
+/** Removes boilerplate; returns a short note per removal for the report. */
+export function removeBoilerplate(root: Document | Element, removed: string[]): void {
+  const doc = "documentElement" in root ? root : root.ownerDocument;
+  const scope: ParentNode = "documentElement" in root ? root : root;
+  // Still in the tree. Not isConnected: after Readability the article is a detached element.
+  const live = (e: Element) => (root as Node).contains(e);
+  for (const el of all(
+    scope,
+    'script, style, template, link, meta, form, button, input, select, textarea, svg, canvas, dialog, nav, [hidden], [aria-hidden="true"], [role="navigation"], [role="banner"], [role="search"], [role="dialog"], [role="alertdialog"], [role="complementary"], [role="contentinfo"]',
+  )) {
+    if (!live(el)) continue;
+    if (tag(el) === "img" && !el.hasAttribute("hidden")) continue;
+    // aria-hidden footnote markers and figure parts stay.
+    if (
+      el.hasAttribute("aria-hidden") &&
+      (KEEP.test(classAndId(el)) ||
+        el.querySelector("img, [data-h2e-note], [data-h2e-noteref]") ||
+        el.hasAttribute("data-h2e-noteref"))
+    )
+      continue;
+    if (el.closest("[data-h2e-note]") && tag(el) !== "script" && tag(el) !== "style") continue;
+    if (tag(el) === "svg" && el.closest("figure")) continue;
+    remove(el);
+  }
+  const body = "documentElement" in root ? root.body : root;
+  if (!body) return;
+  // Readability renames the blocks it joins to the text (an aside becomes a div): mark asides
+  // so the clean-up after it still knows them.
+  for (const a of all(body, "aside")) a.setAttribute("data-h2e-aside", "1");
+  const totalText = textOf(body).length || 1;
+  for (const el of all(body, "*")) {
+    if (!live(el)) continue;
+    const t = tag(el);
+    if (t === "html" || t === "body" || t === "main" || t === "article") continue;
+    if (
+      el.hasAttribute("data-h2e-note") ||
+      el.hasAttribute("data-h2e-noteref") ||
+      el.hasAttribute("data-h2e-embed")
+    )
+      continue;
+    // Code is never boilerplate: a highlighted `print` or `share` is a word of the program.
+    if (el.closest("pre")) continue;
+    // "with-sidebar", "has-comments": a state of the box (a layout that has a sidebar beside
+    // the text), not the sidebar or the comments themselves.
+    const ci = classAndId(el).replace(
+      /(^|[\s_])(with|has|beside|next-to|above|below)-[\w-]+/gi,
+      "$1",
+    );
+    const style = el.getAttribute("style") ?? "";
+    if (
+      /display\s*:\s*none|visibility\s*:\s*hidden/i.test(style) &&
+      !el.querySelector("[data-h2e-note], [data-h2e-noteref]")
+    ) {
+      // MathML fallbacks are hidden on purpose; their image twin stays.
+      remove(el);
+      continue;
+    }
+    // "media__metadata-wrapper" holding a figure caption (a news site's figure) is not a wiki metadata box.
+    const captionMeta =
+      /metadata/i.test(ci) &&
+      !JUNK.test(ci.replace(/metadata/gi, "")) &&
+      el.querySelector('figcaption, [itemprop="caption"], [class*="caption"]');
+    // A call-to-action box that is an embedded video ("cta-embed-container") is the article's
+    // video, shown as its picture and caption.
+    const ctaEmbed =
+      /(^|[\s_-])cta([\s_-]|$)/i.test(ci) &&
+      /embed|video/i.test(ci) &&
+      !JUNK.test(ci.replace(/(^|[\s_-])cta(?=[\s_-]|$)/gi, " "));
+    // A heading's own words in a link of their own (Sphinx's "toc-backref") are the heading.
+    const heading = el.closest("h1, h2, h3, h4, h5, h6");
+    const headingText =
+      !!heading && heading !== el && textOf(el).length >= textOf(heading).length * 0.5;
+    if (ci.trim() && JUNK.test(ci) && !KEEP.test(ci) && !captionMeta && !ctaEmbed && !headingText) {
+      const text = textOf(el).length;
+      if (el.querySelector("[data-h2e-note], [data-h2e-noteref]")) continue;
+      // A prose paragraph marked "paywall" (Condé Nast) or similar is still the article.
+      if (
+        t === "p" &&
+        text >= 100 &&
+        linkDensity(el) < 0.5 &&
+        !/newsletter|subscri|sign-?up|sponsor|advert|promo|cookie|consent|comment/i.test(ci)
+      )
+        continue;
+      // A box marked only "paywall" (or "piano") that holds the text itself, in two or more
+      // prose paragraphs: sites send the full article in it and a script hides it.
+      if (
+        !JUNK.test(ci.replace(/paywall|piano/gi, " ")) &&
+        all(el, "p").filter(
+          (p) =>
+            textOf(p).length >= 100 &&
+            linkDensity(p) < 0.5 &&
+            !/subscri|sign.?up|log.?in|abonn|abbona|suscr/i.test(textOf(p)),
+        ).length >= 2
+      )
+        continue;
+      if (
+        text / totalText > 0.3 &&
+        !/(^|[\s_-])(comments?|related|footer|sidebar)([\s_-]|$)/i.test(ci)
+      )
+        continue;
+      const paras = all(el, "p").filter((p) => textOf(p).length > 150).length;
+      if (paras >= 3 && text > 1200 && !/(^|[\s_-])(comments?|related|recommend)/i.test(ci))
+        continue;
+      removed.push(`${t}.${ci.trim().split(/\s+/).slice(0, 2).join(".")}`);
+      remove(el);
+      continue;
+    }
+    // A post's meta line (date, "gift link", an archive note): the title block says the date
+    // and authors already. Only a short line with no paragraphs or pictures in it.
+    if (
+      /(^|\s)(post|entry|article|story)[-_]meta(\s|$)/i.test(ci) &&
+      /^(div|span|p|header|section)$/.test(t) &&
+      textOf(el).trim().length < 150 &&
+      !el.querySelector("p, img, figure, h1, h2, h3")
+    ) {
+      removed.push(`${t}.${ci.trim().split(/\s+/)[0]}`);
+      remove(el);
+      continue;
+    }
+    if (/^(p|div|section|aside|span|ul|li|h[2-6])$/.test(t)) {
+      const text = textOf(el);
+      if (text.length < 60 && JUNK_TEXT.test(text.replace(/[:.!…>»→]+$/, "").trim())) {
+        // A "Related" heading takes its list with it.
+        const next = el.nextElementSibling;
+        if (
+          /^h[2-6]$/.test(t) &&
+          next &&
+          /^(ul|ol|div)$/.test(tag(next)) &&
+          linkDensity(next) > 0.5
+        )
+          remove(next);
+        removed.push(`text "${text}"`);
+        remove(el);
+      }
+    }
+  }
+  // A heading's permalink ("¶", "#", "§", "🔗" or nothing, linking to the heading itself).
+  for (const a of all(
+    body,
+    "h1 a[href^='#'], h2 a[href^='#'], h3 a[href^='#'], h4 a[href^='#'], h5 a[href^='#'], h6 a[href^='#']",
+  )) {
+    if (live(a) && !a.querySelector("img") && /^[\s¶#§🔗]*$/u.test(textOf(a))) remove(a);
+  }
+  // A menu of four or more links with no blocks inside ("Key events" on a live blog).
+  for (const el of all(body, "div, span, p, details")) {
+    if (!live(el) || el.closest("[data-h2e-note], li, figure, table")) continue;
+    if (el.querySelector("p, li, h1, h2, h3, h4, h5, h6, figure, img, table, blockquote, pre"))
+      continue;
+    // Links the text before introduces ("here are the finalists:") are the article's own list.
+    if (/[:：]\s*$/.test(textOf(el.previousElementSibling))) continue;
+    if (all(el, "a").length >= 4 && linkDensity(el) > 0.85 && textOf(el).trim().length >= 40) {
+      removed.push(`link menu "${textOf(el).trim().slice(0, 30)}"`);
+      remove(el);
+    }
+  }
+  // Inline "related story" links between paragraphs: a paragraph that is one link, in capitals
+  // (Fox) or after "Read more:" / "Related:" (and the same in a few other languages).
+  for (const p of all(body, "p")) {
+    if (!live(p) || p.closest("[data-h2e-note], li, blockquote, figure")) continue;
+    const text = textOf(p).replace(/\s+/g, " ").trim();
+    if (text.length < 15 || text.length > 220 || linkDensity(p) < 0.8) continue;
+    const letters = text.replace(/[^\p{L}]/gu, "");
+    const caps =
+      /[A-Z]/.test(letters) && letters === letters.toUpperCase() && text.split(" ").length >= 3;
+    if (caps || RELATED_PREFIX.test(text)) {
+      removed.push(`related link "${text.slice(0, 40)}"`);
+      remove(p);
+    }
+  }
+  // Lists that are only links, after a heading or alone at the end (related articles).
+  for (const list of all(body, "ul, ol")) {
+    if (!live(list) || list.closest("[data-h2e-note]") || list.querySelector("[data-h2e-note]"))
+      continue;
+    const items = all(list, "li");
+    if (
+      items.length >= 3 &&
+      linkDensity(list) > 0.9 &&
+      items.every((li) => textOf(li).length < 140)
+    ) {
+      const prev = list.previousElementSibling;
+      if (
+        prev &&
+        /^h[2-6]$/.test(tag(prev)) &&
+        /related|more|read|popular|recommend|also|latest|trending|see also|external links/i.test(
+          textOf(prev),
+        )
+      ) {
+        removed.push(`related list "${textOf(prev)}"`);
+        remove(prev);
+        remove(list);
+      }
+    }
+  }
+  void doc;
+}
+
+/** Elements Readability tends to keep from the page's furniture. */
+const PITCH =
+  /^(enjoying [\p{L}\p{N}\s'’.&-]{1,40}\s?\? (subscribe|sign up|join)\b|(if you (try|make|made) this recipe|did you (make|try) this recipe\?).{0,200}\b(comment|rate|tag|instagram|let us know)|if you (enjoyed|liked|value|appreciate) (this|our) (article|story|post|work|journalism)\b.{0,200}\b(premium|subscri|member|support|donat|patreon|tips?)\b|(did you )?(enjoy|like|love)(ed)? (this|our|the) (newsletter|issue|article|story|post)\?.{0,200}\b(forward|share|subscri|sign up|reply)|want more\b.{0,120}\b(subscri|sign up|newsletter)|was this (e-?mail|newsletter|issue) forwarded to you\b|if you (like|enjoy)(d|ed)? [\p{L}\p{N}\s'’.&-]{1,40}, (sign up|subscribe|join)\b|to support [\p{L}\p{N}\s'’.&-]{1,40}, (visit|become|join|consider)\b.{0,80}\b(patreon|member|donat|subscri)|join (our|the) [\p{L}\s]{0,40}\b(community|members|discord|newsletter)\b)/iu;
+
+/** Lines that close a page, not the article: follow prompts, a filing line, a © line. */
+const END_CHROME =
+  /^(follow topics and authors\b|follow ([\p{L}\p{N}'’.&-]+ ){0,4}on (google news|google|facebook|twitter|x|instagram|whatsapp|telegram|linkedin|youtube|threads|bluesky)\b|(posted|filed) (in|under)\s*:|©)/iu;
+
+/** A note that the page earns from its links: the site's policy, not the article. */
+const AFFILIATE =
+  /^(\(?disclosure:?\s*)?(this (post|article|page|story) (may )?contains? affiliate links\b|when you (buy|purchase|shop)\b.{0,40}\b(through|via|from) (the )?links?\b.{0,60}\b(earn|commission)|if you (buy|purchase) something (from|through|via) (a|our|one of our) links?\b.{0,60}\b(earn|commission)|we may earn (a )?(small )?commission\b)/i;
+
+/**
+ * The same block twice in a row (pages that send a phone and a desktop copy of the standfirst
+ * or the lead image): the second goes. Only blocks with some text, or figures of one picture.
+ */
+export function dropRepeatedBlocks(article: Element, removed: string[]): void {
+  // In reading order, each block against the one read just before it (the copy can sit in
+  // another wrapper, as when the lead is put back beside Readability's own copy). A picture
+  // is a figure or an image on its own; the same picture at another size or crop differs
+  // only in its query string.
+  const text = (e: Element) => textOf(e).replace(/\s+/g, " ").trim();
+  const kind = (e: Element) =>
+    tag(e) === "img" || (tag(e) === "p" && !text(e) && e.querySelector("img")) ? "figure" : tag(e);
+  const src = (e: Element) =>
+    ((tag(e) === "img" ? e : e.querySelector("img"))?.getAttribute("src") ?? "").split("?")[0];
+  let prev: Element | undefined;
+  for (const el of all(article, "p, figure, h2, h3, blockquote, img")) {
+    if (!article.contains(el) || el.parentElement?.closest("p, figure, blockquote")) continue;
+    const before = prev;
+    prev = el;
+    // Text twins sit in different wrappers; the same words twice in one box are the author's.
+    // The same picture twice in a row is never meant.
+    if (
+      !before ||
+      kind(before) !== kind(el) ||
+      (kind(el) !== "figure" && before.parentElement === el.parentElement)
+    )
+      continue;
+    const t = text(el);
+    const same =
+      kind(el) === "figure"
+        ? !!src(el) && src(el) === src(before) && t === text(before)
+        : t.length >= 30 && t === text(before);
+    if (same) {
+      remove(el);
+      prev = before;
+      removed.push(`repeated ${tag(el)} "${t.slice(0, 40)}"`);
+    }
+  }
+}
+
+export function postClean(article: Element, removed: string[]): void {
+  removeBoilerplate(article, removed);
+  for (const el of all(article, "*")) {
+    if (!article.contains(el)) continue;
+    if (
+      /^(div|section|span|p)$/.test(tag(el)) &&
+      !el.textContent?.trim() &&
+      !el.querySelector("img, figure, table, pre, hr, br, [data-h2e-note], [id]") &&
+      // A highlighted space in code (`<span class="w"> </span>`) is part of the program.
+      !el.closest("pre")
+    )
+      remove(el);
+  }
+  for (const el of all(article, "font, center")) unwrap(el);
+  // A disclosure that the site earns from its links, wherever it sits.
+  for (const p of all(article, "p")) {
+    const t = textOf(p).replace(/\s+/g, " ").trim();
+    if (t.length < 300 && AFFILIATE.test(t)) {
+      remove(p);
+      removed.push(`affiliate note "${t.slice(0, 40)}…"`);
+    }
+  }
+  // Other posts as cards: two or more short <article>s side by side inside the article, at
+  // least one headed by a link to its page (related posts, "more from"; the clean-up may have
+  // emptied the others).
+  const short = (e: Element) =>
+    tag(e) === "article" && textOf(e).trim().length < 500 && !e.querySelector("[data-h2e-note]");
+  const linked = (e: Element) =>
+    all(e, "h2, h3, h4, h5").some(
+      (h) => !!h.querySelector("a[href]") && linkDensity(h) > 0.8 && textOf(h).trim().length > 0,
+    );
+  for (const el of all(article, "article")) {
+    if (!article.contains(el) || !el.parentElement || !short(el) || !linked(el)) continue;
+    const sibs = [...el.parentElement.children].filter((c) => tag(c) === "article");
+    if (sibs.length < 2 || !sibs.every(short)) continue;
+    for (const c of sibs) remove(c);
+    removed.push(`post cards "${textOf(el).trim().slice(0, 30)}"`);
+  }
+  // An aside closing the article (nothing but empty space after it) with links or headings in
+  // it: the site's "explore more" cards or a sign-up box. Asides inside the text (pull
+  // quotes, notes) stay.
+  for (const el of all(article, "aside, [data-h2e-aside]")) {
+    if (
+      !article.contains(el) ||
+      el.closest("[data-h2e-note]") ||
+      el.querySelector("[data-h2e-note]")
+    )
+      continue;
+    if (KEEP.test(classAndId(el)) || !el.querySelector("a[href], h2, h3, h4")) continue;
+    let after = "";
+    for (let x: Element | null = el; x && x !== article; x = x.parentElement)
+      for (let n = x.nextSibling; n; n = n.nextSibling) after += n.textContent ?? "";
+    const own = textOf(el).length;
+    if (after.trim() || own > 0.4 * (textOf(article).length || 1)) continue;
+    remove(el);
+    removed.push(`closing aside "${textOf(el).trim().slice(0, 30)}"`);
+  }
+  // The site's own pitch ("If you enjoyed this article consider joining … Premium … tips are
+  // also graciously accepted", "Was this email forwarded to you? Subscribe here"), anywhere;
+  // closing lines (`END_CHROME`) in the last four paragraphs.
+  const ps = all(article, "p");
+  for (const [i, p] of ps.entries()) {
+    const t = textOf(p).replace(/\s+/g, " ").trim();
+    const last = i >= ps.length - 4;
+    if ((PITCH.test(t) && t.length < 400) || (last && END_CHROME.test(t) && t.length < 300)) {
+      remove(p);
+      removed.push(`pitch "${t.slice(0, 40)}…"`);
+    }
+  }
+  // An author line whose name was a link the clean-up took ("is a senior reporter covering
+  // technology…"): the bio box, not the article.
+  for (const p of all(article, "p")) {
+    const t = textOf(p).replace(/\s+/g, " ").trim();
+    if (/^(is|was) (a|an|the)\s/.test(t) && BIO.test(t) && t.length < 300) {
+      remove(p);
+      removed.push(`author bio "${t.slice(0, 40)}…"`);
+    }
+  }
+  dropRepeatedBlocks(article, removed);
+  dropEmptyBrackets(article);
+  void isElement;
+}
+
+/**
+ * Removes brackets left empty once their contents were cleaned away, such as a pronunciation
+ * "Tardigrades (/ˈtɑːrdɪɡreɪdz/)" that became "Tardigrades (),", with the space before them.
+ * Code, and brackets straight after a word ("map()"), are left alone.
+ */
+export function dropEmptyBrackets(root: Element): void {
+  const texts: Text[] = [];
+  const walk = (n: Node) => {
+    for (const c of [...n.childNodes]) c.nodeType === 3 ? texts.push(c as Text) : walk(c);
+  };
+  walk(root);
+  // Only after a space: "map()" is a call, not a removed aside.
+  const EMPTY = /\s+[([]\s*(?:[,;:·]\s*)*[)\]]/g;
+  for (const t of texts) {
+    if (!t.parentNode || t.parentElement?.closest("pre, code, kbd, samp")) continue;
+    // Join with following text siblings so "(" and ")" split by a removed element meet.
+    let next = t.nextSibling;
+    while (next && next.nodeType === 3) {
+      t.data += (next as Text).data;
+      const gone = next;
+      next = next.nextSibling;
+      gone.parentNode?.removeChild(gone);
+    }
+    if (EMPTY.test(t.data)) t.data = t.data.replace(EMPTY, "");
+    EMPTY.lastIndex = 0;
+  }
+}
+
+const ITEM_BLOCKS = "h1, h2, h3, h4, h5, h6, p, figure, ul, ol, blockquote, table, pre";
+
+/**
+ * Listicles and galleries put each item in its own deep stack of wrappers ("subbuzz"), with ads
+ * between them. Readability scores a few levels up from each paragraph, so it picks one item
+ * and drops the rest. When five or more siblings share a class and each holds a paragraph or a
+ * heading with some text, each is replaced by its own content blocks, so the items' paragraphs
+ * become siblings and their common parent wins.
+ */
+export function flattenRepeatedItems(doc: Document): number {
+  let flattened = 0;
+  for (const parent of all(doc, "body *")) {
+    if (parent.children.length < 5 || !parent.isConnected) continue;
+    const groups = new Map<string, Element[]>();
+    for (const c of parent.children) {
+      if (!/^(div|section|article|li)$/.test(tag(c))) continue;
+      for (const k of (c.getAttribute("class") ?? "").split(/\s+/).filter(Boolean).slice(0, 2)) {
+        const g = groups.get(k) ?? [];
+        g.push(c);
+        groups.set(k, g);
+      }
+    }
+    for (const items of groups.values()) {
+      if (items.length < 5) continue;
+      const blocks = items.map((it) =>
+        all(it, ITEM_BLOCKS).filter((b) => {
+          const outer = b.parentElement?.closest(ITEM_BLOCKS);
+          return !outer || !it.contains(outer);
+        }),
+      );
+      const withText = blocks.filter((bs) =>
+        bs.some((b) => /^(p|h[1-6])$/.test(tag(b)) && textOf(b).trim().length >= 40),
+      );
+      if (withText.length < 5 || withText.length < items.length * 0.6) continue;
+      // Only items that are themselves wrappers (a block inside a nested div).
+      if (!blocks.some((bs, i) => bs.some((b) => b.parentElement !== items[i]))) continue;
+      items.forEach((it, i) => {
+        if (!it.isConnected) return;
+        it.replaceWith(...(blocks[i] ?? []));
+      });
+      flattened += items.length;
+      break;
+    }
+  }
+  return flattened;
+}
+
+const CAPTION = 'figcaption, [itemprop="caption"], [class*="caption" i]';
+
+/**
+ * An image and its caption in plain divs (a news site's "image_large" with an itemprop caption
+ * and a credit) become a <figure>, so Readability keeps them and the caption stays with the picture.
+ * Stops at a box with prose, with a second image, or that is itself boilerplate (a related card).
+ */
+export function figuresFromCaptions(doc: Document): number {
+  let made = 0;
+  for (const cap of all(doc, CAPTION)) {
+    if (!cap.isConnected || cap.closest("figure") || cap.querySelector("img")) continue;
+    let box = cap.parentElement;
+    for (let i = 0; box && i < 5 && tag(box) !== "body"; i++, box = box.parentElement) {
+      const ci = classAndId(box).replace(/metadata/gi, "");
+      if (ci.trim() && JUNK.test(ci) && !KEEP.test(ci)) break;
+      const imgs = all(box, "img");
+      if (imgs.length > 1) break;
+      if (
+        all(box, "p").some((p) => !p.closest(CAPTION) && textOf(p).trim().length > 150) ||
+        tag(box) === "article" ||
+        tag(box) === "main"
+      )
+        break;
+      const img = imgs[0];
+      if (!img) continue;
+      const parts = all(box, CAPTION).filter(
+        (c) => !c.parentElement?.closest(CAPTION) && box?.contains(c),
+      );
+      const texts: string[] = [];
+      for (const p of parts) {
+        const t = textOf(p).replace(/\s+/g, " ").trim();
+        if (t && !texts.some((x) => x.includes(t))) texts.push(t);
+      }
+      const figure = doc.createElement("figure");
+      figure.appendChild(img);
+      if (texts.length) {
+        const fc = doc.createElement("figcaption");
+        fc.textContent = texts.join(" ");
+        figure.appendChild(fc);
+      }
+      box.replaceWith(figure);
+      made++;
+      break;
+    }
+  }
+  return made;
+}
+
+const BIO =
+  /^.{0,60}?\bis (a|an|the)\b.{0,80}\b(reporter|writer|editor|correspondent|journalist|contributor|columnist|producer|critic|fellow|(principal|lead|main) author|founder)\b/i;
+
+/**
+ * The author box at the end ("Jane Doe is a news reporter at the Daily Courier…"), with its photo,
+ * job title and date lines. Only at the very end, and only when it names a byline author.
+ */
+export function dropAuthorBio(article: Element, authors: string[], removed: string[]): void {
+  if (!authors.length) return;
+  const blocks = all(article, "p, figure, h2, h3, h4, h5, h6, ul, ol, blockquote, table").filter(
+    (b) => !b.parentElement?.closest("p, figure, ul, ol, blockquote, table"),
+  );
+  const tail = blocks.slice(-3);
+  const bioAt = tail.findIndex((b) => {
+    const t = textOf(b).replace(/\s+/g, " ").trim();
+    return (
+      tag(b) === "p" &&
+      BIO.test(t) &&
+      authors.some((a) => a && t.toLowerCase().startsWith(a.toLowerCase()))
+    );
+  });
+  if (bioAt < 0) return;
+  const bio = tail[bioAt];
+  if (!bio) return;
+  const at = blocks.indexOf(bio);
+  const short = (b: Element) =>
+    tag(b) === "figure"
+      ? !textOf(b).trim() || /photo of|headshot|portrait/i.test(b.innerHTML)
+      : textOf(b).trim().length < 40;
+  let from = at;
+  while (from > 0 && blocks[from - 1] && short(blocks[from - 1] as Element)) from--;
+  const gone = blocks.slice(from).filter((b, i) => i + from <= at || short(b));
+  // The box around it ("about-author", with its own <header>), when it holds nothing else.
+  let box: Element | null = bio.parentElement;
+  while (
+    box &&
+    box !== article &&
+    !/about-?(the-?)?author|author-?(bio|box|info)/i.test(
+      `${box.getAttribute("class") ?? ""} ${box.id}`,
+    )
+  )
+    box = box.parentElement;
+  if (box && box !== article && textOf(box).length < textOf(bio).length + 60) gone.push(box);
+  for (const b of gone) remove(b);
+  removed.push(`author bio "${textOf(bio).trim().slice(0, 40)}…"`);
+}
+
+/** A "Why trust us?" box closing a shopping list: the publisher's pitch, not the article. */
+const TRUST = /^why (you can |should you |to )?trust\b/i;
+
+export function dropTrustBox(article: Element, removed: string[]): void {
+  const blocks = all(article, "p, figure, h2, h3, h4, h5, h6, ul, ol, blockquote, table").filter(
+    (b) => !b.parentElement?.closest("p, figure, ul, ol, blockquote, table"),
+  );
+  const at = blocks.findIndex(
+    (b, i) => /^h[2-6]$/.test(tag(b)) && i >= blocks.length - 6 && TRUST.test(textOf(b).trim()),
+  );
+  const head = blocks[at];
+  if (!head) return;
+  const level = Number(tag(head).slice(1));
+  let end = at + 1;
+  while (end < blocks.length && end <= at + 3) {
+    const b = blocks[end] as Element;
+    if (/^h[2-6]$/.test(tag(b)) && Number(tag(b).slice(1)) <= level) break;
+    end++;
+  }
+  // Only a short box: one to three blocks after the heading.
+  if (end < blocks.length && !/^h[2-6]$/.test(tag(blocks[end] as Element))) return;
+  for (const b of blocks.slice(at, end)) remove(b);
+  removed.push(`"${textOf(head).trim().slice(0, 40)}" box`);
+}
+
+/**
+ * The byline and dateline repeated inside the article above the first paragraph (a news
+ * service's list of authors and roles, then a list of dates): the title block already shows them.
+ */
+export function dropBylineEcho(article: Element, authors: string[], removed: string[]): void {
+  const firstLong = all(article, "p").find((p) => textOf(p).trim().length >= 100);
+  if (!firstLong) return;
+  // Document order by index (compareDocumentPosition is unreliable on a detached tree).
+  const order = new Map(all(article, "*").map((e, i) => [e, i]));
+  const limit = order.get(firstLong) ?? 0;
+  const before = (e: Element) => (order.get(e) ?? Infinity) < limit && !e.contains(firstLong);
+  // Letters only: JSON-LD and the page may use different dots and spaces in a name.
+  const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const names = authors.map(key).filter((a) => a.length > 2);
+  for (const el of all(article, "ul, ol, dl, div, p")) {
+    if (!article.contains(el) || !before(el) || el.querySelector("img, figure, table, pre"))
+      continue;
+    const text = textOf(el).replace(/\s+/g, " ").trim();
+    if (!text || text.length > (tag(el) === "div" || tag(el) === "p" ? 120 : 300)) continue;
+    if (all(el, "p").some((p) => textOf(p).trim().length >= 80)) continue;
+    const lower = key(text);
+    const named = /^(ul|ol|dl)$/.test(tag(el)) && names.some((n) => lower.includes(n));
+    const dated = el.querySelector("time") !== null && text.length <= 60;
+    if (named || dated) {
+      removed.push(`byline echo "${text.slice(0, 30)}"`);
+      remove(el);
+    }
+  }
+}

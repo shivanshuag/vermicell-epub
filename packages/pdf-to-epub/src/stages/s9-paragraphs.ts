@@ -1,0 +1,1824 @@
+// S9 Paragraphs (W-34…W-41): the body lines of each region → paragraphs, verse blocks and code
+// blocks, with their alignment attributes. Also the line measurements S8, S10 and S12 share:
+// the region frame, spare room (W-34) and sentence ends (W-35).
+
+import {
+  BLOCKQUOTE_MIN_EM,
+  BULLET_MAX_CHARS,
+  CENTER_TOL,
+  DISPLAY_TYPE_RATIO,
+  FIT_SLACK_EM,
+  FLOAT_PROSE_MIN_WORDS,
+  FULL_LINE_FRACTION,
+  HANGING_INDENT_TOL,
+  HEADING_MAX_LINES,
+  HEADING_SIZE_RATIO,
+  JUSTIFY_EDGE_TOL_EM,
+  JUSTIFY_EDGE_TOL_PT,
+  LINE_STEP_TOL,
+  RIGHT_ALIGN_RATIO,
+  RIGHT_EDGE_PERCENTILE,
+  SAME_LEFT_TOL,
+  SAME_SIZE_TOL,
+  SCENE_SYMBOL_MAX,
+  SIZE_CHANGE_RATIO,
+  VERSE_DELIBERATE_FRACTION,
+  VERSE_MIN_LINES,
+} from "../constants.ts";
+import type {
+  BookStats,
+  Box,
+  ItemMarker,
+  Line,
+  MarginStats,
+  PageZones,
+  Paragraph,
+  ParagraphAttrs,
+  Region,
+} from "../types.ts";
+import { baseFontName, fontStyle } from "./fonts.ts";
+import { isSmallType } from "./s7-statistics.ts";
+import { isUnspaced, joinsWithoutSpace, UNSPACED_CHAR } from "./scripts.ts";
+
+/** W-36 (a) (round A): a region pitch this many times the book's is paragraph spacing. */
+const REGION_PITCH_MAX_RATIO = 1.6;
+/** W-36 (a) (WP-J): share of a region's wraps at a wide in-sentence step for it to be its pitch. */
+const WIDE_PITCH_MIN_SHARE = 0.8;
+/** W-34 (round A): lines in a row ending at one right edge that make a narrower measure. */
+const WRAP_RUN_MIN = 4;
+/** W-783 (WP-AM): other lines of a segment, at L1's left, that set its own measure. */
+const OWN_MEASURE_LINES = 2;
+/** W-809 (WP-AN): how far from L1, in lines, W-783's own measure is taken. */
+const OWN_MEASURE_REACH = 3;
+/** W-802 (WP-AN): wraps at one left (no room, the sentence runs on) that make a segment prose. */
+const VERSE_WRAPS_MIN = 3;
+
+// ---------------------------------------------------------------------------------------------
+// Shared measurements
+
+/** The edges S9 measures a region's lines against. */
+export interface Frame {
+  left: number;
+  /** The first-line indent position, when the book or page is indented (W-30). */
+  indent?: number;
+  right: number;
+  /** W-37. */
+  justified: boolean;
+  /** Tolerance for "reaches the edge" (JUSTIFY_EDGE_TOL). */
+  edgeTol: number;
+  bodySize: number;
+}
+
+export function pageMargins(stats: BookStats, pageIndex: number): MarginStats {
+  return stats.pages[pageIndex] ?? (pageIndex % 2 === 0 ? stats.odd : stats.even);
+}
+
+const lineRight = (l: Line) => l.box.x + l.box.width;
+
+/**
+ * W-460 (WP-W2): hanging punctuation. Optical margin alignment sets a line-end hyphen, stop,
+ * comma or quotation mark (wholly or in part) past the measure, so a justified line ending in
+ * one sits up to a hyphen's width past the lines that end in a letter. The width of the line's
+ * trailing punctuation, at its run's average character width.
+ */
+const HANGING_END = /[-‐‑–.,:;'’"”»›)\]]+$/u;
+export function hangWidth(line: Line): number {
+  const run = line.runs.filter((r) => r.text.trim()).at(-1);
+  if (!run) return 0;
+  const text = run.text.trimEnd();
+  const m = HANGING_END.exec(text);
+  if (!m) return 0;
+  const chars = [...text].length;
+  return chars ? Math.min(run.width, (run.width * [...m[0]].length) / chars) : 0;
+}
+
+/** W-460: the line ends at `edge`: the edge falls between its letters' end and its ink's end. */
+export function reachesEdge(line: Line, edge: number, tol: number): boolean {
+  const right = lineRight(line);
+  return right + tol >= edge && right - hangWidth(line) - tol <= edge;
+}
+
+/**
+ * W-460: the measure most of the lines end at. Each line ends at an interval (its letters' end
+ * to its ink's end); the edge is the point inside the most intervals, given as the right of
+ * those of its lines that end in no hanging punctuation (the true margin), or else as their
+ * furthest right; `hi` is their furthest right; `plain` counts those lines.
+ */
+export function measureEdge(
+  lines: Line[],
+  tol: number,
+): { right: number; hi: number; count: number; plain: number } {
+  const ends = lines.map((l) => ({ right: lineRight(l), hang: hangWidth(l) }));
+  let best = { right: 0, hi: 0, count: 0, plain: 0 };
+  for (const e of ends) {
+    for (const edge of [e.right, e.right - e.hang]) {
+      const at = ends.filter((m) => m.right + tol >= edge && m.right - m.hang - tol <= edge);
+      if (at.length <= best.count) continue;
+      const plain = at.filter((m) => m.hang === 0);
+      const hi = Math.max(...at.map((m) => m.right));
+      best = {
+        right: plain.length ? Math.max(...plain.map((m) => m.right)) : hi,
+        hi,
+        count: at.length,
+        plain: plain.length,
+      };
+    }
+  }
+  return best;
+}
+
+const percentile = (values: number[], p: number) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0;
+};
+
+/**
+ * W-31: a region's right edge is a percentile of its line rights, never below the page's
+ * statistics for a full-width region. Columns use their own most common left.
+ */
+export function regionFrame(region: Region, stats: BookStats, lines = region.lines): Frame {
+  const m = pageMargins(stats, region.pageIndex);
+  const B = stats.bodySize;
+  const edgeTol = Math.max(JUSTIFY_EDGE_TOL_PT, JUSTIFY_EDGE_TOL_EM * B);
+  const rights = lines.map(lineRight);
+  // S7's margins are the first column's, so a later column as wide as it is not "full".
+  const full =
+    region.box.x <= m.left + SAME_LEFT_TOL ||
+    (region.column === 0 && region.box.width >= 0.8 * m.width);
+  let left: number;
+  let indent: number | undefined;
+  let right: number;
+  // W-460 (WP-W2): the measure WRAP_RUN_MIN or more lines end at (hanging punctuation
+  // allowed for). When at least half of the lines end there, it is the edge, also in a
+  // full-width region: a caption or inset beside the column's foot that fell in the region
+  // no longer sets it, nor do the page's margins when the column is narrower. When the
+  // percentile falls on it, its true margin is the edge: hanging punctuation does not push
+  // the edge out past the lines that end in a letter.
+  if (full) {
+    left = m.left;
+    indent = m.indent;
+  } else {
+    left = modeLeft(lines) ?? region.box.x;
+    indent = m.indent === undefined ? undefined : left + (m.indent - m.left);
+  }
+  let measure = measureEdge(lines, edgeTol);
+  // W-621 (WP-AE): a measure that WRAP_RUN_MIN lines starting at the column's left (or its
+  // indent) run past, to a wider measure of their own, is a wrap beside a figure: the wider
+  // measure is the column's. A caption beside the column's foot starts elsewhere. The narrow
+  // measure must itself hold WRAP_RUN_MIN lines at the column's left: text wrapped beside a
+  // figure is body text, while a quotation inset from both sides starts further in.
+  const narrow = measure;
+  const atLeft = lines.filter(
+    (l) =>
+      near(l.box.x, left, edgeTol) &&
+      lineRight(l) + edgeTol >= narrow.right &&
+      lineRight(l) - hangWidth(l) - edgeTol <= narrow.right,
+  ).length;
+  const past = lines.filter(
+    (l) =>
+      lineRight(l) - hangWidth(l) > measure.hi + edgeTol &&
+      (near(l.box.x, left, edgeTol) || near(l.box.x, indent, edgeTol)),
+  );
+  const wider =
+    past.length >= WRAP_RUN_MIN && atLeft >= WRAP_RUN_MIN ? measureEdge(past, edgeTol) : undefined;
+  if (wider && wider.count >= WRAP_RUN_MIN) measure = wider;
+  const found = measure.count >= WRAP_RUN_MIN;
+  const strong = found && 2 * measure.count >= lines.length && measure !== wider;
+  const snap = (p95: number) =>
+    found && p95 >= measure.right - edgeTol && p95 <= measure.hi + edgeTol ? measure.right : p95;
+  const p95 = rights.length ? percentile(rights, RIGHT_EDGE_PERCENTILE) : undefined;
+  if (full) right = strong ? measure.right : Math.max(m.right, p95 === undefined ? 0 : snap(p95));
+  else right = strong ? measure.right : p95 === undefined ? region.box.x : snap(p95);
+  // W-37: at least half of the lines reach both edges (W-460: hanging punctuation counts).
+  const both = lines.filter(
+    (l) => Math.abs(l.box.x - left) <= edgeTol && reachesEdge(l, right, edgeTol),
+  ).length;
+  const justified = lines.length >= 2 && both >= lines.length / 2;
+  return { left, indent, right, justified, edgeTol, bodySize: B };
+}
+
+function modeLeft(lines: Line[]): number | undefined {
+  const counts = new Map<number, number>();
+  for (const l of lines) {
+    const k = Math.round(l.box.x);
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const best = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
+  if (best === undefined) return undefined;
+  const near = lines.filter((l) => Math.abs(l.box.x - best) <= SAME_LEFT_TOL).map((l) => l.box.x);
+  return Math.min(...near);
+}
+
+/** W-34: the width of L2's first word plus one space, in proportion to its run's characters. */
+export function nextWordWidth(line: Line): number {
+  let width = 0;
+  for (const run of line.runs) {
+    const chars = [...run.text];
+    if (!chars.length) continue;
+    const per = run.width / chars.length;
+    if (width > 0 && run.gapBefore !== "none") break;
+    let n = 0;
+    // W-34 (changed in language round): in an unspaced script the next "word" is one character.
+    if (width === 0 && isUnspaced(chars[0] as string)) return per;
+    while (n < chars.length && !/\s/.test(chars[n] as string)) n++;
+    width += per * n;
+    if (n < chars.length) {
+      return width + per; // the space after the word, at this run's spacing
+    }
+  }
+  return width + 0.25 * line.size;
+}
+
+/** W-34: spare room between a line's right end and the region's right edge. */
+export function spareRoom(line: Line, frame: Frame): number {
+  return frame.right - lineRight(line);
+}
+
+/** W-34: would L2's first word have fitted at the end of L1? */
+export function hadRoom(l1: Line, l2: Line, frame: Frame): boolean {
+  const spare = spareRoom(l1, frame);
+  return nextWordWidth(l2) + FIT_SLACK_EM * frame.bodySize <= spare;
+}
+
+// W-624 (WP-AE): German and Czech quotations close with “ and ‘ („…“, ‚…‘).
+const CLOSERS = /[”’“‘"'»›)\]}）」』〉》】〕]+$/u;
+/**
+ * W-35 (changed in language round): sentence ends of other scripts: the ideographic and
+ * full-width stops 。．！？；：, the CJK closing quotes 」』 (a closed quotation ends the
+ * sentence in Chinese and Japanese dialogue), the Devanagari danda । ॥ and Arabic ؟ ؛ ۔.
+ */
+const SENTENCE_ENDS = ".!?…:;—。．！？；：」』।॥؟؛۔";
+const LEADER_NUMBER = /(?:\.\s?){3,}\s*[\divxlcdm]+$|…+\s*[\divxlcdm]+$/iu;
+
+/** A line's text without trailing superscripts (note markers) and spaces. */
+export function textWithoutTrailingSup(line: Line): string {
+  const runs = [...line.runs];
+  while (runs.length > 1 && runs.at(-1)?.script === "sup") runs.pop();
+  if (runs.length === line.runs.length) return line.text.trimEnd();
+  let text = "";
+  for (const r of runs)
+    text +=
+      (text && r.gapBefore !== "none" && !joinsWithoutSpace(text, r.text) ? " " : "") + r.text;
+  return text.trimEnd();
+}
+
+/** W-35: the text ends a sentence (closing quotes and brackets may follow the mark). */
+export function endsSentenceText(text: string): boolean {
+  const t = text.trimEnd();
+  if (LEADER_NUMBER.test(t)) return false; // W-66 contents entries
+  if (/[」』]$/u.test(t)) return true;
+  const core = t.replace(CLOSERS, "");
+  const last = core.at(-1) ?? "";
+  return SENTENCE_ENDS.includes(last) && last !== "";
+}
+
+export const endsSentence = (line: Line) => endsSentenceText(textWithoutTrailingSup(line));
+
+// ---------------------------------------------------------------------------------------------
+// Line classification shared with S10
+
+// W-62 (changed in WP-BC): with W-1081's dingbat bullets (❍ ❑ ❒ ❖ ◻ ◆ ❏ ✓).
+const BULLETS = "•◦‣▪●○■□⁃∙❧☞➢➤►▸–—*-❍❑❒❖◻◆❏✓";
+const ROMAN = /^(?=[ivxlcdm]+$)m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
+
+// W-62: a marker is at most BULLET_MAX_CHARS characters (the patterns below say which).
+const MARKER_AT_START = new RegExp(`^(\\S{1,${BULLET_MAX_CHARS}}?)(\\s+)(?=\\S)`, "u");
+const MARKER_RUN = new RegExp(`^(\\S{1,${BULLET_MAX_CHARS}})()$`, "u");
+
+/** W-62 (WP-H round): a four-digit number from 1500 to 2099, as a marker: a year. */
+const YEAR_MARKER = /^[([]?(?:1[5-9]|20)\d\d[.)\]]$/;
+
+/** W-62: a list marker at the start of the line, with the left of the text after it. */
+export function listMarker(line: Line): ItemMarker | undefined {
+  const first = line.runs[0];
+  if (!first) return undefined;
+  const text = line.text;
+  const m =
+    MARKER_AT_START.exec(text) ??
+    (line.runs.length > 1 && line.runs[1]?.gapBefore !== "none"
+      ? MARKER_RUN.exec(first.text)
+      : null);
+  if (!m) return undefined;
+  const token = m[1] as string;
+  let family: ItemMarker["family"] | undefined;
+  if (token.length === 1 && BULLETS.includes(token)) family = "bullet";
+  // W-62 (changed in WP-H round): a year ("(2022) offers …", "2019. Title") at a line start is
+  // a citation's date, not an item number.
+  else if (/^(\d{1,4}[.)]|\(\d{1,4}\)|\[\d{1,4}\])$/.test(token) && !YEAR_MARKER.test(token))
+    family = "digit";
+  else if (/^(\(?[ivxlcdm]+\)|[ivxlcdm]+\.|\(?[IVXLCDM]+\)|[IVXLCDM]+\.)$/.test(token)) {
+    const core = token.replace(/[().]/g, "");
+    if (ROMAN.test(core)) family = core.length === 1 && /[a-z]/i.test(core) ? "letter" : "roman";
+  }
+  if (!family && /^(\(?[A-Za-z]\)|[A-Za-z]\.|[a-z]{2}\))$/.test(token)) family = "letter";
+  if (!family) return undefined;
+  // The left of the text after the marker: proportional within the first run, or the next run.
+  const chars = [...first.text];
+  const after = [...m[0]].length;
+  const hanging =
+    after < chars.length
+      ? first.x + (first.width * after) / chars.length
+      : (line.runs[1]?.x ?? lineRight(line));
+  return { marker: token, family, left: line.box.x, hangingIndent: hanging };
+}
+
+/** W-68: the line is only 1 to SCENE_SYMBOL_MAX repeats of one non-letter symbol. */
+const CJK_LINE_PUNCT = /[、。，．！？；：」』）〉》】〕｝]/u;
+
+export function sceneSymbol(text: string): string | undefined {
+  const t = text.trim();
+  const chars = [...t.replace(/\s+/g, "")];
+  if (!chars.length || chars.length > SCENE_SYMBOL_MAX) return undefined;
+  const c = chars[0] as string;
+  if (/[\p{L}\p{N}]/u.test(c) || chars.some((x) => x !== c)) return undefined;
+  // W-68 (changed in language round): sentence punctuation pushed onto a line of its own
+  // ("。", "，", "」") ends the sentence above; it is not an ornament.
+  if (CJK_LINE_PUNCT.test(c)) return undefined;
+  return t;
+}
+
+/** W-66: a line ending in leader dots and a number, or a number at the right edge after a tab. */
+export function contentsEntry(line: Line, frame?: Frame): { title: string; page: string } | null {
+  const t = line.text.trim();
+  const m = /^(.*?)\s*(?:(?:\.\s?){3,}|…+)\s*([\divxlcdm]+)$/iu.exec(t);
+  if (m?.[1]) return { title: m[1].trim(), page: m[2] as string };
+  const last = line.runs.at(-1);
+  if (
+    frame &&
+    last &&
+    line.runs.length > 1 &&
+    last.gapBefore === "tab" &&
+    /^([\d]+|[ivxlcdm]+)$/i.test(last.text.trim()) &&
+    Math.abs(last.x + last.width - frame.right) <= 2 * frame.edgeTol
+  ) {
+    const title = line.text.trim().slice(0, -last.text.trim().length).trim();
+    if (title) return { title, page: last.text.trim() };
+  }
+  return null;
+}
+
+const visible = (l: Line) => l.runs.filter((r) => r.text.trim());
+export const allBold = (l: Line) => visible(l).every((r) => r.style.bold || r.fakeBold);
+
+/** W-845 (WP-AP): a decimal section number opening a line ("2.2. La teoría", "3.1 Scope"). */
+const SECTION_NUMBER = /^\d+(?:\.\d+)+\.?\s+\p{L}/u;
+
+/**
+ * W-845 (WP-AP): a numbered section heading set over lines: every line bold and not smaller
+ * than the body (within SAME_SIZE_TOL), the first opening with a decimal section number
+ * ("2.2. La Teoría Política y el Problema de la / Voluntad del Pueblo"). Its author broke it by
+ * hand, so its lines had room, and W-38 read it as verse; S10 then saw no heading in it.
+ */
+export function sectionHead(lines: Line[], bodySize: number): boolean {
+  return (
+    lines.length > 0 &&
+    SECTION_NUMBER.test((lines[0] as Line).text.trim()) &&
+    lines.every(
+      (l) => visible(l).length > 0 && allBold(l) && l.size >= (1 - SAME_SIZE_TOL) * bodySize,
+    )
+  );
+}
+/**
+ * W-1080 (WP-BC): a lone mono line reads as code when it has more than one token, a mark that
+ * prose rarely uses (a matched pair of brackets, an operator, an unspaced slash, a prompt, an
+ * option sign, a straight quote, a dotted name), no e-mail address, and is not prose: FLOAT_PROSE_MIN_WORDS words of letters or more
+ * (W-114's prose line) making most of its tokens.
+ */
+const ONE_TOKEN = /^\S+$/u;
+const CODE_MARK =
+  /[=|\\$#_~`*"'+%^@]|\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}|<[^<>]*>|\S\/|\/\S|^\w*>+ ?\S|(?:^|\s)--?\w|[A-Za-z_]\.[A-Za-z_]/u;
+const EMAIL = /[^\s@]+@[^\s@]+\.\w+/u;
+const PLAIN_WORD = /^\p{L}[\p{L}\p{N}’'-]*[,.;:!?”]?$/u;
+
+export function codeLike(text: string): boolean {
+  const t = text.trim();
+  if (ONE_TOKEN.test(t) || !CODE_MARK.test(t) || EMAIL.test(t)) return false;
+  const tokens = t.split(/\s+/u);
+  const plain = tokens.filter((w) => PLAIN_WORD.test(w)).length;
+  return plain < FLOAT_PROSE_MIN_WORDS || plain * 2 <= tokens.length;
+}
+
+export const allMono = (l: Line) => visible(l).length > 0 && visible(l).every((r) => r.style.mono);
+export const allItalic = (l: Line) => visible(l).every((r) => r.style.italic);
+
+/** The font family a run is set in: the base name without style words (W-27). */
+export function fontFamily(font: string): string {
+  return baseFontName(font)
+    .replace(/[-,_ ]?(Bold|Italic|It|Oblique|Regular|Roman|Semibold|Medium|Light|Black)\b.*$/i, "")
+    .replace(/(MT|PS|PSMT|Std|Pro)$/i, "")
+    .toLowerCase();
+}
+
+// ---------------------------------------------------------------------------------------------
+// S9
+
+interface LineInfo {
+  line: Line;
+  /** The left used for shape tests: the margin for lines beside a drop cap (W-107). */
+  left: number;
+  right: number;
+  item?: ItemMarker;
+  scene: boolean;
+  contents: boolean;
+  bold: boolean;
+  mono: boolean;
+  ends: boolean;
+  /** W-34 (round A): the right edge of the narrower measure beside a float or picture. */
+  wrapRight?: number;
+}
+
+/**
+ * S9 for a whole page: paragraphs of every body region, in reading order. `obstacles` are the
+ * page's float regions and pictures, which text may wrap around (W-34, changed in round A).
+ */
+export function buildParagraphs(
+  zones: PageZones,
+  stats: BookStats,
+  obstacles: Box[] = [],
+): Paragraph[] {
+  // W-808: the last body line of the region read before, for W-745 at a region's first line.
+  let before: Line | undefined;
+  return zones.regions.flatMap((region, i) => {
+    const out = regionParagraphs(region, i, stats, obstacles, before);
+    before = region.lines.filter((l) => !l.furniture && l.text.trim()).at(-1) ?? before;
+    return out;
+  });
+}
+
+export function regionParagraphs(
+  region: Region,
+  index: number,
+  stats: BookStats,
+  obstacles: Box[] = [],
+  before?: Line,
+): Paragraph[] {
+  const lines = region.lines.filter((l) => !l.furniture && l.text.trim());
+  if (!lines.length) return [];
+  if (lines.filter((l) => l.dir === "rtl").length * 2 > lines.length) {
+    return rtlParagraphs(region, index, stats, lines);
+  }
+  const frame = regionFrame(region, stats, lines);
+  return paragraphsOf(
+    region,
+    index,
+    stats,
+    lines,
+    frame,
+    wrapRights(lines, frame, obstacles),
+    before,
+  );
+}
+
+/**
+ * W-34 (changed in round A): text set around a float or a picture at the right (an encyclopedia
+ * infobox, a figure in a report) runs to a narrower measure beside it, and measured against the
+ * region's right edge every such line looks short: a paragraph end. A line beside an obstacle
+ * (overlapping it vertically, ending left of it, the obstacle reaching into the region) is
+ * measured against the measure of the lines beside the same obstacle: the furthest right of
+ * them. Lines just above or below that end at the same right (a justified measure, the
+ * obstacle's box a little shorter than the space it holds) are in the same measure.
+ */
+function wrapRights(lines: Line[], frame: Frame, obstacles: Box[]): Array<number | undefined> {
+  const out: Array<number | undefined> = lines.map(() => undefined);
+  for (const o of obstacles) {
+    if (o.x >= frame.right - frame.edgeTol || o.x <= frame.left) continue;
+    const beside = lines
+      .map((l, k) => ({ l, k }))
+      .filter(({ l }) => {
+        const overlap = Math.min(l.box.y + l.box.height, o.y + o.height) - Math.max(l.box.y, o.y);
+        return overlap > 0.5 * l.box.height && lineRight(l) <= o.x + frame.edgeTol;
+      });
+    if (beside.length < 2) continue;
+    const right = Math.max(...beside.map(({ l }) => lineRight(l)));
+    if (right >= frame.right - frame.edgeTol) continue;
+    for (const { k } of beside) out[k] = right;
+    // The same measure just past the obstacle's box, in either direction.
+    for (const step of [-1, 1]) {
+      let k = step < 0 ? (beside[0]?.k ?? 0) : (beside.at(-1)?.k ?? 0);
+      for (k += step; k >= 0 && k < lines.length; k += step) {
+        const l = lines[k] as Line;
+        if (out[k] !== undefined || Math.abs(lineRight(l) - right) > frame.edgeTol) break;
+        out[k] = right;
+      }
+    }
+  }
+  // A picture the extractor did not see (a web print's image drawn as a CSS background): a run
+  // of WRAP_RUN_MIN lines in a row that end at one right edge, well short of the region's, is a
+  // narrower measure too.
+  // W-460 (WP-W2): the run's lines meet one edge with hanging punctuation allowed for (a
+  // justified column beside a pull quote hangs its hyphens past the measure); the measure is
+  // their furthest right.
+  const half = frame.edgeTol / 2;
+  let k = 0;
+  while (k < lines.length) {
+    const first = lines[k] as Line;
+    let lo = lineRight(first) - hangWidth(first) - half;
+    let hi = lineRight(first) + half;
+    let r = lineRight(first);
+    let j = k + 1;
+    for (; j < lines.length; j++) {
+      const l = lines[j] as Line;
+      const nlo = Math.max(lo, lineRight(l) - hangWidth(l) - half);
+      const nhi = Math.min(hi, lineRight(l) + half);
+      if (nlo > nhi) break;
+      [lo, hi, r] = [nlo, nhi, Math.max(r, lineRight(l))];
+    }
+    if (j - k >= WRAP_RUN_MIN && r < frame.right - 4 * frame.edgeTol) {
+      for (let m = k; m < j; m++) out[m] ??= r;
+      // The run's paragraph may end on the next line, still in this measure.
+      if (j < lines.length && lineRight(lines[j] as Line) < r) out[j] ??= r;
+    }
+    k = j;
+  }
+  return out;
+}
+
+/** The frame a line is measured against: the narrower measure beside an obstacle (round A). */
+function frameAt(frame: Frame, info: LineInfo): Frame {
+  return info.wrapRight === undefined ? frame : { ...frame, right: info.wrapRight };
+}
+
+/**
+ * W-122 (new in language round): right-to-left regions. Lines start at the right edge and end
+ * short of the left one, so W-30…W-39 run on the region mirrored left to right (the start of a
+ * line becomes its left), with the frame measured on the mirrored lines themselves (the book's
+ * margin statistics are measured on lefts). The paragraphs then get the original lines back.
+ * A "right"-aligned paragraph in the mirror hugs the line's end, which needs no class.
+ */
+function rtlParagraphs(
+  region: Region,
+  index: number,
+  stats: BookStats,
+  lines: Line[],
+): Paragraph[] {
+  const axis = 2 * region.box.x + region.box.width;
+  const original = new Map<Line, Line>();
+  const mirrored = lines.map((l) => {
+    const m: Line = {
+      ...l,
+      box: { ...l.box, x: axis - l.box.x - l.box.width },
+      runs: l.runs.map((r) => ({ ...r, x: axis - r.x - r.width })),
+    };
+    original.set(m, l);
+    return m;
+  });
+  const frame = mirroredFrame(mirrored, stats);
+  return paragraphsOf(region, index, stats, mirrored, frame).map((p) => {
+    const back = p.lines.map((l) => original.get(l) ?? l);
+    const attrs = { ...p.attrs };
+    if (attrs.align === "right") delete attrs.align;
+    return { ...p, lines: back, box: unionBox(back), attrs };
+  });
+}
+
+/** W-31 and W-30 on mirrored lines: the most common left, its indent, the right percentile. */
+function mirroredFrame(lines: Line[], stats: BookStats): Frame {
+  const B = stats.bodySize;
+  const edgeTol = Math.max(JUSTIFY_EDGE_TOL_PT, JUSTIFY_EDGE_TOL_EM * B);
+  const left = modeLeft(lines) ?? Math.min(...lines.map((l) => l.box.x));
+  const right = percentile(lines.map(lineRight), RIGHT_EDGE_PERCENTILE);
+  const counts = new Map<number, number>();
+  for (const l of lines) {
+    const d = l.box.x - left;
+    if (d > 0.5 * B && d <= 4 * B)
+      counts.set(Math.round(l.box.x), (counts.get(Math.round(l.box.x)) ?? 0) + 1);
+  }
+  const best = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  const indent = best && best[1] >= 2 ? best[0] : undefined;
+  const both = lines.filter(
+    (l) => Math.abs(l.box.x - left) <= edgeTol && Math.abs(lineRight(l) - right) <= edgeTol,
+  ).length;
+  const justified = lines.length >= 2 && both >= lines.length / 2;
+  return { left, indent, right, justified, edgeTol, bodySize: B };
+}
+
+function paragraphsOf(
+  region: Region,
+  index: number,
+  stats: BookStats,
+  lines: Line[],
+  frame: Frame,
+  wrap: Array<number | undefined> = [],
+  before?: Line,
+): Paragraph[] {
+  const bodyMono = fontStyle({ id: "", name: stats.bodyFont }).mono;
+  const infos = describe(lines, frame, before);
+  // W-848 (WP-AP): a line in display type (DISPLAY_TYPE_RATIO times the body size or more) is
+  // no code line: a title in big capitals of a few letters each ("TEORIA" / "DOS ATOS" / "DE
+  // FALA") passes W-59's fixed-pitch test, and W-41 set it as a code block. Code is set near
+  // the body size.
+  for (const info of infos)
+    if (info.mono && info.line.size >= DISPLAY_TYPE_RATIO * stats.bodySize) info.mono = false;
+  infos.forEach((info, k) => {
+    if (wrap[k] !== undefined) info.wrapRight = wrap[k];
+  });
+  const st = withRegionPitch(infos, stats, frame);
+
+  const out: Paragraph[] = [];
+  let i = 0;
+  while (i < infos.length) {
+    // W-41: two or more mono lines in a book whose body is not mono are a code block.
+    if (!bodyMono && infos[i]?.mono && infos[i + 1]?.mono) {
+      let j = i + 1;
+      while (j + 1 < infos.length && infos[j + 1]?.mono) j++;
+      out.push(paragraph(infos.slice(i, j + 1), "code", "code", region, index, frame, stats));
+      i = j + 1;
+      continue;
+    }
+    const end = segmentEnd(infos, i, frame, st, bodyMono);
+    const segment = infos.slice(i, end);
+    const signal = i === 0 ? "start" : boundarySignal(infos, i, frame, st);
+    // W-38 (changed in WP-F3): a few lines all in display type are a title broken over
+    // lines ("Holistic Perspectives on / Reform Spaces and Pathways"), never verse: verse is
+    // set in the body size. Nor does W-38's single short line split it: it is one block.
+    const display =
+      segment.length <= HEADING_MAX_LINES &&
+      (segment.every((s) => s.line.size >= DISPLAY_TYPE_RATIO * stats.bodySize) ||
+        sectionHead(
+          segment.map((s) => s.line),
+          stats.bodySize,
+        ));
+    if (!display && isVerse(segment, frame)) {
+      out.push(paragraph(segment, "verse", "verse", region, index, frame, stats));
+    } else {
+      // Inside a segment only the soft signals (e)–(h) and W-38's single line split prose.
+      let start = 0;
+      let sig: string = signal ?? "start";
+      for (let k = 1; k <= segment.length; k++) {
+        const s = k === segment.length ? "end" : display ? undefined : softBreak(segment, k, frame);
+        if (!s) continue;
+        const part = segment.slice(start, k);
+        // W-1080 (WP-BC): a paragraph of one mono line, not wholly bold, in a book whose body
+        // is not mono, is a one-line code block ("ls | xargs mv -t ../d --", a command's
+        // synopsis). W-41 asks for two lines, so a lone command was prose, and S11 dropped its
+        // mono as the paragraph's own style; S14 then read the short line as a heading. The
+        // line must also read as code (`codeLike`): a URL, an address, an ISBN or a line of
+        // prose set in mono is part of what is around it.
+        const one = part[0] as LineInfo;
+        const code =
+          part.length === 1 &&
+          !bodyMono &&
+          !display &&
+          one.mono &&
+          !one.contents &&
+          !one.scene &&
+          !allBold(one.line) &&
+          codeLike(one.line.text);
+        const made = paragraph(
+          part,
+          code ? "code" : "prose",
+          code ? "code" : sig,
+          region,
+          index,
+          frame,
+          stats,
+        );
+        // W-38 (changed in WP-BI): a part cut from a set-in block is set in like the block, not
+        // centred or set right: a single line there stops wherever its words end.
+        if ((sig === "inset" || s === "inset") && made.attrs.align) {
+          made.attrs.align = undefined;
+          made.attrs.blockquote = true;
+        }
+        out.push(made);
+        start = k;
+        sig = s;
+      }
+    }
+    i = end;
+  }
+  // Steps above and below, within the region.
+  for (let k = 0; k < out.length; k++) {
+    const p = out[k] as Paragraph;
+    const prev = out[k - 1];
+    const next = out[k + 1];
+    if (prev) p.stepBefore = (p.lines[0] as Line).baseline - (prev.lines.at(-1) as Line).baseline;
+    if (next) p.stepAfter = (next.lines[0] as Line).baseline - (p.lines.at(-1) as Line).baseline;
+  }
+  return out;
+}
+
+/**
+ * W-36 (a) (changed in round A, and in WP-M): the step a region's own lines are set at. A page printed from the web sets lines with a superscript
+ * citation or an inline picture further apart (15.5 to 16.5 pt in one paragraph), and its
+ * reference list closer, so the book's pitch can sit below every step of the running text and
+ * each step read as a paragraph gap. The steps measured are only those inside a sentence (L1
+ * ends no sentence, L2 starts in lower case), which no paragraph boundary is, between body-size
+ * lines; their median is the region's pitch unless it is REGION_PITCH_MAX_RATIO times the book's
+ * (then the steps are paragraph spacing). WP-M dropped the floor of 3 steps and the 1.05 ratio
+ * under which the book's pitch was kept: a step inside a sentence is a line step by definition.
+ */
+function withRegionPitch(infos: LineInfo[], stats: BookStats, frame: Frame): BookStats {
+  const B = stats.bodySize;
+  // W-36 (a) (changed in WP-J): measured on the region's own main size (the size carrying the
+  // most characters) when that is larger than the body (an abstract set at 9 pt in a book whose
+  // body measured 8 pt), and expressed at body size, as the expected step scales with size.
+  const R = Math.max(B, referenceSize(infos.map((i) => i.line)));
+  const scale = R / B;
+  const body = (l: Line) => Math.abs(l.size - R) <= SAME_SIZE_TOL * R;
+  const steps: number[] = [];
+  const wraps: number[] = [];
+  for (let k = 1; k < infos.length; k++) {
+    const a = infos[k - 1] as LineInfo;
+    const b = infos[k] as LineInfo;
+    if (a.ends || !body(a.line) || !body(b.line)) continue;
+    if (!/^\p{Ll}/u.test(b.line.text.trimStart())) continue;
+    const d = b.line.baseline - a.line.baseline;
+    steps.push(d);
+    if (!hadRoom(a.line, b.line, frameAt(frame, a))) wraps.push(d);
+  }
+  if (steps.length === 0) return stats;
+  const lp = stats.linePitch;
+  let median = medianOf(steps) / scale;
+  if (median >= REGION_PITCH_MAX_RATIO * lp) {
+    // W-36 (a) (changed in WP-J): a wide in-sentence step is still the region's line step when
+    // it is the region's common step (at least half of all its main-size steps within
+    // LINE_STEP_TOL of it), measured over lines that wrapped (had no room for the next word):
+    // a double-spaced manuscript in a book whose pitch was set by its single-spaced references
+    // and tables. Paragraph spacing, or a spaced list of short entries, is never that.
+    if (!wraps.length) return stats;
+    const wide = medianOf(wraps);
+    if (!commonStep(infos, wide, body) || !wideWraps(infos, wide, body, frame)) return stats;
+    median = wide / scale;
+  }
+  // A region set at or above the book's paragraph pitch has no spacing between its paragraphs
+  // to find at the midpoint of the two (W-36 a's spaced test).
+  const spaced = stats.spaced && median < stats.paraPitch;
+  return { ...stats, linePitch: median, spaced };
+}
+
+const medianOf = (xs: number[]) =>
+  [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)] as number;
+
+/**
+ * W-36 (a) (WP-J): the region's lines wrap at the wide step: at least WIDE_PITCH_MIN_SHARE of
+ * its main-size lines that had no room for the next word step down by about `step`. A spaced
+ * list of long entries (a catalogue whose two-line entries wrap at the book's pitch) has many
+ * wraps at the narrower step; a double-spaced manuscript has almost none.
+ */
+function wideWraps(
+  infos: LineInfo[],
+  step: number,
+  body: (l: Line) => boolean,
+  frame: Frame,
+): boolean {
+  let all = 0;
+  let wide = 0;
+  for (let k = 1; k < infos.length; k++) {
+    const a = infos[k - 1] as LineInfo;
+    const b = infos[k] as LineInfo;
+    if (!body(a.line) || !body(b.line) || hadRoom(a.line, b.line, frameAt(frame, a))) continue;
+    const d = b.line.baseline - a.line.baseline;
+    if (d <= 0) continue;
+    all++;
+    if (Math.abs(d - step) <= LINE_STEP_TOL * step) wide++;
+  }
+  return all > 0 && wide >= WIDE_PITCH_MIN_SHARE * all;
+}
+
+/** W-36 (a) (WP-J): at least half of the region's main-size steps are within tolerance of `step`. */
+function commonStep(infos: LineInfo[], step: number, body: (l: Line) => boolean): boolean {
+  let all = 0;
+  let near = 0;
+  for (let k = 1; k < infos.length; k++) {
+    const a = (infos[k - 1] as LineInfo).line;
+    const b = (infos[k] as LineInfo).line;
+    if (!body(a) || !body(b)) continue;
+    const d = b.baseline - a.baseline;
+    if (d <= 0) continue;
+    all++;
+    if (Math.abs(d - step) <= LINE_STEP_TOL * step) near++;
+  }
+  return all > 0 && near * 2 >= all;
+}
+
+function describe(lines: Line[], frame: Frame, before?: Line): LineInfo[] {
+  // W-107 effects: lines beside a drop cap count as starting at the margin.
+  let capBottom = Number.NEGATIVE_INFINITY;
+  // W-662: the cap's own left edge. A chapter opening set in a narrower column than the frame
+  // (text pushed right under a wide title) starts its cap there, not at the frame's margin;
+  // taking the margin made the first line after the cap look indented and split the paragraph.
+  let capLeft = frame.left;
+  const infos = lines.map((line) => {
+    let left = line.box.x;
+    if (line.dropcap) {
+      const cap = line.runs[0];
+      capBottom = cap ? cap.baseline + 0.25 * line.size : capBottom;
+      capLeft = cap ? Math.max(frame.left, Math.min(cap.x, line.box.x)) : frame.left;
+      left = capLeft;
+    } else if ((line.besideDropcap || line.baseline <= capBottom) && left > capLeft) {
+      // S2 marks the lines beside a cap (W-107); the baseline test covers prebuilt lines.
+      left = capLeft;
+    }
+    return {
+      line,
+      left,
+      right: lineRight(line),
+      item: listMarker(line),
+      scene: sceneSymbol(line.text) !== undefined,
+      contents: contentsEntry(line, frame) !== null,
+      bold: allBold(line),
+      mono: allMono(line),
+      ends: endsSentence(line),
+    };
+  });
+  // W-745 (WP-AK): a dash that opens a line mid-sentence is the sentence's own dash (an aside,
+  // "… and fundamental analysis" / "— estimating a firm's value …"), not a list bullet: the
+  // line above ends in no stop or colon and is no list entry, and a lower-case word follows.
+  // W-808 (WP-AN): a hyphen standing for a dash ("cercata – e trovata" / "- dagli …") is such a
+  // dash too, and at a region's first line the line above is the last line of the region read
+  // before it (a column's sentence that runs on into the next column).
+  const above = (k: number) =>
+    k > 0
+      ? (infos[k - 1] as LineInfo)
+      : before
+        ? { line: before, item: listMarker(before) }
+        : undefined;
+  for (let k = 0; k < infos.length; k++) {
+    const a = above(k);
+    const b = infos[k] as LineInfo;
+    if (!a || !b.item || !/^[-–—]$/u.test(b.item.marker) || a.item) continue;
+    if (sizeChange(a.line.size, b.line.size)) continue;
+    const end = textWithoutTrailingSup(a.line).replace(CLOSERS, "");
+    const rest = b.line.text.trimStart().slice(b.item.marker.length).trimStart();
+    // A hyphen also needs a word or a comma before it (not code's "x =" / "- y").
+    if (b.item.marker === "-" && !/[\p{L}\p{N},]$/u.test(end)) continue;
+    if (!STRONG_END.test(end) && /^\p{Ll}/u.test(rest)) b.item = undefined;
+  }
+  return infos;
+}
+
+const near = (a: number, b: number | undefined, tol = SAME_LEFT_TOL) =>
+  b !== undefined && Math.abs(a - b) <= tol;
+
+/** Expected baseline step for two lines, scaled for lines larger than the body. */
+function expectedStep(a: Line, b: Line, stats: BookStats): number {
+  const scale = Math.max(1, Math.max(a.size, b.size) / stats.bodySize);
+  return stats.linePitch * scale;
+}
+
+/** W-36 (a): a gap above L2. */
+function gapAbove(
+  l1: Line,
+  l2: Line,
+  stats: BookStats,
+  midSentence = false,
+  wrapped = false,
+): boolean {
+  const step = l2.baseline - l1.baseline;
+  const lp = expectedStep(l1, l2, stats);
+  const pp = (stats.paraPitch * lp) / stats.linePitch;
+  const mid = (lp + pp) / 2;
+  // W-36 (a) (changed in WP-J): a step inside a sentence (L1 ends no sentence, L2 starts in
+  // lower case) that stays under the midpoint of LP and the book's paragraph pitch PP is a
+  // line step: it is nearer the line pitch than the paragraph spacing (a printed web page
+  // grows the line box of a line holding an inline element; a word processor grows the step
+  // above and below a line holding a subscript or a maths glyph). When L1 also wrapped (had no
+  // room for L2's first word), the step is a line step up to PP itself.
+  // W-36 (a) (changed in WP-M): inside a sentence, the step is measured less the room the
+  // lines' own tall ink took: how far L2's ink reaches over its baseline past L1's, and L1's
+  // under its baseline past L2's. TeX opens the step around a line holding an integral with
+  // limits ("λ ∫₀ᵈ cosh(ϕ)dx"); the gap between the lines' ink stays a line gap.
+  let inked = step;
+  if (midSentence) {
+    const over = l2.baseline - l2.box.y - (l1.baseline - l1.box.y);
+    const under = bottomOf(l1) - l1.baseline - (bottomOf(l2) - l2.baseline);
+    inked = step - Math.max(0, over) - Math.max(0, under);
+  }
+  if (midSentence && pp > (1 + LINE_STEP_TOL) * lp) return inked > (wrapped ? pp : mid);
+  if (inked > (1 + LINE_STEP_TOL) * lp) return true;
+  return stats.spaced && inked > mid;
+}
+
+const bottomOf = (l: Line) => l.box.y + l.box.height;
+
+function sizeChange(a: number, b: number): boolean {
+  return Math.abs(a - b) >= SIZE_CHANGE_RATIO * Math.min(a, b);
+}
+
+/** A line whose gaps to both edges match (W-39 centred, per line). */
+function centredLine(info: LineInfo, frame: Frame): boolean {
+  const lg = info.line.box.x - frame.left;
+  const rg = frame.right - info.right;
+  return Math.abs(lg - rg) <= Math.max(CENTER_TOL * Math.max(lg, rg), frame.edgeTol);
+}
+
+/** Heading-styled: larger than body, or all bold in a book whose body is not (for W-44). */
+function headingStyled(info: LineInfo, stats: BookStats): boolean {
+  return info.line.size >= HEADING_SIZE_RATIO * stats.bodySize || info.bold;
+}
+
+/**
+ * W-36 (c) guard (WP-J): a bold paragraph whose line holds a word in another face (an italic
+ * "n", a symbol font's "¼", a regular "et al."), or a bold lead sentence that runs on into
+ * regular text, is not "entirely bold" on every line, yet reads on in the same weight. The
+ * bold change does not break when L1 ends no sentence, L2 starts in lower case, and the last
+ * word of L1 and the first of L2 are set in the same weight.
+ */
+function sameWeightAtJoin(a: LineInfo, b: LineInfo): boolean {
+  if (a.ends || !/^\p{Ll}/u.test(b.line.text.trimStart())) return false;
+  const lettered = (l: Line) => l.runs.filter((r) => /\p{L}/u.test(r.text));
+  const end = lettered(a.line).at(-1);
+  const start = lettered(b.line)[0];
+  if (!end || !start) return false;
+  const bold = (r: Line["runs"][number]) => r.style.bold || !!r.fakeBold;
+  return bold(end) === bold(start);
+}
+
+/** The hard signal that starts a new segment at line k, or undefined to continue. */
+function boundarySignal(
+  infos: LineInfo[],
+  k: number,
+  frame: Frame,
+  stats: BookStats,
+  segStart?: number,
+): string | undefined {
+  const a = infos[k - 1] as LineInfo;
+  const b = infos[k] as LineInfo;
+  const first = infos[segStart ?? k - 1] as LineInfo;
+  // (a) gap
+  const inSentence = !a.ends && /^\p{Ll}/u.test(b.line.text.trimStart());
+  const wrapped = inSentence && !hadRoom(a.line, b.line, frameAt(frame, a));
+  if (gapAbove(a.line, b.line, stats, inSentence, wrapped)) return "a";
+  // W-81 (changed in paper round): a float's caption (W-114) is a paragraph of its own.
+  if (a.line.caption !== b.line.caption) return "a";
+  // (c) size, bold or mono change against the paragraph.
+  if (
+    sizeChange(first.line.size, b.line.size) ||
+    (first.bold !== b.bold &&
+      !sameWeightAtJoin(a, b) &&
+      // W-806 (WP-AN): nor where the sentence wraps (L1 had no room, ends no sentence, L2 goes
+      // on in lower case, one size): an emphasis in bold that starts a line ("… réside
+      // plutôt dans" / "**les retards du système …**") is no new paragraph.
+      !(wrapped && !sizeChange(a.line.size, b.line.size)) &&
+      // Once the paragraph has taken a line in L2's weight (by the guards above), the change
+      // is behind it: "**60 Quadratmeter**" / "misst das Büro der" / "Bundestagspräsi-".
+      !(a !== first && a.bold === b.bold)) ||
+    first.mono !== b.mono
+  )
+    return "c";
+  // W-36(c) (changed in X4 round): a paragraph in heading-sized type (a numbered section title
+  // only a little larger than the body) ends where body-sized type starts, even when the change
+  // is below SIZE_CHANGE_RATIO and the title ran too close to the edge to have had room.
+  const B = stats.bodySize;
+  if (
+    first.line.size >= HEADING_SIZE_RATIO * B &&
+    a.line.size >= HEADING_SIZE_RATIO * B &&
+    b.line.size < first.line.size / HEADING_SIZE_RATIO &&
+    Math.abs(b.line.size - B) <= SAME_SIZE_TOL * B
+  )
+    return "c";
+  // (d) a new list item, scene-break symbol or contents entry.
+  // W-62 guard (changed in paper round): a number after a full line that does not end a
+  // sentence continues it ("…(Touvron et al.," / "2023) do not…"); no item starts mid-sentence.
+  const midSentence =
+    b.item !== undefined &&
+    b.item.family !== "bullet" &&
+    !a.ends &&
+    !hadRoom(a.line, b.line, frameAt(frame, a));
+  if (b.item && !midSentence && !numberedParagraph(infos, k, frame)) return "d";
+  if (a.scene || b.scene || a.contents || b.contents) return "d";
+  // W-620 (WP-AE): the next item of a series ("d." after "c.", "Zeile 8:" after "Zeile 7:")
+  // starts a paragraph whatever the measure says of the line above.
+  if (seriesNext(infos, k)) return "d";
+  // (b) indent, unless the previous line is a list item whose hanging indent sits there.
+  const hanging = itemOf(infos, k - 1, segStart);
+  if (
+    near(b.left, frame.indent) &&
+    // W-38/W-36 (changed in paper round): an inset block (an abstract set in from both sides)
+    // has every line at the indent; L2 there continues an L1 there that ended no sentence.
+    !(near(a.left, frame.indent) && !a.ends) &&
+    !near(b.left, hanging?.hangingIndent, hangTol(b.line)) &&
+    !hangingIndent(infos, k, frame)
+  )
+    return "b";
+  return undefined;
+}
+
+/**
+ * W-36 (b) guard (changed in paper round): a block set with a hanging indent, such as an
+ * unnumbered reference ("Yanai Elazar, … Abhi-" / "  lasha Ravichander, …"), puts its
+ * second and later lines at the indent. L2 continues L1 there when L1 ran full without ending
+ * a sentence (no paragraph ends so), when L1 is in small type and had no room for L2's first
+ * word, or when L1 sits at the margin, L2 ran full and the line
+ * after it is indented too (a first-line indent never indents two lines running, bar a
+ * one-line paragraph, which has room).
+ */
+function hangingIndent(infos: LineInfo[], k: number, frame: Frame): boolean {
+  const a = infos[k - 1] as LineInfo;
+  const b = infos[k] as LineInfo;
+  const c = infos[k + 1];
+  // "Ran full": reached the right edge, as justified text does (not just short of room for
+  // the next word, which a long verse line before an indented one can be).
+  const full = (l: Line) => spareRoom(l, frame) <= frame.edgeTol;
+  if (!a.ends && full(a.line)) return true;
+  // In small type (a bibliography), L1 need not run full: no room and no sentence end will do.
+  // Body-size verse in a narrow region looks the same, so not there.
+  const small = a.line.size < 0.95 * frame.bodySize;
+  if (small && !a.ends && !hadRoom(a.line, b.line, frame)) return true;
+  if (near(a.left, frame.indent) || !near(a.left, frame.left)) return false;
+  return !!c && near(c.left, b.left) && full(b.line);
+}
+
+const hangTol = (l: Line) => Math.max(SAME_LEFT_TOL, HANGING_INDENT_TOL * l.size);
+
+/**
+ * W-620 (WP-AE): a series marker at a line's start: an optional capitalised word ("Zeile",
+ * "Step"), then a number of up to three digits, a letter or a roman numeral, closed by ".", ")"
+ * or ":" (or wrapped in brackets), and a space. Its values: the number; the letter's place in
+ * the alphabet; the roman numeral's value (a single "i", "v", "x" is either).
+ */
+const SERIES_MARKER =
+  /^(?:(\p{Lu}\p{Ll}+)\s+)?([([]?)(\d{1,3}|[A-Za-z]|[ivxlcdm]{2,6}|[IVXLCDM]{2,6})([.):\]])(?=\s)/u;
+interface SeriesMarker {
+  shape: string;
+  values: Array<[string, number]>;
+}
+export function seriesMarker(text: string): SeriesMarker | undefined {
+  const m = SERIES_MARKER.exec(text.trimStart());
+  if (!m) return undefined;
+  const [, word = "", open = "", token = "", close = ""] = m;
+  if ((open === "(" && close !== ")") || (open === "[" && close !== "]")) return undefined;
+  if (!open && close === "]") return undefined;
+  const values: Array<[string, number]> = [];
+  if (/^\d+$/.test(token)) values.push(["n", Number(token)]);
+  else {
+    const lower = token === token.toLowerCase();
+    if (token.length === 1)
+      values.push([lower ? "a" : "A", token.toLowerCase().charCodeAt(0) - 96]);
+    if (ROMAN.test(token)) values.push([lower ? "i" : "I", romanValue(token)]);
+  }
+  if (!values.length) return undefined;
+  return { shape: `${word}|${open}|${close}`, values };
+}
+
+function romanValue(token: string): number {
+  const v: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+  const ds = [...token.toLowerCase()].map((c) => v[c] ?? 0);
+  return ds.reduce((s, d, i) => s + ((ds[i + 1] ?? 0) > d ? -d : d), 0);
+}
+
+/** W-620: `b` carries the marker that follows `a`'s in one counting (same word and brackets). */
+export function followsInSeries(a: SeriesMarker, b: SeriesMarker): boolean {
+  return (
+    a.shape === b.shape &&
+    a.values.some(([kind, n]) => b.values.some(([k2, n2]) => k2 === kind && n2 === n + 1))
+  );
+}
+
+/**
+ * W-620 (WP-AE): line k opens the next item of a series. Walking back over the lines set
+ * further in than line k (the previous item's turnover lines), the first line at k's left
+ * carries the marker before k's: "c." then "d.", "Zeile 7:" then "Zeile 8:", "ii." then
+ * "iii.". Both markers sit at one left, and the lines between them are indented under the
+ * first: a list set one item per line, which no wrapped sentence is.
+ */
+function seriesNext(infos: LineInfo[], k: number): boolean {
+  const b = infos[k] as LineInfo;
+  const mb = seriesMarker(b.line.text);
+  if (!mb) return false;
+  for (let j = k - 1; j >= 0; j--) {
+    const a = infos[j] as LineInfo;
+    if (a.left > b.left + SAME_LEFT_TOL) continue;
+    if (!near(a.left, b.left)) return false;
+    const ma = seriesMarker(a.line.text);
+    return !!ma && followsInSeries(ma, mb);
+  }
+  return false;
+}
+
+/**
+ * W-801 (WP-AN): endnotes numbered with no stop ("136 Ahdoot, …" / "137 Climate-…") set with
+ * a hanging indent. Inside a prose segment, L2 opens a new item when it starts with a bare
+ * number one more than the bare number that opened the item above, at one left, with that
+ * item's turnover lines set further in. Without a turnover the pair could be two rows of
+ * figures; a soft break, so the segment (and its verse test) stays as it was.
+ */
+function bareSeriesNext(seg: LineInfo[], k: number): boolean {
+  const b = seg[k] as LineInfo;
+  const nb = bareNumber(b.line.text);
+  if (nb === undefined) return false;
+  let turnovers = 0;
+  for (let j = k - 1; j >= 0; j--) {
+    const a = seg[j] as LineInfo;
+    if (a.left > b.left + SAME_LEFT_TOL) {
+      turnovers++;
+      continue;
+    }
+    if (!near(a.left, b.left)) return false;
+    return turnovers > 0 && bareNumber(a.line.text) === nb - 1;
+  }
+  return false;
+}
+
+/** W-801: a bare number of one to four digits opening the line, then a space and no digit. */
+function bareNumber(text: string): number | undefined {
+  const m = /^(\d{1,4}) +[^\s\d]/u.exec(text.trimStart());
+  return m ? Number(m[1]) : undefined;
+}
+
+function itemOf(infos: LineInfo[], k: number, segStart?: number): ItemMarker | undefined {
+  const s = segStart ?? k;
+  const head = infos[s];
+  return head?.item;
+}
+
+/**
+ * Our guard for W-62: "1. Moral philosophy…" set as a full line whose next line returns to
+ * the margin is a numbered paragraph, not a list item (the continuation is not at the hanging
+ * indent, W-63).
+ */
+function numberedParagraph(infos: LineInfo[], k: number, frame: Frame): boolean {
+  const b = infos[k] as LineInfo;
+  const next = infos[k + 1];
+  if (!b.item || !next || b.item.family === "bullet") return false;
+  if (hadRoom(b.line, next.line, frame)) return false;
+  return next.left < b.item.hangingIndent - hangTol(next.line) && near(next.left, frame.left);
+}
+
+/** The end (exclusive) of the segment that starts at line i. */
+function segmentEnd(
+  infos: LineInfo[],
+  i: number,
+  frame: Frame,
+  stats: BookStats,
+  bodyMono: boolean,
+): number {
+  const first = infos[i] as LineInfo;
+  const lefts: number[] = [first.left];
+  const item = first.item && !numberedParagraph(infos, i, frame) ? first.item : undefined;
+  if (item) lefts.push(item.hangingIndent);
+  let k = i + 1;
+  for (; k < infos.length; k++) {
+    const a = infos[k - 1] as LineInfo;
+    const b = infos[k] as LineInfo;
+    if (!bodyMono && b.mono && infos[k + 1]?.mono) break;
+    if (boundarySignal(infos, k, frame, stats, i)) break;
+    const tol = item ? hangTol(b.line) : SAME_LEFT_TOL;
+    if (lefts.some((x) => near(b.left, x, tol))) continue;
+    if (underRow(a, b, stats)) continue;
+    // W-740 (WP-AK): a sentence that wraps onto a new left goes on.
+    if (wrapsOnto(a, b)) {
+      lefts.push(b.left);
+      continue;
+    }
+    // W-44 and centred blocks: a wrapped line of a centred or heading-styled block continues
+    // when it would not have fitted on the line above.
+    const wrapped =
+      !hadRoom(a.line, b.line, frame) &&
+      centredLine(b, frame) &&
+      (centredLine(a, frame) || headingStyled(a, stats));
+    if (wrapped || flushRightWrap(a, b, frame, k - 2 >= i ? infos[k - 2] : undefined)) {
+      lefts.push(b.left);
+      continue;
+    }
+    // (h) shape: a second left may be set by the segment's second line only (alternating
+    // verse indents, an indented first line followed by margin lines).
+    if (k === i + 1 && !item && lefts.length === 1) {
+      lefts.push(b.left);
+      continue;
+    }
+    break;
+  }
+  return k;
+}
+
+/** W-740: marks that end a sentence or a clause before a new start (not a dash). */
+const STRONG_END = /[.!?…:;。．！？；：」』।॥؟؛۔]$/u;
+
+/**
+ * W-740 (WP-AK): text set round an inset changes its left edge mid-paragraph: the lines beside
+ * a drop cap drawn as a picture, a pull quote or a photo set into the column start further in
+ * (or further out once past it), and a centred pull quote moves its left on every line. A new
+ * left that is not the segment's second line used to end the segment, cutting the sentence.
+ * L2 goes on L1's paragraph when L1 ends in neither a stop nor a colon (a dash may close an
+ * aside mid-sentence) and L2 starts in lower case at the same size, with no list marker.
+ */
+function wrapsOnto(a: LineInfo, b: LineInfo): boolean {
+  if (b.item || a.item || a.scene || b.scene || a.contents || b.contents) return false;
+  if (sizeChange(a.line.size, b.line.size)) return false;
+  const end = textWithoutTrailingSup(a.line).replace(CLOSERS, "");
+  return !STRONG_END.test(end) && /^\p{Ll}/u.test(b.line.text.trimStart());
+}
+
+/**
+ * W-383 (WP-R2): a block set flush right and ragged left (a timeline entry, a caption beside
+ * a picture on its left) varies its left edge on every line, so each new left started a
+ * paragraph and split its sentences. In a region that is not justified, L2 goes on L1's
+ * paragraph when both end at the same right edge, L1 starts in from the region's left (it is
+ * ragged, not a full line; the block's longest line may sit at the region's left when the
+ * line before it in the segment is ragged and flush right too) and L1 ends no sentence.
+ */
+function flushRightWrap(
+  a: LineInfo,
+  b: LineInfo,
+  frame: Frame,
+  before: LineInfo | undefined,
+): boolean {
+  const ragged = (l: LineInfo) => !near(l.left, frame.left, frame.edgeTol);
+  return (
+    !frame.justified &&
+    near(a.right, b.right) &&
+    (ragged(a) || (!!before && ragged(before) && near(before.right, a.right) && !before.ends)) &&
+    !a.ends &&
+    !a.item &&
+    !b.item
+  );
+}
+
+/**
+ * W-36 (h) guard (WP-M): a piece set under L1 closer than a line pitch, within L1's width and
+ * with no word in it (the denominator "36" of "the probability is 11/36", which S3 left on a
+ * line of its own) is part of L1's row, not a line of text: its left is no new left. Before
+ * WP-M such a piece only stayed in its paragraph when it happened to be the segment's second
+ * line.
+ */
+function underRow(a: LineInfo, b: LineInfo, stats: BookStats): boolean {
+  const step = b.line.baseline - a.line.baseline;
+  return (
+    step > 0 &&
+    step < (1 - LINE_STEP_TOL) * expectedStep(a.line, b.line, stats) &&
+    b.line.box.x >= a.line.box.x &&
+    b.right <= a.right &&
+    !/\p{L}{2}/u.test(b.line.text)
+  );
+}
+
+/** The soft signals inside a segment: (e) sentence end with room, (f), (g), W-38 single line. */
+function softBreak(seg: LineInfo[], k: number, region: Frame): string | undefined {
+  const a = seg[k - 1] as LineInfo;
+  const b = seg[k] as LineInfo;
+  const frame = frameAt(region, a);
+  const room = hadRoom(a.line, b.line, frame);
+  if (a.ends && room) return "e";
+  // (f) a justified region's line that stops short of the right edge.
+  // W-36 (f) (changed in WP-J): not when L1 ends no sentence and had no room for L2's first
+  // word: a ragged block inside a justified region (a caption, a ragged abstract) wraps
+  // there, and no paragraph ends on a line that could not have taken the next word. A list
+  // entry starting on L2 ("[9] …" after a reference ending in a DOI) still breaks.
+  if (
+    frame.justified &&
+    frame.right - a.right > frame.edgeTol &&
+    !centredLine(a, frame) &&
+    (a.ends || room || b.item !== undefined) &&
+    // W-741 (WP-AK): nor when the sentence runs on into L2 (W-740's test): a pull quote in
+    // display type, or a column set narrower beside an inset, stops short mid-sentence, and a
+    // word broken at the line's end ("be-" / "ing") ends no paragraph.
+    !wrapsOnto(a, b)
+  ) {
+    if (near(a.left, frame.left, frame.edgeTol) || near(a.left, frame.indent, frame.edgeTol))
+      return "f";
+  }
+  // (g) dialogue.
+  if (room && /[”"’»]$/u.test(a.line.text.trimEnd()) && /^[“"‘«]/u.test(b.line.text.trimStart()))
+    return "g";
+  // W-622 (WP-AE): a term on a line of its own over its definition set further in ("‘70
+  // (EX_SOFTWARE)’" / "    libopts had an internal …"): L1 sits at the segment's first left,
+  // carries no list marker, had room, and L2 starts further in than a hanging indent's
+  // tolerance. A paragraph's first line that had room for the next word ended on purpose.
+  // It must have had room against L2's own right too: a hanging-indent reference's first line
+  // wraps where its indented second line ends, however loose the region's measure.
+  const first = seg[0] as LineInfo;
+  if (
+    room &&
+    b.right - a.right >= nextWordWidth(b.line) + FIT_SLACK_EM * frame.bodySize &&
+    !a.item &&
+    near(a.left, first.left) &&
+    b.left > a.left + hangTol(b.line) &&
+    !centredLine(a, frame) &&
+    !centredLine(b, frame)
+  )
+    return "term";
+  // W-38: a single line that had room, followed by a line at the margin, ends a paragraph.
+  // (Changed in integration.) Not when L2 starts in lowercase: that is a continuation.
+  if (
+    room &&
+    near(b.left, frame.left) &&
+    !/^\p{Ll}/u.test(b.line.text.trimStart()) &&
+    !wrapsAtMeasure(seg, k) &&
+    // W-810 (WP-AN): nor a list entry's first line, ending no sentence, over a line at the
+    // text after its marker: the entry turns over to its hanging indent.
+    !(a.item && !a.ends && near(b.left, a.item.hangingIndent, hangTol(b.line)))
+  )
+    return "w38";
+  if (room && insetLineEnds(seg, k, frame)) return "inset";
+  if (bareSeriesNext(seg, k)) return "series";
+  if (creditLines(seg, k, room)) return "credit";
+  if (outdentAfterTurnover(seg, k, frame)) return "outdent";
+  // A new left that is not the segment's: (h) shape.
+  return undefined;
+}
+
+/**
+ * W-38 (changed in WP-BI): W-38's single line in a block set in from the margin (a quoted law's
+ * article title over its first clause, an archive's or a chronology's entries one to a line):
+ * L1 had room, ends no sentence and carries no list marker, L2 opens with a digit or a capital at
+ * L1's left, both set in from the region's margin, and L1 had room for L2's first word (or its
+ * number and the word after it) against the widest line at that left in the segment, so the
+ * block does not wrap there. W-38 asks L2 to start at the margin, which a set-in block never does.
+ */
+function insetLineEnds(seg: LineInfo[], k: number, frame: Frame): boolean {
+  const a = seg[k - 1] as LineInfo;
+  const b = seg[k] as LineInfo;
+  if (a.item || b.item || a.contents || b.contents) return false;
+  if (!near(a.left, b.left) || a.left <= frame.left + frame.edgeTol) return false;
+  if (!/^[\p{Lu}\p{N}]/u.test(b.line.text.trimStart())) return false;
+  if (sizeChange(a.line.size, b.line.size) || wrapsAtMeasure(seg, k)) return false;
+  // In text type: display type (a deck, a pull quote) is set ragged by eye, not to a measure.
+  if (a.line.size > frame.bodySize && sizeChange(a.line.size, frame.bodySize)) return false;
+  const own = Math.max(...seg.filter((s) => near(s.left, a.left)).map((s) => s.right));
+  const next = Math.max(nextWordWidth(b.line), tiedNumberWidth(b.line));
+  return a.right + next + FIT_SLACK_EM * frame.bodySize <= own;
+}
+
+/**
+ * W-842 (WP-AP): a "Label:" lead-in opening a line: one to LEAD_IN_MAX_WORDS words, the first
+ * with a capital, then a colon and a space or the line's end ("Satz:", "Cover design:", "ISBN:").
+ * Only the first word may hold a stop, as an abbreviation of up to ABBREVIATION_MAX_LETTERS
+ * letters ("Dr.", "Abb.", "Hrsg."): "Vorwort zur Neuausgabe. In:" and "Linguística. In:" are
+ * sentences before a cue, not labels.
+ * A time ("10:30") or a web address ("https://") is none.
+ */
+const LEAD_IN_MAX_WORDS = 4;
+const ABBREVIATION_MAX_LETTERS = 4;
+const LEAD_IN = new RegExp(
+  `^[“"‘(]?\\p{Lu}(?:\\p{L}{0,${ABBREVIATION_MAX_LETTERS - 1}}\\.|[\\p{L}\\p{M}'’&-]*)(?:\\s+[\\p{L}\\p{M}'’&-]+){0,${LEAD_IN_MAX_WORDS - 1}}:(?:\\s|$)`,
+  "u",
+);
+export function leadIn(text: string): boolean {
+  return LEAD_IN.test(text.trimStart());
+}
+
+/**
+ * W-842 (WP-AP): credit and imprint lines ("Satz: …" / "Umschlaggestaltung: …" / "ISBN: …"),
+ * each opening with a "Label:" lead-in at one left, are one line each. L2 starts a new paragraph
+ * when it opens with a lead-in at L1's left, in L1's size, and either L1 had room for its first
+ * word and a lead-in opens L1, the line after L2 or the segment's first line; or L1 opens with
+ * a lead-in itself (two credits, the first running to the measure). Without a stop at L1's end,
+ * neither (e) nor W-38 (whose margin is the book's, not the page's) ended the line, and a page's
+ * credits ran together once W-802 no longer read them as verse.
+ */
+function creditLines(seg: LineInfo[], k: number, room: boolean): boolean {
+  const a = seg[k - 1] as LineInfo;
+  const b = seg[k] as LineInfo;
+  if (!leadIn(b.line.text) || !near(a.left, b.left) || a.item || b.item) return false;
+  if (sizeChange(a.line.size, b.line.size) || brokenWord(a.line, b.line)) return false;
+  if (leadIn(a.line.text)) {
+    // L1 opens a credit of its own only when it is the segment's first line or the line above it
+    // opens with a lead-in too: "Less Is" / "More: Sparse …" is a title running on, and a
+    // reference's "Disponível em: …" / "Acesso em: …" follow a line that is no credit.
+    const z = seg[k - 2];
+    if (z === undefined || leadIn(z.line.text)) return true;
+  }
+  if (!room) return false;
+  const next = seg[k + 1];
+  return (
+    (next !== undefined && near(next.left, b.left) && leadIn(next.line.text)) ||
+    leadIn((seg[0] as LineInfo).line.text)
+  );
+}
+
+/**
+ * W-783 (WP-AM): a ragged column whose region is measured to the page's margin (a left column
+ * the page's one-column margins cover) has room on every line against that edge, so W-38 ended
+ * a paragraph wherever the next line started with a capital or a figure ("young people in" /
+ * "England aged …", "is almost" / "200,000 young people …"). The sentence runs on when L1 ends
+ * in a word (no stop, colon or semicolon; a comma or a word), L1 and L2 are in one size, L2
+ * opens no list entry, and L2's first word would not have fitted within the segment's own
+ * measure: the widest of its other lines at L1's left, OWN_MEASURE_LINES of them or more.
+ */
+function wrapsAtMeasure(seg: LineInfo[], k: number): boolean {
+  const a = seg[k - 1] as LineInfo;
+  const b = seg[k] as LineInfo;
+  if (a.item || b.item || a.scene || b.scene || a.contents || b.contents) return false;
+  if (sizeChange(a.line.size, b.line.size)) return false;
+  const end = textWithoutTrailingSup(a.line).replace(CLOSERS, "");
+  if (STRONG_END.test(end) || !/[\p{L}\p{N},]$/u.test(end)) return false;
+  // W-809 (WP-AN): the measure is the lines' near L1 (OWN_MEASURE_REACH lines either side): text
+  // set round a round picture wraps at a measure that changes line by line.
+  const others = seg.filter(
+    (s, i) => i !== k - 1 && Math.abs(i - (k - 1)) <= OWN_MEASURE_REACH && near(s.left, a.left),
+  );
+  if (others.length < OWN_MEASURE_LINES) return false;
+  const own = Math.max(...others.map((s) => s.right));
+  return a.right + Math.max(nextWordWidth(b.line), tiedNumberWidth(b.line)) > own;
+}
+
+/**
+ * W-804 (WP-AN): a number at a line's start is tied to the word after it ("1,9 miliardi",
+ * "15 per cent"): typesetters keep the two on one line with a no-break space, which the text
+ * layer often gives as a plain space. The width of both words and the space after them, at the
+ * line's mean character width; 0 when the line opens with no number.
+ */
+function tiedNumberWidth(line: Line): number {
+  const text = line.text.trimStart();
+  const m = /^\p{N}[\p{N}.,]*\s+\p{L}+\s?/u.exec(text);
+  if (!m || !text.length) return 0;
+  return (m[0].length * line.box.width) / text.length;
+}
+
+/**
+ * W-803 (WP-AN): an entry set with a hanging indent (a glossary term and its definition, a
+ * reference) ends on a turnover line; the next entry starts back at the margin. L1 ends a
+ * sentence, sits right of L2 by more than a hanging indent's tolerance and not at the first-line
+ * indent, and is a turnover: the line above it ran on into it (ended no sentence) and sat at
+ * L1's left or L2's. L2 is at the margin and starts with no lower-case letter. Without room
+ * for L2's first word on L1, (e) and W-38 did not end the entry, and two entries ran together.
+ */
+function outdentAfterTurnover(seg: LineInfo[], k: number, frame: Frame): boolean {
+  if (k < 2) return false;
+  const p = seg[k - 2] as LineInfo;
+  const a = seg[k - 1] as LineInfo;
+  const b = seg[k] as LineInfo;
+  if (!a.ends || p.ends || !near(b.left, frame.left)) return false;
+  if (a.left <= b.left + hangTol(b.line) || near(a.left, frame.indent)) return false;
+  if (!near(p.left, a.left) && !near(p.left, b.left)) return false;
+  if (sizeChange(a.line.size, b.line.size)) return false;
+  return !/^\p{Ll}/u.test(b.line.text.trimStart());
+}
+
+/** W-461: L1 ends in a letter and a hyphen, and L2 goes on in lower case. */
+export function brokenWord(a: Line, b: Line): boolean {
+  return /\p{L}[-‐­]$/u.test(a.text.trimEnd()) && /^\p{Ll}/u.test(b.text.trimStart());
+}
+
+/**
+ * W-38: a segment is verse when enough of its line ends look deliberate (our reading, see
+ * VERSE_DELIBERATE_FRACTION) and at least one line truly had room. A run in which every line
+ * ends a sentence stays as separate paragraphs, which (e) gives anyway.
+ */
+
+/**
+ * W-885 (WP-AR): W-34's room test for verse, where L2 opens with a one-letter word ("a",
+ * "I", "o", "e", "y"): typesetters keep such a word off a line's end, so it moves down with the
+ * word after it, and the room L1 needed is for both. A prose line that ends short for that
+ * reason had no room by choice.
+ */
+function hadVerseRoom(l1: Line, l2: Line, frame: Frame): boolean {
+  const text = l2.text.trimStart();
+  const m = /^\p{L}\s+(\S+)/u.exec(text);
+  if (!m || !/^\p{L}$/u.test(text[0] as string) || isUnspaced(text[0] as string))
+    return hadRoom(l1, l2, frame);
+  const per = l2.box.width / Math.max(1, [...l2.text].length);
+  const width = per * [...m[0]].length + per;
+  return width + FIT_SLACK_EM * frame.bodySize <= spareRoom(l1, frame);
+}
+
+/**
+ * W-961 (WP-AW): room where a sentence runs on into L2. A ragged-right composer evens its rag
+ * by breaking a line up to one word early, so a prose line that runs on may have had room for
+ * L2's first word; it has not had room for its first two. A verse line broken by choice
+ * usually has.
+ */
+function hadRaggedRoom(l1: Line, l2: Line, frame: Frame): boolean {
+  const text = l2.text.trimStart();
+  // A line set in tab columns (a term and its meaning) is no composer's rag.
+  if (
+    !text ||
+    isUnspaced(text[0] as string) ||
+    [l1, l2].some((l) => l.runs.some((r) => r.gapBefore === "tab")) ||
+    // W-965: an item set under its parent ("a. …," / "v1. …") opens with its label.
+    ITEM_LABEL.test(text) ||
+    // W-966: a gloss under its line sets its words in that line's columns.
+    alignedWords(l1, l2)
+  )
+    return hadVerseRoom(l1, l2, frame);
+  const lead = /^\S+(?:\s+\S+)?/u.exec(text)?.[0] ?? "";
+  const per = l2.box.width / Math.max(1, [...l2.text].length);
+  return per * ([...lead].length + 1) + FIT_SLACK_EM * frame.bodySize <= spareRoom(l1, frame);
+}
+
+/** W-965 (WP-AW): a short item label opening a line ("a.", "v1.", "12)"). */
+const ITEM_LABEL = /^(?:\p{L}?\p{N}{1,3}|\p{L})[.)]\s/u;
+
+/**
+ * W-966 (WP-AW): L2 sets its words in L1's columns, as an interlinear gloss does under the line
+ * it glosses: at least three of L2's words after its first, and most of them, start where one
+ * of L1's words starts (within SAME_LEFT_TOL). Running text never lines its words up so.
+ */
+function alignedWords(l1: Line, l2: Line): boolean {
+  const starts = (l: Line) =>
+    l.runs
+      .slice(1)
+      .filter((r) => r.gapBefore !== "none")
+      .map((r) => r.x);
+  const above = starts(l1);
+  const below = starts(l2);
+  const hits = below.filter((x) => above.some((y) => Math.abs(x - y) <= SAME_LEFT_TOL)).length;
+  return hits >= 3 && hits > below.length / 2;
+}
+
+/** W-962: a numbered heading or item ("2.1 Methods", "3) Results"), not a number in a sentence. */
+const NUMBERED_START = /^\p{N}+(?:[.)]\p{N}*)*[.)]?\s+\p{Lu}/u;
+
+/**
+ * W-962 (WP-AW): L1 stops in a word or a comma (no stop, colon or bracket) and L2 opens with a
+ * capital, a number or a quote, under W-740's conditions (no item, scene or size change).
+ */
+function capitalOnto(a: LineInfo, b: LineInfo): boolean {
+  if (b.item || a.item || a.scene || b.scene || a.contents || b.contents) return false;
+  if (sizeChange(a.line.size, b.line.size)) return false;
+  const end = textWithoutTrailingSup(a.line).trimEnd();
+  if (!/[\p{L},]$/u.test(end) || STRONG_END.test(end)) return false;
+  const next = b.line.text.trimStart();
+  return /^[“‘"«„‚(]?[\p{Lu}\p{N}]/u.test(next) && !NUMBERED_START.test(next);
+}
+
+function isVerse(seg: LineInfo[], frame: Frame): boolean {
+  if (seg.length < VERSE_MIN_LINES) return false;
+  if (seg.every((s) => s.ends)) return false;
+  // W-461 (WP-W2): a word broken over a line end ("strik-" / "ing") is text wrapped to a
+  // measure; verse sets its lines whole.
+  if (seg.some((s, k) => k + 1 < seg.length && brokenWord(s.line, (seg[k + 1] as LineInfo).line)))
+    return false;
+  // W-810 (WP-AN): a numbered or lettered item whose turnover lines all start where its text
+  // starts after the marker ("4. Ufficio parlamentare di bilancio" / "(2025), Rapporto …") is a
+  // list entry set with a hanging indent. A poem's numbered stanza turns its long lines over to
+  // an indent of its own, not to the text after the number.
+  const head = seg[0] as LineInfo;
+  if (
+    head.item &&
+    head.item.family !== "bullet" &&
+    seg.slice(1).every((s) => near(s.left, head.item?.hangingIndent, hangTol(s.line)))
+  )
+    return false;
+  // W-810: nor notes numbered with no stop, two or more of them in W-801's series.
+  let series = 0;
+  for (let k = 1; k < seg.length && series < 2; k++) if (bareSeriesNext(seg, k)) series++;
+  if (series >= 2) return false;
+  let room = 0;
+  let deliberate = 0;
+  // W-963 (WP-AW): deliberate breaks after a line that ends no sentence.
+  let openBreaks = 0;
+  // W-802 (WP-AN): sentences that run on between two lines at one left where L1 had no room
+  // (wrapped at the measure), and those where it had room (enjambed by choice).
+  let wrapsAtLeft = 0;
+  let roomRunsOn = 0;
+  // W-802: of the wraps at one left, those where L1 had no room even against the region's edge.
+  let wrapsAtEdge = 0;
+  // W-744 (WP-AK): where the sentence runs on into L2 (W-740's test), room is measured to the
+  // segment's own widest line as well as to the region's edge. A ragged box (an article's
+  // standfirst, a caption, a sidebar) set narrower than its region wraps each line where the
+  // next word would pass its own measure; against the region's edge every line had room, and
+  // the box read as verse, one line to a line.
+  const own = Math.max(...seg.map((s) => s.right));
+  // W-961..W-963 (WP-AW) read prose set to a measure: the segment's widest line spans most of
+  // its column (S7's full line), and its lines carry a prose line's words on average. A stanza
+  // of short lines in a wide column, or of short phrases in a narrow one, keeps W-38's reading.
+  const head0 = seg[0] as LineInfo;
+  const words = seg.reduce((n, s) => n + s.line.text.trim().split(/\s+/u).length, 0);
+  const fills =
+    own - Math.min(...seg.map((s) => s.left)) >=
+      FULL_LINE_FRACTION * (frameAt(frame, head0).right - frame.left) &&
+    words >= FLOAT_PROSE_MIN_WORDS * seg.length &&
+    // W-964 (WP-AW): a line with letters of an unspaced script (Chinese, Japanese, Thai) has no
+    // count of words to read a measure or a rag from, so a segment with one (a poem over its
+    // romanised reading) keeps W-38's reading.
+    !seg.some((s) => UNSPACED_CHAR.test(s.line.text));
+  // W-962 (WP-AW): a segment with a sentence that runs on into a lower-case line does not
+  // capitalise its lines, so a capital after a line that stops in a word or a comma is the
+  // sentence going on (a name, "I", a year), not a new line of verse. Only between lines at one
+  // left, with a lower-case run-on there into a word (not an address: "Germany" / "name@site"):
+  // centred lines (an author's name over an affiliation) keep W-38's reading.
+  const lowerRunsOn =
+    fills &&
+    seg.some((s, k) => {
+      const next = seg[k + 1];
+      return (
+        next !== undefined &&
+        near(s.left, next.left) &&
+        wrapsOnto(s, next) &&
+        /^\p{Ll}[\p{L}\p{M}'’-]*[,;:.]?(?:\s|$)/u.test(next.line.text.trimStart())
+      );
+    });
+  for (let k = 0; k + 1 < seg.length; k++) {
+    const a = seg[k] as LineInfo;
+    const b = seg[k + 1] as LineInfo;
+    const at = frameAt(frame, a);
+    const runsOn = wrapsOnto(a, b) || (lowerRunsOn && near(a.left, b.left) && capitalOnto(a, b));
+    if (
+      runsOn
+        ? (!fills || !near(a.left, b.left) ? hadVerseRoom : hadRaggedRoom)(a.line, b.line, {
+            ...at,
+            right: Math.min(at.right, own),
+          })
+        : hadVerseRoom(a.line, b.line, at)
+    ) {
+      room++;
+      deliberate++;
+      if (!a.ends) openBreaks++;
+      if (runsOn) roomRunsOn++;
+    } else if (runsOn && near(a.left, b.left)) {
+      wrapsAtLeft++;
+      if (!hadRoom(a.line, b.line, at)) wrapsAtEdge++;
+    } else if (
+      !runsOn &&
+      frameAt(frame, a).right - a.right > frame.edgeTol &&
+      /^[“"‘'«(]?\p{Lu}/u.test(b.line.text.trimStart())
+    ) {
+      deliberate++;
+      if (!a.ends) openBreaks++;
+    }
+  }
+  if (frame.justified && seg.filter((s) => frame.right - s.right <= frame.edgeTol).length > 1)
+    return false;
+  // W-38 (changed in paper round): a block justified to its own narrower measure (an inset
+  // abstract) is prose: most of its lines end at one right edge, which verse never does.
+  // W-460 (WP-W2): flush allows for hanging punctuation, when two lines or more ending in a
+  // letter mark the edge: a stanza's few lines that end in commas and stops all lie within a
+  // hang of each other by chance.
+  const measure = measureEdge(
+    seg.map((s) => s.line),
+    frame.edgeTol,
+  );
+  const ownRight = Math.max(...seg.map((s) => s.right));
+  const flush =
+    measure.plain >= 2
+      ? measure.count
+      : seg.filter((s) => ownRight - s.right <= frame.edgeTol).length;
+  if (seg.length >= 4 && flush >= Math.max(3, 0.6 * seg.length)) return false;
+  // W-802 (WP-AN): text wrapped to a measure, not set line by line: its sentences run on from a
+  // line that had no room into a line at the same left (VERSE_WRAPS_MIN times or more), more
+  // often than they run on from a line that had room. A verse line too long for the measure
+  // turns over to an indent; a hanging-indent glossary or a ragged column wraps at one left.
+  if (wrapsAtLeft >= VERSE_WRAPS_MIN && wrapsAtLeft > roomRunsOn) return false;
+  // One wrap is enough where the line met the region's edge itself: a line of verse too long
+  // for the column turns over to an indent, not to its own left.
+  if (wrapsAtEdge >= 1 && wrapsAtEdge > roomRunsOn) return false;
+  // W-963 (WP-AW): prose that wraps at its left and breaks with room only where a sentence
+  // ends ("… for permission. / ADB cannot …") is a paragraph, or two: a verse line that runs on
+  // turns over to an indent, and verse breaks lines in mid-sentence too.
+  if (fills && wrapsAtLeft >= 1 && openBreaks === 0) return false;
+  if (wrappedToOwnMeasure(seg, frame, own)) return false;
+  return room >= 1 && deliberate >= VERSE_DELIBERATE_FRACTION * (seg.length - 1);
+}
+
+/**
+ * W-1103 (WP-BD): a ragged box set narrower than its region (a magazine's deck, a caption, a
+ * standfirst) is wrapped to its own measure: at every break where no sentence ends, the line
+ * had no room against the box's own widest line for the next line's first two words (W-961's
+ * ragged test), and a sentence runs on into a lower-case line at one left at least once. W-963
+ * reads such prose only when it fills its column; measured against the region every line of a
+ * narrow box had room, and it read as verse, one line to a paragraph. Verse breaks by choice
+ * where it had room, or capitalises its lines (a stanza in blank verse keeps W-38's reading,
+ * and so does one with a capital after a line that ends in a comma, semicolon or colon).
+ */
+function wrappedToOwnMeasure(seg: LineInfo[], frame: Frame, own: number): boolean {
+  if (seg.some((s) => UNSPACED_CHAR.test(s.line.text))) return false;
+  // Wrapped prose carries several words a line; a block of short lines (an address, index
+  // entries, a display's symbols) has no measure to wrap to, however full its lines look.
+  // W-1103 (changed in WP-BI): a web or mail address is one word, not the five its dots and
+  // slashes cut it into.
+  const words = seg.reduce((n, s) => n + wordsOf(s.line.text), 0);
+  if (words < WRAP_MIN_WORDS * seg.length) return false;
+  // Nor do equations set one to a line, whose letters and indices make many "words".
+  if (seg.some((s) => DISPLAY_RELATION.test(s.line.text))) return false;
+  let lower = 0;
+  // W-1103 (changed in WP-BI): run-ons after a line that ends a clause (a comma, semicolon,
+  // or colon) and those after a line that stops in a word.
+  let clause = 0;
+  for (let k = 0; k + 1 < seg.length; k++) {
+    const a = seg[k] as LineInfo;
+    const b = seg[k + 1] as LineInfo;
+    if (a.ends) continue;
+    const end = a.line.text.trimEnd().replace(CLOSERS, "");
+    // A capital after a clause that ends at the line ("from You," / "Our father") is a line of
+    // verse; prose carries a capital over a line end only for a name or a new sentence.
+    if (/[,;:]$/u.test(end) && /^\p{Lu}/u.test(b.line.text.trimStart())) return false;
+    const at = frameAt(frame, a);
+    if (hadRaggedRoom(a.line, b.line, { ...at, right: Math.min(at.right, own) })) return false;
+    if (near(a.left, b.left) && wrapsOnto(a, b)) {
+      if (CLAUSE_END.test(end)) clause++;
+      else lower++;
+    }
+  }
+  // W-1103 (changed in WP-BI): a measure cuts a sentence wherever a word does not fit, so most
+  // of its run-ons stop in a word; verse ends its lines on a clause ("in the shadows," / "even
+  // while …", "Sehr geehrte Dekanin," / "liebe Studierende,"). Two or more run-ons that end a
+  // clause, more than those that stop in a word, are verse; one is not evidence (a German
+  // sentence runs on into capitalised nouns, which W-1103 does not count).
+  if (clause >= 2 && clause > lower) return false;
+  return lower + clause >= 1;
+}
+/** W-1103 (WP-BI): a line that ends a clause: a comma, semicolon or colon. */
+const CLAUSE_END = /[,;:]$/u;
+/**
+ * W-1103 (WP-BI): words of a line (runs of two letters or more), a web or mail address counting
+ * as one.
+ */
+function wordsOf(text: string): number {
+  return text
+    .split(/\s+/u)
+    .reduce(
+      (n, w) => n + (/@|:\/\/|^www\./iu.test(w) ? 1 : (w.match(/\p{L}{2,}/gu)?.length ?? 0)),
+      0,
+    );
+}
+/** W-1103: the words (two letters or more) a line carries on average in wrapped prose. */
+const WRAP_MIN_WORDS = 4;
+/** W-1103: a relation sign set between spaces, as an equation has it ("y = a + b"). */
+const DISPLAY_RELATION = /\s[=<>≤≥≈≠≡]\s/u;
+
+function unionBox(lines: Line[]): Box {
+  const x = Math.min(...lines.map((l) => l.box.x));
+  const y = Math.min(...lines.map((l) => l.box.y));
+  const r = Math.max(...lines.map(lineRight));
+  const b = Math.max(...lines.map((l) => l.box.y + l.box.height));
+  return { x, y, width: r - x, height: b - y };
+}
+
+function paragraph(
+  infos: LineInfo[],
+  kind: Paragraph["kind"],
+  signal: string,
+  region: Region,
+  index: number,
+  frame: Frame,
+  stats: BookStats,
+): Paragraph {
+  const lines = infos.map((i) => i.line);
+  const last = infos.at(-1) as LineInfo;
+  const size = referenceSize(lines);
+  const first = infos[0] as LineInfo;
+  const item = first.item && kind === "prose" && !numberedParagraph(infos, 0, frame);
+  return {
+    pageIndex: region.pageIndex,
+    region: index,
+    kind,
+    lines,
+    box: unionBox(lines),
+    size,
+    attrs: attributes(infos, kind, size, frame, stats),
+    item: item ? first.item : undefined,
+    endsSentence: last.ends,
+    lastLineSpare: spareRoom(last.line, frame),
+    signal,
+  };
+}
+
+/** The size carrying the most characters. */
+function referenceSize(lines: Line[]): number {
+  const counts = new Map<number, number>();
+  for (const l of lines) counts.set(l.size, (counts.get(l.size) ?? 0) + l.text.length);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+}
+
+/** W-39 paragraph attributes. Text-indent, justification and font size are never emitted. */
+function attributes(
+  infos: LineInfo[],
+  kind: Paragraph["kind"],
+  size: number,
+  frame: Frame,
+  stats: BookStats,
+): ParagraphAttrs {
+  const B = stats.bodySize;
+  const attrs: ParagraphAttrs = {};
+  const first = infos[0] as LineInfo;
+  const atMarginOrIndent = (x: number) => near(x, frame.left) || near(x, frame.indent);
+  // Centred: every line's side gaps match, some line is clear of the margin, and the first
+  // line is centred too (a full first line counts as centred).
+  const centredIn = (f: Frame) =>
+    infos.every((i) => centredLine(i, f)) &&
+    infos.some((i) => !atMarginOrIndent(i.line.box.x) && i.line.box.x - f.left > f.edgeTol);
+  // W-39 (changed in X4 round): in a full-width region, centred on either page parity's text
+  // block also counts: a page whose own margins came out shifted (a short page set lower or
+  // further in) still centres its title on the book's measure.
+  const full = near(frame.left, pageMargins(stats, first.line.pageIndex).left);
+  const centred =
+    kind !== "code" &&
+    (centredIn(frame) ||
+      (full &&
+        infos.length <= 2 &&
+        [stats.odd, stats.even].some(
+          (m) => m.width > 0 && centredIn({ ...frame, left: m.left, right: m.right }),
+        )));
+  if (centred) attrs.align = "center";
+  else if (kind === "prose") {
+    const lg = Math.min(...infos.map((i) => i.line.box.x)) - frame.left;
+    const rg = frame.right - Math.max(...infos.map((i) => i.right));
+    // W-39 (changed in WP-E): a right-aligned paragraph is ragged on the left. When the lines
+    // after the first (two or more of them), or all its two or more lines, start at one left,
+    // the block is inset (a BMC abstract set in from the page's margin), not right-aligned.
+    const at = (xs: number[]) =>
+      xs.length >= 2 && Math.max(...xs) - Math.min(...xs) <= frame.edgeTol;
+    const xs = infos.map((i) => i.line.box.x);
+    const oneLeft = at(xs) || at(xs.slice(1));
+    if (
+      !oneLeft &&
+      lg > BLOCKQUOTE_MIN_EM * B &&
+      lg > RIGHT_ALIGN_RATIO * Math.max(rg, frame.edgeTol)
+    )
+      attrs.align = "right";
+    // Block quote: every line inset by BLOCKQUOTE_MIN_EM and the right edge inset or ragged.
+    // A lone line at the paragraph indent is an ordinary short paragraph.
+    else if (
+      infos.every((i) => i.left - frame.left >= BLOCKQUOTE_MIN_EM * B) &&
+      (rg > frame.edgeTol || !frame.justified) &&
+      !(infos.length === 1 && near(first.left, frame.indent))
+    )
+      attrs.blockquote = true;
+  }
+  if (isSmallType(size, stats)) attrs.small = true;
+  if (near(first.left, frame.indent) && !near(first.left, frame.left)) attrs.indented = true;
+  if (first.line.dropcap) attrs.dropcap = true;
+  return attrs;
+}

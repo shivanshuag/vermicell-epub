@@ -1,0 +1,367 @@
+// Blocks → XHTML for chapter files (S18). Only structure and a few classes are emitted; the
+// reader's own settings decide fonts, sizes, indents and justification (W-39, W-60).
+
+import { blockMarkup } from "../script/registry.ts";
+import { breaksOnlyAtSpaces, RTL_LANGS } from "../stages/scripts.ts";
+import type {
+  Block,
+  ContentsBlock,
+  FigureBlock,
+  Inline,
+  InlineStyle,
+  ListBlock,
+} from "../types.ts";
+import { contentsLabel } from "./labels.ts";
+import type { EpubImage } from "./model.ts";
+
+export function escapeXml(text: string): string {
+  return (
+    text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: these are what XML forbids.
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
+  );
+}
+
+/** An id that is valid XML: letters first, no spaces. */
+export function safeId(id: string): string {
+  const cleaned = id.replace(/[^A-Za-z0-9_.-]/g, "-");
+  return /^[A-Za-z_]/.test(cleaned) ? cleaned : `x${cleaned}`;
+}
+
+/** W-122: the language's script is written right to left (ar, he, fa, ur…). */
+export const isRtlLanguage = (language: string): boolean =>
+  RTL_LANGS.has(language.toLowerCase().split(/[-_]/)[0] ?? "");
+
+export function xhtmlDocument(opts: {
+  title: string;
+  language: string;
+  body: string;
+  stylesheet?: string;
+}): string {
+  const lang = escapeXml(opts.language);
+  // W-122: a right-to-left book says so on html and body, so readers set the paragraph
+  // direction and alignment even without our stylesheet.
+  const dir = isRtlLanguage(opts.language) ? ' dir="rtl"' : "";
+  const css = opts.stylesheet
+    ? `\n<link rel="stylesheet" type="text/css" href="${escapeXml(opts.stylesheet)}"/>`
+    : "";
+  return `<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${lang}" xml:lang="${lang}"${dir}>
+<head>
+<meta charset="utf-8"/>
+<title>${escapeXml(opts.title)}</title>${css}
+</head>
+<body${dir}>
+${opts.body}
+</body>
+</html>
+`;
+}
+
+export interface RenderContext {
+  images: Record<string, EpubImage>;
+  /** The file being rendered, and where note anchors live (W-75): see EpubBook.anchorFiles. */
+  file?: string;
+  anchorFiles?: Record<string, string>;
+  /** W-144: the book's language, against which a block's own script is told apart. */
+  language?: string;
+  /**
+   * W-250: the inlines sit inside a link already (a contents entry's own link). XHTML forbids
+   * a link inside a link (EPUBCheck RSC-005), so inner links are written as their text.
+   */
+  inLink?: boolean;
+}
+
+/** W-144: lang and dir attributes for a block whose script is not the book's. */
+function scriptAttrs(inner: string, ctx: RenderContext): string {
+  if (ctx.language === undefined) return "";
+  const m = blockMarkup(inner.replace(/<[^>]*>/g, ""), ctx.language);
+  const lang = m.lang ? ` lang="${m.lang}" xml:lang="${m.lang}"` : "";
+  return lang + (m.dir ? ` dir="${m.dir}"` : "");
+}
+
+/** A link to an anchor that may live in another file (notes, W-75). */
+function anchorHref(id: string, ctx: RenderContext): string {
+  const file = ctx.anchorFiles?.[id];
+  return file && file !== ctx.file ? `${file}#${id}` : `#${id}`;
+}
+
+export function renderBlocks(blocks: Block[], ctx: RenderContext): string {
+  return blocks.map((b) => pageMarkers(b) + renderBlock(b, ctx)).join("\n");
+}
+
+/** W-104: markers of pages whose first content is this block, when it has no inline text. */
+function pageMarkers(block: Block): string {
+  return (block.pageMarkers ?? [])
+    .map((m) => pageBreak(m.pageIndex, m.label))
+    .join("")
+    .concat(block.pageMarkers?.length ? "\n" : "");
+}
+
+export function pageBreak(pageIndex: number, label: string): string {
+  return `<span epub:type="pagebreak" role="doc-pagebreak" id="page-${pageIndex + 1}" aria-label="${escapeXml(label)}"/>`;
+}
+
+function renderBlock(block: Block, ctx: RenderContext): string {
+  const id = ` id="${safeId(block.id)}"`;
+  switch (block.kind) {
+    case "paragraph": {
+      const classes = [
+        block.align === "center" ? "center" : "",
+        block.align === "right" ? "right" : "",
+        block.align === "left" ? "left" : "",
+        block.small ? "small" : "",
+        block.className ?? "",
+        block.role ?? "",
+      ].filter(Boolean);
+      const inner = renderInlines(block.content, ctx);
+      // W-1124: Thai, Lao, Khmer and Myanmar paragraphs are set ragged, never justified.
+      if (!block.align && breaksOnlyAtSpaces(inner.replace(/<[^>]*>/g, ""))) classes.push("ragged");
+      const cls = classes.length ? ` class="${classes.join(" ")}"` : "";
+      const p = `<p${id}${cls}${scriptAttrs(inner, ctx)}>${block.dropcap ? markDropcap(inner) : inner}</p>`;
+      return block.blockquote ? `<blockquote>${p}</blockquote>` : p;
+    }
+    case "heading": {
+      const level = Math.min(6, Math.max(1, block.level));
+      const label = block.label?.length
+        ? `<span class="label">${renderInlines(block.label, ctx)}</span><br/>`
+        : "";
+      const content = renderInlines(block.content, ctx);
+      return `<h${level}${id}${scriptAttrs(content, ctx)}>${label}${content}</h${level}>`;
+    }
+    case "verse": {
+      // W-38 (changed after KOReader review): a stanza is a block of one paragraph per printed
+      // line, so a long line wraps with a hanging indent and an indented line keeps its indent.
+      const rows = block.rows
+        .map((r, i) => {
+          const n = block.indents?.[i] ?? 0;
+          return `<p${n > 0 ? ` class="i${n}"` : ""}>${renderInlines(r, ctx)}</p>`;
+        })
+        .join("\n");
+      const cls = block.align === "center" ? "verse center" : "verse";
+      return `<div${id} class="${cls}">\n${rows}\n</div>`;
+    }
+    case "code":
+      return `<pre${id}>${escapeXml(block.text)}</pre>`;
+    case "list":
+      return renderList(block, id, ctx);
+    case "scene-break":
+      if (block.imageId && ctx.images[block.imageId]) {
+        const img = ctx.images[block.imageId] as EpubImage;
+        return `<p${id} class="scene"><img src="${escapeXml(img.href)}" alt="* * *"/></p>`;
+      }
+      // W-705 (WP-AI): an ornament with no Unicode (U+FFFD, private use) shows as "* * *".
+      return `<p${id} class="scene">${escapeXml(block.symbol && !/[\uFFFD\p{Co}]/u.test(block.symbol) ? block.symbol : "* * *")}</p>`;
+    case "scene-gap":
+      return `<hr${id} class="scene-gap"/>`;
+    case "figure": {
+      // W-130: a table read from its text is an HTML table under its caption, the first rows
+      // a <thead> of <th> cells (so a narrow-screen pass can write it as "header: value" rows).
+      if (block.grid) {
+        const caption = block.caption?.length
+          ? `<figcaption>${renderInlines(block.caption, ctx)}</figcaption>`
+          : "";
+        const row = (cells: NonNullable<typeof block.grid>["rows"][number], tag: string) =>
+          `<tr>${cells
+            .map(
+              (c) =>
+                `<${tag}${c.span && c.span > 1 ? ` colspan="${c.span}"` : ""}>${renderInlines(c.content, ctx)}</${tag}>`,
+            )
+            .join("")}</tr>`;
+        const head = block.grid.rows.slice(0, block.grid.head);
+        const body = block.grid.rows.slice(block.grid.head);
+        const thead = head.length ? `<thead>${head.map((r) => row(r, "th")).join("")}</thead>` : "";
+        // W-1048: a banner over the columns is a line above the table, not a column head.
+        const lead = block.grid.lead?.length
+          ? `<p class="table-lead">${renderInlines(block.grid.lead, ctx)}</p>`
+          : "";
+        return `<figure${id} class="table float-table"${hintAttrs(block.hints)}>${caption}${lead}<table>${thead}<tbody>${body
+          .map((r) => row(r, "td"))
+          .join("")}</tbody></table>${
+          block.grid.notes?.length
+            ? `<p class="table-note">${renderInlines(block.grid.notes, ctx)}</p>`
+            : ""
+        }</figure>`;
+      }
+      const img = ctx.images[block.imageId];
+      if (!img) return "";
+      const width = Math.round(Math.min(1, Math.max(0.05, block.width)) * 100);
+      const caption = block.caption?.length
+        ? `<figcaption>${renderInlines(block.caption, ctx)}</figcaption>`
+        : "";
+      const cls = [
+        block.table ? "table" : "",
+        block.fullPage ? "full-page" : "",
+        block.float ? `float-${block.float}` : "",
+      ].filter(Boolean);
+      const clsAttr = cls.length ? ` class="${cls.join(" ")}"` : "";
+      // W-114: a float's picture holds text, so it is sized in em to read at the text's size,
+      // never wider than the screen.
+      const style =
+        block.widthEm !== undefined
+          ? `width:${Math.round(block.widthEm * 100) / 100}em`
+          : `width:${width}%`;
+      let image = `<img src="${escapeXml(img.href)}" alt="${escapeXml(block.alt)}" style="${style}"${hintAttrs(block.hints)}/>`;
+      // W-103: a link over the image wraps it.
+      if (block.href) image = `<a href="${escapeXml(block.href)}">${image}</a>`;
+      // W-92: a display equation is a picture with its printed number kept as text.
+      if (block.float === "equation") {
+        const no = block.number ? `<span class="eqno">(${escapeXml(block.number)})</span>` : "";
+        // W-92 (changed in X4 round): the number follows the picture inline in the same block,
+        // so it sits beside it (or under it when the picture is full width) on every reader;
+        // first and floated right, readers without floats (CrossPoint) showed it above.
+        // W-92 (changed in X4 round): a citation set after the maths follows as linked text.
+        const tail = block.tail?.length ? ` ${renderInlines(block.tail, ctx)}` : "";
+        return `<div${id} class="equation">${image}${tail}${no}</div>`;
+      }
+      return `<figure${id}${clsAttr}>${image}${caption}</figure>`;
+    }
+    case "table":
+      return `<div${id} class="rows">${block.rows
+        .map((row) => `<p>${escapeXml(row.join(" · "))}</p>`)
+        .join("")}</div>`;
+    case "contents":
+      return renderContents(block, id, ctx);
+    case "note": {
+      const noteId = safeId(block.noteId);
+      // W-75: the marker links back to the reference; further paragraphs follow in the aside.
+      const more = (block.more ?? []).map((p) => `<p>${renderInlines(p, ctx)}</p>`).join("");
+      return `<aside epub:type="footnote" role="doc-footnote" id="${noteId}"><p><a href="${escapeXml(anchorHref(`ref-${noteId}`, ctx))}">${escapeXml(block.marker)}</a> ${renderInlines(block.content, ctx)}</p>${more}</aside>`;
+    }
+    case "aside":
+      return `<aside${id}>${renderBlocks(block.blocks, ctx)}</aside>`;
+  }
+}
+
+/** W-102: the printed contents page as a titled, nested list of links; no page numbers. */
+function renderContents(block: ContentsBlock, id: string, ctx: RenderContext): string {
+  interface Node {
+    html: string;
+    children: Node[];
+  }
+  const root: Node[] = [];
+  const stack: Array<{ level: number; nodes: Node[] }> = [{ level: 0, nodes: root }];
+  for (const e of block.entries) {
+    const level = Math.max(1, e.level ?? 1);
+    // W-250: an entry with its own target writes its inner PDF links as text.
+    const text = renderInlines(e.content, e.target ? { ...ctx, inLink: true } : ctx);
+    // W-1142: a subtitle or the authors under the entry, on a line of their own after the link.
+    // A space before the break keeps the two apart in the text a reader extracts (search, speech).
+    const after = e.after?.length ? ` <br/>${renderInlines(e.after, ctx)}` : "";
+    const node: Node = {
+      html: (e.target ? `<a href="${escapeXml(e.target)}">${text}</a>` : text) + after,
+      children: [],
+    };
+    while (stack.length > 1 && (stack.at(-1) as { level: number }).level >= level) stack.pop();
+    const parent = stack.at(-1) as { level: number; nodes: Node[] };
+    parent.nodes.push(node);
+    stack.push({ level, nodes: node.children });
+  }
+  const list = (nodes: Node[]): string =>
+    `<ol class="marked">${nodes
+      .map((n) => `<li>${n.html}${n.children.length ? list(n.children) : ""}</li>`)
+      .join("\n")}</ol>`;
+  // W-1122 (changed in WP-BE): an unprinted title in the book's language.
+  const title = escapeXml(block.title ?? contentsLabel(ctx.language));
+  // W-500: the title takes the level of its place in the book's contents.
+  const h = `h${Math.min(6, Math.max(1, block.level ?? 1))}`;
+  return `<div${id} class="contents"><${h}>${title}</${h}>\n${list(root)}</div>`;
+}
+
+function renderList(list: ListBlock, id: string, ctx: RenderContext): string {
+  const tag = list.ordered ? "ol" : "ul";
+  const items = list.items
+    .map((item) => {
+      const nested = item.children ? renderList(item.children, "", ctx) : "";
+      return `<li><span class="lbl">${escapeXml(item.marker)}</span> ${renderInlines(item.content, ctx)}${nested}</li>`;
+    })
+    .join("");
+  // The printed marker is in the text (.lbl), so the reader's own bullets are switched off.
+  return `<${tag}${id} class="marked">${items}</${tag}>`;
+}
+
+export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
+  let out = "";
+  for (const inline of inlines) {
+    switch (inline.kind) {
+      case "text": {
+        let html = wrapStyle(escapeXml(inline.text), inline.style);
+        // An external address read from wrapped text can hold the line-break space; a URL never
+        // has whitespace, so it is dropped (W-103; EPUBCheck RSC-020).
+        if (inline.href && !ctx.inLink) {
+          const href = /^[a-z][a-z\d+.-]*:/i.test(inline.href)
+            ? inline.href.replace(/\s+/g, "")
+            : inline.href;
+          html = `<a href="${escapeXml(href)}">${html}</a>`;
+        }
+        out += html;
+        break;
+      }
+      case "page":
+        out += pageBreak(inline.pageIndex, inline.label);
+        break;
+      case "noteref": {
+        const noteId = safeId(inline.noteId);
+        // W-250: inside a link the marker keeps its id (the note's way back) but not its link.
+        if (ctx.inLink) {
+          out += `<span id="ref-${noteId}"><sup>${escapeXml(inline.marker)}</sup></span>`;
+          break;
+        }
+        out += `<a epub:type="noteref" role="doc-noteref" id="ref-${noteId}" href="${escapeXml(anchorHref(noteId, ctx))}"><sup>${escapeXml(inline.marker)}</sup></a>`;
+        break;
+      }
+      case "break":
+        out += "<br/>";
+        break;
+      case "image": {
+        const img = ctx.images[inline.imageId];
+        if (img) out += `<img src="${escapeXml(img.href)}" alt="${escapeXml(inline.alt)}"/>`;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+function wrapStyle(html: string, style: InlineStyle | undefined): string {
+  if (!style || html === "") return html;
+  let out = html;
+  if (style.mono) out = `<code>${out}</code>`;
+  if (style.smallCaps) out = `<span class="small-caps">${out}</span>`;
+  if (style.italic) out = `<i>${out}</i>`;
+  if (style.bold) out = `<b>${out}</b>`;
+  if (style.sup) out = `<sup>${out}</sup>`;
+  if (style.sub) out = `<sub>${out}</sub>`;
+  return out;
+}
+
+/**
+ * W-107 (changed after KOReader review): the rejoined drop-cap letter gets a class, so the
+ * stylesheet can show it a little larger; an opening quote before it stays outside.
+ */
+export function markDropcap(html: string): string {
+  return html.replace(
+    /^((?:<[^>]*>)*(?:[“‘"'«]|&quot;|&apos;)?)(\p{L})/u,
+    '$1<span class="dropcap">$2</span>',
+  );
+}
+
+/**
+ * W-131: the hints on a picture (or a table read from text) for a later pass: data-kind,
+ * data-text-pt (its text at print size), data-px-per-pt (its scale) and data-breaks (where a
+ * display equation may be split, in image pixels).
+ */
+function hintAttrs(h: FigureBlock["hints"]): string {
+  if (!h) return "";
+  let out = "";
+  if (h.kind) out += ` data-kind="${h.kind}"`;
+  if (h.textPt) out += ` data-text-pt="${h.textPt}"`;
+  if (h.pxPerPt) out += ` data-px-per-pt="${h.pxPerPt}"`;
+  if (h.breaks?.length) out += ` data-breaks="${h.breaks.join(" ")}"`;
+  return out;
+}

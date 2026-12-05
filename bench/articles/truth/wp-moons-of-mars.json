@@ -1,0 +1,38 @@
+{
+  "id": "wp-moons-of-mars",
+  "title": "Moons of Mars",
+  "authors": null,
+  "date": null,
+  "site": "Wikipedia",
+  "first": "The two moons of Mars are Phobos and Deimos",
+  "last": "JAXA launched the Martian Moons eXploration",
+  "headings": [
+    "History",
+    "Early speculation",
+    "Discovery",
+    "Mars moon hoax",
+    "Recent surveys",
+    "Characteristics",
+    "Orbital details",
+    "Origin",
+    "Exploration",
+    "Past attempts and proposals",
+    "Current proposals"
+  ],
+  "images": 15,
+  "captions": [
+    "Phobos passing in front of Deimos",
+    "Asaph Hall III, discoverer of Phobos and Deimos",
+    "The telescope used by Asaph Hall",
+    "The apparent sizes of the moons of Mars",
+    "Size comparison between Phobos, Deimos and the Moon",
+    "asteroid-belt origin",
+    "The orbits of moons and spacecraft orbiting Mars"
+  ],
+  "code": 0,
+  "codeSnippets": [],
+  "tables": 1,
+  "footnotes": 66,
+  "mustNotContain": ["Jump to content", "[edit]", "Retrieved from", "This page was last edited"],
+  "notes": "Notes and References are two reference groups on the page. Images: Infobox, thumbnails and the Phobos/Deimos comparison table images."
+}

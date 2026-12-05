@@ -1,0 +1,737 @@
+// S12 Cross-page joins (W-47…W-49, W-640, W-641, with the W-104 page-marker placement). A whole-book pass
+// that turns the per-page block lists (S9/S10 output, in reading order) into one block stream:
+// every page gets its page marker, and a paragraph that runs over a page or column break is
+// joined back into one.
+//
+// Not done here: W-47's list-item continuation at the hanging indent (lists are kept apart).
+
+import { FIT_SLACK_EM, ORPHAN_LINES, SAME_LEFT_TOL, SAME_SIZE_TOL } from "../constants.ts";
+import type {
+  Block,
+  BookStats,
+  Box,
+  Destination,
+  Inline,
+  Line,
+  MarginStats,
+  ParagraphBlock,
+  VerseBlock,
+} from "../types.ts";
+import { lineJoin } from "./s13-hyphenation.ts";
+import { joinsWithoutSpace } from "./scripts.ts";
+
+export interface JoinPage {
+  index: number;
+  /** The page label for its marker (W-104); the caller resolves labels and offsets. */
+  label?: string;
+  /** The page's blocks in reading order, columns one after the other. */
+  blocks: Block[];
+  /** The top of the page's note zone (S8), when it has one: the body ends above it. */
+  noteTop?: number;
+  /** W-80 (round A): the page's display equations (S16 float regions), page points. */
+  equations?: Box[];
+  /** W-47 (WP-J): the page's other float regions (figures, tables), caption included. */
+  floats?: Box[];
+  /** W-641: the page holds a picture (a float region or a large image). */
+  pictured?: boolean;
+}
+
+export interface CrossPageInput {
+  pages: JoinPage[];
+  stats: BookStats;
+  /** Outline (and link) destinations; no join crosses one at the top of a page (W-49). */
+  targets?: Destination[];
+}
+
+export interface CrossPageResult {
+  blocks: Block[];
+  /** Joins made, across pages and across columns. */
+  joins: { crossPage: number; crossColumn: number };
+  rules: Record<string, number>;
+}
+
+/** One column of one page, in reading order. */
+interface Segment {
+  page: number;
+  noteTop?: number;
+  equations?: Box[];
+  floats?: Box[];
+  blocks: Block[];
+  /** The segment follows another column of the same page. */
+  column: boolean;
+  /** W-641: its page holds a picture. */
+  pictured?: boolean;
+}
+
+/** W-640: a paragraph whose continuation may come after blocks set apart from it. */
+interface Held {
+  p: ParagraphBlock;
+  seg: Segment;
+  /** Its type size. */
+  size: number;
+  /** The blocks after it in its segment, all set apart from it (or skippable). */
+  after: Block[];
+}
+
+export function joinPages(input: CrossPageInput): CrossPageResult {
+  const { stats } = input;
+  const rules: Record<string, number> = {};
+  const fire = (rule: string) => {
+    rules[rule] = (rules[rule] ?? 0) + 1;
+  };
+  const joins = { crossPage: 0, crossColumn: 0 };
+
+  // W-48 / W-104: page markers first, so a join carries them along inside the paragraph.
+  placePageMarkers(input.pages);
+
+  const segments = input.pages.flatMap((p) =>
+    splitColumns(p.index, p.blocks, stats).map((s) => ({
+      ...s,
+      noteTop: p.noteTop,
+      equations: p.equations,
+      floats: p.floats,
+      pictured: p.pictured || (p.floats?.length ?? 0) > 0,
+    })),
+  );
+  // `open` is the paragraph a later segment may continue, with the blocks that may sit between
+  // it and its continuation (notes, full-page figures).
+  let open: ParagraphBlock | undefined;
+  let openVerse: VerseBlock | undefined;
+  let openSegment: Segment | undefined;
+  // W-640: the last paragraph followed only by blocks set apart from it (a pull quote, a
+  // caption, a box in other type), which its continuation may come after.
+  let held: Held | undefined;
+  const counted = (seg: Segment) => {
+    if (seg.column) joins.crossColumn++;
+    else joins.crossPage++;
+  };
+  for (const seg of segments) {
+    const first = seg.blocks.findIndex((b) => !skippable(b));
+    if (first < 0) {
+      // Only notes or full-page figures: skip over them (W-47); an empty page breaks, unless
+      // it holds a picture (W-641).
+      if (seg.blocks.length === 0 && !seg.pictured) {
+        open = undefined;
+        openVerse = undefined;
+        held = undefined;
+      }
+      continue;
+    }
+    // W-640: the first block of the segment not set apart from the held paragraph.
+    const k = held ? seg.blocks.findIndex((b) => !apart(b, held as Held, seg, stats)) : -1;
+    if (held && k < 0) {
+      // The whole segment is set apart (a box, a pull quote, a caption): the held paragraph
+      // may still go on after it.
+      keepOpen(seg);
+      continue;
+    }
+    const m = seg.blocks[k];
+    let joined: Held | undefined;
+    if (held && m?.kind === "paragraph" && (k > first || held.p !== open)) {
+      const verdict = shouldJoin(held.p, held.seg, m, seg, stats, input.targets ?? [], {
+        after: held.after,
+        before: seg.blocks.slice(0, k),
+      });
+      if (verdict === true) {
+        appendParagraph(held.p, m);
+        seg.blocks.splice(k, 1);
+        fire("W-640");
+        counted(seg);
+        // The joined paragraph now ends in this segment, followed by what came after N.
+        joined = { p: held.p, seg, size: held.size, after: seg.blocks.slice(k) };
+      }
+    }
+    const n = seg.blocks[first] as Block;
+    if (joined) {
+      // Done: the blocks set apart stay where they are, after the whole paragraph.
+    } else if (openVerse && openSegment && n.kind === "verse") {
+      // W-47 for verse (changed after KOReader review): a stanza that runs over a full page
+      // continues in the verse block at the top of the next page.
+      if (verseContinues(openVerse, openSegment, n, seg, stats, input.targets ?? [])) {
+        appendVerse(openVerse, n);
+        seg.blocks.splice(first, 1);
+        fire("W-47");
+        counted(seg);
+      }
+    } else if (
+      open &&
+      openSegment &&
+      n.kind === "paragraph" &&
+      // W-640: text set apart from the held paragraph (a pull quote, a box) does not run on
+      // into text in the held paragraph's own type.
+      !(
+        held &&
+        open !== held.p &&
+        apart(open, held, openSegment, stats) &&
+        !apart(n, held, seg, stats)
+      )
+    ) {
+      const verdict = shouldJoin(open, openSegment, n, seg, stats, input.targets ?? []);
+      if (verdict === true) {
+        appendParagraph(open, n);
+        seg.blocks.splice(first, 1);
+        fire("W-47");
+        counted(seg);
+      } else if (verdict) {
+        fire(verdict);
+      }
+    }
+    keepOpen(seg);
+    held = joined?.after.every((b) => apart(b, joined as Held, seg, stats))
+      ? joined
+      : heldIn(seg, stats);
+  }
+  return { blocks: segments.flatMap((s) => s.blocks), joins, rules };
+
+  /** The last body paragraph of this segment, followed only by skippable blocks, stays open. */
+  function keepOpen(seg: Segment) {
+    const lastBody = seg.blocks.findLastIndex((b) => !skippable(b));
+    const last = seg.blocks[lastBody];
+    if (last?.kind === "paragraph") {
+      open = last;
+      openVerse = undefined;
+      openSegment = seg;
+    } else if (last?.kind === "verse") {
+      open = undefined;
+      openVerse = last;
+      openSegment = seg;
+    } else if (last) {
+      open = undefined;
+      openVerse = undefined;
+    }
+  }
+}
+
+/** Blocks that a join skips over (W-47): notes and full-page figures. */
+function skippable(b: Block): boolean {
+  return b.kind === "note" || (b.kind === "figure" && b.fullPage === true);
+}
+
+// ---------------------------------------------------------------------------------------------
+// W-640: blocks set apart from the text
+
+/** The type size most of a block's lines carry (the median), or undefined with no lines. */
+function typeSize(b: Block): number | undefined {
+  const sizes = (b.lines ?? []).map((l) => l.size).sort((x, y) => x - y);
+  return sizes.length ? sizes[Math.floor(sizes.length / 2)] : undefined;
+}
+
+const sameSize = (a: number, b: number) => Math.abs(a - b) <= SAME_SIZE_TOL * Math.max(a, b);
+
+/** W-960: a block set in type larger than the body's (a title, a heading, a pull quote). */
+function displayType(b: Block, stats: BookStats): boolean {
+  const size = typeSize(b);
+  return size !== undefined && size > stats.bodySize && !sameSize(size, stats.bodySize);
+}
+
+/** Every line of the block lies inside one of the segment's float regions (its caption). */
+function inFloat(b: Block, seg: Segment): boolean {
+  const ls = b.lines ?? [];
+  if (!ls.length || !seg.floats?.length) return false;
+  return (seg.floats ?? []).some((f) =>
+    ls.every((l) => {
+      const cx = l.box.x + l.box.width / 2;
+      const cy = l.box.y + l.box.height / 2;
+      return cx >= f.x && cx <= f.x + f.width && cy >= f.y && cy <= f.y + f.height;
+    }),
+  );
+}
+
+/**
+ * W-640: a block set apart from the held paragraph's text, which a sentence may run past: a
+ * note or full-page figure (W-47), a figure, table or blank gap, a caption, or text in another
+ * type size (a pull quote, a box, an advert, a credit line). A block in the book's body type
+ * is never set apart from text in another size: that text is the box, not the block.
+ */
+function apart(b: Block, h: Held, seg: Segment, stats: BookStats): boolean {
+  if (skippable(b)) return true;
+  if (b.kind === "figure" || b.kind === "table" || b.kind === "scene-gap") return true;
+  if (b.kind === "contents" || b.kind === "scene-break" || b.kind === "aside") return false;
+  if (b.flow?.captionOf || inFloat(b, seg)) return true;
+  const size = typeSize(b);
+  if (size === undefined || sameSize(size, h.size)) return false;
+  return sameSize(h.size, stats.bodySize) || !sameSize(size, stats.bodySize);
+}
+
+/**
+ * W-640: the paragraph of a segment that a later one may continue past blocks set apart from
+ * it: the earliest paragraph after which every block is skippable or set apart from it.
+ */
+function heldIn(seg: Segment, stats: BookStats): Held | undefined {
+  let found: Held | undefined;
+  for (let j = seg.blocks.length - 1; j >= 0; j--) {
+    const p = seg.blocks[j] as Block;
+    if (p.kind !== "paragraph") continue;
+    const size = typeSize(p);
+    if (size === undefined) continue;
+    const h: Held = { p, seg, size, after: seg.blocks.slice(j + 1) };
+    if (!h.after.every((b) => apart(b, h, seg, stats))) {
+      if (found) break;
+      continue;
+    }
+    found = h;
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------------------------
+// W-48, W-104: page markers
+
+/** The inline list a page marker goes into, for blocks that hold flow text. */
+function markerHome(b: Block): Inline[] | undefined {
+  switch (b.kind) {
+    case "paragraph":
+      return b.content;
+    case "heading":
+      return b.label ?? b.content;
+    case "verse":
+      return b.rows[0];
+    case "list":
+      return b.items[0]?.content;
+    case "contents":
+      return b.entries[0]?.content;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * W-104: a marker at the start of each page's first flow block. A page with no flow text (a
+ * blank page, a plate, a dropped contents page) puts its marker just before the next page's.
+ */
+function placePageMarkers(pages: JoinPage[]) {
+  let pending: Inline[] = [];
+  let lastHome: Inline[] | undefined;
+  for (const page of pages) {
+    const homes = page.blocks.map(markerHome).filter((h) => h !== undefined);
+    const own = homes.find((h) => h.some((i) => i.kind === "page" && i.pageIndex === page.index));
+    const marker: Inline = {
+      kind: "page",
+      pageIndex: page.index,
+      label: page.label ?? String(page.index + 1),
+    };
+    if (own) {
+      // Placed already (by S9): earlier empty pages go just before it.
+      own.splice(
+        own.findIndex((i) => i.kind === "page" && i.pageIndex === page.index),
+        0,
+        ...pending,
+      );
+      pending = [];
+    } else if (homes[0]) {
+      homes[0].unshift(...pending, marker);
+      pending = [];
+    } else {
+      pending.push(marker);
+    }
+    lastHome = homes.at(-1) ?? lastHome;
+  }
+  // Pages at the very end with no text: their markers follow the last text of the book.
+  if (pending.length > 0 && lastHome) lastHome.push(...pending);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Columns
+
+const firstLine = (b: Block): Line | undefined => b.lines?.[0];
+const lastLine = (b: Block): Line | undefined => b.lines?.at(-1);
+const bottom = (l: Line) => l.box.y + l.box.height;
+
+/**
+ * Splits a page's block list where reading order jumps back up the page into a further column
+ * (W-47 joins the last column of one page and the first of the next, and columns within a page).
+ */
+function splitColumns(page: number, blocks: Block[], stats: BookStats): Segment[] {
+  const out: Segment[] = [{ page, blocks: [], column: false }];
+  let prev: Line | undefined;
+  for (const b of blocks) {
+    const top = firstLine(b);
+    const seg = out.at(-1) as Segment;
+    if (
+      prev &&
+      top &&
+      b.kind !== "note" &&
+      top.box.y < prev.box.y - stats.linePitch / 2 &&
+      top.box.x > prev.box.x + stats.bodySize
+    ) {
+      out.push({ page, blocks: [b], column: true });
+    } else {
+      seg.blocks.push(b);
+    }
+    if (b.kind !== "note") prev = lastLine(b) ?? prev;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The W-47 / W-49 test
+
+/**
+ * W-80 (round A): a display equation lies below `last` in the column of `seg`: its top is below
+ * the line's middle, and it overlaps the column's span across the page.
+ */
+export function equationBelow(last: Line, seg: { blocks: Block[]; equations?: Box[] }): boolean {
+  const eqs = seg.equations ?? [];
+  if (!eqs.length) return false;
+  const boxes = seg.blocks.flatMap((b) =>
+    b.kind === "note" ? [] : (b.lines ?? []).map((l) => l.box),
+  );
+  if (!boxes.length) return false;
+  const left = Math.min(...boxes.map((b) => b.x));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const mid = last.box.y + last.box.height / 2;
+  return eqs.some((e) => e.y > mid && e.x < right && e.x + e.width > left);
+}
+
+/**
+ * W-47 (WP-J): the top of the first float region below `last` that overlaps its column's span
+ * across the page, or undefined.
+ */
+function floatBelow(last: Line, seg: Segment): number | undefined {
+  const fs = seg.floats ?? [];
+  if (!fs.length) return undefined;
+  const boxes = seg.blocks.flatMap((b) =>
+    b.kind === "note" ? [] : (b.lines ?? []).map((l) => l.box),
+  );
+  if (!boxes.length) return undefined;
+  const left = Math.min(...boxes.map((b) => b.x));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const mid = last.box.y + last.box.height / 2;
+  const tops = fs.filter((f) => f.y > mid && f.x < right && f.x + f.width > left).map((f) => f.y);
+  return tops.length ? Math.min(...tops) : undefined;
+}
+
+function margins(stats: BookStats, pageIndex: number): MarginStats {
+  return stats.pages[pageIndex] ?? (pageIndex % 2 === 0 ? stats.odd : stats.even);
+}
+
+const parity = (pageIndex: number) => (pageIndex % 2 === 0 ? "odd" : "even");
+
+/** W-35: the text ends a sentence. */
+export function endsSentence(text: string): boolean {
+  // W-624 (WP-AE): also the German closing quotes “ and ‘ („…“, ‚…‘).
+  const t = text.trimEnd().replace(/[”’“‘"'»)\]}]+$/u, "");
+  return /[.!?…:;—]$/u.test(t);
+}
+
+const CLOSING_QUOTE = /[”’"»]$/u;
+const OPENING_QUOTE = /^[“‘"«]/u;
+
+/** The plain text of an inline list. */
+export function inlineText(inlines: Inline[]): string {
+  return inlines.map((i) => (i.kind === "text" ? i.text : "")).join("");
+}
+
+/** The right edge of the text in a segment: the page's, or the column's when it is narrower. */
+function segmentRight(seg: Segment, m: MarginStats): number {
+  const rights = seg.blocks
+    .flatMap((b) => (b.kind === "paragraph" ? (b.lines ?? []) : []))
+    .map((l) => l.box.x + l.box.width)
+    .sort((a, b) => a - b);
+  if (rights.length < 3) return m.right;
+  return Math.min(m.right, rights[rights.length - 1] as number);
+}
+
+function segmentLeft(seg: Segment, m: MarginStats, first?: Line): number {
+  if (!seg.column) return m.left;
+  // W-47 (changed in WP-J): the column's own lines only. The segment runs on in reading order
+  // past a figure into the band below, whose first column, and any page-wide caption, start
+  // further left; a line of N's column starts no further left of N's first line than the
+  // book's first-line indent.
+  const reach = (m.indent === undefined ? 0 : m.indent - m.left) + SAME_LEFT_TOL;
+  const lefts = seg.blocks.flatMap((b) =>
+    (b.lines ?? []).map((l) => l.box.x).filter((x) => !first || x >= first.box.x - reach),
+  );
+  return lefts.length > 0 ? Math.min(...lefts) : m.left;
+}
+
+/** W-34 between P's last line and N's first word. */
+function hadRoom(p: Line, n: Line, right: number, bodySize: number): boolean {
+  const spare = right - (p.box.x + p.box.width);
+  const chars = [...n.text].length || 1;
+  const word = /^\S+/u.exec(n.text.trimStart())?.[0] ?? "";
+  const nextWord = (n.box.width * ([...word].length + 1)) / chars;
+  return nextWord + FIT_SLACK_EM * bodySize <= spare;
+}
+
+/**
+ * W-47 + W-49. True to join; otherwise the rule that vetoed it ("W-49"), or undefined when
+ * the ordinary W-47 conditions failed.
+ */
+function shouldJoin(
+  p: ParagraphBlock,
+  pSeg: Segment,
+  n: ParagraphBlock,
+  nSeg: Segment,
+  stats: BookStats,
+  targets: Destination[],
+  /** W-640: the blocks set apart that lie between P and N (after P, before N). */
+  cross?: { after: Block[]; before: Block[] },
+): true | "W-49" | "W-80" | undefined {
+  const pl = lastLine(p);
+  const nl = firstLine(n);
+  if (!pl || !nl) return undefined;
+  const lp = stats.linePitch;
+  if (cross) {
+    // W-640: the sentence visibly runs on (N starts lower-case) in the same type.
+    const ps = typeSize(p);
+    const ns = typeSize(n);
+    // W-960 (WP-AW): or into a capital, when P stops in a word or a comma and N is set flush
+    // in a book that indents its paragraphs.
+    const nStart = inlineText(n.content).trimStart();
+    // Not past display type (a title, a heading, a pull quote): a new article may open there.
+    if (
+      !/^\p{Ll}/u.test(nStart) &&
+      !(
+        capitalRunsOn(p, n, nSeg, stats) &&
+        ![...cross.after, ...cross.before].some((b) => displayType(b, stats))
+      )
+    )
+      return undefined;
+    if (ps === undefined || ns === undefined || !sameSize(ps, ns)) return undefined;
+    // P is running text that stops mid-sentence: not a one-line title or label over a chart,
+    // and no full stop (the "no room" reading of W-34 is too weak past other blocks).
+    if ((p.lines?.length ?? 0) < 2 || endsSentence(inlineText(p.content))) return undefined;
+  }
+  // W-80 (changed in round A): a display equation below the paragraph's last line, in its
+  // column, comes between it and the next column; the text after the equation starts anew.
+  if (equationBelow(pl, pSeg)) return "W-80";
+  // The earlier page or column is full; a short page is a chapter boundary (W-49, W-45).
+  // Our reading: S7 measures the body bottom before S8 takes the notes out, so on a page with
+  // notes the body ends at the note zone's top.
+  const bookBottom = stats.bodyBottom[parity(pl.pageIndex)];
+  const noteBottom =
+    pSeg.noteTop === undefined ? bookBottom : Math.min(bookBottom, pSeg.noteTop - lp);
+  // W-47 (changed in WP-J): a figure or table below the paragraph, in its column, ends the
+  // column there: a column that runs down to a float set across the foot of the page (or of
+  // its band) is full, and its text goes on at the top of the next column.
+  let bodyBottom = Math.min(noteBottom, floatBelow(pl, pSeg) ?? noteBottom);
+  // W-640: a block set apart right below the paragraph, in its column, ends the column there.
+  if (cross) bodyBottom = Math.min(bodyBottom, apartBelow(pl, p, cross.after) ?? bodyBottom);
+  if (bottom(pl) < bodyBottom - ORPHAN_LINES * lp) return "W-49";
+  // A heading, or an outline target at the top of the next page, is a boundary (W-49).
+  if (n.className || p.className) return "W-49";
+  // S10 marks contents entries, index lines, captions and the like as never joined.
+  if (p.flow?.noJoin || n.flow?.noJoin) return undefined;
+  // W-920 (WP-AU): not when the sentence visibly runs on over the page break (P stops
+  // mid-sentence, N starts in lower case): a chapter never starts that way, so the target
+  // marks the page, not a new start.
+  // W-960 (WP-AW): or P stops in a word or a comma and N, set flush in a book that indents its
+  // paragraphs, opens with a capital, a number or a quote (a name, "I", a year).
+  const lowerRunsOn =
+    !endsSentence(inlineText(p.content)) && /^\p{Ll}/u.test(inlineText(n.content).trimStart());
+  const runsOn = lowerRunsOn || capitalRunsOn(p, n, nSeg, stats);
+  if (
+    !nSeg.column &&
+    !runsOn &&
+    targets.some((t) => t.pageIndex === nl.pageIndex && (t.y === undefined || t.y <= nl.box.y + lp))
+  ) {
+    return "W-49";
+  }
+  // Plain text on both sides, neither centred (W-47).
+  if (p.align || n.align) return undefined;
+  const pm = margins(stats, pl.pageIndex);
+  const nm = margins(stats, nl.pageIndex);
+  const pText = inlineText(p.content);
+  const nText = inlineText(n.content).trimStart();
+  const room = hadRoom(pl, nl, segmentRight(pSeg, pm), stats.bodySize);
+  const lower = /^\p{Ll}/u.test(nText);
+  if (endsSentence(pText) && !(lower && !room)) return undefined;
+  // N is not indented, in an indented book, and starts at the margin.
+  const left = segmentLeft(nSeg, nm, nl);
+  if (indentedStart(n, nl, nSeg, nm)) return undefined;
+  // W-921 (WP-AU): S7 sets the margin at the leftmost line of its modal cluster (lines up to
+  // SAME_LEFT_TOL left of the mode: optical margin alignment hangs "T", "W" and quotes out), so
+  // a plain line may start up to SAME_LEFT_TOL right of the mode, twice that from the margin,
+  // when the sentence visibly runs on (a caption or a box's title set a little in does not).
+  // W-960 (WP-AW): or into a capital under W-960's evidence (no label, same size, set flush in
+  // an indented book).
+  const rightTol = runsOn ? 2 * SAME_LEFT_TOL : SAME_LEFT_TOL;
+  if (nl.box.x - left > rightTol || left - nl.box.x > SAME_LEFT_TOL) return undefined;
+  // W-640: blocks set apart above N, in its column (a figure, a caption, a pull quote), start
+  // the page's text in its place.
+  const top = apartAbove(nl, n, cross?.before ?? [], nSeg.floats ?? []) ?? nl.box.y;
+  if (!nSeg.column && top > stats.bodyTop[parity(nl.pageIndex)] + lp) return undefined;
+  // W-36(g): a dialogue boundary.
+  if (CLOSING_QUOTE.test(pText.trimEnd()) && OPENING_QUOTE.test(nText) && room) return undefined;
+  // W-47 (changed in WP-BI): nor when P's last line had room and N opens as a numbered head or
+  // item ("4.102 Witness evidence …", "444 Bratzler, D. W.", "3 Recommendation 5"): P ended
+  // short where a note mark or a closing bracket hid its stop, and N starts the next item.
+  if (room && NUMBERED_START.test(nText)) return undefined;
+  return true;
+}
+
+/** W-36(b): N's first line starts at the first-line indent of an indented book. */
+function indentedStart(n: ParagraphBlock, nl: Line, nSeg: Segment, nm: MarginStats): boolean {
+  if (nm.indent === undefined) return false;
+  const indentAt = segmentLeft(nSeg, nm, nl) + nm.indent - nm.left;
+  return n.indented ?? Math.abs(nl.box.x - indentAt) <= SAME_LEFT_TOL;
+}
+
+/**
+ * W-960: a numbered head or item ("2.1 Methods", "3) Results") or a label with its number
+ * ("Figure 3", "Abb.: 5", "Table 2"), not a number or a name in a sentence.
+ */
+const NUMBERED_START = /^(?:\p{N}+(?:[.)]\p{N}*)*[.)]?\s+\p{Lu}|\p{Lu}\p{L}*\.?:?\s*\p{N})/u;
+
+/**
+ * W-960 (WP-AW): the sentence visibly runs on into a capital. P stops mid-sentence in a word or
+ * a comma (no stop, colon or closing bracket), N opens with a capital, a number or a quote (a
+ * name, "I", a year, a quotation), and N's first line is set flush in a book that indents its
+ * paragraphs, in the same type. Capitals alone prove nothing; with no indent in the book there
+ * is no evidence.
+ */
+function capitalRunsOn(
+  p: ParagraphBlock,
+  n: ParagraphBlock,
+  nSeg: Segment,
+  stats: BookStats,
+): boolean {
+  const pText = inlineText(p.content).trimEnd();
+  const nText = inlineText(n.content).trimStart();
+  if (!/[\p{L},]$/u.test(pText) || endsSentence(pText)) return false;
+  if (!/^[“‘"«„‚(]?[\p{Lu}\p{N}]/u.test(nText) || NUMBERED_START.test(nText)) return false;
+  // A drop cap opens a chapter or an article.
+  if (n.dropcap) return false;
+  // In the same type: a caption or a box's title at the page top is set in its own.
+  const ps = typeSize(p);
+  const ns = typeSize(n);
+  if (ps === undefined || ns === undefined || !sameSize(ps, ns)) return false;
+  const nl = firstLine(n);
+  if (!nl) return false;
+  const nm = margins(stats, nl.pageIndex);
+  return nm.indent !== undefined && !indentedStart(n, nl, nSeg, nm);
+}
+
+/** The x span of a paragraph's lines on the page of `at`. */
+function spanOn(b: Block, at: Line): [number, number] {
+  const ls = (b.lines ?? []).filter((l) => l.pageIndex === at.pageIndex);
+  const own = ls.length ? ls : [at];
+  return [Math.min(...own.map((l) => l.box.x)), Math.max(...own.map((l) => l.box.x + l.box.width))];
+}
+
+/** Lines of the blocks that overlap the span across the page, on the same page. */
+function linesIn(blocks: Block[], at: Line, [left, right]: [number, number]): Line[] {
+  return blocks.flatMap((b) =>
+    (b.lines ?? []).filter(
+      (l) => l.pageIndex === at.pageIndex && l.box.x < right && l.box.x + l.box.width > left,
+    ),
+  );
+}
+
+/** W-640: the top of the first set-apart line below P's last line, in P's column. */
+function apartBelow(pl: Line, p: Block, after: Block[]): number | undefined {
+  const ys = linesIn(after, pl, spanOn(p, pl))
+    .map((l) => l.box.y)
+    .filter((y) => y > pl.box.y + pl.box.height / 2);
+  return ys.length ? Math.min(...ys) : undefined;
+}
+
+/** W-640: the top of the set-apart lines and float regions above N's first line, in N's column. */
+function apartAbove(nl: Line, n: Block, before: Block[], floats: Box[]): number | undefined {
+  const span = spanOn(n, nl);
+  const ys = [
+    ...linesIn(before, nl, span).map((l) => l.box.y),
+    ...floats.filter((f) => f.x < span[1] && f.x + f.width > span[0]).map((f) => f.y),
+  ].filter((y) => y < nl.box.y);
+  return ys.length ? Math.min(...ys) : undefined;
+}
+
+/**
+ * W-47 for verse: the earlier page or column is full, the next verse block starts at the top
+ * of the body, and no chapter boundary (W-49) lies between. A page break that falls exactly
+ * at a stanza break cannot be told apart, so the stanzas merge (our reading).
+ */
+function verseContinues(
+  p: VerseBlock,
+  pSeg: Segment,
+  n: VerseBlock,
+  nSeg: Segment,
+  stats: BookStats,
+  targets: Destination[],
+): boolean {
+  const pl = lastLine(p);
+  const nl = firstLine(n);
+  if (!pl || !nl || p.align !== n.align) return false;
+  const lp = stats.linePitch;
+  const bookBottom = stats.bodyBottom[parity(pl.pageIndex)];
+  const bodyBottom =
+    pSeg.noteTop === undefined ? bookBottom : Math.min(bookBottom, pSeg.noteTop - lp);
+  if (bottom(pl) < bodyBottom - ORPHAN_LINES * lp) return false;
+  if (nSeg.column) return true;
+  if (nl.box.y > stats.bodyTop[parity(nl.pageIndex)] + lp) return false;
+  return !targets.some(
+    (t) => t.pageIndex === nl.pageIndex && (t.y === undefined || t.y <= nl.box.y + lp),
+  );
+}
+
+function appendVerse(p: VerseBlock, n: VerseBlock) {
+  const before = p.rows.length;
+  p.rows.push(...n.rows);
+  if (p.indents || n.indents) {
+    p.indents = [
+      ...(p.indents ?? new Array<number>(before).fill(0)),
+      ...(n.indents ?? new Array<number>(n.rows.length).fill(0)),
+    ];
+  }
+  p.lines = [...(p.lines ?? []), ...(n.lines ?? [])];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Joining
+
+/** Appends N to P with the W-40 join, moving a page marker before a split word (W-104). */
+function appendParagraph(p: ParagraphBlock, n: ParagraphBlock) {
+  const pText = inlineText(p.content);
+  const nText = inlineText(n.content);
+  const join = lineJoin(pText, nText.trimStart());
+  const rest = [...n.content];
+  // N's leading page markers, before its first text.
+  const markers: Inline[] = [];
+  while (rest[0]?.kind === "page") {
+    markers.push(rest.shift() as Inline);
+  }
+  if (rest[0]?.kind === "text") rest[0] = { ...rest[0], text: rest[0].text.trimStart() };
+  if (join?.mark === "hyphen") {
+    // W-104: the page starts in the middle of a word, so its marker goes before that word.
+    insertBeforeLastWord(p.content, markers);
+    p.content.push(join, ...rest);
+  } else {
+    const lastText = p.content.findLast((i) => i.kind === "text");
+    if (lastText?.kind === "text") lastText.text = lastText.text.trimEnd();
+    if (join) p.content.push(join);
+    else if (
+      !(pText.trimEnd().endsWith("/") && /^\S+\.\S/u.test(nText.trimStart())) &&
+      !joinsWithoutSpace(pText, nText)
+    ) {
+      // W-40: one space, except after a line-final "/" in what looks like a URL, and (changed
+      // in language round) between two CJK characters across a page.
+      p.content.push({ kind: "text", text: " " });
+    }
+    p.content.push(...markers, ...rest);
+  }
+  p.lines = [...(p.lines ?? []), ...(n.lines ?? [])];
+}
+
+function insertBeforeLastWord(content: Inline[], markers: Inline[]) {
+  if (markers.length === 0) return;
+  const k = content.findLastIndex((i) => i.kind === "text" && i.text.trim() !== "");
+  const t = content[k];
+  if (t?.kind !== "text") {
+    content.push(...markers);
+    return;
+  }
+  const text = t.text.trimEnd();
+  const start = text.search(/\S+$/u);
+  if (start <= 0) {
+    // The word starts this inline; it may still continue an inline before it (a style change),
+    // which is close enough.
+    t.text = text;
+    content.splice(k, 0, ...markers);
+    return;
+  }
+  content.splice(k, 1, { ...t, text: text.slice(0, start) }, ...markers, {
+    ...t,
+    text: text.slice(start),
+  });
+}

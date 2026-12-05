@@ -1,0 +1,222 @@
+import { describe, expect, it } from "vitest";
+import { line } from "../../test/lines.ts";
+import { imageSize } from "../epub/png.ts";
+import type { Block, FigureBlock, ImageBytes, RawImage, TableBlock } from "../types.ts";
+import {
+  chooseCover,
+  coverWords,
+  encodeImage,
+  filterImages,
+  type ImagePage,
+  placeFigures,
+} from "./s16-images.ts";
+
+const img = (id: string, x: number, y: number, w: number, h: number, px = 400): RawImage => ({
+  id,
+  box: { x, y, width: w, height: h },
+  pixelWidth: px,
+  pixelHeight: px,
+});
+// An opaque mid-grey. The page drawing W-132 checks against is not given (raw renders come back
+// empty), so the picture keeps its own pixels.
+const rgba = (w: number, h: number): ImageBytes => {
+  const data = new Uint8ClampedArray(w * h * 4).fill(100);
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  return { rgba: { data, width: w, height: h } };
+};
+const page = (extra: Partial<ImagePage> = {}): ImagePage => ({
+  index: 0,
+  width: 400,
+  height: 600,
+  kind: "text",
+  images: [],
+  lines: [line("Some body text on the page here.", 50, 100), line("More body text.", 50, 500)],
+  ...extra,
+});
+const fakeSource = (render = true) => ({
+  image: async () => {
+    // Not one colour: a darker left half.
+    const out = rgba(40, 30);
+    const data = out.rgba?.data as Uint8ClampedArray;
+    for (let i = 0; i < data.length; i += 4) if ((i / 4) % 40 < 20) data.fill(30, i, i + 3);
+    return out;
+  },
+  render: render
+    ? async (_: number, o: { raw?: boolean }) => (o.raw ? undefined : rgba(80, 120))
+    : undefined,
+});
+
+describe("W-79 image filtering", () => {
+  it("drops backgrounds, furniture, tiny images and keeps rules apart", () => {
+    const out = filterImages(
+      page({
+        images: [
+          img("bg", 0, 0, 400, 600),
+          img("logo", 10, 10, 50, 50),
+          img("tiny", 100, 200, 3, 3, 8),
+          img("rule", 50, 300, 300, 1),
+          img("fig", 100, 200, 200, 150),
+        ],
+      }),
+      new Set(["logo"]),
+    );
+    expect(out.kept.map((i) => i.id)).toEqual(["fig"]);
+    expect(out.rules.map((i) => i.id)).toEqual(["rule"]);
+    expect(out.dropped.map((d) => d.reason)).toEqual(["background", "furniture", "tiny"]);
+  });
+});
+
+describe("W-80/W-81 figures and captions", () => {
+  it("places a figure before the first block below it, sizes it and takes its caption", async () => {
+    const blocks: Block[] = [
+      {
+        kind: "paragraph",
+        id: "a",
+        pageIndex: 0,
+        box: { x: 50, y: 90, width: 300, height: 20 },
+        content: [{ kind: "text", text: "Above." }],
+      },
+      {
+        kind: "paragraph",
+        id: "cap",
+        pageIndex: 0,
+        box: { x: 120, y: 360, width: 120, height: 10 },
+        content: [{ kind: "text", text: "Figure 1. A drawing." }],
+      },
+      {
+        kind: "paragraph",
+        id: "b",
+        pageIndex: 0,
+        box: { x: 50, y: 490, width: 300, height: 20 },
+        content: [{ kind: "text", text: "Below." }],
+      },
+    ];
+    const out = await placeFigures({
+      blocks,
+      pages: [
+        page({
+          images: [img("im", 120, 200, 120, 150)],
+          regions: [{ x: 50, y: 60, width: 300, height: 480 }],
+        }),
+      ],
+      source: fakeSource(),
+    });
+    expect(out.blocks.map((b) => b.id)).toEqual(["a", "fig-p1-1", "b"]);
+    const fig = out.blocks[1] as FigureBlock;
+    expect(fig.width).toBeCloseTo(0.4, 2);
+    expect(fig.caption).toEqual([{ kind: "text", text: "Figure 1. A drawing." }]);
+    expect(out.captions).toBe(1);
+    const image = out.images[fig.imageId];
+    expect(image?.mediaType).toBe("image/png");
+    expect(imageSize(image?.bytes as Uint8Array)).toEqual({ width: 40, height: 30 });
+  });
+
+  it("keeps a table as a picture of its region with a renderer, as rows without (W-65)", async () => {
+    const table: TableBlock = {
+      kind: "table",
+      id: "t1",
+      pageIndex: 0,
+      box: { x: 50, y: 200, width: 300, height: 80 },
+      rows: [
+        ["a", "b"],
+        ["c", "d"],
+      ],
+    };
+    const withRenderer = await placeFigures({
+      blocks: [table],
+      pages: [page()],
+      source: fakeSource(),
+    });
+    expect(withRenderer.blocks[0]).toMatchObject({ kind: "figure", table: true, alt: "a b c d" });
+    expect(withRenderer.tablesAsImages).toBe(1);
+    const without = await placeFigures({
+      blocks: [table],
+      pages: [page()],
+      source: fakeSource(false),
+    });
+    expect(without.blocks[0]?.kind).toBe("table");
+    expect(without.tablesAsRows).toBe(1);
+  });
+
+  it("downscales past MAX_IMAGE_PX", () => {
+    const out = encodeImage(rgba(300, 100), 150);
+    expect([out?.width, out?.height]).toEqual([150, 50]);
+  });
+});
+
+describe("W-743 page 1 drawn whole as the cover (WP-AK)", () => {
+  const blocks: Block[] = [
+    {
+      kind: "paragraph",
+      id: "a",
+      pageIndex: 0,
+      box: { x: 50, y: 90, width: 300, height: 20 },
+      content: [{ kind: "text", text: "Masthead." }],
+    },
+  ];
+  const pages = [
+    page({
+      images: [img("im", 60, 150, 300, 380)],
+      regions: [{ x: 50, y: 60, width: 300, height: 480 }],
+    }),
+  ];
+
+  it("places no picture of the page that is the cover (should fire)", async () => {
+    const out = await placeFigures({ blocks, pages, source: fakeSource(), coverPage: 0 });
+    expect(out.blocks.map((b) => b.id)).toEqual(["a"]);
+    expect(out.dropped).toContainEqual({ pageIndex: 0, id: "im", reason: "cover" });
+  });
+  it("still places the pictures of other pages (should not fire)", async () => {
+    const out = await placeFigures({ blocks, pages, source: fakeSource(), coverPage: 1 });
+    expect(out.blocks.map((b) => b.kind)).toEqual(["paragraph", "figure"]);
+  });
+});
+
+describe("W-82 cover", () => {
+  it("step 1: a page-filling image is the cover and the page leaves the flow", async () => {
+    const out = await chooseCover({
+      page: page({ kind: "image-only", lines: [], images: [img("c", 0, 0, 400, 600, 1200)] }),
+      source: fakeSource(),
+    });
+    expect(out.how).toBe("image");
+    expect(out.removePage).toBe(true);
+    expect(out.cover?.mediaType).toBe("image/png");
+  });
+
+  it("step 2 (W-151): a typographic page is rendered and its text stays, as does a text-heavy one", async () => {
+    const typo = await chooseCover({
+      page: page({ lines: [line("A Title", 100, 200)] }),
+      source: fakeSource(),
+    });
+    expect([typo.how, typo.removePage]).toEqual(["render", false]);
+    const long = await chooseCover({
+      page: page({
+        lines: Array.from({ length: 10 }, (_, i) =>
+          line("seven words of body text in here", 50, 100 + i * 14),
+        ),
+      }),
+      source: fakeSource(),
+    });
+    expect([long.how, long.removePage]).toEqual(["render", false]);
+  });
+
+  it("step 2 (WP-G, W-151): a page 1 keeps its text, alone or not; Han and kana count as words", async () => {
+    const letter = page({ lines: [line("Dear Ms Smith, thank you for your letter.", 50, 100)] });
+    const alone = await chooseCover({ page: letter, source: fakeSource(), otherText: false });
+    expect(alone.removePage).toBe(false);
+    const first = await chooseCover({ page: letter, source: fakeSource(), otherText: true });
+    expect(first.removePage).toBe(false);
+    expect(coverWords("台北市長候選人 to visit 東京")).toBe(11);
+    expect(coverWords("ฮอนด้าเผยโฉม Honda")).toBe(4);
+  });
+
+  it("step 3: no renderer gives no cover and says so; a caller's cover wins", async () => {
+    const none = await chooseCover({ page: page(), source: { image: async () => undefined } });
+    expect(none.how).toBe("none");
+    expect(none.warnings[0]).toMatch(/^cover-none/);
+    const png = encodeImage(rgba(2, 2))?.bytes as Uint8Array;
+    const caller = await chooseCover({ page: page(), source: fakeSource(), callerCover: png });
+    expect(caller.how).toBe("caller");
+    expect(caller.cover?.mediaType).toBe("image/png");
+  });
+});

@@ -1,0 +1,48 @@
+name: A document converts badly
+description: A PDF or web page gives a wrong, broken or missing EPUB, or a give-up you think is wrong.
+labels: [conversion]
+body:
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      options:
+        - pdf-to-epub
+        - html-to-epub
+        - epub-narrow
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: The document
+      description: >
+        A link to the PDF or page, or the file attached (zip it if GitHub refuses the type).
+        Only share files you are allowed to share. Without the document we usually cannot help.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong
+      description: Where in the book (page, chapter, words), what you see, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: The give-up code and message, or the report JSON's warnings, if any.
+      render: json
+  - type: input
+    id: reader
+    attributes:
+      label: Reading app or device
+      placeholder: KOReader 2025.10 on a 6-inch reader

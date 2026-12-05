@@ -1,0 +1,187 @@
+{
+  "id": "hi-godan",
+  "title": "गोदान",
+  "author": "प्रेमचंद",
+  "language": "hi",
+  "method": "read by eye from the rendered pages 2-3 (the text layer is wrong: Word 2010 wrote a ToUnicode map that turns the pre-base i-matra glyph into न and drops some glyphs, e.g. 'धननया' for 'धनिया', 'ककधर' for 'किधर'); chapters from the 'भाग N' headings",
+  "conventions": "textFidelity entries are what the page shows, in logical order (NFC)",
+  "chapters": [
+    {
+      "title": "भाग 1",
+      "level": 1
+    },
+    {
+      "title": "भाग 2",
+      "level": 1
+    },
+    {
+      "title": "भाग 3",
+      "level": 1
+    },
+    {
+      "title": "भाग 4",
+      "level": 1
+    },
+    {
+      "title": "भाग 5",
+      "level": 1
+    },
+    {
+      "title": "भाग 6",
+      "level": 1
+    },
+    {
+      "title": "भाग 7",
+      "level": 1
+    },
+    {
+      "title": "भाग 8",
+      "level": 1
+    },
+    {
+      "title": "भाग 9",
+      "level": 1
+    },
+    {
+      "title": "भाग 10",
+      "level": 1
+    },
+    {
+      "title": "भाग 11",
+      "level": 1
+    },
+    {
+      "title": "भाग 12",
+      "level": 1
+    },
+    {
+      "title": "भाग 13",
+      "level": 1
+    },
+    {
+      "title": "भाग 14",
+      "level": 1
+    },
+    {
+      "title": "भाग 15",
+      "level": 1
+    },
+    {
+      "title": "भाग 16",
+      "level": 1
+    },
+    {
+      "title": "भाग 17",
+      "level": 1
+    },
+    {
+      "title": "भाग 18",
+      "level": 1
+    },
+    {
+      "title": "भाग 19",
+      "level": 1
+    },
+    {
+      "title": "भाग 20",
+      "level": 1
+    },
+    {
+      "title": "भाग 21",
+      "level": 1
+    },
+    {
+      "title": "भाग 22",
+      "level": 1
+    },
+    {
+      "title": "भाग 23",
+      "level": 1
+    },
+    {
+      "title": "भाग 24",
+      "level": 1
+    },
+    {
+      "title": "भाग 25",
+      "level": 1
+    },
+    {
+      "title": "भाग 26",
+      "level": 1
+    },
+    {
+      "title": "भाग 27",
+      "level": 1
+    },
+    {
+      "title": "भाग 28",
+      "level": 1
+    },
+    {
+      "title": "भाग 29",
+      "level": 1
+    },
+    {
+      "title": "भाग 30",
+      "level": 1
+    },
+    {
+      "title": "भाग 31",
+      "level": 1
+    },
+    {
+      "title": "भाग 32",
+      "level": 1
+    },
+    {
+      "title": "भाग 33",
+      "level": 1
+    },
+    {
+      "title": "भाग 34",
+      "level": 1
+    },
+    {
+      "title": "भाग 35",
+      "level": 1
+    },
+    {
+      "title": "भाग 36",
+      "level": 1
+    }
+  ],
+  "runningHeads": {
+    "present": false,
+    "texts": []
+  },
+  "pageNumbers": {
+    "style": "none"
+  },
+  "footnotes": {
+    "count": 0
+  },
+  "paragraphs": [
+    {
+      "start": "होरी ने उसकी ओर आँखें तरेर कर कहा",
+      "end": "जिसे जा कर दिखाऊँ।"
+    }
+  ],
+  "textFidelity": [
+    "सानी-पानी दे कर अपनी स्त्री धनिया से कहा",
+    "गोबर को ऊख गोड़ने भेज देना।",
+    "धनिया के दोनों हाथ गोबर से भरे थे।",
+    "कुछ रस-पानी तो कर लो।",
+    "झुर्रियों से भरे हुए माथे को सिकोड़ कर कहा",
+    "मालिक से भेंट न होगी।",
+    "मिलते-जुलते रहने का परसाद है",
+    "कि अब तक जान बची हुई है",
+    "उसमें टाँग क्यों अड़ाती है",
+    "किधर गए।"
+  ],
+  "printedContents": false,
+  "cover": false,
+  "giveUp": false,
+  "flagExpected": true,
+  "giveUpRule": "converting is acceptable only with correct text; a converter that keeps the systematic न-for-ि errors should flag the book (W-02/W-108); giving up is also acceptable"
+}
