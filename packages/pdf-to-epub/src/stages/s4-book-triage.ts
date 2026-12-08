@@ -12,6 +12,7 @@ import {
   MATH_CHAR_PAGE_FRACTION,
   MATH_PAGE_MAX_FRACTION,
   MIN_LETTER_FRACTION,
+  MIN_TEXT_CHARS,
   OUTLINE_MIN_ENTRIES,
   OUTLINE_MIN_RESOLVED,
   PICTURED_PAGES_MAX_FRACTION,
@@ -148,7 +149,10 @@ function giveUpEarly(
     if (
       bad.length === 0 ||
       bad.length >= PICTURED_PAGES_MAX_FRACTION * textPages ||
-      textLayerGiveUp(rest, input.language)
+      // W-450 (changed in WP-BK): a book that has shown wrong fonts on some pages gets no
+      // allowance for digits on the rest: there, a share of non-letters is more likely the
+      // same fonts' debris (a legacy encoding's marks around numbers in a statistics book).
+      textLayerGiveUp(rest, input.language, true)
     )
       return layer;
     const pages = [...new Set(bad.map((p) => p.index))].sort((a, b) => a - b);
@@ -188,19 +192,38 @@ function giveUpEarly(
  * W-121, then W-92's garbled text, over a set of pages: the text layer maps glyphs to the wrong
  * letters, or to none. W-121 runs first: a wrong mapping is a more useful reason than "garbled".
  */
-export function textLayerGiveUp(pages: PageTriage[], language?: string): GiveUp | undefined {
+export function textLayerGiveUp(
+  pages: PageTriage[],
+  language?: string,
+  allChars = false,
+): GiveUp | undefined {
   let chars = 0;
   let letters = 0;
   let garble = 0;
+  let numerals = 0;
+  let textPages = 0;
   for (const p of pages) {
+    if (p.chars > 0) textPages++;
     chars += p.chars;
     letters += p.letters;
     garble += garbleOf(p);
+    numerals += p.numerals ?? 0;
   }
   if (chars === 0) return undefined;
   const broken = brokenTextLayer(pages, letters, language);
   if (broken) return broken;
-  if (garble / chars > GARBLE_MAX_FRACTION || letters / chars < MIN_LETTER_FRACTION) {
+  // W-92 (changed in WP-BK): the letter share is taken over the characters that belong to a
+  // script. Digits and dot leaders are the same in every script and in good text alike: a
+  // statistics table or a contents page full of them is not a sign of a garbled text layer.
+  // `allChars` keeps the share over all characters (W-450's test of the pages left over), and
+  // so does a book with too little scripted text to judge by: under W-01's MIN_TEXT_CHARS a
+  // page on average (pictures with a page number on each).
+  const fewScripted = chars - numerals < MIN_TEXT_CHARS * textPages;
+  const scripted = allChars || fewScripted ? chars : chars - numerals;
+  if (
+    garble / chars > GARBLE_MAX_FRACTION ||
+    (scripted > 0 && letters / scripted < MIN_LETTER_FRACTION)
+  ) {
     return {
       code: "garbled",
       rule: "W-92",

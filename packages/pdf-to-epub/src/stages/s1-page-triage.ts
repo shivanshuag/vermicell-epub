@@ -37,6 +37,12 @@ const LETTER = /[\p{L}\p{M}]/u;
 const PRIVATE_USE = /\p{Co}/u;
 const CONTROL = /\p{Cc}/u;
 const SPACE = /\s/u;
+/**
+ * W-92 (changed in WP-BK): decimal digits in any script, and dot leaders (a run of three or more
+ * of one dot character, set close or with single spaces between).
+ */
+const DIGIT = /\p{Nd}/u;
+const LEADER = /([.…·‥․])(?: ?\1){2,}/gu;
 
 interface TriageText {
   /** No advance width (W-121); undefined when the extractor gives none. */
@@ -72,19 +78,24 @@ export function triagePage(page: PageInput): PageTriage {
   for (const t of texts) {
     const mathFont = isMathFont(fonts[t.font]?.name ?? "");
     // W-157 (WP-L3): S2 drops a U+FFFD that is a piece of a Devanagari glyph; it garbles nothing.
-    const devaPiece = DEVANAGARI.test(t.text) || DEVANAGARI.test(before.slice(-1));
-    if (t.text.trim()) before = t.text;
+    // W-157 (changed in WP-BK): and of a Thai one. An item of U+FFFD alone leaves the letter
+    // before it in place, so a row of pieces after one letter are all pieces.
+    const devaPiece = PIECED.test(t.text) || PIECED.test(before.slice(-1));
+    if (t.text.trim() && !/^\uFFFD+$/u.test(t.text.trim())) before = t.text;
     let chars = 0;
     for (const ch of t.text) {
       if (SPACE.test(ch)) continue;
       chars++;
       if (LETTER.test(ch)) triage.letters++;
+      else if (DIGIT.test(ch)) triage.numerals = (triage.numerals ?? 0) + 1;
       if (ch === "�") {
         if (!devaPiece) triage.garble.replacement++;
       } else if (PRIVATE_USE.test(ch)) triage.garble.privateUse++;
       else if (CONTROL.test(ch)) triage.garble.control++;
       if (mathFont || MATH_CHAR.test(ch)) triage.mathChars++;
     }
+    for (const m of t.text.matchAll(LEADER))
+      triage.numerals = (triage.numerals ?? 0) + m[0].replaceAll(" ", "").length;
     triage.garble.unmapped += t.unmapped;
     if (t.zeroWidth) {
       triage.zeroWidthLetters =
@@ -199,6 +210,8 @@ export function stackedGlyphs(items: Extract<PageInput, { entry: "items" }>["ite
 }
 
 const DEVANAGARI = /[\u0900-\u097F\uA8E0-\uA8FF]/u;
+/** W-157 (changed in WP-BK): the scripts whose fonts map glyph pieces to U+FFFD (S2 drops them). */
+const PIECED = /[\u0900-\u097F\uA8E0-\uA8FF\p{Script=Thai}]/u;
 /** W-157: the profiles that say which of their signs sit on nothing. */
 const SIGNED = PROFILES.filter((p) => p.orphanSign);
 const DEVA_CONSONANT = /[\u0915-\u0939\u0958-\u095F\u0978-\u097F]/u;

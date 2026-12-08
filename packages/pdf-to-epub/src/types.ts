@@ -280,6 +280,11 @@ export interface PageTriage {
   script?: ScriptSignals;
   /** W-121: letters drawn by glyphs with no advance width (dots and parts mapped as letters). */
   zeroWidthLetters?: number;
+  /**
+   * W-92 (changed in WP-BK): characters that are neither letters nor garble in any script:
+   * decimal digits and dot leaders (three or more of one dot character in a row).
+   */
+  numerals?: number;
   /** Largest share of the page one image covers, and the share all images cover. */
   largestImageArea: number;
   imageArea: number;

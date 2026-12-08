@@ -14,6 +14,12 @@ import {
 } from "../constants.ts";
 import { repeatedSignDropped } from "../script/devanagari.ts";
 import { normaliseText } from "../script/registry.ts";
+import {
+  marksDoubled,
+  repeatedThaiMarkDropped,
+  settleDoubledTones,
+  splitSaraAm,
+} from "../script/thai.ts";
 import type {
   BlocksPage,
   Box,
@@ -28,6 +34,8 @@ import { fontStyle } from "./fonts.ts";
 import { normaliseAngle } from "./s1-page-triage.ts";
 import { CASED, CJK_CHAR, CJK_PUNCT, FOLLOWING_SIGN, isCjk, UNSPACED_CHAR } from "./scripts.ts";
 
+const THAI = /\p{Script=Thai}/u;
+
 export function cleanRuns(page: ItemsPage): CleanRuns {
   const runs: Run[] = [];
   const rotated: Run[] = [];
@@ -35,9 +43,25 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
   const styles = new Map<string, Run["style"]>();
   let previous: Run | undefined;
   let pendingAccent: string | undefined;
+  // W-157 (changed in WP-BK): whether this page's fonts map every Thai mark twice, and a sara am
+  // split over two items (the ring as U+FFFD at the end of one, sara aa starting the next).
+  const doubling = THAI.test(page.items.map((i) => i.text).join(""))
+    ? marksDoubled(page.items.map((i) => i.text))
+    : true;
+  let carried: { order: number; text: string } | undefined;
 
   page.items.forEach((item, order) => {
-    let text = cleanText(item.text);
+    let raw = carried?.order === order ? carried.text : item.text;
+    carried = undefined;
+    const following = page.items[order + 1];
+    if (following && Math.abs(following.baseline - item.baseline) < item.size) {
+      const split = splitSaraAm(raw, following.text);
+      if (split) {
+        raw = split[0];
+        carried = { order: order + 1, text: split[1] };
+      }
+    }
+    let text = cleanText(raw);
     // W-116: TeX's spacing accents ("Schr¨odinger") become the accented letter, outside maths.
     if (
       SPACING_ACCENT.test(text) &&
@@ -86,6 +110,8 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     // W-157 (WP-L3): a vowel sign the item before already ended on, given again.
     if (previous && Math.abs(previous.baseline - item.baseline) < previous.size) {
       text = repeatedSignDropped(previous.text, text, item.width === 0);
+      // W-157 (changed in WP-BK): the same for Thai marks and pieces.
+      text = repeatedThaiMarkDropped(previous.text, text, doubling);
       if (text.trim() === "") {
         widenOver(previous, item);
         return;
@@ -128,6 +154,8 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     previous = run;
   });
 
+  // W-157 (changed in WP-BK): a Thai tone mark twice before sara aa, settled for the page.
+  for (const run of runs) run.text = settleDoubledTones(run.text, doubling);
   const overprints: Run[] = [];
   return { runs: removeOverprints(runs, overprints), rotated, spaces, overprints };
 }

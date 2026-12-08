@@ -1166,6 +1166,27 @@ in a row is never Devanagari spelling. Bengali and Tamil books whose fonts map g
 wrong letters (legacy Bengali encodings, a Tamil font that maps "ற" to "ை") came out as
 unreadable text; their orphan-sign rate is many times a correct book's.
 
+*(Changed in WP-BK.)* Thai has the same font fault: some Thai fonts map each above or below mark
+(U+0E31, sara am U+0E33, U+0E34 to U+0E3A, U+0E47 to U+0E4E) twice ("ปีี", "ที่่", "คำำ") and
+the positioned pieces they draw with no character to U+FFFD, often as items of their own with no
+advance. The Thai profile's `normalise` gives a doubled mark once (with or without a U+FFFD
+between) and drops U+FFFD next to a Thai letter; across items, an item that starts with the mark
+the item before ended on loses it, and an item that is only U+FFFD after a Thai letter goes. S1
+does not count such a U+FFFD as garble (W-92), and a row of piece items after one letter all
+count as pieces (for Devanagari too). *Why:* a Thai booklet gave up as garbled (3 % U+FFFD,
+every one a piece), and converted Thai reports showed a box after every second tone mark and
+doubled marks that readers stack. A Thai mark twice in a row is never Thai spelling. Two cases
+are not the doubling fault. A U+FFFD between a consonant (and its tone mark) and sara aa is the
+ring of a sara am drawn in two pieces ("จ�านวน" for "จำนวน"); it gives sara am, also when the
+U+FFFD ends one item and sara aa starts the next. A tone mark twice before sara aa is the
+doubling fault only on a page whose fonts double other marks too (a vowel sign or sara am given
+twice in any item: "ว่่า" is "ว่า"); on any other page the second is the ring of a sara am
+mapped as the tone ("น้้า" is "น้ำ", "ต่่า" is "ต่ำ"). *Why:* the first converted Thai papers
+lost the ring and gave "จานวน" and "นา" for "จำนวน" and "นำ"; a report and a thesis abstract
+whose fonts never double marks showed "น้้า" and "ซ้้า" for "น้ำ" and "ซ้ำ" (their fonts map the
+ring as the tone mark: the single "้า" for "ำ" after a consonant there is left as it is, since
+"น้า" and "ช้า" are words).
+
 **W-158 Vertical writing is read column by column.** *(New in WP-J; `src/script/vertical.ts`,
 before S1, for the profiles marked `vertical`: Han and kana.)* A page is *vertical* when at
 least `VERTICAL_PAGE_SHARE` of its characters, and at least `VERTICAL_PAGE_MIN_CHARS`, are CJK
@@ -4891,6 +4912,11 @@ a magazine W-84 had given up on came out with its four worst pages pictured and 
 broken pairs (under a tenth of its 96) left woven: the judge still called it out of order. Where
 the book would give up, picturing every page at the judge's own line costs nothing.
 
+*(Changed in WP-BK.)* The test of the pages left over keeps W-92's letter share over all their
+characters, with no allowance for digits and dot leaders. *Why:* in a book whose fonts are wrong
+on some pages, a short share of letters on the rest is more likely the same fonts' debris (a
+legacy encoding of a statistics book) than a table of numbers.
+
 **W-480 No contents page after all.** *(New in WP-X; S16 `linkContents`, `convertPdf`;
 changes W-401.)* A run of pages W-77 takes for contents is left as the text it is (its blocks
 stay where they were, numbers and all; nothing dropped, no contents block) when:
@@ -5966,6 +5992,18 @@ with "−1 =" between them as text.
 *(Changed in WP-V.)* When only a minority of the pages with text are garbled, or the letter share
 fails only because of them, those pages are kept as pictures and the book converts (W-450). The
 maths and vertical tests then count only the other pages.
+
+*(Changed in WP-BK.)* The letter share is taken over the characters that belong to a script:
+decimal digits (`\p{Nd}`, in any script) and dot leaders (a run of three or more of one of . … ·
+‥ ․, set close or with single spaces between) count as neither letters nor non-letters. A
+statistics yearbook in Chinese, an index of Japanese tables with leaders to page numbers, a
+paper's data tables and a manual's part lists gave up as garbled while every letter was right:
+their letter share of all characters was 0.35 to 0.58, of the scripted ones 0.62 to 0.92.
+Symbols, punctuation and garble still count against the share. A book with too little scripted text to
+judge by, under W-01's `MIN_TEXT_CHARS` a text page on average, keeps the share over all its
+characters: a run of pictures with a page number on each and a short masthead had given up as
+garbled only through its digits, and with them left out would have come out as pictures with
+none of their text.
 
 **W-121 Give up: broken text layer.** *(New in language round.)* Some PDFs have text that maps
 to Unicode but is wrong, so W-02 does not see it. Give up with code `broken-text` and the message

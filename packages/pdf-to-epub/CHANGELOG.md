@@ -20,3 +20,11 @@
   mark, with the letter's scripts after it, instead of splitting the sentence (W-11, W-12).
 - A bare page number that is a page's outermost row, a line clear of the text, is taken as a
   page number even where it sits close under the last line on most pages (W-18).
+- Digits and dot leaders no longer count against the letter share of the garbled-text
+  give-up, so statistics tables and contents pages in good text convert (W-92). Where some
+  pages are pictured for a wrong text layer, the rest are still tested over all characters
+  (W-450).
+- Thai fonts that map each above or below mark twice, or draw glyph pieces as U+FFFD, give
+  the mark once and drop the pieces; such pieces are no longer counted as garble (W-157).
+  A sara am drawn as a ring mapped to U+FFFD and sara aa, or with its ring mapped as a
+  second tone mark, comes back as sara am.
