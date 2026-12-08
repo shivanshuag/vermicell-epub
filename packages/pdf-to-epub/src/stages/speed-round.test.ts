@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from "vitest";
 import { run } from "../../test/lines.ts";
-import { BASELINE_TOL, SMALLCAPS_MAX_RATIO, SMALLCAPS_MIN_RATIO } from "../constants.ts";
+import {
+  BASELINE_TOL,
+  SMALLCAPS_MAX_RATIO,
+  SMALLCAPS_MIN_RATIO,
+  SUPSUB_MIN_SHIFT_EM,
+} from "../constants.ts";
 import type { Run } from "../types.ts";
 import { fontFamily, markSmallCaps } from "./s2-smallcaps.ts";
 import { nonSpace } from "./s16-floats.ts";
@@ -63,6 +68,9 @@ function oldMarkSmallCaps(runs: Run[], bodySize?: number): Run[] {
       continue;
     }
     if (!neighbour || !UPPER_RUN.test(run.text)) continue;
+    // Changed in WP-BO (W-109): a capital set off its neighbour's baseline is a script.
+    if (Math.abs(run.baseline - neighbour.baseline) > SUPSUB_MIN_SHIFT_EM * neighbour.size)
+      continue;
     const ratio = run.size / neighbour.size;
     if (ratio >= SMALLCAPS_MIN_RATIO && ratio <= SMALLCAPS_MAX_RATIO) {
       run.style.smallCaps = true;

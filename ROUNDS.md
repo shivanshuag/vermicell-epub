@@ -135,3 +135,4 @@ out.
 | WP-BM | 2026-12-08 | maths papers: accents raised over tall letters kept on their letter, page numbers close under the text found (changes W-11, W-12, W-18) |
 | WP-BL | 2026-12-08 | glyphs a subset font puts at free control codes (figures, ligatures, alternates) read from their glyph names, in the converter and in the checks (W-1180) |
 | WP-BK | 2026-12-08 | wrong give-ups in other scripts: digits and dot leaders out of the garbled-text letter share, Thai marks mapped twice and glyph pieces mapped to U+FFFD (changes W-92, W-157, W-450) |
+| WP-BO | 2026-12-08 | maths in running text: capital indices no longer small caps, accents over letters with no precomposed form, no space after stacked scripts, a small line whose indices outnumber their symbols (changes W-08, W-12, W-109, W-116) |

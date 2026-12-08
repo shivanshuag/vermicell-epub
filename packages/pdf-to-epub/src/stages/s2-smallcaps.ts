@@ -4,7 +4,12 @@
 // SMALLCAPS_MIN_RATIO…SMALLCAPS_MAX_RATIO of its size, in the same family. Each small-caps run
 // gets capSize: the size it counts at for W-11, W-12, W-36c and book statistics.
 
-import { BASELINE_TOL, SMALLCAPS_MAX_RATIO, SMALLCAPS_MIN_RATIO } from "../constants.ts";
+import {
+  BASELINE_TOL,
+  SMALLCAPS_MAX_RATIO,
+  SMALLCAPS_MIN_RATIO,
+  SUPSUB_MIN_SHIFT_EM,
+} from "../constants.ts";
 import type { PageLines, Run } from "../types.ts";
 import { baseFontName } from "./fonts.ts";
 import { lineText } from "./s2-characters.ts";
@@ -39,6 +44,10 @@ export function markSmallCaps(runs: Run[], bodySize?: number): Run[] {
       continue;
     }
     if (!neighbour) continue;
+    // W-109 (changed in WP-BO): a capital set off its neighbour's baseline by a script's shift
+    // (W-12) is a subscript or superscript ("B_Q", "R^{K×h}"), not small caps.
+    if (Math.abs(run.baseline - neighbour.baseline) > SUPSUB_MIN_SHIFT_EM * neighbour.size)
+      continue;
     const ratio = run.size / neighbour.size;
     if (ratio >= SMALLCAPS_MIN_RATIO && ratio <= SMALLCAPS_MAX_RATIO) {
       run.style.smallCaps = true;

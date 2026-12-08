@@ -608,7 +608,11 @@ function makeLine(
   );
   const refChars = onBaseline.reduce((n, r) => n + charCount(r), 0);
   const top = big.reduce<LineRun | undefined>((a, b) => (!a || b.size > a.size ? b : a), undefined);
-  if (top && refChars <= 4 && Math.abs(top.baseline - baseline) > 0.5) {
+  if (
+    top &&
+    (refChars <= 4 || onlyAttached(runs, baseline)) &&
+    Math.abs(top.baseline - baseline) > 0.5
+  ) {
     baseline = top.baseline;
     size = top.size;
     onBaseline = runs.filter((r) => Math.abs(r.baseline - baseline) <= 0.5);
@@ -634,6 +638,24 @@ function makeLine(
     row,
     tabBefore,
   };
+}
+
+/**
+ * W-12 (changed in WP-BO): the runs on `baseline` never start a word of their own: each comes
+ * straight after a run on another baseline (no space between), or carries on one that does.
+ * Such runs are the scripts of the symbols around them, however many letters they carry
+ * ("q̃_{t,i} = q_{t,i}T_t" on a small line: the indices outnumber their symbols).
+ */
+function onlyAttached(runs: LineRun[], baseline: number): boolean {
+  let any = false;
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i] as LineRun;
+    if (Math.abs(run.baseline - baseline) > 0.5) continue;
+    // The first run of a line, or one after a space, starts a word.
+    if (i === 0 || run.gapBefore !== "none") return false;
+    any = true;
+  }
+  return any;
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   SPACE_FILL_MAX_EM,
   SPACE_MIN_EM,
   SPACE_MIN_EM_FONT_CHANGE,
+  SUPSUB_MIN_SHIFT_EM,
   TAB_GAP_EM,
 } from "../constants.ts";
 import { repeatedSignDropped } from "../script/devanagari.ts";
@@ -49,6 +50,7 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     ? marksDoubled(page.items.map((i) => i.text))
     : true;
   let carried: { order: number; text: string } | undefined;
+  let pendingOver = false;
 
   page.items.forEach((item, order) => {
     let raw = carried?.order === order ? carried.text : item.text;
@@ -87,11 +89,14 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
         Math.abs(next.x - item.x) < item.size
       ) {
         pendingAccent = text.trim();
+        // W-116 (changed in WP-BO): drawn over the letter, its middle above the letter's box.
+        const middle = item.x + item.width / 2;
+        pendingOver = middle >= next.x && middle <= next.x + next.width;
         return;
       }
     }
     if (pendingAccent) {
-      text = composeAccents(pendingAccent + text);
+      text = carryAccent(pendingAccent, text, pendingOver);
       pendingAccent = undefined;
     }
 
@@ -261,6 +266,23 @@ export function composeAccents(text: string): string {
 }
 
 /**
+ * W-116 (changed in WP-BO): an accent drawn as its own item over the letter drawn next. When
+ * Unicode has no precomposed letter ("˜" over "Q"), the letter takes the combining mark ("Q̃"),
+ * as W-12 does for an accent S3 finds over its symbol. Only when the accent's middle lies over
+ * the letter (`over`): a sign that only comes before it (a times sign a font maps to "ˆ") is not
+ * that letter's accent.
+ */
+function carryAccent(accent: string, text: string, over: boolean): string {
+  const composed = composeAccents(accent + text);
+  if (!composed.startsWith(accent) || !over) return composed;
+  const mark = ACCENTS[accent];
+  const [first, ...rest] = [...text];
+  // Cedilla and ogonek hang under the letter before; a backtick may be an opening quote.
+  if (!mark || !first || !/\p{L}/u.test(first) || /[¸˛`]/u.test(accent)) return composed;
+  return `${first}${mark}${rest.join("")}`;
+}
+
+/**
  * W-07 (changed in language round): Kangxi radicals (U+2F00–2FD5), CJK Radicals Supplement
  * (U+2E80–2EF3, by the table below), CJK compatibility
  * ideographs (U+F900–FAFF) and vertical presentation forms (U+FE10–FE19, U+FE30–FE4F) look like
@@ -427,7 +449,7 @@ export function insertSpaces(runs: Run[], rtl = false, spaces: Box[] = []): Line
     let gapBefore: Gap = "none";
     if (prev) {
       const em = Math.min(prev.size, run.size);
-      const gap = rtl ? prev.x - (run.x + run.width) : run.x - (prev.x + prev.width);
+      const gap = gapAfterStack(out, i, run, rtl);
       if (gap >= TAB_GAP_EM * em) {
         const from = rtl ? run.x + run.width : prev.x + prev.width;
         const filled =
@@ -469,6 +491,29 @@ export function insertSpaces(runs: Run[], rtl = false, spaces: Box[] = []): Line
   }
   return out;
 }
+
+/**
+ * W-08 (changed in WP-BO): the gap before `run`, measured from the far edge of the stack the
+ * run before it belongs to. A subscript and a superscript set over one place ("b_r^Q", "c_1^⊤")
+ * come in x order, so the shorter of the two may come last; the gap after the stack starts at
+ * the longer one's end, not the shorter's ("b_r^Q(x)", not "b_r^Q (x)"). A stack is runs over
+ * the same x on different baselines.
+ */
+function gapAfterStack(out: LineRun[], i: number, run: Run, rtl: boolean): number {
+  const prev = out[i - 1] as LineRun;
+  let edge = rtl ? prev.x : prev.x + prev.width;
+  for (let k = i - 2; k >= 0 && k >= i - STACK_DEPTH; k--) {
+    const other = out[k] as LineRun;
+    const over = Math.min(other.x + other.width, prev.x + prev.width) - Math.max(other.x, prev.x);
+    if (over <= 0) break;
+    // Stacked: one above the other, not an overprint on the same baseline.
+    if (Math.abs(other.baseline - prev.baseline) <= SUPSUB_MIN_SHIFT_EM * run.size) break;
+    edge = rtl ? Math.min(edge, other.x) : Math.max(edge, other.x + other.width);
+  }
+  return rtl ? edge - (run.x + run.width) : run.x - edge;
+}
+/** W-08 (WP-BO): how many runs back a stack of scripts is looked for. */
+const STACK_DEPTH = 3;
 
 const unspacedPair = (a: string, b: string) =>
   isCjk([...a.trimEnd()].at(-1) ?? "") && isCjk([...b.trimStart()][0] ?? "");

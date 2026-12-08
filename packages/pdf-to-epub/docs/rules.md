@@ -316,6 +316,14 @@ stop, so the same pen-moved sentence space stayed lost after citations and numbe
 (a government newsletter had 6). A zero gap still joins, and a digit is followed by a capital and a
 lower-case letter, so decimals and codes are untouched.
 
+*(Changed in WP-BO.)* **The gap after stacked scripts.** When the run before the gap is one of a
+stack (runs over the same x on baselines further apart than `SUPSUB_MIN_SHIFT_EM` × the next
+run's size: a subscript and a superscript set over one symbol), the gap is measured from the
+far edge of the whole stack, looking back up to `STACK_DEPTH` runs. *Why:* the two scripts come
+in x order, so the shorter one is often last, and the gap from its end to the next run read as a
+word space: "b_r^Q (x)", "[c_1^⊤ , c_2^⊤ , …]". About 700 such spaces in 70 maths-heavy dev, wide
+and scoreboard files.
+
 **W-09 Letter-spaced words.** In a run of three or more single letters separated by single
 synthetic spaces whose gaps are uniform within `LETTERSPACE_UNIFORMITY`, remove those spaces.
 Keep larger gaps as word breaks: "C H A P T E R   O N E" becomes "CHAPTER ONE".
@@ -345,6 +353,15 @@ a dotless ı under an accent becomes i. A grave accent composes only between let
 an opening quote). An accent drawn as its own item at the position of the next item is carried
 onto that item. Anything else is left as printed. *Origin:* new. *Why:* papers set in Computer
 Modern otherwise misspell every accented name.
+
+*(Changed in WP-BO.)* An accent carried onto the next item whose letter has no precomposed form
+("˜" over "Q", "¯" over "p", "ˆ" over "θ") gives that letter the combining mark ("Q̃", "p̄", "θ̂"),
+as W-12 does for an accent S3 finds over its symbol. Only when the middle of the accent's box
+lies over the letter's box, and never for a cedilla, an ogonek or a grave accent. *Why:* TeX
+draws \bar, \hat, \tilde and \dot from the text font, so the accent was carried to its letter
+and then left in front of it ("¯pp", "ˆθ", "˜G"): about 2,700 such accents in 70 maths-heavy dev,
+wide and scoreboard files. A sign that only comes before a letter (a times sign a font maps to
+"ˆ") stays as it is.
 
 **W-119 Actual text.** *(New in language round; extractor, before S1.)* Chromium, Skia and
 Typst wrap a shaped glyph cluster in `/Span <</ActualText (…)>> BDC … EMC` when its glyphs do
@@ -1071,6 +1088,16 @@ the accent took the words before it and its letter's subscript into one cluster,
 could not join it (two runs over the same x), so it started a second line on the same row: the
 sentence split in two ("under these conditions, ˜ t" then "Q admits …"), with the accent as a
 superscript. 17 such breaks in one conference paper; none after.
+
+*(Changed in WP-BO.)* **Indices that outnumber their symbols.** When a letter run on another
+baseline is larger by the script ratio and none of the runs on the reference baseline starts a
+word (each follows the run before it with no space, and none is the line's first run), that
+larger run is the reference, however many characters the smaller runs carry. Such runs are the
+scripts of the symbols around them ("q_{t,i} = q_{t,i}T_t" set on a line of its own, where the
+indices hold more letters than the symbols). *Why:* the line read the indices as its text and
+the symbols as neither, so a whole line of maths came out with no scripts. About 80 such lines
+in 30 maths-heavy dev, wide and scoreboard files. A small line with a large symbol in it is
+untouched: its words start after spaces.
 
 **W-13 Right-to-left lines.** When a line is mostly RTL characters, reorder its runs from visual
 to logical order. Never split a line because the direction changes.
@@ -6470,6 +6497,13 @@ paragraphs.
 *(Changed in language round.)* Synthetic small caps (b) need a neighbour that is mostly cased
 letters: a Latin capital beside Han, Devanagari or Arabic text is not small caps. A font-name
 small-caps signal (a) is ignored for text with letters but no cased letters.
+
+*(Changed in WP-BO.)* Synthetic small caps (b) sit on their neighbour's baseline: a capital run
+further than `SUPSUB_MIN_SHIFT_EM` × the neighbour's size off it is a subscript or superscript
+(W-12's own shift), never small caps. *Why:* pdf.js names fonts by ids ("g_d0_f4"), so the
+same-family test passes for any two fonts, and every capital index of a maths paper ("B_Q",
+"W^K", "R^{n×d}") came out as small caps in its script. About 12,000 such runs in 100
+maths-heavy dev, wide and scoreboard files.
 
 #### Checks, report and later edits
 
