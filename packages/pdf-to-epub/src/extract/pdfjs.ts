@@ -1048,6 +1048,7 @@ export function fontDifferences(page: PDFPageProxy, id: string): Map<number, str
 const CONTROL_CODE = /[\u0000-\u001f\u007f-\u009f]/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: as above.
 const HAS_CONTROL_CODE = /[\u0000-\u001f\u007f-\u009f]/u;
+const SMALL_CAP_OF_LOWER = /\.(sc|smcp)(\.|$)/u;
 
 /**
  * W-1180 (new in WP-BL): a simple font's code that pdf.js gives as a control code (C0 or C1)
@@ -1070,7 +1071,10 @@ export function namedGlyphs<T extends { text: string; font: string }>(
       t = null;
       for (const [code, name] of differences(font) ?? []) {
         if (code > 0x9f || (code >= 0x20 && code < 0x7f)) continue;
-        const ch = glyphNameToUnicode(name)?.text;
+        const glyph = glyphNameToUnicode(name);
+        // A small capital drawn for a lower-case letter ("Oacute.sc", "a.smcp") reads as
+        // that letter; one drawn for a capital ("A.c2sc") stays a capital.
+        const ch = SMALL_CAP_OF_LOWER.test(name) ? glyph?.text.toLowerCase() : glyph?.text;
         if (!ch || HAS_CONTROL_CODE.test(ch)) continue;
         t ??= new Map();
         t.set(code, ch);

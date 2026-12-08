@@ -66,6 +66,15 @@ describe("W-1180 control codes read from the font's glyph names", () => {
     expect(namedGlyphs([item("\u0081\u0082")], () => c1)[0]?.text).toBe("3\u0082");
   });
 
+  it("reads a small capital of a lower-case letter as that letter, of a capital as a capital", () => {
+    const sc = new Map<number, string>([
+      [1, "Oacute.sc"],
+      [2, "a.smcp"],
+      [3, "B.c2sc"],
+    ]);
+    expect(namedGlyphs([item("\u0001\u0002\u0003")], () => sc)[0]?.text).toBe("óaB");
+  });
+
   it("finds a simple font's differences on the page, not a composite font's", () => {
     const objs: Record<string, unknown> = {
       simple: { composite: false, differences: diffs },

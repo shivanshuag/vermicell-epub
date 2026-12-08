@@ -4355,7 +4355,9 @@ reading of names: the base before the first "." (`three.taboldstyle`, `one.lf`, 
 `Q.swash`, `sterling.tab`), a ligature's parts joined at "_" (`f_i`, `f_f_l`), `uniXXXX`. A name
 W-108 cannot read (`g123`, `f02a`, `aininitial`) or one that reads as a control code again
 leaves the code as it was; printable codes are never touched (pdf.js has read them already), and
-composite fonts have no /Differences. The standard Latin-1 and WinAnsi names (`sterling`,
+composite fonts have no /Differences. A small capital named for a lower-case letter (`.sc`,
+`.smcp`: `Oacute.sc`) reads as the lower-case letter, as small-cap text is read; one named for a
+capital (`.c2sc`) stays a capital. The standard Latin-1 and WinAnsi names (`sterling`,
 `multiply`, `Lslash`, `aacute`, …) join W-108's short glyph list, so their suffixed forms read
 too. No per-font lexicon check (W-108's for derived maps) is needed: the name is the font's own
 statement of the glyph, and figures, the commonest case, could never pass one. *Origin:* new.
