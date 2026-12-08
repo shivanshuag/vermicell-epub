@@ -93,6 +93,26 @@ const AGL: Record<string, string> = {
   adieresis: "ä",
 };
 
+// W-1180 (new in WP-BL): the rest of the standard Latin set (WinAnsi and Latin-1 names), so a
+// suffixed name ("aacute.sc", "sterling.tab", "multiply.lf") reads like its base.
+for (const pair of (
+  "exclamdown ¡ cent ¢ sterling £ currency ¤ yen ¥ brokenbar ¦ dieresis ¨ copyright © " +
+  "ordfeminine ª guillemotleft « logicalnot ¬ registered ® macron ¯ degree ° plusminus ± " +
+  "twosuperior ² threesuperior ³ acute ´ mu µ periodcentered · cedilla ¸ onesuperior ¹ " +
+  "ordmasculine º guillemotright » onequarter ¼ onehalf ½ threequarters ¾ questiondown ¿ " +
+  "Agrave À Aacute Á Acircumflex Â Atilde Ã Adieresis Ä Aring Å Ccedilla Ç Egrave È Eacute É " +
+  "Ecircumflex Ê Edieresis Ë Igrave Ì Iacute Í Icircumflex Î Idieresis Ï Eth Ð Ntilde Ñ " +
+  "Ograve Ò Oacute Ó Ocircumflex Ô Otilde Õ Odieresis Ö multiply × Oslash Ø Ugrave Ù Uacute Ú " +
+  "Ucircumflex Û Udieresis Ü Yacute Ý Thorn Þ aacute á acircumflex â atilde ã aring å " +
+  "ecircumflex ê edieresis ë igrave ì iacute í icircumflex î idieresis ï eth ð ntilde ñ " +
+  "ograve ò oacute ó ocircumflex ô otilde õ divide ÷ oslash ø ugrave ù uacute ú ucircumflex û " +
+  "yacute ý thorn þ ydieresis ÿ Euro € quotesinglbase ‚ florin ƒ quotedblbase „ circumflex ˆ " +
+  "perthousand ‰ Scaron Š guilsinglleft ‹ Zcaron Ž tilde ˜ trademark ™ scaron š " +
+  "guilsinglright › zcaron ž Ydieresis Ÿ minus − fraction ⁄ dotlessi ı Lslash Ł lslash ł " +
+  "asciicircum ^ asciitilde ~ grave ` numero № estimated ℮"
+).matchAll(/(\S+) (\S+)/gu))
+  AGL[pair[1] as string] = pair[2] as string;
+
 export interface GlyphChar {
   text: string;
   smallCaps?: boolean;

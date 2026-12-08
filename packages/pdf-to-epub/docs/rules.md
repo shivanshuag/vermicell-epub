@@ -4347,6 +4347,26 @@ S16 `merge`.)* Two overlapping figure candidates do not merge when two or more p
 neither. *Origin:* new. *Why:* screenshots set corner to corner across a spread overlapped by a
 few points; merged, their picture held the columns of text round them.
 
+**W-1180 A control code a simple font names in its /Differences reads as that glyph name.**
+*(New in WP-BL; extractor `namedGlyphs`, after reading the items, before W-721; extends W-108.)*
+In a simple (not composite) font, a code that pdf.js gives as a control code (U+0000–U+001F or
+U+007F–U+009F) is read from the glyph name the font's /Differences give that code, by W-108's
+reading of names: the base before the first "." (`three.taboldstyle`, `one.lf`, `quoteright.fr`,
+`Q.swash`, `sterling.tab`), a ligature's parts joined at "_" (`f_i`, `f_f_l`), `uniXXXX`. A name
+W-108 cannot read (`g123`, `f02a`, `aininitial`) or one that reads as a control code again
+leaves the code as it was; printable codes are never touched (pdf.js has read them already), and
+composite fonts have no /Differences. The standard Latin-1 and WinAnsi names (`sterling`,
+`multiply`, `Lslash`, `aacute`, …) join W-108's short glyph list, so their suffixed forms read
+too. No per-font lexicon check (W-108's for derived maps) is needed: the name is the font's own
+statement of the glyph, and figures, the commonest case, could never pass one. *Origin:* new.
+*Why:* pdf.js reads only names in its own list, and a code whose name it does not know comes
+through as the code itself. Layout programs give the glyphs they add to a subset (tabular and
+old-style figures, ligatures, swash and case alternates) the free codes from 31 down, so a
+book's years, page numbers, ISBNs and every "fi" came out as control codes: dropped from the
+EPUB, and counted as garble (W-92), so whole books' figures were missing or the book gave up.
+*How it could go wrong:* a font whose /Differences name a different glyph from the one drawn;
+the name is all the PDF says, and readers that copy text read it the same way.
+
 **W-281 Hidden lines cut by a hyphen go to the ledger whole.** *(New in WP-K3; extractor,
 W-150.)* Consecutive W-133 drops, the first ending in a letter and a hyphen and the next
 starting in lowercase, become one ledger entry with the word joined ("differ-" + "ence" →

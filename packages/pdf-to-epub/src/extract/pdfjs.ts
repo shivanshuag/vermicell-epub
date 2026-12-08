@@ -15,6 +15,7 @@ import type {
 import { ROTATION_TOL } from "../constants.ts";
 import { encodePng } from "../epub/png.ts";
 import { reorderByGlyphs } from "../script/glyph-units.ts";
+import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import type {
   Box,
   Destination,
@@ -567,7 +568,10 @@ async function readPage(
   for (const id of new Set(read.map((item) => item.font))) {
     fonts[id] = readFont(page, id, text.styles[id]);
   }
-  const items = spaceGlyphs(read, (id) => trueTypeFont(page, id));
+  const items = spaceGlyphs(
+    namedGlyphs(read, (id) => fontDifferences(page, id)),
+    (id) => trueTypeFont(page, id),
+  );
 
   // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
   // fifth of a tagged book's conversion (speed round).
@@ -1027,6 +1031,61 @@ function readItems(text: TextContent, vt: Matrix): RawItem[] {
     });
   }
   return items;
+}
+
+/** W-1180: a simple font's /Differences (code to glyph name), as pdf.js read them. */
+export function fontDifferences(page: PDFPageProxy, id: string): Map<number, string> | undefined {
+  if (!page.commonObjs.has(id)) return undefined;
+  const loaded = page.commonObjs.get(id) as {
+    composite?: boolean;
+    differences?: unknown;
+  } | null;
+  if (!loaded || loaded.composite || !(loaded.differences instanceof Map)) return undefined;
+  return loaded.differences.size ? (loaded.differences as Map<number, string>) : undefined;
+}
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: unmapped codes come as control codes.
+const CONTROL_CODE = /[\u0000-\u001f\u007f-\u009f]/gu;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: as above.
+const HAS_CONTROL_CODE = /[\u0000-\u001f\u007f-\u009f]/u;
+
+/**
+ * W-1180 (new in WP-BL): a simple font's code that pdf.js gives as a control code (C0 or C1)
+ * is read from the glyph name its /Differences give that code, the Adobe glyph list's way: the
+ * part before the first "." ("three.taboldstyle", "one.lin", "quoteright.fr", "Q.swash"), and
+ * a ligature's parts joined at "_" ("f_i", "f_f_l"). pdf.js reads only names in its list, so
+ * such a code comes through as itself: layout programs give the glyphs they add to a
+ * subset (tabular and old-style figures, ligatures, alternates) the free codes from 31 down,
+ * and a book's years, page numbers and "fi"s show as control codes, read as nothing.
+ * A name the glyph list cannot read ("g123", "f02a", "aininitial") leaves the code as it was.
+ */
+export function namedGlyphs<T extends { text: string; font: string }>(
+  items: T[],
+  differences: (font: string) => Map<number, string> | undefined,
+): T[] {
+  const cache = new Map<string, Map<number, string> | null>();
+  const table = (font: string) => {
+    let t = cache.get(font);
+    if (t === undefined) {
+      t = null;
+      for (const [code, name] of differences(font) ?? []) {
+        if (code > 0x9f || (code >= 0x20 && code < 0x7f)) continue;
+        const ch = glyphNameToUnicode(name)?.text;
+        if (!ch || HAS_CONTROL_CODE.test(ch)) continue;
+        t ??= new Map();
+        t.set(code, ch);
+      }
+      cache.set(font, t);
+    }
+    return t;
+  };
+  return items.map((it) => {
+    if (!HAS_CONTROL_CODE.test(it.text)) return it;
+    const t = table(it.font);
+    if (!t) return it;
+    const text = it.text.replace(CONTROL_CODE, (c) => t.get(c.charCodeAt(0)) ?? c);
+    return text === it.text ? it : { ...it, text };
+  });
 }
 
 /** W-721: whether pdf.js loaded the font as a TrueType font (simple or CID-keyed). */
