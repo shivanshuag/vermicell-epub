@@ -133,3 +133,4 @@ out.
 | OSS-E | 2026-12-05 | fixes from a second review: dev-set file names and real organisations out of rules and tests, the end-to-end test on the bench corpus, one worker setup in the docs, the first public changelogs, an honest user agent |
 | document round | 2026-12-07 | `convertDocument` in `html-to-epub` for whole documents (word processor files, Markdown); very large pictures left out before decoding |
 | WP-BM | 2026-12-08 | maths papers: accents raised over tall letters kept on their letter, page numbers close under the text found (changes W-11, W-12, W-18) |
+| WP-BL | 2026-12-08 | glyphs a subset font puts at free control codes (figures, ligatures, alternates) read from their glyph names, in the converter and in the checks (W-1180) |

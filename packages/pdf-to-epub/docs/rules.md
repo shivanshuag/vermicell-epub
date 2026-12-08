@@ -4367,7 +4367,8 @@ old-style figures, ligatures, swash and case alternates) the free codes from 31 
 book's years, page numbers, ISBNs and every "fi" came out as control codes: dropped from the
 EPUB, and counted as garble (W-92), so whole books' figures were missing or the book gave up.
 *How it could go wrong:* a font whose /Differences name a different glyph from the one drawn;
-the name is all the PDF says, and readers that copy text read it the same way.
+the name is all the PDF says, and readers that copy text read it the same way. A glyph put at
+codes 9 to 13 is still lost: pdf.js gives those as white space, not as the code.
 
 **W-281 Hidden lines cut by a hyphen go to the ledger whole.** *(New in WP-K3; extractor,
 W-150.)* Consecutive W-133 drops, the first ending in a letter and a hyphen and the next
