@@ -195,6 +195,83 @@ describe("S3 stacked scripts and accents (W-12, check round)", () => {
   });
 });
 
+describe("S3 accents raised over a tall letter (W-11, W-12, changed in WP-BM)", () => {
+  // TeX raises an accent over a capital by the capital's height over the x-height: the tilde's
+  // baseline sits 2.5 pt over the letter's, its box hanging under it, over the letter's top.
+  const before = item("for these values,", 20, 100, { width: 76 });
+  const letter = item("Q", 100, 100, { width: 8 });
+  // The accent comes from a maths font (TeX's extension font, as in the papers seen), the
+  // scripts from a smaller one; TeX draws the accent first, then the letter, then its scripts.
+  const accent = item("˜", 101.5, 97.5, { y: 97.1, height: 6.4, width: 5.5, font: "fx" });
+  const after = item("admits a form", 114, 100, { width: 50 });
+  const sup = (text: string, x = 108) => item(text, x, 96.5, { size: 7, width: 3, font: "fs" });
+  const sub = (text: string, x = 108) => item(text, x, 101.5, { size: 7, width: 3, font: "fs" });
+  const lines = (items: RawItem[]) => {
+    const page = itemsPage(items);
+    page.fonts.fx = { id: "fx", name: "CMEX10" };
+    page.fonts.fs = { id: "fs", name: "CMMI7" };
+    return buildLines(cleanRuns(page), 0);
+  };
+  const scripts = (got: ReturnType<typeof lines>) =>
+    got[0]?.runs.map((r) => `${r.script ?? ""}${r.text}`).join(" ");
+
+  it("keeps an accented letter with a superscript in its sentence", () => {
+    const got = lines([before, accent, letter, sup("t"), after]);
+    expect(got).toHaveLength(1);
+    expect(got[0]?.text).toBe("for these values, Q̃t admits a form");
+    expect(scripts(got)).toContain("Q̃ supt");
+    expect(got[0]?.runs.find((r) => r.text === "t")?.gapBefore).toBe("none");
+  });
+
+  it("keeps an accented letter with a subscript in its sentence", () => {
+    // Drawn after its letter this time: the order the PDF draws them in does not matter.
+    const got = lines([before, letter, accent, sub("t"), after]);
+    expect(got).toHaveLength(1);
+    expect(got[0]?.text).toBe("for these values, Q̃t admits a form");
+    expect(scripts(got)).toContain("Q̃ subt");
+  });
+
+  it("keeps an accented letter with stacked scripts in its sentence, subscript first", () => {
+    const got = lines([before, accent, letter, sup("Q"), sub("r"), after]);
+    expect(got).toHaveLength(1);
+    expect(scripts(got)).toContain("Q̃ subr supQ");
+    expect(got[0]?.runs.some((r) => r.text.includes("˜"))).toBe(false);
+  });
+
+  it("puts a lone accent on its letter, never as a script", () => {
+    const got = lines([before, accent, letter, after]);
+    expect(got.map((l) => l.text)).toEqual(["for these values, Q̃ admits a form"]);
+    expect(got[0]?.runs.find((r) => r.text.startsWith("Q"))?.script).toBeUndefined();
+  });
+
+  it("leaves a line of small text above a line as a line of its own", () => {
+    const got = lines([
+      item("a small note set over the line", 20, 88, { size: 7, width: 90 }),
+      before,
+      letter,
+      after,
+    ]);
+    expect(got.map((l) => l.text)).toEqual([
+      "a small note set over the line",
+      "for these values, Q admits a form",
+    ]);
+  });
+
+  it("leaves an accent on the line above, a line pitch over the letter, on that line", () => {
+    const got = lines([
+      item("the line above ends in", 20, 88, { width: 80 }),
+      item("ˆ", 103, 88, { width: 5, font: "fx" }),
+      before,
+      letter,
+      after,
+    ]);
+    expect(got.map((l) => l.text)).toEqual([
+      "the line above ends in ˆ",
+      "for these values, Q admits a form",
+    ]);
+  });
+});
+
 describe("S3 signs that hang from their baseline (W-11, WP-M)", () => {
   // TeX's big operators hang from the baseline: the run's box is all below it, and the
   // baseline sits well over the row's.

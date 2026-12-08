@@ -339,7 +339,9 @@ class Sanitiser {
         if (!inner) return id ? `<div${idAttr}></div>\n` : "";
         if (onlyImages(inner)) return `<figure${idAttr}>${inner}</figure>\n`;
         this.stats.paragraphs++;
-        return `<p${idAttr}>${inner}</p>\n`;
+        // Lines kept as written (verse, an address) from a whole-document caller (document.ts).
+        const lines = el.hasAttribute("data-h2e-lines") ? ' class="lines"' : "";
+        return `<p${lines}${idAttr}>${inner}</p>\n`;
       }
       case "h1":
       case "h2":

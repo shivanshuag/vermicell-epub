@@ -1057,6 +1057,21 @@ from \tilde{B}), and W-11 keeps the accent and its letter on one line however th
 The maths-letter mapping (W-123) keeps a combining mark inside its letter's markup. *Why:* the
 tilde was a word of its own and wrapped away from its B, and W_{k−1}^{−1} read "W_k−−11".
 
+*(Changed in WP-BM.)* **Accents raised over a tall letter.** TeX raises an accent over a letter
+taller than the x-height (\tilde{Q}, \hat{A}, \bar{X}, \tilde{k}) by the difference, so the
+accent's baseline sits up to the letter's height over the letter's, and the same-baseline test
+above never held. A lone spacing accent whose baseline lies inside the box of a full-size letter
+it covers by over half (no higher than the letter's top, no lower than its baseline) is taken
+out before W-11 clusters by baseline and put in that letter's row afterwards (the lowest such
+letter). Such an accent is never marked sup or sub; the "accents over a symbol" rule then makes
+it the letter's combining mark, and the letter's scripts follow it, stacked ones subscript first.
+A gap measured from the accent's end to the next run is measured again from the letter's when
+the letter reaches further ("Q̃" then its subscript, no space). *Why:* clustered by baseline,
+the accent took the words before it and its letter's subscript into one cluster, and the letter
+could not join it (two runs over the same x), so it started a second line on the same row: the
+sentence split in two ("under these conditions, ˜ t" then "Q admits …"), with the accent as a
+superscript. 17 such breaks in one conference paper; none after.
+
 **W-13 Right-to-left lines.** When a line is mostly RTL characters, reorder its runs from visual
 to logical order. Never split a line because the direction changes.
 
@@ -1465,6 +1480,17 @@ below.
 *(Changed in WP-K.)* A line in display type (at least `DISPLAY_TYPE_RATIO`, 1.5, × B) is never
 a folio: a test booklet's cover title "Key stage 2" in 50 pt was taken as page 1's number and
 removed. *Why:* folios are set at or under the body size; no new limit.
+
+*(Changed in WP-BM.)* **A folio that sets the body's edge.** A page's outermost row, top or
+bottom, that is a bare number alone (`bareFolio`: up to four digits, or a Roman numeral) is a
+candidate even where W-17 does not set it apart (`edgeFolios`), when it stands a line clear of
+the next row in (a baseline step of at least its own size; a number tucked against the last
+line belongs to it). The constant offset above still decides. *Why:* a folio in the body's size and style, set close under the last line (under
+`FURNITURE_GAP_LP` × LP) on most pages, becomes the usual body bottom itself, and then no page
+offered it as a candidate: a maths paper kept its page numbers as paragraphs, and as headings
+once its paragraph pitch moved half a point. A number heading inside the page is never an
+outermost row, and chapter numbers at the tops of pages do not count with the pages, so both
+stay. No new limit.
 
 **W-19 Repeating running heads.** Normalise each candidate: lowercase it, turn digits into "#",
 and strip punctuation and spaces. A candidate is a running head when its normalised text occurs

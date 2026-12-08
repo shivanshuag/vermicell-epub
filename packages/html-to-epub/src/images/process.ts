@@ -35,6 +35,8 @@ const TRACKING =
   /(doubleclick\.net|google-analytics\.com|googletagmanager|facebook\.com\/tr|scorecardresearch|quantserve|chartbeat|parsely|pixel\.|\/pixel[./?]|\/beacon|\/track(ing)?[./?]|\/b\/ss\/|bat\.bing|analytics\.|stats\.wp\.com|\/1x1\.|spacer\.gif|blank\.gif|\/clear\.gif|cdn\.substack\.com\/open\?|\/ping\?|feeds\.feedburner)/i;
 
 const MAX_BYTES_AS_IS = 1_500_000;
+/** Pictures larger than this many pixels are left out rather than decoded (64 megapixels). */
+const MAX_DECODE_PIXELS = 64_000_000;
 
 export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
   const info = sniff(bytes);
@@ -70,6 +72,9 @@ export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
       },
     };
   }
+  // Decoding needs 4 bytes a pixel: a picture past this would take hundreds of megabytes.
+  if (w * h > MAX_DECODE_PIXELS)
+    return { ok: false, reason: "too many pixels", width: w, height: h };
   let rgba: Rgba;
   try {
     rgba =

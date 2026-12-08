@@ -235,7 +235,9 @@ export function detectFurniture(
   // as page 1's number.
   const display = (l: Line) => shape.size > 0 && l.size >= DISPLAY_TYPE_RATIO * shape.size;
   const numbers = pageNumbers(
-    [...candidates, ...sideFolios(pages, shape.size)].filter((c) => !display(c.line)),
+    [...candidates, ...sideFolios(pages, shape.size), ...edgeFolios(pages, candidates)].filter(
+      (c) => !display(c.line),
+    ),
     pages.length,
     options.pageLabels,
   );
@@ -883,6 +885,34 @@ function sideFolios(pages: PageLines[], bodySize: number): Candidate[] {
     // A folio stands alone in its margin; a column of numbers beside the text (an index's or
     // a table of cases' page references) is not one, even where a few happen to count.
     if (side.length === 1) out.push({ line: side[0] as Line, page: i, edge: "side" });
+  });
+  return out;
+}
+/**
+ * W-18 (changed in WP-BM): a page's outermost row, top or bottom, that is a bare number alone is a
+ * W-18 candidate even where W-17 does not set it apart. A folio in the body's size and style that
+ * sits close under the last line on many pages sets the usual body bottom itself, and then no
+ * page offered it ("1", "2", "3" kept as paragraphs, and made headings when centred). W-18's
+ * constant offset across pages still decides, so a number heading inside the page, or one that
+ * does not count with the pages, is not taken. It stands a line clear of the row next to it (a
+ * baseline step of its own size or more): a number tucked against the last line is that line's.
+ */
+function edgeFolios(pages: PageLines[], seen: Candidate[]): Candidate[] {
+  const taken = new Set(seen.map((c) => c.line));
+  const out: Candidate[] = [];
+  pages.forEach((page, i) => {
+    const rows = rowsOf(page.lines.filter((l) => !l.furniture));
+    if (rows.length < 2) return;
+    const ends: Array<[Row | undefined, Row | undefined, "top" | "bottom"]> = [
+      [rows[0], rows[1], "top"],
+      [rows.at(-1), rows.at(-2), "bottom"],
+    ];
+    for (const [row, next, edge] of ends) {
+      const line = row?.lines[0];
+      if (!row || !next || !line || row.lines.length !== 1 || taken.has(line)) continue;
+      if (!bareFolio(row) || Math.abs(row.baseline - next.baseline) < row.size) continue;
+      out.push({ line, page: i, edge });
+    }
   });
   return out;
 }

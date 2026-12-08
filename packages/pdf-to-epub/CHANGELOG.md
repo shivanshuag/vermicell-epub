@@ -16,3 +16,7 @@
 - Optional extractors `./liteparse` and `./edgeparse`; pdf.js stays the default.
 - pdf.js data files (CMaps, standard fonts, WebAssembly decoders) ship under `assets/pdfjs/`.
 - The `pdf-to-epub` command.
+- An accent that TeX raises over a tall letter stays on that letter's line as its combining
+  mark, with the letter's scripts after it, instead of splitting the sentence (W-11, W-12).
+- A bare page number that is a page's outermost row, a line clear of the text, is taken as a
+  page number even where it sits close under the last line on most pages (W-18).

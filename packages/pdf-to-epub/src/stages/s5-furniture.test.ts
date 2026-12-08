@@ -832,3 +832,49 @@ describe("W-823 text on a repeated band", () => {
     );
   });
 });
+
+describe("S5 a folio that sets the body's bottom edge (W-18, changed in WP-BM)", () => {
+  const BOLD = { bold: true, italic: false, mono: false, smallCaps: false, math: false };
+  /** `n` pages of body text at a 14 pt pitch, `rows(i)` of them, then `extra(i)`. */
+  const book = (rows: (i: number) => number, extra: (i: number) => Line[], n = 12) =>
+    Array.from({ length: n }, (_, i) =>
+      page(i, [
+        ...Array.from({ length: rows(i) }, (_, k) => line(bodyText(i, k), 60, 80 + 14 * k)),
+        ...extra(i),
+      ]),
+    );
+  const numbers = (pages: PageLines[]) =>
+    detectFurniture(pages)
+      .pages.flatMap((p) => p.lines)
+      .filter((l) => /^\d+$/.test(l.text))
+      .map((l) => l.furniture ?? "none");
+
+  it("tags a centred number at the foot, counting with the pages, though it is the lowest line close under the text (should fire)", () => {
+    // most pages run their text to 346 and the folio sits one pitch under it at 360, in the
+    // body's size and style (its bold comes from the font only later): W-17 does not set it
+    // apart, and it is the usual body bottom itself
+    const pages = book(
+      (i) => (i % 4 === 3 ? 14 : 20),
+      (i) => [line(String(i + 1), 205, 360)],
+    );
+    expect(numbers(pages)).toEqual(Array(12).fill("page-number"));
+  });
+
+  it("keeps a numbered section's number on a line of its own mid-page, though it counts with the pages (should not fire)", () => {
+    const pages = book(
+      () => 20,
+      (i) => [line(String(i + 1), 60, 227, { style: BOLD, size: 14 })],
+    );
+    expect(numbers(pages)).toEqual(Array(12).fill("none"));
+  });
+
+  it("keeps chapter numbers at the top of their pages (should not fire)", () => {
+    // a chapter opens every 13 pages, its number alone over the text
+    const pages = book(
+      () => 20,
+      (i) => (i % 13 === 0 ? [line(String(i / 13 + 1), 205, 50, { style: BOLD, size: 14 })] : []),
+      39,
+    );
+    expect(numbers(pages)).toEqual(["none", "none", "none"]);
+  });
+});

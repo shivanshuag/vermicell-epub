@@ -57,7 +57,14 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   const main = runs.filter((r) => !held.has(r) && r.size >= SUPSUB_SIZE_RATIO * pageSize);
   const small = runs.filter((r) => !held.has(r) && r.size < SUPSUB_SIZE_RATIO * pageSize);
 
-  const clusters = clusterWithHanging(main, small);
+  // W-11 (changed in WP-BM): a lone accent drawn over a letter goes with that letter's row,
+  // however far its own baseline is raised over the letter's.
+  const accents = accentedLetters(main);
+  const clusters = clusterWithHanging(
+    main.filter((r) => !accents.has(r)),
+    small,
+  );
+  withAccents(clusters, accents);
   let leftovers: Run[] = [];
   for (const run of small) {
     // W-270: a limit stacked over or under a big operator in the line goes with the sign.
@@ -419,6 +426,52 @@ function clusterByBaseline(runs: Run[]): Cluster[] {
   return clusters;
 }
 
+/**
+ * W-11 (changed in WP-BM): a lone spacing accent drawn over a letter taller than the x-height
+ * (TeX's \tilde{Q}, \hat{A}, \bar{X}) is raised by the difference, so its baseline sits up to
+ * the letter's height over the letter's. It is the letter's accent when its baseline lies
+ * inside the letter's box: no higher than the letter's top, no lower than its baseline.
+ */
+function raisedAccent(accent: Run, letter: Run, em: number): boolean {
+  return (
+    isAccent(accent.text) &&
+    !isAccent(letter.text) &&
+    accent.baseline >= letter.y &&
+    accent.baseline < letter.baseline + 0.05 * em
+  );
+}
+
+/** W-11 (changed in WP-BM): each lone accent drawn over a letter, and that letter. */
+function accentedLetters(runs: Run[]): Map<Run, Run> {
+  const out = new Map<Run, Run>();
+  for (const accent of runs) {
+    if (!isAccent(accent.text)) continue;
+    let best: Run | undefined;
+    for (const r of runs) {
+      if (r === accent || !raisedAccent(accent, r, r.size) || !overlapsHalf(accent, r)) continue;
+      if (!best || r.baseline < best.baseline) best = r;
+    }
+    if (best) out.set(accent, best);
+  }
+  return out;
+}
+
+/** Puts each accent in its letter's cluster (W-11, changed in WP-BM). */
+function withAccents(clusters: Cluster[], accents: Map<Run, Run>): void {
+  if (!accents.size) return;
+  const home = new Map<Run, Cluster>();
+  for (const c of clusters) for (const r of c.runs) home.set(r, c);
+  for (const [accent, letter] of accents) {
+    const c = home.get(letter);
+    if (c) addToCluster(c, accent);
+    else clusters.push(newCluster(accent));
+  }
+}
+
+function overlapsHalf(a: Run, b: Run): boolean {
+  return horizontalOverlap(a, b) > 0.5 * Math.min(a.width, b.width);
+}
+
 /** The horizontal gap between two runs (0 when they overlap). */
 function horizontalGap(a: Run, b: Run): number {
   return Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.width, b.x + b.width));
@@ -561,6 +614,9 @@ function makeLine(
     onBaseline = runs.filter((r) => Math.abs(r.baseline - baseline) <= 0.5);
   }
   for (const run of runs) {
+    // W-12 (changed in WP-BM): an accent raised over its letter is the letter's, not a script
+    // (marked one, it joined the letter's stacked scripts and was read after them).
+    if (runs.some((r) => r !== run && raisedAccent(run, r, size) && overlapsHalf(run, r))) continue;
     const script = supSub(run, baseline, size);
     if (script) run.script = script;
   }
@@ -653,6 +709,13 @@ function overAccents(runs: LineRun[]): void {
       if (next.x < run.x + run.width - 0.1 && next.x + next.width > run.x + 0.1) {
         runs[i] = { ...next, gapBefore: run.gapBefore };
         runs[i + 1] = { ...run, gapBefore: "none" };
+        // W-12 (changed in WP-BM): the run after was spaced from the accent's end; the letter
+        // reaching past it ("Q" under "˜", then its script) sets that gap.
+        const after = runs[i + 2];
+        if (after?.gapBefore === "space" && run.x + run.width > next.x + next.width) {
+          const gap = insertSpaces([run, after])[1]?.gapBefore ?? "space";
+          runs[i + 2] = { ...after, gapBefore: gap };
+        }
       }
     }
   }

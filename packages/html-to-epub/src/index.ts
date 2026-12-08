@@ -37,6 +37,12 @@ import type {
   Report,
 } from "./types.ts";
 
+export {
+  convertDocument,
+  type DocumentOptions,
+  type DocumentReport,
+  type DocumentResult,
+} from "./document.ts";
 export type { EpubPackage, EpubWriter } from "./epub/writer.ts";
 export { minimalWriter } from "./epub/writer.ts";
 export { plainDate } from "./metadata.ts";
