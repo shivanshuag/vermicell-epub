@@ -4,6 +4,8 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { fontDifferences, namedGlyphs } from "../../src/extract/pdfjs.ts";
 
 export interface PdfLine {
   text: string;
@@ -43,6 +45,7 @@ type Item = {
   width: number;
   hasEOL?: boolean;
   artifact?: boolean;
+  fontName?: string;
 };
 
 /**
@@ -82,6 +85,8 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfFacts> {
     disableFontFace: true,
     useSystemFonts: false,
     verbosity: 0,
+    // W-1180: the fonts' /Differences, to read control codes from their glyph names.
+    fontExtraProperties: true,
   });
   const doc = await task.promise;
   try {
@@ -90,7 +95,8 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfFacts> {
       const page = await doc.getPage(n);
       const vp = page.getViewport({ scale: 1 });
       const content = await page.getTextContent({ includeMarkedContent: true });
-      const items = markArtifacts(content.items);
+      let items = markArtifacts(content.items);
+      if (items.some((it) => CONTROL_CODE.test(it.str))) items = await namedItems(page, items);
       pages.push({
         index: n - 1,
         width: vp.width,
@@ -112,6 +118,28 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfFacts> {
   } finally {
     await task.destroy();
   }
+}
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: unmapped codes come as control codes.
+const CONTROL_CODE = /[\u0000-\u001f\u007f-\u009f]/u;
+
+/**
+ * WP-BL: a page whose text has control codes reads them from the glyph names its simple fonts'
+ * /Differences give them (W-1180: tabular figures, ligatures and alternates a subset font puts
+ * at free low codes). The names are the PDF's own statement of each glyph, and what text
+ * readers copy; a layer still left with control codes stays not compared.
+ */
+async function namedItems(page: PDFPageProxy, items: Item[]): Promise<Item[]> {
+  // The operator list loads the page's fonts, with their /Differences.
+  await page.getOperatorList();
+  const read = namedGlyphs(
+    items.map((it) => ({ text: it.str, font: it.fontName ?? "" })),
+    (id) => fontDifferences(page, id),
+  );
+  return items.map((it, i) => {
+    const text = read[i]?.text ?? it.str;
+    return text === it.str ? it : { ...it, str: text };
+  });
 }
 
 /** The strings of the items `toLines` leaves out as rotated or mirrored. */
