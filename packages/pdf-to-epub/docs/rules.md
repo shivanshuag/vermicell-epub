@@ -862,6 +862,13 @@ left is emptied.
 marked-content span) set each word after a space one space too far left, onto the word before:
 "SeriousIllness", "SignificantEthical" in headings and body text.
 
+*(Changed in WP-BP.)* A glyph W-1181 reads from its name counts as that text: an item that now
+starts with it is matched by the name's first letter. One pdf.js left out as a mark still loses
+its advance but is a letter, not a hyphen (W-1102 does not fire on it): when it starts a word
+(at the line's start or after white space), the item that now starts with its text starts where
+it is drawn and is as wide as all its glyphs; after a letter, the item that holds it (inside, or
+at its end) is widened by its advance. W-760 and W-881 read such glyphs by their names too.
+
 **W-960 A sentence runs on into a capital.** *(New in WP-AW; S12 `shouldJoin`, `capitalRunsOn`;
 changes W-640, W-920, W-921.)* Where W-640 (past a block set apart), W-920 (past an outline target
 at the page top) and W-921 (a first line beside a hung-out margin) asked for N to open in lower
@@ -4417,6 +4424,47 @@ EPUB, and counted as garble (W-92), so whole books' figures were missing or the 
 *How it could go wrong:* a font whose /Differences name a different glyph from the one drawn;
 the name is all the PDF says, and readers that copy text read it the same way. A glyph put at
 codes 9 to 13 is still lost: pdf.js gives those as white space, not as the code.
+
+*(Changed in WP-BP.)* Such a glyph whose name pdf.js cannot read is now found by W-1181.
+
+**W-1181 A glyph pdf.js misreads reads as its glyph name, glyph by glyph in its item.**
+*(New in WP-BP; extractor `pageGlyphs`, `glyphNameText`, `renameByGlyphs`, before W-142, W-119,
+W-760, W-924 and W-881; extends W-1180.)* In a simple font, a glyph whose name the font's
+/Differences give is read from that name (as W-1180 reads names) when pdf.js read it wrongly:
+(a) the font's ToUnicode sends it to U+FFFD, the producer's "no character", though the name says
+which (`bar`, `uni0628`); or (b) pdf.js gave the code itself as the character (a C1 code, a tab,
+a carriage return, "Í", "§", a soft hyphen) because it cannot read the name: a suffix after a
+dot (`two.oldstyle`, `uni0627.fina`), parts joined by "_", a `uni` name of two or more
+characters (`uni06440627`, "لا"). A name pdf.js reads itself, one that reads as white space, a
+control code or U+FFFD, or only as another case of the same code, changes nothing. A glyph sent
+to U+FFFD whose name's character the same font's other glyphs on the page are read as (alone or
+inside theirs, "ำ" holding "า") is left alone: the producer had that character, so this glyph is
+a piece or a second form it chose to read as nothing. Composite fonts have no /Differences and
+are never touched.
+The page's glyphs are taken from the operator list in drawing order with their fonts. Each text
+item of a font with such a glyph is matched in that stream, as W-142 matches right-to-left items
+(its visual text, all of it in the item's font, no glyph cut at either edge), and rebuilt glyph
+by glyph: a named glyph gives its name's text as one unit, the units go back into reading order,
+so a multi-letter Arabic name keeps its own letter order and the item takes the direction its new
+text reads in. A named glyph pdf.js put no character of in the item (one it read as white space,
+or as a soft hyphen, which its text leaves out) is found between the item's glyphs, or just
+before them (past white glyphs: the word's start) or just after them (with nothing between),
+never across a move of the text position (the glyphs after one start another line or run, and
+belong to its items), and takes the place
+of the space pdf.js put there, if any; each is read into one item only, the earlier item first.
+A space item pdf.js made of a white glyph the item before took is emptied and its width given to
+that item, unless a true word space follows, which that item stands for. W-760, W-924 and W-881 read the operator list's glyphs with the same names, so an item
+that now starts with a named glyph is still found and moved. W-1180 still reads the control
+codes left. The checks' reading of the PDF (`test/checks/pdf.ts`) does the same on pages with a
+U+FFFD, control-code or Latin-1 character.
+*Origin:* new. *Why:* fonts subset by some producers send real glyphs to U+FFFD or give their
+added glyphs (old-style figures, positional Arabic forms and lam-alef ligatures, swash and
+titling alternates) codes pdf.js passes on as themselves, so years came out as "§¨¨¤–¯°°§",
+names as "Friedl®nder", Arabic as "عىل" for "على" and "الإÄائية", and figures drawn at the codes
+of a tab or a soft hyphen were lost ("в 193" for "в 1932"). *How it could go wrong:* a font whose
+names do not say what its glyphs draw (the name is all the PDF says, and readers that copy text
+read it the same way); an item drawn with glyphs the stream cannot match (it is left as pdf.js
+gave it); a white glyph's place taken by pdf.js's own word space.
 
 **W-281 Hidden lines cut by a hyphen go to the ledger whole.** *(New in WP-K3; extractor,
 W-150.)* Consecutive W-133 drops, the first ending in a letter and a hyphen and the next

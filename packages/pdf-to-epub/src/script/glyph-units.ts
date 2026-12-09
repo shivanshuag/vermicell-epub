@@ -30,12 +30,16 @@ interface Stream {
   multi: Set<number>;
 }
 
-function streamOf(glyphs: string[]): Stream {
+/** A glyph pdf.js puts no character of in an item: white space, an invisible format mark. */
+const INVISIBLE = /^[\s\p{Cf}]*$/u;
+
+function streamOf(glyphs: string[], dropInvisible = false): Stream {
   let text = "";
   const glyph: number[] = [];
   const multi = new Set<number>();
   glyphs.forEach((g, i) => {
-    const s = pdfjsNormalize(g).replace(/\s/gu, "");
+    const n = pdfjsNormalize(g);
+    const s = dropInvisible && INVISIBLE.test(n) ? "" : n.replace(/\s/gu, "");
     if (s.length >= 2 && isRtlMultiGlyph(s)) multi.add(i);
     text += s;
     for (let k = 0; k < s.length; k++) glyph.push(i);
@@ -107,4 +111,212 @@ export function reorderByGlyphs<T extends { str: string; dir: string }>(
     return { ...item, str: r.text };
   });
   return changed ? out : items;
+}
+
+/** W-1181: one glyph of the page, with the text its glyph name gives when pdf.js misread it. */
+export interface NamedGlyph {
+  /** pdf.js's string for the glyph. */
+  text: string;
+  /** The font the glyph was drawn with (pdf.js's font id, as text items name it). */
+  font: string;
+  /** The glyph name's text, to use in place of `text`. */
+  named?: string;
+  /** The first glyph drawn after the text position was set (a new line, or a move in one). */
+  moved?: boolean;
+}
+
+/**
+ * W-1181: `items` (pdf.js's text items, in drawing order) with each glyph that has a `named`
+ * text given that text. An item's visual text (pdf.js's result reordered back, as W-142 does)
+ * is found in the glyph stream, all of it drawn in the item's font; the glyphs it covers become
+ * units (a named glyph's text is one unit, as is a right-to-left multi-letter glyph), and the
+ * units are put in reading order again, so a name's letters keep their own order and the item
+ * takes the direction its new text reads in. A named glyph pdf.js put no character of in the
+ * item (it read it as white space or an invisible mark) is found between the item's glyphs, or
+ * next to its first or last one, and takes the place of the space pdf.js put there, if any.
+ * Items that cannot be matched exactly are left as they are. Returns the same array when
+ * nothing changed; `done` gets the indexes of the items it rebuilt.
+ */
+export function renameByGlyphs<
+  T extends {
+    str: string;
+    dir: string;
+    fontName: string;
+    hasEOL?: boolean;
+  },
+>(items: T[], glyphs: NamedGlyph[], done?: Set<number>): T[] {
+  // The strings pdf.js gave the named glyphs, per font: an item with none is not looked at,
+  // unless the font has a named glyph pdf.js leaves out of its items.
+  const misread = new Map<string, Set<string>>();
+  const hidden = new Set<string>();
+  for (const g of glyphs) {
+    if (g.named === undefined) continue;
+    let set = misread.get(g.font);
+    if (!set) {
+      set = new Set();
+      misread.set(g.font, set);
+    }
+    const text = pdfjsNormalize(g.text);
+    if (INVISIBLE.test(text)) hidden.add(g.font);
+    else set.add(text);
+  }
+  if (!misread.size) return items;
+  const s = streamOf(
+    glyphs.map((g) => g.text),
+    true,
+  );
+  let cursor = 0;
+  let changed = false;
+  // Invisible glyphs already read into an item: two items never take the same one.
+  const used = new Set<number>();
+  // pdf.js gives a white glyph after an item's last one an item of its own (" "): when the
+  // item before (`at`) took that glyph's name, the space is gone and its width is that item's.
+  let owed: { at: number; spaces: number } | undefined;
+  const out: T[] = [];
+  items.forEach((item, i) => {
+    const blank = !item.str.trim();
+    const before = owed ? (out[owed.at] as T) : undefined;
+    if (owed && before && blank && item.str && before.fontName === item.fontName) {
+      if (item.str.length <= owed.spaces) {
+        owed.spaces -= item.str.length;
+        done?.add(i);
+        changed = true;
+        out.push({ ...item, str: "" });
+        const w = (item as { width?: unknown }).width;
+        const v = (before as { width?: unknown }).width;
+        if (typeof w === "number" && typeof v === "number")
+          out[owed.at] = { ...before, width: v + w };
+        return;
+      }
+    }
+    if (!blank) owed = undefined;
+    out.push(item);
+    const set = misread.get(item.fontName);
+    if (!set) return;
+    if (!hidden.has(item.fontName) && ![...set].some((t) => item.str.includes(t))) return;
+    const r = renamed(item, glyphs, s, cursor, used);
+    if (!r) return;
+    cursor = r.end;
+    done?.add(i);
+    if (r.spaces) owed = { at: i, spaces: r.spaces };
+    if (r.text === item.str && r.dir === item.dir) return;
+    changed = true;
+    out[i] = { ...item, str: r.text, dir: r.dir };
+  });
+  return changed ? out : items;
+}
+
+/** W-1181: one item's text with its named glyphs read from their names, or undefined. */
+function renamed(
+  item: { str: string; fontName: string; hasEOL?: boolean },
+  glyphs: NamedGlyph[],
+  s: Stream,
+  from: number,
+  used: Set<number>,
+): { text: string; dir: string; end: number; spaces: number } | undefined {
+  const visual = bidiUnits(item.str.split("")).units;
+  if (visual.join("").length !== item.str.length) return undefined;
+  if (bidiUnits(visual).units.join("") !== item.str) return undefined;
+  const plain = visual.filter((c) => !SPACE.test(c)).join("");
+  if (!plain) return undefined;
+  const fits = (at: number) => {
+    const end = at + plain.length;
+    // A glyph cut by the match's edge is a different text that happens to share letters.
+    if (at > 0 && s.glyph[at - 1] === s.glyph[at]) return false;
+    if (end < s.text.length && s.glyph[end] === s.glyph[end - 1]) return false;
+    for (let k = at; k < end; k++) {
+      if (glyphs[s.glyph[k] as number]?.font !== item.fontName) return false;
+    }
+    return true;
+  };
+  const find = (start: number) => {
+    for (let at = s.text.indexOf(plain, start); at >= 0; at = s.text.indexOf(plain, at + 1)) {
+      if (fits(at)) return at;
+    }
+    return -1;
+  };
+  let at = find(from);
+  if (at < 0 && from > 0) at = find(0);
+  if (at < 0) return undefined;
+  const end = at + plain.length;
+  const isNamed = (g: number) =>
+    glyphs[g]?.named !== undefined && glyphs[g]?.font === item.fontName && !used.has(g);
+  const invisible = (g: number) => INVISIBLE.test(pdfjsNormalize(glyphs[g]?.text ?? ""));
+  // Named invisible glyphs drawn just before the item's first glyph, with only invisible glyphs
+  // between (a word's start: white space before it is the space before the word), and just
+  // after its last, with none between (a word space after the item ends its word). Never across
+  // a move of the text position: glyphs drawn after one start another line or run. An earlier
+  // item takes those just after it first.
+  const first = s.glyph[at] as number;
+  const lastGlyph = s.glyph[end - 1] as number;
+  const moved = (g: number) => glyphs[g]?.moved === true;
+  let lead = first;
+  while (lead > 0 && !moved(lead) && invisible(lead - 1) && !used.has(lead - 1)) lead--;
+  while (lead < first && !isNamed(lead)) lead++;
+  let tail = lastGlyph;
+  const next = (g: number) => g < glyphs.length && !moved(g) && invisible(g);
+  while (next(tail + 1) && isNamed(tail + 1)) tail++;
+  let named = false;
+  for (let g = lead; g <= tail && !named; g++) named = isNamed(g);
+  if (!named) return undefined;
+  // The glyphs from `a` to `b` (not included), all invisible: their names, and a space for each
+  // run of unnamed white glyphs; or `run` (pdf.js's spaces there) when none is named.
+  const between = (a: number, b: number, run: string[]): string[] => {
+    let any = false;
+    for (let g = a; g < b && !any; g++) any = isNamed(g);
+    if (!any) return run;
+    const out: string[] = [];
+    let space = false;
+    for (let g = a; g < b; g++) {
+      if (isNamed(g)) {
+        out.push(glyphs[g]?.named as string);
+        used.add(g);
+        space = false;
+      } else if (!space && SPACE.test(glyphs[g]?.text ?? "")) {
+        out.push(" ");
+        space = true;
+      }
+    }
+    return out;
+  };
+  // The glyphs from `a` to `b` (not included) pdf.js read as white space.
+  const whites = (a: number, b: number) => {
+    let n = 0;
+    for (let g = a; g < b; g++) if (SPACE.test(glyphs[g]?.text ?? "")) n++;
+    return n;
+  };
+  const units: string[] = [];
+  let k = at;
+  let prev = -1;
+  let run: string[] = [];
+  for (const c of visual) {
+    if (SPACE.test(c)) {
+      run.push(c);
+      continue;
+    }
+    const g = s.glyph[k++] as number;
+    const name = glyphs[g]?.named;
+    // pdf.js's spaces before the first glyph are the white glyphs before it, if any.
+    if (prev < 0) units.push(...run.slice(whites(lead, first)), ...between(lead, first, []));
+    else if (g !== prev) units.push(...between(prev + 1, g, run));
+    else units.push(...run);
+    if (g === prev && !run.length && (name !== undefined || s.multi.has(g))) {
+      if (name === undefined) units[units.length - 1] += c;
+    } else units.push(name ?? c);
+    run = [];
+    prev = g;
+  }
+  // The same after the last glyph; the white glyphs pdf.js gave no space here gave it an item
+  // of its own after this one (`spaces`), unless a true word space follows them, which that
+  // item stands for as well.
+  const after = whites(lastGlyph + 1, tail + 1);
+  units.push(...between(lastGlyph + 1, tail + 1, []), ...run.slice(after));
+  let space = false;
+  for (let g = tail + 1; g < glyphs.length && invisible(g) && !space; g++) {
+    space = SPACE.test(glyphs[g]?.text ?? "");
+  }
+  const bidi = bidiUnits(units);
+  const text = bidi.units.join("");
+  const spaces = space ? 0 : Math.max(0, after - run.length);
+  return { text, dir: bidi.ltr ? "ltr" : "rtl", end, spaces };
 }

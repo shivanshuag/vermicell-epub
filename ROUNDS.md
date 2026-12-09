@@ -136,3 +136,4 @@ out.
 | WP-BL | 2026-12-08 | glyphs a subset font puts at free control codes (figures, ligatures, alternates) read from their glyph names, in the converter and in the checks (W-1180) |
 | WP-BK | 2026-12-08 | wrong give-ups in other scripts: digits and dot leaders out of the garbled-text letter share, Thai marks mapped twice and glyph pieces mapped to U+FFFD (changes W-92, W-157, W-450) |
 | WP-BO | 2026-12-08 | maths in running text: capital indices no longer small caps, accents over letters with no precomposed form, no space after stacked scripts, a small line whose indices outnumber their symbols (changes W-08, W-12, W-109, W-116) |
+| WP-BP | 2026-12-08 | glyphs sent to U+FFFD or passed on as their own codes (old-style figures, positional Arabic forms, lam-alef, alternates, figures at the codes of a tab or soft hyphen) read from their glyph names, glyph by glyph, in the converter and the checks (W-1181; changes W-760, W-881, W-924, W-1180) |

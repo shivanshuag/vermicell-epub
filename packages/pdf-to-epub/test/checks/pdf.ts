@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { fontDifferences, namedGlyphs } from "../../src/extract/pdfjs.ts";
+import { fontDifferences, namedGlyphs, pageGlyphs } from "../../src/extract/pdfjs.ts";
+import { renameByGlyphs } from "../../src/script/glyph-units.ts";
 
 export interface PdfLine {
   text: string;
@@ -96,6 +97,7 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfFacts> {
       const vp = page.getViewport({ scale: 1 });
       const content = await page.getTextContent({ includeMarkedContent: true });
       let items = markArtifacts(content.items);
+      if (items.some((it) => MISREAD.test(it.str))) items = await renamedItems(pdfjs, page, items);
       if (items.some((it) => CONTROL_CODE.test(it.str))) items = await namedItems(page, items);
       pages.push({
         index: n - 1,
@@ -122,6 +124,36 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfFacts> {
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: unmapped codes come as control codes.
 const CONTROL_CODE = /[\u0000-\u001f\u007f-\u009f]/u;
+
+// A character pdf.js gives a glyph it may have misread (W-1181): U+FFFD, a control code, a
+// Latin-1 character (a code passed on as itself).
+// biome-ignore lint/suspicious/noControlCharactersInRegex: misread codes come as control codes.
+const MISREAD = /[\u0000-\u001f\u007f-\u00ff\uFFFD]/u;
+
+/**
+ * WP-BP: a page whose text may have misread glyphs reads them from the names its simple fonts'
+ * /Differences give them, as the converter does (W-1181).
+ */
+async function renamedItems(
+  pdfjs: Parameters<typeof pageGlyphs>[0],
+  page: PDFPageProxy,
+  items: Item[],
+): Promise<Item[]> {
+  const ops = await page.getOperatorList();
+  const drawn = pageGlyphs(pdfjs, page, ops);
+  const words = items.map((it) => ({
+    str: it.str,
+    dir: "ltr",
+    fontName: it.fontName ?? "",
+    hasEOL: it.hasEOL,
+  }));
+  const read = renameByGlyphs(words, drawn.glyphs);
+  if (read === words) return items;
+  return items.map((it, i) => {
+    const str = read[i]?.str ?? it.str;
+    return str === it.str ? it : { ...it, str };
+  });
+}
 
 /**
  * WP-BL: a page whose text has control codes reads them from the glyph names its simple fonts'

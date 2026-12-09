@@ -14,7 +14,7 @@ import type {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { ROTATION_TOL } from "../constants.ts";
 import { encodePng } from "../epub/png.ts";
-import { reorderByGlyphs } from "../script/glyph-units.ts";
+import { type NamedGlyph, renameByGlyphs, reorderByGlyphs } from "../script/glyph-units.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import type {
   Box,
@@ -547,7 +547,9 @@ async function readPage(
   const ops = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
 
   // W-142 (WP-L2): right-to-left items with multi-letter glyphs, reordered glyph by glyph.
-  text.items = reorderGlyphItems(pdfjs, ops, text.items);
+  // W-1181 (WP-BP): glyphs pdf.js misread, read from their names.
+  const drawn = pageGlyphs(pdfjs, page, ops);
+  text.items = reorderGlyphItems(drawn, text.items);
 
   // W-119: spans whose glyphs have no Unicode of their own take the span's ActualText.
   if (actualText && needsActualText(text.items)) {
@@ -555,11 +557,11 @@ async function readPage(
     if (list) text.items = applyActualText(text.items, list);
   }
   // W-760 (WP-AL): tracked-out letters keep only the word spaces their glyphs draw.
-  text.items = trackedItems(pdfjs, ops, text.items);
+  text.items = trackedItems(pdfjs, ops, text.items, drawn.names);
   // W-924 (WP-AU): items after an invisible format mark that advances the pen go back in place.
-  if (withText) text.items = formMarkLag(pdfjs, ops, text.items);
+  if (withText) text.items = formMarkLag(pdfjs, ops, text.items, drawn.names);
   // W-881 (WP-AR): letters that start left of the page but show on it go back on their item.
-  if (withText) text.items = edgeLetters(pdfjs, ops, text.items, page.view);
+  if (withText) text.items = edgeLetters(pdfjs, ops, text.items, page.view, drawn.names);
   const textOrigins: TextOrigin[] = [];
   const images = readImages(pdfjs, ops, vt, undefined, textOrigins);
   const clipped = dropClippedText(text, vt, textOrigins);
@@ -1248,27 +1250,136 @@ function readGlyphPaint(
   return out;
 }
 
-/** W-142: the page's text items, right-to-left ones reordered by the glyphs they were drawn with. */
-function reorderGlyphItems(
-  pdfjs: Pdfjs,
-  ops: { fnArray: number[]; argsArray: unknown[] },
-  items: TextEntry[],
-): TextEntry[] {
-  const glyphs: string[] = [];
-  for (let i = 0; i < ops.fnArray.length; i++) {
-    if (ops.fnArray[i] !== pdfjs.OPS.showText) continue;
-    const args = (ops.argsArray[i] ?? []) as unknown[];
-    if (!Array.isArray(args[0])) continue;
-    for (const g of args[0] as unknown[]) {
-      const u = g && typeof g === "object" ? (g as { unicode?: string }).unicode : undefined;
-      if (u) glyphs.push(u);
-    }
-  }
+/**
+ * W-142: the page's text items, right-to-left ones reordered by the glyphs they were drawn with.
+ * W-1181: first, items with glyphs pdf.js misread are read again with those glyphs' names.
+ */
+function reorderGlyphItems(drawn: PageGlyphs, items: TextEntry[]): TextEntry[] {
   const words = items.filter((e): e is GlyphEntry => !isMarker(e));
-  const fixed = reorderByGlyphs(words, glyphs);
-  if (fixed === words) return items;
+  const done = new Set<number>();
+  const named = renameByGlyphs(words, drawn.glyphs, done);
+  const rest = done.size ? words.filter((_, i) => !done.has(i)) : words;
+  const reordered = reorderByGlyphs(
+    rest,
+    drawn.glyphs.map((g) => g.text),
+  );
+  if (named === words && reordered === rest) return items;
+  const fixed = [...named];
+  let r = 0;
+  for (let i = 0; i < fixed.length; i++) if (!done.has(i)) fixed[i] = reordered[r++] as GlyphEntry;
   let k = 0;
   return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
+}
+
+/** W-1181: the page's glyphs, and the operator list's glyph objects pdf.js misread. */
+export interface PageGlyphs {
+  glyphs: NamedGlyph[];
+  /** Each misread glyph object of the operator list, with its name's text. */
+  names: Map<object, string>;
+}
+
+/**
+ * W-1181: the page's glyphs in drawing order (those pdf.js gives a string), each with the font
+ * it was drawn in and, where pdf.js misread it, the text of its glyph name (`glyphNameText`).
+ * A glyph sent to U+FFFD is left as it is when its name's text is a character the font's other
+ * glyphs on the page are read as (alone or as part of theirs, "ำ" holding "า"): the producer had
+ * that character, so the glyph is a piece or a second form it chose to read as nothing (the
+ * second half of a Thai sara am, a tone mark drawn again higher up).
+ */
+export function pageGlyphs(
+  pdfjs: Pdfjs,
+  page: PDFPageProxy,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+): PageGlyphs {
+  const OPS = pdfjs.OPS;
+  const glyphs: NamedGlyph[] = [];
+  const names = new Map<object, string>();
+  // The characters each font's other glyphs are read as, and the named glyphs' objects.
+  const read = new Map<string, Set<string>>();
+  const objects = new Map<number, object>();
+  const tables = new Map<string, Map<number, string> | undefined>();
+  let font = "";
+  const stack: string[] = [];
+  let moved = true;
+  const MOVES = new Set([
+    OPS.beginText,
+    OPS.moveText,
+    OPS.setLeadingMoveText,
+    OPS.setTextMatrix,
+    OPS.nextLine,
+    OPS.nextLineShowText,
+    OPS.nextLineSetSpacingShowText,
+  ]);
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i] as number;
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    if (MOVES.has(fn)) moved = true;
+    if (fn === OPS.save) stack.push(font);
+    else if (fn === OPS.restore) font = stack.pop() ?? font;
+    else if (fn === OPS.setFont) font = String(args[0]);
+    else if (fn === OPS.showText && Array.isArray(args[0])) {
+      if (!tables.has(font)) tables.set(font, fontDifferences(page, font));
+      const table = tables.get(font);
+      for (const g of args[0] as unknown[]) {
+        if (!g || typeof g !== "object") continue;
+        const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
+        if (!unicode) continue;
+        const name =
+          table && originalCharCode !== undefined ? table.get(originalCharCode) : undefined;
+        const text = name ? glyphNameText(name, originalCharCode as number, unicode) : undefined;
+        if (unicode !== "\uFFFD") {
+          let set = read.get(font);
+          if (!set) {
+            set = new Set();
+            read.set(font, set);
+          }
+          for (const c of `${unicode}${unicode.normalize("NFKD")}`) set.add(c);
+        }
+        const at: Pick<NamedGlyph, "moved"> = moved ? { moved } : {};
+        moved = false;
+        if (text === undefined) glyphs.push({ text: unicode, font, ...at });
+        else {
+          glyphs.push({ text: unicode, font, named: text, ...at });
+          names.set(g, text);
+          objects.set(glyphs.length - 1, g);
+        }
+      }
+    }
+  }
+  for (const [i, g] of objects) {
+    const glyph = glyphs[i] as NamedGlyph;
+    if (glyph.text !== "\uFFFD" || !read.get(glyph.font)?.has(glyph.named as string)) continue;
+    const { named: _, ...rest } = glyph;
+    glyphs[i] = rest;
+    names.delete(g);
+  }
+  return { glyphs, names };
+}
+
+// A name pdf.js's glyph list cannot read: a suffix after a dot, parts joined by "_", or a
+// "uni" name of two or more characters.
+const UNREAD_NAME = /^.+\.|_|^uni(?:[0-9A-F]{4}){2,}/u;
+const WHITE = /\s/u;
+
+/**
+ * W-1181 (new in WP-BP): the text a simple font's glyph is read as from the name its
+ * /Differences give `code`, when pdf.js gave `unicode` wrongly, or undefined. pdf.js is wrong
+ * when the font's ToUnicode sends the glyph to U+FFFD (the producer said it had no character for
+ * it, though the glyph's name says which), or when it gave the code itself as the character
+ * (U+0081, a tab, "Í", a soft hyphen) because it cannot read the name ("uni06440645",
+ * "uni0627.fina", "two.oldstyle", "quotedblleft.titling"), and the name reads as something
+ * else. A name that reads as white space or a control code, or only as another case of the
+ * same letter, changes nothing.
+ */
+export function glyphNameText(name: string, code: number, unicode: string): string | undefined {
+  const glyph = glyphNameToUnicode(name);
+  // As W-1180: a small capital drawn for a lower-case letter reads as that letter.
+  const text = SMALL_CAP_OF_LOWER.test(name) ? glyph?.text.toLowerCase() : glyph?.text;
+  if (!text || WHITE.test(text) || HAS_CONTROL_CODE.test(text) || text === "�") return undefined;
+  if (unicode === "�") return text;
+  if (unicode !== String.fromCharCode(code)) return undefined;
+  if (!UNREAD_NAME.test(name) || text.toLowerCase() === unicode.toLowerCase()) return undefined;
+  return text;
 }
 
 /**
@@ -1279,6 +1390,7 @@ function trackedItems(
   pdfjs: Pdfjs,
   ops: { fnArray: number[]; argsArray: unknown[] },
   items: TextEntry[],
+  names?: Map<object, string>,
 ): TextEntry[] {
   const OPS = pdfjs.OPS;
   const words = items.filter((e): e is GlyphEntry => !isMarker(e));
@@ -1294,7 +1406,12 @@ function trackedItems(
     else if (fn === OPS.setFont) state.size = Math.abs(Number(args[1]) || 0);
     else if (fn === OPS.setCharSpacing) state.spacing = Number(args[0]) || 0;
     else if (fn === OPS.showText && Array.isArray(args[0])) {
-      const d = drawnOp(args[0] as GlyphOrMove[], state.size > 0 ? state.spacing / state.size : 0);
+      // W-1181: glyphs read from their names count as the items have them.
+      const list = (args[0] as GlyphOrMove[]).map((g) => {
+        const name = g && typeof g === "object" ? names?.get(g) : undefined;
+        return name === undefined ? g : { ...(g as object), unicode: name };
+      });
+      const d = drawnOp(list, state.size > 0 ? state.spacing / state.size : 0);
       tracked ||= d.tracked;
       drawn.push(d);
     }
@@ -1319,6 +1436,7 @@ function edgeLetters(
   ops: { fnArray: number[]; argsArray: unknown[] },
   items: TextEntry[],
   view: number[],
+  names?: Map<object, string>,
 ): TextEntry[] {
   const OPS = pdfjs.OPS;
   const [vx0 = 0, vy0 = 0, vx1 = 0, vy1 = 0] = view;
@@ -1347,6 +1465,8 @@ function edgeLetters(
       const glyph = g as { width?: number; unicode?: string; isSpace?: boolean } | null;
       if (!glyph) continue;
       const w = ((glyph.width ?? 0) / 1000) * st.size;
+      // W-1181: a glyph read from its name is lost as that text.
+      const letter = names?.get(glyph) ?? glyph.unicode;
       if (!settled) {
         const m = multiply(st.ctm, tm);
         const [x, y] = apply(m, 0, st.rise);
@@ -1364,11 +1484,11 @@ function edgeLetters(
             fixes.push({ x, y, text: space ? `${lost.text} ` : lost.text, from: lost.from });
           lost = undefined;
           settled = true;
-        } else if (upright && right > vx0 && x < vx0 && y >= vy0 && y <= vy1 && glyph.unicode) {
+        } else if (upright && right > vx0 && x < vx0 && y >= vy0 && y <= vy1 && letter) {
           if (lost && follows) {
-            lost.text += glyph.unicode;
+            lost.text += letter;
             lost.end = right;
-          } else lost = { text: glyph.unicode, from: x, end: right, y };
+          } else lost = { text: letter, from: x, end: right, y };
         } else {
           lost = undefined;
         }
@@ -1495,6 +1615,7 @@ export function formMarkLag(
   pdfjs: Pdfjs,
   ops: { fnArray: number[]; argsArray: unknown[] },
   items: TextEntry[],
+  names?: Map<object, string>,
 ): TextEntry[] {
   const OPS = pdfjs.OPS;
   type G = { width?: number; unicode?: string; isSpace?: boolean } | null;
@@ -1530,11 +1651,19 @@ export function formMarkLag(
     dy: number;
     ch: string;
     hyphen?: [number, number];
+    /** W-1181: the item also takes the advances of the named glyphs it now starts with. */
+    widen?: number;
   }> = [];
   // W-1102 (WP-BD): a soft hyphen drawn with a width after a letter, with nothing drawn after it
   // yet: where pdf.js has the word before it end (x, y, after its lag), its advance, that letter.
   let pending: { x: number; y: number; w: number; ch: string } | undefined;
   const ends: Array<{ x: number; y: number; w: number; ch: string }> = [];
+  // W-1181: a named glyph pdf.js left out as a mark after a letter: where pdf.js has it, its
+  // advance, its text. One that starts a word (`head`): where it is drawn, its text.
+  const grows: Array<{ x: number; y: number; w: number; text: string; done?: boolean }> = [];
+  let head: { x: number; y: number; text: string } | undefined;
+  // The glyph before was white space, or the line starts.
+  let white = true;
   const endLine = () => {
     if (pending) ends.push(pending);
     pending = undefined;
@@ -1544,6 +1673,8 @@ export function formMarkLag(
     tlm = multiply(tlm, [1, 0, 0, 1, tx, ty]);
     tm = tlm;
     lag = 0;
+    head = undefined;
+    white = true;
     before = "";
   };
   const show = (glyphs: unknown[]) => {
@@ -1557,7 +1688,27 @@ export function formMarkLag(
       const w = ((glyph.width ?? 0) / 1000) * st.size;
       const advance = w + st.tc + (glyph.isSpace ? st.tw : 0);
       const unicode = glyph.unicode ?? "";
-      if (FORMAT_MARK.test(unicode)) {
+      // W-1181: a glyph read from its name is that text in the items (pdf.js still left it out
+      // without moving its pen, so its advance is lost all the same).
+      const name = names?.get(glyph);
+      const text = name ?? unicode;
+      if (FORMAT_MARK.test(unicode) && name !== undefined) {
+        const m = multiply(st.ctm, tm);
+        if (white) {
+          // It starts a word: the item that starts at the word's first glyph pdf.js kept starts
+          // here, with it.
+          if (!head) {
+            const [hx, hy] = apply(m, 0, st.rise);
+            head = { x: hx, y: hy, text: name };
+          }
+        } else {
+          const [px, py] = apply(m, -lag, st.rise);
+          const [qx, qy] = apply(m, advance * st.th - lag, st.rise);
+          grows.push({ x: px, y: py, w: Math.hypot(qx - px, qy - py), text: name });
+        }
+        lag += advance * st.th;
+        soft = 0;
+      } else if (FORMAT_MARK.test(unicode)) {
         if (unicode === "\u00ad" && advance > 0 && WORD_CHAR.test(before)) {
           const m = multiply(st.ctm, tm);
           const [px, py] = apply(m, -lag, st.rise);
@@ -1566,19 +1717,35 @@ export function formMarkLag(
         } else pending = undefined;
         lag += advance * st.th;
         soft = unicode === "\u00ad" && advance > 0 && WORD_CHAR.test(before) ? advance * st.th : 0;
-      } else if (lag && unicode.trim()) {
+      } else if (head && text.trim()) {
+        const m = multiply(st.ctm, tm);
+        const [lx, ly] = apply(m, -lag, st.rise);
+        const dx = head.x - lx;
+        const dy = head.y - ly;
+        moves.push({
+          x: lx,
+          y: ly,
+          dx,
+          dy,
+          ch: head.text.charAt(0),
+          widen: lag - dx,
+        });
+        soft = 0;
+      } else if (lag && text.trim()) {
         const m = multiply(st.ctm, tm);
         const [x, y] = apply(m, 0, st.rise);
         const [lx, ly] = apply(m, -lag, st.rise);
-        const ch = unicode.trim().charAt(0);
+        const ch = text.trim().charAt(0);
         if (soft && WORD_CHAR.test(ch)) {
           const [hx, hy] = apply(m, -soft, st.rise);
           moves.push({ x: lx, y: ly, dx: x - lx, dy: y - ly, ch, hyphen: [x - hx, y - hy] });
         } else moves.push({ x: lx, y: ly, dx: x - lx, dy: y - ly, ch });
         soft = 0;
       } else soft = 0;
-      if (!FORMAT_MARK.test(unicode)) pending = undefined;
-      if (!FORMAT_MARK.test(unicode) && unicode.trim()) before = [...unicode.trim()].at(-1) ?? "";
+      if (text.trim() && !(FORMAT_MARK.test(unicode) && name !== undefined)) head = undefined;
+      white = !!head || !text.trim();
+      if (!FORMAT_MARK.test(text)) pending = undefined;
+      if (!FORMAT_MARK.test(text) && text.trim()) before = [...text.trim()].at(-1) ?? "";
       tm = multiply(tm, [1, 0, 0, 1, advance * st.th, 0]);
     }
   };
@@ -1615,6 +1782,8 @@ export function formMarkLag(
         endLine();
         tm = tlm = [1, 0, 0, 1, 0, 0];
         lag = 0;
+        head = undefined;
+        white = true;
         before = "";
         break;
       case OPS.setTextMatrix: {
@@ -1622,6 +1791,8 @@ export function formMarkLag(
         endLine();
         tm = tlm = Array.from(m).slice(0, 6) as Matrix;
         lag = 0;
+        head = undefined;
+        white = true;
         break;
       }
       case OPS.moveText:
@@ -1669,7 +1840,7 @@ export function formMarkLag(
     }
   }
   endLine();
-  if (!moves.length && !ends.length) return items;
+  if (!moves.length && !ends.length && !grows.length) return items;
   let changed = false;
   // The space pdf.js adds after an item starts at that item's (lagged) end: it moves with it.
   let last: { x: number; y: number; dx: number; dy: number } | undefined;
@@ -1710,11 +1881,33 @@ export function formMarkLag(
     if (isMarker(e)) return e;
     return lineEndHyphen(placeItem(e), e);
   });
+  /**
+   * W-1181: an item that now holds a named glyph pdf.js left out after a letter (inside it, or
+   * at its end, which ends with the name's text) is as wide as with that glyph's advance.
+   */
+  function grow(e: TextEntry): TextEntry {
+    if (!grows.length || isMarker(e) || !e.str.trim()) return e;
+    const t = e.transform as number[];
+    if (Math.abs(t[1] ?? 0) > 1e-6 || Math.abs(t[2] ?? 0) > 1e-6) return e;
+    const [, , , , ex = 0, ey = 0] = t;
+    const right = ex + (Number(e.width) || 0);
+    let w = 0;
+    for (const g of grows) {
+      if (g.done || Math.abs(g.y - ey) >= 0.01) continue;
+      const atEnd = Math.abs(g.x - right) < 0.01 && e.str.endsWith(g.text);
+      if (!atEnd && !(g.x > ex + 0.01 && g.x < right - 0.01)) continue;
+      g.done = true;
+      w += g.w;
+    }
+    if (!w) return e;
+    changed = true;
+    return { ...e, width: (Number(e.width) || 0) + w };
+  }
   function placeItem(e: TextEntry): TextEntry {
     if (isMarker(e)) return e;
     const t = e.transform as number[];
     const [, , , , ex = 0, ey = 0] = t;
-    let fix: { dx: number; dy: number; hyphen?: [number, number] } | undefined;
+    let fix: { dx: number; dy: number; hyphen?: [number, number]; widen?: number } | undefined;
     if (!e.str.trim()) {
       if (last && Math.abs(last.x - ex) < 0.01 && Math.abs(last.y - ey) < 0.01) fix = last;
     } else {
@@ -1723,13 +1916,18 @@ export function formMarkLag(
         (f) => Math.abs(f.x - ex) < 0.01 && Math.abs(f.y - ey) < 0.01 && f.ch === ch,
       );
     }
-    last = fix ? { x: ex + (Number(e.width) || 0), y: ey, dx: fix.dx, dy: fix.dy } : undefined;
-    if (!fix) return e;
+    // (an item that starts earlier, with named glyphs, ends where it ended plus the lost advance)
+    const shift = fix ? fix.dx + (fix.widen ?? 0) : 0;
+    last = fix ? { x: ex + (Number(e.width) || 0), y: ey, dx: shift, dy: fix.dy } : undefined;
+    const grown = grow(e);
+    if (!fix) return grown;
     changed = true;
     const transform = [...t];
     transform[4] = ex + fix.dx;
     transform[5] = ey + fix.dy;
-    if (!fix.hyphen) return { ...e, transform };
+    const wide = Number((grown as { width?: number }).width) || 0;
+    if (fix.widen) return { ...grown, transform, width: wide + fix.widen } as TextEntry;
+    if (!fix.hyphen) return { ...grown, transform };
     // A soft hyphen drawn with a width is a visible hyphen: the item starts with it.
     transform[4] -= fix.hyphen[0];
     transform[5] -= fix.hyphen[1];
