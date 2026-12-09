@@ -264,8 +264,10 @@ export function resolveHyphens(
       prev.text = prevText;
       const nextText = next ? next.text.trimStart() : "";
       if (next) next.text = nextText;
-      const last = prevText.at(-1) ?? "";
-      const charBefore = [...prevText].at(-2) ?? "";
+      // W-1200: a hyphen set in a style of its own reads with the word before it.
+      const endText = wordBefore(inlines, prev, prevText) + prevText;
+      const last = endText.at(-1) ?? "";
+      const charBefore = [...endText].at(-2) ?? "";
       const isDash =
         marker.mark === "dash" ||
         (HYPHENS.has(last) && (charBefore === "" || /\s/.test(charBefore)));
@@ -278,7 +280,7 @@ export function resolveHyphens(
         if ((spacedDashes || spacedHere) && nextText !== "") prev.text += " ";
         continue;
       }
-      const words = hyphenWords(prevText, nextText);
+      const words = hyphenWords(endText, nextText);
       // W-50 scope: a hyphen after a letter, before a letter. Anything else keeps its hyphen.
       if (!words) {
         // W-708 (WP-AI): the hyphen repeated at the next line's start ("bem-" / "-sucedida", the
@@ -365,7 +367,9 @@ function doesNotHyphenate(blocks: Block[], lexicon: Lexicon): boolean {
   forEachInlines(blocks, (inlines) => {
     inlines.forEach((marker, i) => {
       if (marker.kind !== "join" || marker.mark !== "hyphen") return;
-      const prev = textBefore(inlines, i)?.text.trimEnd() ?? "";
+      const prevInline = textBefore(inlines, i);
+      const prevText = prevInline?.text.trimEnd() ?? "";
+      const prev = prevInline ? wordBefore(inlines, prevInline, prevText) + prevText : "";
       const next = textAfter(inlines, i + 1)?.text.trimStart() ?? "";
       const last = prev.at(-1) ?? "";
       if (last === SOFT_HYPHEN) return;
@@ -381,6 +385,20 @@ function doesNotHyphenate(blocks: Block[], lexicon: Lexicon): boolean {
   });
   return reached >= 10 && byWord < HYPHEN_BOOK_WORD_EVIDENCE_MIN * reached;
 }
+
+/**
+ * W-1200: when a line-end hyphen is the whole of its text inline (set in another style than the
+ * word it breaks: an italic word with an upright hyphen), the text of the inline before it, so
+ * that the hyphen is read after its word and not as a dash standing alone. Raised text (a
+ * charge's minus, a note's marker) and code are never read this way.
+ */
+function wordBefore(inlines: Inline[], prev: TextInline, prevText: string): string {
+  if ([...prevText].length !== 1 || !HYPHENS.has(prevText) || raised(prev)) return "";
+  const before = textBefore(inlines, inlines.indexOf(prev));
+  return before && !raised(before) && !before.style?.mono ? before.text : "";
+}
+
+const raised = (x: TextInline) => !!x.style?.sup || !!x.style?.sub;
 
 const stepNumber: Record<HyphenStep, number> = {
   soft: 1,

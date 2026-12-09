@@ -5575,6 +5575,22 @@ two halves meet: "bem-sucedida". A line-start dash followed by a space is not to
 W-50. *Why:* W-50 kept both hyphens, so the text read "quebra--cabeças" and "aplica--se" in body
 and notes alike.
 
+**W-1200 A hyphen set in a style of its own reads with the word it breaks.** *(New in WP-BQ; S13
+`resolveHyphens` and the "book that does not hyphenate" count, `wordBefore`; changes W-50 and
+W-53.)* When the text inline before a line join is the line-end hyphen alone (`-` or U+2010,
+set in another style than the word before it: an italic or bold word broken by an upright
+hyphen), S13 reads it after the text of the inline before it, so W-50's scope test, W-52's
+halves and W-53's dash test see the word and its hyphen together. The hyphen is then decided like
+any other (joined, kept as a compound, or a dash after a space), and a joined word takes one style
+(W-60). A raised hyphen (a charge's minus, a marker), or one after raised text or code (a
+literal, never broken by the typesetter), is left as it was.
+No text is dropped: only the line-end hyphen goes, as before. *Origin:* W-50. *Why:* the hyphen
+alone had no letter before it in its own inline, so W-53 took it for a dash standing alone and
+put the book's dash spacing: italic titles in reference lists and emphasised words in the body
+read "archeo- logia", "Mana- gement", "o pe- ríodo" wherever the line broke them. *How it
+could go wrong:* a true dash set without a space after a word in another style, at a line's end;
+it then follows W-52 like a hyphen after that word.
+
 **W-760 Letter-spaced text drawn with tracking reads as words.** *(New in WP-AL; extraction,
 `src/extract/tracked.ts` `closeTracking`, called from `pdfjs.ts` `trackedItems`.)* pdf.js puts a
 space between the letters of a line set with wide character spacing ("C A P Í T U L O 7"). The
