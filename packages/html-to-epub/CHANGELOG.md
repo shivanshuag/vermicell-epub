@@ -28,5 +28,8 @@
   is kept; only a heading that is the title again is dropped.
 - A lone footnote whose link holds a superscript (`<a href="#note-1"><sup>1</sup></a>`) becomes
   a note; before, one such link was not taken for a notes system and its note was lost.
+- Pages from a streaming server renderer (React) keep their article: the content sent later in
+  hidden containers is moved into place as the page's script would, instead of being dropped
+  as hidden with only the placeholder left.
 - Node helpers in `./node` (`fetchPage`, `nodeImageFetcher`, `cachedFetcher`, `decodeHtml`) and
   the `html-to-epub` command.

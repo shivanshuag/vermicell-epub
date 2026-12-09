@@ -133,6 +133,13 @@ a warning.
   errors become "no article", and any other unforeseen error a `no-article` give-up with the
   error in the message and a report warning: no page shape crashes the converter
   (`test/fuzz.test.ts` cuts real pages into such shapes).
+- A page from a streaming server renderer (React's) sends a placeholder ("Loading…") first and
+  the article later, in a hidden container that an inline script moves into place
+  (`$RC("B:1","S:1")`, `$RR(…)`, `$RS("S:2","P:2")`, or the `data-rci`/`data-rri`/`data-rsi`
+  template form). No script runs, so right after parsing those instructions are carried out as
+  the page's script would, in document order (nested segments included): the placeholder is
+  replaced by the content and the emptied containers removed. Hidden elements no instruction
+  names are left to the clean-up, and an instruction whose pieces are missing does nothing.
 - Search-highlight marks (Sphinx `span.highlighted`, mark.js) are dropped and their words kept.
 - When Readability's first pass finds a short article, it retries with looser rules and keeps
   the longest attempt, which on a short link post can be the footer. When the result is under

@@ -1,13 +1,19 @@
 // Parsing and small DOM helpers. Only standard DOM calls are used, so the same code runs on
 // the browser's DOMParser and on linkedom in Node.
 
+import { resolveStreamedSegments } from "./streamed.ts";
+
 export const ELEMENT = 1;
 export const TEXT = 3;
 
 /** Parses HTML with the browser's DOMParser, or linkedom where there is none (Node). */
 export async function parseHtml(html: string): Promise<Document> {
   const native = (globalThis as { DOMParser?: typeof DOMParser }).DOMParser;
-  if (native) return new native().parseFromString(html, "text/html");
+  if (native) {
+    const parsed = new native().parseFromString(html, "text/html");
+    resolveStreamedSegments(parsed);
+    return parsed;
+  }
   const { DOMParser: Linkedom } = await import("linkedom");
   const doc = new Linkedom().parseFromString(html, "text/html") as unknown as Document;
   // linkedom keeps attribute case as written (srcSet, onClick); the HTML parser in browsers
@@ -22,6 +28,7 @@ export async function parseHtml(html: string): Promise<Document> {
     }
   }
   normaliseDocument(doc);
+  resolveStreamedSegments(doc);
   return doc;
 }
 
