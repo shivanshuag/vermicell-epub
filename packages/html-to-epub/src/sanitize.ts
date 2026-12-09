@@ -403,6 +403,9 @@ class Sanitiser {
         const fig = this.figureLike(el);
         if (fig) return this.figure(el, idAttr, wrap, fig);
         const inner = this.flow(el, wrap);
+        // A box set inside the text (keepTextBoxes in preclean.ts): set off as a box.
+        if (el.hasAttribute("data-h2e-box"))
+          return inner.trim() ? `<div class="box"${idAttr}>\n${inner}</div>\n` : "";
         return id ? `<div${idAttr}>\n${inner}</div>\n` : inner;
       }
     }

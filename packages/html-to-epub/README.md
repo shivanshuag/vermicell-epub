@@ -25,7 +25,16 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    `<picture>`, `<noscript>`); `<font>` is unwrapped. Share bars, newsletter boxes, related
    lists, cookie banners, comments, tag lists and similar are removed by class and by text.
    Footnotes are found (MediaWiki `cite_note`, `footnote-anchor` links, `role=doc-noteref`, hand-written
-   `[n]` notes). Videos, tweets and other embeds become links.
+   `[n]` notes). Videos, tweets and other embeds become links. A box set among the text's
+   paragraphs (an `<aside>`: an essay's sidebar, a "how we did it" note, a fact box, a docs
+   note) is the author's prose and is kept, set off as a box, though Readability deletes every
+   aside and "sidebar" is a boilerplate class: its container has two or more prose paragraphs
+   of its own, it holds 20 or more words of prose with few links, no form or frame, no other
+   boilerplate class word, no pitch (subscribe, sign up, donate), is not a card for another
+   page (a linked headline) and does not repeat the page's text (a pull quote: half or more of
+   its four-word runs stand elsewhere on the page). A box folded shut by the page's script
+   (`aria-hidden` on its text) is shown open. The page's own sidebars sit beside the article,
+   not among its paragraphs, and still go.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, and lines
    that repeat the title block ("5 min read", the author's name, a bare date) are dropped,

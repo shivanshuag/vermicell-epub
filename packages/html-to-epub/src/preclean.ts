@@ -753,6 +753,98 @@ export function flattenRepeatedItems(doc: Document): number {
   return flattened;
 }
 
+/** Words in a box that ask the reader to do something for the site. */
+const BOX_PITCH =
+  /subscri|newsletter|sign(ing)? ?up|log ?in|donat|support (us|our)|become a member|follow us|share this|abonn|suscr/i;
+
+/** Classes inside a box that make it a card for another page or a pull quote. */
+const BOX_NOT_TEXT = /pull-?quote|related|teaser|promo|(^|[\s_-])card/i;
+
+/** Runs of four words (lower case, letters and digits only), with how often each occurs. */
+function fourGrams(text: string): Map<string, number> {
+  const w = text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  const m = new Map<string, number>();
+  for (let i = 0; i + 4 <= w.length; i++) {
+    const g = w.slice(i, i + 4).join(" ");
+    m.set(g, (m.get(g) ?? 0) + 1);
+  }
+  return m;
+}
+
+/** A paragraph of prose: 15 or more words, mostly not links. */
+function prose(p: Element): boolean {
+  return textOf(p).split(/\s+/).filter(Boolean).length >= 15 && linkDensity(p) < 0.5;
+}
+
+/**
+ * Boxes set inside the article's text: a sidebar between two sections of an essay, a "how we
+ * did it" note at the end of a report, a fact box in a news story, a note in a docs page. Sites
+ * mark them `<aside>` (often with a "sidebar" class), and both Readability (which deletes every
+ * aside in what it keeps) and the boilerplate classes then drop prose the author wrote. A box
+ * is the text's own when it sits among the text's paragraphs (its container, past wrappers that
+ * hold only it, has two or more prose paragraphs of its own), holds prose itself (20 or more
+ * words in paragraphs or list items, few links), carries no form or frame (a copy button on
+ * its code is fine), no class word of boilerplate other than "sidebar", no pitch to the reader,
+ * is not a card for another page (a linked headline, a "related", "card" or "teaser" class
+ * inside) and does not repeat the page's text (a pull quote: half or more of its runs of four
+ * words also stand elsewhere on the page, which catches a quote reworded from the text). Such a
+ * box becomes a plain `div` marked `data-h2e-box`, without its class, id and role, so neither
+ * Readability nor the clean-up takes it; it is set off as a box in the book, unfolded when the
+ * page's script folds it shut (`aria-hidden`, `hidden` on its text). The page's own sidebars and the "more from" boxes beside the article sit next to the
+ * article's container, not among its paragraphs, and stay out.
+ */
+export function keepTextBoxes(doc: Document): number {
+  let kept = 0;
+  let page: Map<string, number> | undefined;
+  for (const box of all(doc, "aside")) {
+    if (!box.isConnected || box.parentElement?.closest("aside, [data-h2e-box]")) continue;
+    if (box.querySelector("form, input, iframe, select, textarea, nav, aside")) continue;
+    if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
+      continue;
+    if (box.querySelector("a h1, a h2, a h3, a h4, a h5, a h6, h1 a, h2 a, h3 a, h4 a, h5 a, h6 a"))
+      continue;
+    const ci = classAndId(box).replace(/(^|[\s_-])sidebar(?=[\s_-]|$)/gi, " ");
+    if (ci.trim() && JUNK.test(ci)) continue;
+    const text = textOf(box).replace(/\s+/g, " ").trim();
+    if (BOX_PITCH.test(text) || linkDensity(box) > 0.3) continue;
+    const own = all(box, "p, li").filter((p) => !p.querySelector("p, li"));
+    const words = own.reduce((n, p) => n + textOf(p).split(/\s+/).filter(Boolean).length, 0);
+    if (words < 20) continue;
+    let slot: Element = box;
+    while (
+      slot.parentElement &&
+      tag(slot.parentElement) !== "body" &&
+      textOf(slot.parentElement).trim().length === textOf(slot).trim().length
+    )
+      slot = slot.parentElement;
+    const container = slot.parentElement;
+    if (!container) continue;
+    const paras = [...container.children].filter((c) => tag(c) === "p" && prose(c));
+    if (paras.length < 2) continue;
+    page ??= fourGrams(textOf(doc.body ?? doc.documentElement));
+    const mine = fourGrams(text);
+    let repeated = 0;
+    for (const [g, n] of mine) if ((page.get(g) ?? 0) > n) repeated += n;
+    const runs = [...mine.values()].reduce((a, b) => a + b, 0);
+    if (runs && repeated * 2 >= runs) continue;
+    const div = doc.createElement("div");
+    div.setAttribute("data-h2e-box", "1");
+    while (box.firstChild) div.appendChild(box.firstChild);
+    // A fact box folded shut by the page's script: its text is shown in the book.
+    for (const e of all(div, "[aria-hidden], [hidden]"))
+      if (textOf(e).trim()) {
+        e.removeAttribute("aria-hidden");
+        e.removeAttribute("hidden");
+      }
+    box.replaceWith(div);
+    kept++;
+  }
+  return kept;
+}
+
 const CAPTION = 'figcaption, [itemprop="caption"], [class*="caption" i]';
 
 /**

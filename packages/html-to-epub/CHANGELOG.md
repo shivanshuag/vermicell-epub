@@ -16,5 +16,7 @@
   top-level headings, pictures only from `data:` URIs or bytes the caller passes, lines kept
   as written where marked `data-h2e-lines`.
 - Pictures over 64 megapixels are left out before decoding.
+- Boxes set among the article's paragraphs (sidebars, notes on method, fact boxes, docs notes)
+  are kept and set off as boxes; before, Readability and the boilerplate rules dropped them.
 - Node helpers in `./node` (`fetchPage`, `nodeImageFetcher`, `cachedFetcher`, `decodeHtml`) and
   the `html-to-epub` command.

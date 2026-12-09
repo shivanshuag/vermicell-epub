@@ -21,6 +21,7 @@ import {
   figuresFromCaptions,
   fixUrlsAndImages,
   flattenRepeatedItems,
+  keepTextBoxes,
   postClean,
   removeBoilerplate,
   replaceEmbeds,
@@ -162,6 +163,8 @@ th, td { border: 1px solid #888; padding: 0.2em 0.4em; vertical-align: top; }
 th { font-weight: bold; }
 caption { font-size: 0.85em; margin-bottom: 0.3em; }
 ${FIT_TABLE_CSS}blockquote { margin: 1em 1.5em; }
+div.box { margin: 1em 0; padding: 0.2em 0.6em; border: 1px solid #888; }
+div.box p { text-indent: 0; }
 p.embed { font-style: italic; }
 sup, sub { line-height: 0; }
 section.notes { margin-top: 2em; font-size: 0.9em; }
@@ -297,6 +300,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const { notes, heading: notesHeading } = findFootnotes(doc);
   report.embeds = replaceEmbeds(doc, pageUrl);
   figuresFromCaptions(doc);
+  keepTextBoxes(doc);
   removeBoilerplate(doc, report.removed);
   flattenRepeatedItems(doc);
   lap("clean");
