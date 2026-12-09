@@ -91,6 +91,32 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(noteText(n as NoteBlock)).toContain("runs on to the next page, where it ends.");
   });
 
+  it("continues a note S8 found running on, though it seemed to end a sentence (W-1210)", () => {
+    const blocks = [para("p1", 0, "Body", "^1", " text."), para("p2", 1, "More", "^2", " text.")];
+    const zones = [
+      { pageIndex: 0, lines: [noteLine(0, 500, "1", "See the edition of 1990, p. 13.")] },
+      {
+        pageIndex: 1,
+        continues: true,
+        lines: [
+          noteLine(1, 500, undefined, "Later editions differ."),
+          noteLine(1, 510, "2", "A second note."),
+        ],
+      },
+    ];
+    const out = linkFootnotes({ blocks, zones });
+    expect(out.found).toBe(2);
+    const [n1, n2] = notes(out.blocks);
+    expect(noteText(n1 as NoteBlock)).toContain("p. 13. Later editions differ.");
+    expect(noteText(n2 as NoteBlock)).toContain("A second note.");
+    // Without S8's finding the first note ends at its sentence end (W-74).
+    const apart = linkFootnotes({
+      blocks,
+      zones: zones.map((z) => ({ pageIndex: z.pageIndex, lines: z.lines })),
+    });
+    expect(noteText(notes(apart.blocks)[0] as NoteBlock)).not.toContain("Later");
+  });
+
   it("links symbol markers glued to a word (W-72)", () => {
     const blocks = [para("p1", 0, "It was so,* and also so.†")];
     const zones = [

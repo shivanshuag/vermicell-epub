@@ -30,7 +30,7 @@ import {
 import { detectFurniture } from "./stages/s5-furniture.ts";
 import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
 import { computeBookStats } from "./stages/s7-statistics.ts";
-import { findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
+import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
 import { buildParagraphs } from "./stages/s9-paragraphs.ts";
 import { classifyBlocks } from "./stages/s10-block-types.ts";
 import { inlineText } from "./stages/s11-inline-styles.ts";
@@ -517,6 +517,9 @@ async function convertOnce(
     const pageBlocks: PageBlocks[] = [];
     let previous: PageBlocks | undefined;
     let previousNoteOpen = false;
+    // W-1210: the book's note size, and whether the page before had notes.
+    const noteSize = timed("s8", () => bookNoteSize(layouts));
+    let notesPage = -2;
     for (const page of pages) {
       if (page.index % 16 === 0) await yieldToEventLoop();
       signal?.throwIfAborted();
@@ -526,9 +529,12 @@ async function convertOnce(
       const zones = timed("s8", () =>
         findNoteZone(page.index, layout.regions, stats, {
           previousNoteOpen,
+          previousHadNotes: notesPage === page.index - 1,
+          noteSize,
           images: page.images,
         }),
       );
+      if (zones.notes.length) notesPage = page.index;
       if (zones.notes.length) previousNoteOpen = noteOpen(zones);
       else if (zones.regions.some((r) => r.lines.length)) previousNoteOpen = false;
       // W-34 (changed in round A): text may wrap around a float or a picture.
@@ -658,7 +664,11 @@ async function convertOnce(
         blocks,
         zones: pageBlocks
           .filter((pb) => pb.notes.length)
-          .map((pb) => ({ pageIndex: pb.pageIndex, lines: pb.notes })),
+          .map((pb) => ({
+            pageIndex: pb.pageIndex,
+            lines: pb.notes,
+            continues: pb.continuesNote,
+          })),
         pages: linkPages,
       }),
     );

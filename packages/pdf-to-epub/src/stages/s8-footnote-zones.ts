@@ -2,15 +2,129 @@
 // at its foot. The notes are kept as raw lines in reading order; S15 splits and links them.
 
 import { NOTE_GAP_LP, NOTE_STEP_LP, RULE_ASPECT, SAME_SIZE_TOL } from "../constants.ts";
-import type { BookStats, Line, PageZones, RawImage, Region } from "../types.ts";
+import type { BookStats, Line, PageLayout, PageZones, RawImage, Region } from "../types.ts";
 import { isSmallType } from "./s7-statistics.ts";
 import { endsSentence } from "./s9-paragraphs.ts";
+
+/**
+ * W-1210: the book's note size counts only when this many pages show it: a run at a page's foot,
+ * smaller than the text above it, that opens with a marker the text above raises as a reference.
+ * One or two such feet may be a table or a list that happens to match; three pages make a
+ * convention of the book's.
+ */
+const NOTE_SIZE_MIN_PAGES = 3;
 
 export interface NoteZoneContext {
   /** W-74: the previous page's last note did not end a sentence (see `noteOpen`). */
   previousNoteOpen?: boolean;
+  /** W-1210: the previous page has a note zone. */
+  previousHadNotes?: boolean;
+  /** W-1210: the book's note size (`bookNoteSize`). */
+  noteSize?: number;
   /** The page's images, for a thin rule above the zone (W-33, W-79). */
   images?: RawImage[];
+}
+
+/**
+ * W-1210: the size a line's text is set in: the size carrying most of its characters outside
+ * raised and lowered runs (a note's marker is often a run of its own at a smaller size).
+ */
+export function textSize(line: Line): number {
+  const chars = new Map<number, number>();
+  for (const r of line.runs) {
+    if (r.script) continue;
+    const n = r.text.replace(/\s/g, "").length;
+    if (n) chars.set(r.size, (chars.get(r.size) ?? 0) + n);
+  }
+  let best = line.size;
+  let most = 0;
+  for (const [s, n] of chars)
+    if (n > most) {
+      best = s;
+      most = n;
+    }
+  return best;
+}
+
+/** W-1210: the marker a note line opens with ("12", "*"), when it has one (W-33). */
+function markerText(line: Line): string | undefined {
+  if (!startsWithNoteMarker(line)) return undefined;
+  return /^(\p{Nd}+|[*†‡§¶‖]+)/u.exec(line.text.trimStart())?.[1];
+}
+
+/** W-1210: the references the given lines raise: superscript numbers and note symbols. */
+function raisedReferences(lines: Line[]): Set<string> {
+  const refs = new Set<string>();
+  for (const l of lines)
+    for (const r of l.runs) {
+      if (r.script !== "sup") continue;
+      // A run may hold two references or a reference and a comma ("3,4").
+      for (const t of r.text.split(/[\s,;–-]+/)) if (/^(\p{Nd}+|[*†‡§¶‖]+)$/u.test(t)) refs.add(t);
+    }
+  return refs;
+}
+
+const sameSize = (a: number, b: number) => Math.abs(a - b) <= SAME_SIZE_TOL * Math.max(a, b);
+
+/**
+ * W-1210: where a region's foot shows a note at size `size` or (with no size) at any one size:
+ * the index of the first line that opens with a marker the page's text above raises as a
+ * reference, when that line and every line below it are set in one size smaller than the line
+ * above it. Lines above the marker line at the same size are left to the caller.
+ */
+function referencedFoot(
+  regions: Region[],
+  ri: number,
+  size?: number,
+): { first: number; top: number; size: number } | undefined {
+  const lines = regions[ri]?.lines ?? [];
+  const n = lines.length;
+  if (n < 2) return undefined;
+  const last = textSize(lines[n - 1] as Line);
+  const noteSize = size ?? last;
+  if (!sameSize(last, noteSize)) return undefined;
+  // The run of bottom lines at the note size.
+  let top = n;
+  while (top > 0 && sameSize(textSize(lines[top - 1] as Line), noteSize)) top--;
+  if (top === 0) return undefined;
+  // The step down in size from the text above is the zone's separation.
+  if (textSize(lines[top - 1] as Line) <= noteSize * (1 + SAME_SIZE_TOL)) return undefined;
+  // Quick out: no line at the foot opens with a marker.
+  const marks = lines.slice(top).map(markerText);
+  if (marks.every((m) => m === undefined)) return undefined;
+  const others = regions.flatMap((r, i) => (i === ri ? [] : r.lines));
+  const refs = raisedReferences([...others, ...lines.slice(0, top)]);
+  for (let k = top; k < n; k++) {
+    const m = marks[k - top];
+    if (m !== undefined && refs.has(m)) return { first: k, top, size: noteSize };
+    for (const r of raisedReferences([lines[k] as Line])) refs.add(r);
+  }
+  return undefined;
+}
+
+/**
+ * W-1210: the book's note size: the size of the referenced feet (`referencedFoot`) on the most
+ * pages, when at least NOTE_SIZE_MIN_PAGES pages show it. It is measured against the text above
+ * each foot, not against the body size, so a book whose notes outweigh its text has one too.
+ */
+export function bookNoteSize(layouts: PageLayout[]): number | undefined {
+  const pages = new Map<number, number>();
+  for (const layout of layouts) {
+    const sizes = new Set<number>();
+    for (const ri of footRegions(layout.regions)) {
+      const foot = referencedFoot(layout.regions, ri);
+      if (foot) sizes.add(Math.round(foot.size * 4) / 4);
+    }
+    for (const s of sizes) pages.set(s, (pages.get(s) ?? 0) + 1);
+  }
+  let best: number | undefined;
+  let most = 0;
+  for (const [s, n] of pages)
+    if (n > most || (n === most && best !== undefined && s < best)) {
+      best = s;
+      most = n;
+    }
+  return most >= NOTE_SIZE_MIN_PAGES ? best : undefined;
 }
 
 /** W-33: a note marker at the start of a line. */
@@ -71,7 +185,9 @@ export function findNoteZone(
   let open = ctx.previousNoteOpen === true;
   const cut = new Map<number, number>();
   for (const ri of footRegions(regions)) {
-    const zone = zoneIn(regions, ri, stats, ctx.images ?? [], open);
+    const zone =
+      zoneIn(regions, ri, stats, ctx.images ?? [], open) ??
+      closeZone(regions, ri, ctx, notes.length === 0 && ctx.previousHadNotes === true);
     if (!zone) continue;
     if (notes.length === 0) continuesNote = zone.continues;
     notes.push(...zone.notes);
@@ -106,6 +222,33 @@ function smallerThanPage(zone: Line[], regions: Region[], ri: number, above: Lin
   if (!rest.length || !zone.length) return true;
   const page = median(rest.map((l) => l.size));
   return median(zone.map((l) => l.size)) < page * (1 - SAME_SIZE_TOL);
+}
+
+/**
+ * W-1210 in one region, when W-33 found no zone there: notes set close under the text (no gap,
+ * baseline step or rule apart from it) are still a zone when they are set in the book's note size,
+ * smaller than the line above them, and open with a marker the page's text raises as a
+ * reference. Lines at the note size above that first marker continue the previous page's last
+ * note when that page has notes (whether or not it seemed to end a sentence); else they stay text
+ * and the zone starts at the marker only if nothing at the note size sits above it.
+ */
+function closeZone(
+  regions: Region[],
+  ri: number,
+  ctx: NoteZoneContext,
+  mayContinue: boolean,
+): { at: number; notes: Line[]; continues: boolean } | undefined {
+  if (ctx.noteSize === undefined) return undefined;
+  const foot = referencedFoot(regions, ri, ctx.noteSize);
+  if (!foot) return undefined;
+  const lines = regions[ri]?.lines ?? [];
+  if (foot.first === foot.top)
+    return { at: foot.top, notes: lines.slice(foot.top), continues: false };
+  if (!mayContinue) return undefined;
+  // W-642: a running-over note is set smaller than the page's other text.
+  const above = lines.slice(0, foot.top);
+  if (!smallerThanPage(lines.slice(foot.top), regions, ri, above)) return undefined;
+  return { at: foot.top, notes: lines.slice(foot.top), continues: true };
 }
 
 /** W-33 in one region: the index of the zone's first line, or nothing. */

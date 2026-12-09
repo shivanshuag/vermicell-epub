@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hasCorpus, realPages, truth } from "../../test/corpus.ts";
 import { full, line, region, short, stack, stats, words } from "../../test/synthetic-lines.ts";
-import { findNoteZone, noteOpen, startsWithNoteMarker } from "./s8-footnote-zones.ts";
+import { bookNoteSize, findNoteZone, noteOpen, startsWithNoteMarker } from "./s8-footnote-zones.ts";
 
 const body = () => stack([full(words(60)), full(words(60)), short("ends here.")]);
 const note = (items: Parameters<typeof stack>[0], y = 160) => stack(items, { y, lp: 10 });
@@ -63,6 +63,88 @@ describe("S8 note zones", () => {
       { c: "text", s: { size: 8 } },
     ]);
     expect(findNoteZone(0, [region(lines)], s).notes).toHaveLength(0);
+  });
+});
+
+describe("S8 notes set close under the text (W-1210)", () => {
+  // Body at 10 pt on a 12 pt pitch raising reference n; the notes at 8 pt start one pitch under
+  // the last body line (no gap, a baseline step of 1 LP: W-33's separation fails).
+  const page = (n: string, marker = n, noteSize = 8, pageIndex = 0) => {
+    const body = stack(
+      [
+        full(words(60)),
+        {
+          c: [{ text: "the text raises a reference" }, { text: n, script: "sup", size: 6 }],
+          s: {},
+        },
+        short("and goes on."),
+      ],
+      { pageIndex },
+    );
+    const notes = stack(
+      [
+        { c: [{ text: marker }, { text: "A note on the matter." }], s: { size: noteSize } },
+        { c: "that runs on a line.", s: { size: noteSize } },
+      ],
+      { y: 136, lp: 10, pageIndex },
+    );
+    return [...body, ...notes];
+  };
+  const layout = (lines: ReturnType<typeof page>, pageIndex = 0) => ({
+    pageIndex,
+    regions: [region(lines, pageIndex)],
+    columns: 1,
+    gutters: [],
+  });
+
+  it("learns the book's note size from three pages of referenced feet", () => {
+    const three = [0, 1, 2].map((i) => layout(page(String(i + 1), String(i + 1), 8, i), i));
+    expect(bookNoteSize(three)).toBe(8);
+    expect(bookNoteSize(three.slice(0, 2))).toBeUndefined();
+    // A foot whose number the text does not raise is no note.
+    const unraised = [0, 1, 2].map((i) => layout(page(String(i + 1), "9", 8, i), i));
+    expect(bookNoteSize(unraised)).toBeUndefined();
+  });
+
+  it("takes a referenced foot in the note size with no gap above it", () => {
+    const s = stats();
+    const lines = page("3");
+    expect(findNoteZone(0, [region(lines)], s).notes).toHaveLength(0);
+    const z = findNoteZone(0, [region(lines)], s, { noteSize: 8 });
+    expect(z.notes.map((l) => l.text)).toEqual(["3 A note on the matter.", "that runs on a line."]);
+    // Not when the text does not raise the marker, or the foot is not in the note size.
+    expect(findNoteZone(0, [region(page("3", "4"))], s, { noteSize: 8 }).notes).toHaveLength(0);
+    expect(findNoteZone(0, [region(page("3", "3", 7))], s, { noteSize: 8 }).notes).toHaveLength(0);
+  });
+
+  it("takes the notes of a book whose notes outweigh its text (B is the note size)", () => {
+    const s = stats({ bodySize: 8, smallSize: 7.5 });
+    const z = findNoteZone(0, [region(page("3"))], s, { noteSize: 8 });
+    expect(z.notes).toHaveLength(2);
+  });
+
+  it("takes the unmarked top as a running-over note only after a page with notes", () => {
+    const s = stats();
+    const body = stack([
+      full(words(60)),
+      {
+        c: [{ text: "the text raises a reference" }, { text: "5", script: "sup", size: 6 }],
+        s: {},
+      },
+      short("and ends."),
+    ]);
+    const notes = stack(
+      [
+        { c: "Paris, 1990, p. 13.", s: { size: 8 } },
+        { c: [{ text: "5" }, { text: "The next note." }], s: { size: 8 } },
+      ],
+      { y: 136, lp: 10 },
+    );
+    const lines = [...body, ...notes];
+    expect(findNoteZone(0, [region(lines)], s, { noteSize: 8 }).notes).toHaveLength(0);
+    const z = findNoteZone(0, [region(lines)], s, { noteSize: 8, previousHadNotes: true });
+    expect(z.notes).toHaveLength(2);
+    expect(z.continuesNote).toBe(true);
   });
 });
 

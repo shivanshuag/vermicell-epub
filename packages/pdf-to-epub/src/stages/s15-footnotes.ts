@@ -20,6 +20,8 @@ const HANG_MIN_ZONES = 3;
 export interface NoteZone {
   pageIndex: number;
   lines: Line[];
+  /** S8 found the zone's top continues the previous page's last note (W-74, W-1210). */
+  continues?: boolean;
 }
 
 export interface FootnoteInput {
@@ -164,7 +166,9 @@ function splitZones(zones: NoteZone[]): RawNote[] {
           // paragraph end.
           const lastPara = continuesFrom.paragraphs.at(-1) ?? [];
           const lastText = lastPara.at(-1)?.text ?? "";
-          if (!endsSentence(lastText)) {
+          // W-1210: S8 found the zone's top runs on from that note (a marker it references
+          // follows below), so a sentence end before it ("…, p. 13.") does not part them.
+          if (!endsSentence(lastText) || (zone.continues && !indented)) {
             lastPara.push(line);
             current = continuesFrom;
             return;

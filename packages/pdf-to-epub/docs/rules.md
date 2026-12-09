@@ -1986,6 +1986,9 @@ even when the right column ends in body text. *Origin:*
 new. *Why:* in non-fiction, notes otherwise
 interrupt sentences that run over the page break, and they wreck the cross-page join.
 
+*(Changed in WP-BT, W-1210.)* Where these tests find no zone, a foot set close under the text in
+the book's note size, opening with a marker the page raises as a reference, is still a zone.
+
 ### S9 Paragraphs (per page)
 
 **W-34 Spare room ("would the next word have fitted?").** For a line L1 followed by a line L2 in
@@ -2889,6 +2892,11 @@ previous page's last note did not end a sentence, the text continues that note. 
 *(Changed in WP-AF, W-642.)* A zone that continues a note this way must also be set smaller
 than the page's other text: the median size of its lines below the median of the other regions'
 lines and the lines above it in its own region, by more than `SAME_SIZE_TOL`.
+
+*(Changed in WP-BT, W-1210.)* When S8 found the zone's unmarked top by W-1210 (the previous page
+has notes and the lines sit above a referenced marker in the book's note size), S15 joins it to
+the previous page's last note even when that note seemed to end a sentence ("p. 13."), unless the
+top line is indented as a new paragraph.
 
 **W-642 A running-over note is smaller than the page's text.** *(New in WP-AF; S8; changes
 W-74.)* See W-74's change. *Origin:* new. *Why:* in a newsletter set half a point under the
@@ -5591,6 +5599,31 @@ read "archeo- logia", "Mana- gement", "o pe- ríodo" wherever the line broke the
 could go wrong:* a true dash set without a space after a word in another style, at a line's end;
 it then follows W-52 like a hyphen after that word.
 
+**W-1210 Notes set close under the text are found by their references.** *(New in WP-BT; S8
+`bookNoteSize`, `referencedFoot`, `closeZone`, S15's W-74 join; changes W-33 and W-74.)* Many
+typeset books put their notes right under the text: no gap of a line pitch, no rule, and a
+baseline step short of `NOTE_STEP_LP` (the notes' smaller pitch eats it). Some set the notes in
+the size that carries the most characters, so S7 takes the note size as B and W-33's small-type
+test fails on every note. S8 now first learns the book's **note size**: on each page, a run of
+bottom lines in one text size (the size carrying most of a line's characters outside raised
+runs, so a marker run in its own size does not count), smaller than the line above it by more
+than `SAME_SIZE_TOL`, holding a line that opens with a marker (W-33) which the page's text above
+raises as a superscript reference (the same number or symbol). The size such feet show on the
+most pages is the note size, when at least `NOTE_SIZE_MIN_PAGES` pages show it. Then, on a foot
+where W-33 finds no zone, the run at the note size is a zone when its first line is that
+referenced marker line. Lines at the note size above the first referenced marker are the rest of
+the previous page's last note when the previous page has notes and the run is smaller than the
+page's text (W-642); S15 then joins them to that note even when it seemed to end a sentence. Else
+the foot stays text. No text is dropped: the lines move from the body to the notes. *Origin:*
+W-33. *Why:* in press books and edited volumes, notes run into the body's last sentence, and a
+note that ran over the page became body text between two pages of the text, breaking the
+cross-page join; in a book whose notes outweigh its text, no note was found at all. The three
+signals (a smaller size, a marker the text raises, the same size on many pages) are each common
+alone; together they mark a note in any book that numbers its notes. *How it could go wrong:* a
+table or a list at a page's foot, set smaller, whose first item number equals a superscript on
+the page (an exponent); it would need the book's note size too. A note whose marker is not
+raised in the text (notes keyed by line or page) is not learnt.
+
 **W-760 Letter-spaced text drawn with tracking reads as words.** *(New in WP-AL; extraction,
 `src/extract/tracked.ts` `closeTracking`, called from `pdfjs.ts` `trackedItems`.)* pdf.js puts a
 space between the letters of a line set with wide character spacing ("C A P Í T U L O 7"). The
@@ -6793,6 +6826,7 @@ Sizes are in points unless marked "em" (× B unless marked "local", meaning the 
 | SAME_SIZE_TOL | 0.05 | W-28a (W-33, W-39, S5, S9, S16) | replaces NOTE_MAX_SIZE_RATIO 0.92, SMALL_TEXT_RATIO 0.9, SAME_SIZE, SIZE_DIFF (WP-M) |
 | NOTE_STEP_LP | 1.35 × LP | W-33 | changed in integration |
 | NOTE_GAP_LP | 1.0 | W-33 | |
+| NOTE_SIZE_MIN_PAGES | 3 pages | W-1210 | new in WP-BT |
 | FIT_SLACK_EM | 0.25 | W-34 | |
 | LINE_STEP_TOL | 0.2 | W-36 | |
 | SIZE_CHANGE_RATIO | 0.25 | W-36 | |
