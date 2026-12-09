@@ -321,7 +321,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   // Readability throws on shapes it does not expect: that is no article found, not a crash.
   const readability = (d: Document, charThreshold: number) => {
     try {
-      return new Readability(d, {
+      return reader(d, {
         keepClasses: true,
         charThreshold,
         serializer: (el: Node) => el as Element,
@@ -423,6 +423,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const authorNames = metadata.authors.map((a) => a.name);
   if (!thread) {
     restoreLead(article, blocks);
+    restoreFigures(article, blocks);
     postClean(article, report.removed);
     dropAuthorBio(article, authorNames, report.removed);
     dropTrustBox(article, report.removed);
@@ -739,6 +740,30 @@ function dropPageNav(article: Element, removed: string[]): void {
   }
 }
 
+interface ReadabilityInside {
+  _headerDuplicatesTitle(node: Element): boolean;
+  _textSimilarity(a: string, b: string): number;
+  _articleTitle: string;
+}
+
+/**
+ * Readability, except that it drops the first h1 or h2 whose words are mostly in the title
+ * only when the title's words are mostly in it too: a section heading such as "Try X" under
+ * the title "X does Y" is the text's, not the title again. (The title heading itself is
+ * removed later, by the sanitiser and laterPage.)
+ */
+function reader(
+  doc: Document,
+  options: { keepClasses: boolean; charThreshold: number; serializer: (el: Node) => Element },
+): Readability<Element> {
+  const r = new Readability<Element>(doc, options);
+  const inside = r as unknown as ReadabilityInside;
+  const own = inside._headerDuplicatesTitle.bind(r);
+  inside._headerDuplicatesTitle = (node) =>
+    own(node) && inside._textSimilarity(textOf(node), inside._articleTitle) > 0.75;
+  return r;
+}
+
 /** A later page of a multi-page article: its text, cleaned as the first page's is. */
 async function laterPage(
   page: { html: string; url: string },
@@ -762,7 +787,7 @@ async function laterPage(
   figuresFromCaptions(doc);
   removeBoilerplate(doc, removed);
   flattenRepeatedItems(doc);
-  const parsed = new Readability(doc, {
+  const parsed = reader(doc, {
     keepClasses: true,
     charThreshold: 400,
     serializer: (el: Node) => el as Element,
@@ -842,7 +867,8 @@ function restoreLead(article: Element, blocks: Block[]): void {
     if (!isLede(b)) break;
     ledes.push(b);
   }
-  const prevPara = before.findLast((b) => long(b) && !ledes.includes(b));
+  // (A caption's paragraph is not the text: the hero's own caption comes after it.)
+  const prevPara = before.findLast((b) => long(b) && !ledes.includes(b) && !b.el.closest("figure"));
   const srcs = new Set(all(article, "img").map((i) => i.getAttribute("src")));
   const hero = before.findLast(
     (b) =>
@@ -863,6 +889,39 @@ function restoreLead(article: Element, blocks: Block[]): void {
     const node = article.ownerDocument.importNode(b.clone, true) as Element;
     if (b.kind === "p") node.setAttribute("class", "lede");
     at.insertBefore(node, anchor);
+  }
+}
+
+/**
+ * Pictures in the run of the text that Readability left out. It drops a picture's wrapper by
+ * its class name ("media", "image-container") or never takes it in when the wrapper sits beside
+ * the paragraphs' own, and the caption goes with it. A figure with a picture that sat between
+ * two paragraphs next to each other in the page, both kept, goes back between them.
+ */
+function restoreFigures(article: Element, blocks: Block[]): void {
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const paraEls = all(article, "p");
+  const inArticle = new Map(paraEls.map((p) => [norm(textOf(p)), p] as const));
+  const nodeOf = (b: Block) =>
+    article.contains(b.el) ? b.el : b.text ? inArticle.get(b.text) : undefined;
+  const srcs = new Set(all(article, "img").map((i) => i.getAttribute("src")));
+  const text = norm(textOf(article));
+  // The page's paragraphs, not a caption's.
+  const paras = blocks.filter((b) => b.kind === "p" && b.text && !b.el.closest("figure"));
+  for (const f of blocks) {
+    if (f.kind !== "figure" || !f.src || f.el.parentElement?.closest("figure")) continue;
+    if (article.contains(f.el) || srcs.has(f.src) || GENERIC_IMAGE.test(f.src)) continue;
+    // A card (the figure inside a link, or a caption that is mostly links), or a caption
+    // already in the text.
+    if (f.el.closest("a[href]")) continue;
+    if (f.text && (linkedLength(f.clone) > 0.5 * f.text.length || text.includes(f.text))) continue;
+    const prev = paras.findLast((p) => p.i < f.i);
+    const next = paras.find((p) => p.i > f.i);
+    if (!prev || !next || !nodeOf(prev)) continue;
+    const anchor = nodeOf(next);
+    if (!anchor?.parentNode) continue;
+    anchor.parentNode.insertBefore(article.ownerDocument.importNode(f.clone, true), anchor);
+    srcs.add(f.src);
   }
 }
 

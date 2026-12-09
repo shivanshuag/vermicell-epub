@@ -870,9 +870,15 @@ export function figuresFromCaptions(doc: Document): number {
         break;
       const img = imgs[0];
       if (!img) continue;
-      const parts = all(box, CAPTION).filter(
-        (c) => !c.parentElement?.closest(CAPTION) && box?.contains(c),
-      );
+      // The outermost captions in the box. The box's own class may name a caption too
+      // ("wp-caption" around the picture and its "wp-caption-text"): an element holding the
+      // picture is not a caption.
+      const inner = (c: Element) => {
+        for (let up = c.parentElement; up && up !== box; up = up.parentElement)
+          if (up.matches(CAPTION) && !up.querySelector("img")) return true;
+        return false;
+      };
+      const parts = all(box, CAPTION).filter((c) => !c.querySelector("img") && !inner(c));
       const texts: string[] = [];
       for (const p of parts) {
         const t = textOf(p).replace(/\s+/g, " ").trim();

@@ -25,7 +25,7 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    `<picture>`, `<noscript>`); `<font>` is unwrapped. Share bars, newsletter boxes, related
    lists, cookie banners, comments, tag lists and similar are removed by class and by text.
    Footnotes are found (MediaWiki `cite_note`, `footnote-anchor` links, `role=doc-noteref`, hand-written
-   `[n]` notes). Videos, tweets and other embeds become links. A box set among the text's
+   `[n]` notes, and a lone numbered link whose whole text is a superscript). Videos, tweets and other embeds become links. A box set among the text's
    paragraphs (an `<aside>`: an essay's sidebar, a "how we did it" note, a fact box, a docs
    note) is the author's prose and is kept, set off as a box, though Readability deletes every
    aside and "sidebar" is a boilerplate class: its container has two or more prose paragraphs
@@ -36,10 +36,14 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    (`aria-hidden` on its text) is shown open. The page's own sidebars sit beside the article,
    not among its paragraphs, and still go.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
-   and a hero figure above the text, which Readability leaves out, are put back, and lines
+   and a hero figure above the text, which Readability leaves out, are put back, as is a
+   picture with its caption that sat between two kept paragraphs (Readability drops a
+   wrapper whose class names "media", or never takes in one beside the paragraphs'), and lines
    that repeat the title block ("5 min read", the author's name, a bare date) are dropped,
    as are label-only lines ("Image Article") and brackets left empty by the clean-up
-   ("Tardigrades (),", once the pronunciation is gone).
+   ("Tardigrades (),", once the pronunciation is gone). Readability drops the first heading
+   whose words are mostly the title's; here only one that is the title both ways goes, so a
+   section heading such as "Try X" under the title "X does Y" stays.
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that
@@ -54,7 +58,10 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
      projects", "Staff", "admin") are dropped.
 4. **Sanitising** to an allow-list that always gives valid XHTML: headings, paragraphs,
    lists, quotes, code, data tables (layout tables are flattened; cladograms dropped),
-   figures with captions (a photo credit kept apart as `<span class="credit">`), sub/sup.
+   figures with captions (a photo credit kept apart as `<span class="credit">`; with no
+   element named as the caption, the figure's own text beside its pictures), sub/sup.
+   Unknown elements are read as inline text, except a custom element (a web component: a
+   tag name with a hyphen) holding headings, paragraphs or lists, which is a container.
    A **wide table** (more than 5 columns, with a header row) is unreadable on an e-reader at
    any size, so it becomes one block per row: the row's name in bold (the first column, with
    a short number like "I" joined to the next), then a "Column: value" line per cell, keeping
@@ -167,7 +174,8 @@ Beyond Readability, the clean-up removes: ad labels and "story continues below" 
 Hindi, Arabic, Chinese and European languages), link menus, inline "Related:" and all-caps
 links, live-blog key-event menus and "23h ago" stamps, the author's bio at the end, a byline
 and date list repeated above the first paragraph, and a closing "Why trust us?" box. A picture
-whose caption sits outside a `<figure>` is made into one; a list of five or more product
+whose caption sits outside a `<figure>` is made into one (with the caption, also when the
+box around both has a class naming a caption); a list of five or more product
 cards is flattened into headings, pictures and paragraphs. Pictures are at most 60% of the
 screen high (45% right after the title block, so the lead picture shares page 1 with it).
 

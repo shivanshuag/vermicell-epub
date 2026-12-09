@@ -18,5 +18,15 @@
 - Pictures over 64 megapixels are left out before decoding.
 - Boxes set among the article's paragraphs (sidebars, notes on method, fact boxes, docs notes)
   are kept and set off as boxes; before, Readability and the boilerplate rules dropped them.
+- Pictures set among the article's paragraphs keep their place and their captions: a figure
+  Readability left out between two kept paragraphs goes back, a caption inside a box whose own
+  class names a caption is read, and a figure with no element named as its caption takes its
+  own text beside the pictures. Before, those captions (and often the pictures) were lost.
+- Pages that wrap their sections in custom elements (web components) keep their headings,
+  paragraphs and lists; before, each section came out as one run-on paragraph.
+- A section heading that shares most of its words with the title ("Try X" under "X does Y")
+  is kept; only a heading that is the title again is dropped.
+- A lone footnote whose link holds a superscript (`<a href="#note-1"><sup>1</sup></a>`) becomes
+  a note; before, one such link was not taken for a notes system and its note was lost.
 - Node helpers in `./node` (`fetchPage`, `nodeImageFetcher`, `cachedFetcher`, `decodeHtml`) and
   the `html-to-epub` command.

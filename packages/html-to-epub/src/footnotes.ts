@@ -35,6 +35,14 @@ const BLOCK = /^(li|p|div|aside|dd|section|td|blockquote|footer)$/;
 const NOTES_HEADING =
   /^(notes?|foot ?notes?|end ?notes?|references?|sources?|citations?|notes and references)\b/i;
 
+/** The superscript a note link sits in, or the one that is its whole text (a > sup). */
+function supOf(a: Element): Element | null {
+  const around = a.closest("sup");
+  if (around) return around;
+  const inner = a.querySelector("sup");
+  return inner && textOf(inner) === textOf(a) ? inner : null;
+}
+
 export function findFootnotes(doc: Document): Notes {
   const order = new Map<Element, number>();
   for (const [i, el] of all(doc, "*").entries()) order.set(el, i);
@@ -68,7 +76,7 @@ export function findFootnotes(doc: Document): Notes {
     if (/^h[1-6]$/.test(tag(target)) || /^(section|main|article|body|ol|ul)$/.test(tag(target)))
       continue;
     const label = textOf(a);
-    const sup = a.closest("sup");
+    const sup = supOf(a);
     const explicit =
       a.matches(EXPLICIT_REF) ||
       !!a.closest("sup.reference, sup.footnote-ref, sup.fn, .footnote-ref") ||
@@ -81,8 +89,8 @@ export function findFootnotes(doc: Document): Notes {
     found.push({ ref: a, target, label });
   }
   // A generic match needs company: one stray numeric link is not a notes system.
-  if (found.length === 1 && !found[0]?.ref.matches(EXPLICIT_REF) && !found[0]?.ref.closest("sup"))
-    return { notes: new Map() };
+  const lone = found.length === 1 ? found[0]?.ref : undefined;
+  if (lone && !lone.matches(EXPLICIT_REF) && !supOf(lone)) return { notes: new Map() };
 
   const notes = new Map<string, Note>();
   const targets = new Set(found.map((f) => f.target));

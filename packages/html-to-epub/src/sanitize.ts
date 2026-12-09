@@ -318,6 +318,10 @@ class Sanitiser {
     if (t === "code" && (el.textContent ?? "").includes("\n") && !el.closest("p, li, td, th"))
       return true;
     if (t === "math" && el.getAttribute("display") === "block") return true;
+    // A custom element (web component: the tag has a hyphen) holding headings, paragraphs or
+    // lists is a container, not phrasing: flattening it would run them into one paragraph.
+    if (t.includes("-") && Array.from(el.querySelectorAll("*")).some((d) => BLOCK_TAGS.has(tag(d))))
+      return true;
     return false;
   }
 
@@ -332,7 +336,7 @@ class Sanitiser {
           return `<p class="embed"${idAttr}>${tidyInline(this.inlineChildren(el))}</p>\n`;
         }
         // Readability turns <div><h2>…</h2></div> into <p><h2>…</h2></p>: treat as flow.
-        if (Array.from(el.children).some((c) => BLOCK_TAGS.has(tag(c)))) {
+        if (Array.from(el.children).some((c) => BLOCK_TAGS.has(tag(c)) || this.blockish(c))) {
           return `${id ? `<div${idAttr}></div>\n` : ""}${this.flow(el, wrap)}`;
         }
         const inner = tidyInline(this.inlineChildren(el));
@@ -443,7 +447,7 @@ class Sanitiser {
           );
       } else if (child.nodeType === TEXT) stray += escapeText(collapse(child.textContent ?? ""));
       else if (isElement(child) && !this.skip(child)) {
-        if (BLOCK_TAGS.has(tag(child))) {
+        if (BLOCK_TAGS.has(tag(child)) || this.blockish(child)) {
           const inner = this.flow(child, false).trim();
           if (inner) items.push(`<li>${inner}</li>`);
         } else stray += this.inline(child);
@@ -534,7 +538,7 @@ class Sanitiser {
         if (isElement(child))
           inner += this.skip(child)
             ? ""
-            : BLOCK_TAGS.has(tag(child))
+            : BLOCK_TAGS.has(tag(child)) || this.blockish(child)
               ? this.block(child, true)
               : wrapP(this.inline(child));
         else if (child.nodeType === TEXT && child.textContent?.trim())
@@ -547,7 +551,11 @@ class Sanitiser {
       .map((img) => this.image(img, false))
       .filter(Boolean)
       .join("");
-    const cap = caption ? this.captionHtml(caption) : "";
+    const cap = caption
+      ? this.captionHtml(caption)
+      : // No element names the caption (Readability turns a caption <div> into a bare <p>):
+        // the figure's own text beside its pictures is the caption.
+        this.captionHtml(withoutPictures(el));
     if (!tokens && !cap) return "";
     return `<figure${idAttr}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n`;
   }
@@ -770,6 +778,13 @@ function collapse(s: string): string {
 }
 
 /** Trims phrasing and drops leading/trailing <br/>. */
+/** A copy of a figure without its pictures: what is left is text. */
+function withoutPictures(el: Element): Element {
+  const copy = el.cloneNode(true) as Element;
+  for (const p of all(copy, "img, picture, svg, video, audio, canvas")) p.remove();
+  return copy;
+}
+
 function tidyInline(s: string): string {
   return s
     .replace(/^(\s|<br\/>)+/, "")
