@@ -1010,6 +1010,12 @@ export interface CoverInput {
    * document (a one-page letter or article), and its text is never a typographic cover.
    */
   otherText?: boolean;
+  /**
+   * W-1236 (WP-BY): false when a picture of page 1 would be a picture of typed text (a
+   * screenplay's title page or first page): step 2 is skipped and the book has no cover
+   * unless page 1 holds a picture (step 1).
+   */
+  renderPage?: boolean;
 }
 
 /** W-82 (changed in WP-G): scripts written without spaces between words. */
@@ -1096,6 +1102,8 @@ export async function chooseCover(input: CoverInput): Promise<CoverResult> {
         warnings,
       };
   }
+  // W-1236 (WP-BY): no picture of a typed page.
+  if (input.renderPage === false) return { removePage: false, how: "none", warnings };
   // W-82 step 2: render page 1.
   if (source.render) {
     const scale = COVER_RENDER_PX / Math.max(page.width, page.height, 1);

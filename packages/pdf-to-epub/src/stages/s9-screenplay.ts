@@ -29,6 +29,11 @@ export const SCRIPT_MONO_SHARE = 0.8;
 export const SCRIPT_MIN_CUES = 6;
 /** W-1230: scene headings, scene numbers or transitions a script shows at least. */
 export const SCRIPT_MIN_SCENES = 2;
+/**
+ * W-1238 (WP-BY): a script written without scene headings or transitions shows at
+ * least this many cues for each of its fixed-pitch pages instead.
+ */
+export const SCRIPT_CUES_PER_PAGE = 3;
 /** W-1230: the share of cues set at the one cue indent (the format puts them all there). */
 export const SCRIPT_CUE_SHARE = 0.6;
 /** W-1230: the share of a script's lines that start at one of its four indents. */
@@ -65,6 +70,8 @@ const SLUG =
 /** W-1231: a transition's opening word. */
 const TRANSITION_START =
   /^(?:FADE|CUT|DISSOLVE|SMASH|MATCH|JUMP|WIPE|IRIS|INTERCUT|TIME CUT|HARD CUT|BACK TO)\b/u;
+/** W-1237 (WP-BY): an omitted scene ("OMITTED", "SCENE 7 OMITTED", "SCENES 12-14 OMIT"). */
+const OMITTED = /^(?:SCENES?\s+[\dA-Z,&\s-]*\s)?(?:OMIT|OMITTED|DELETED)\.?$/iu;
 /** W-1233: "(MORE)" under a speech broken by the page. */
 const MORE = /^\(\s*MORE\s*\)$/iu;
 /** W-1233: "CONTINUED:", "(CONTINUED)", "CONTINUED: (2)" at a page's top or foot. */
@@ -81,7 +88,8 @@ export type ScriptRole =
   | "paren"
   | "dialogue"
   | "trans"
-  | "title";
+  | "title"
+  | "omit";
 
 /** W-1230: the script's indents and measures, in points. */
 export interface ScriptModel {
@@ -111,6 +119,8 @@ export interface Screenplay {
   titlePages: Set<number>;
   /** W-1236: the title-page title. */
   title?: string;
+  /** W-1236 (WP-BY): the running head the script pages share, with draft words cut off. */
+  runningTitle?: string;
   /** Ids of the blocks this module made (S14 leaves them alone). */
   ids: Set<string>;
   ends: Map<number, PageEnd>;
@@ -569,17 +579,22 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
       const r = c.rows[i] as Row;
       if (fits(r, model)) fit++;
       const slug =
-        near(r.x, action, model) && (SLUG.test(r.text) || (r.numbered && capitalsLine(r.text)));
+        near(r.x, action, model) &&
+        !OMITTED.test(r.text.trim()) &&
+        (SLUG.test(r.text) || (r.numbered && capitalsLine(r.text)));
       if (slug || transitionLine(r.text)) {
         scenes++;
         script = true;
       }
       const n = c.rows[i + 1];
+      // W-1236 (changed in WP-BY): a cue with its speech set left of it, not a centred title
+      // of two lines in capitals.
       if (
         n &&
         near(r.x, cue, model) &&
         capitalsLine(r.text) &&
-        n.baseline - r.baseline <= SCRIPT_GAP_PITCH * pitch
+        n.baseline - r.baseline <= SCRIPT_GAP_PITCH * pitch &&
+        n.x < r.x - 2 * char
       )
         script = true;
     }
@@ -587,7 +602,10 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
     fitAll += fit;
     fitByPage.set(c.page.index, { rows: c.rows.length, fit, script });
   }
-  if (scenes < SCRIPT_MIN_SCENES || fitAll < SCRIPT_FIT_SHARE * rowsAll) return undefined;
+  // W-1238 (WP-BY): or, with no scene headings at all, cues on every page.
+  const sceneless = cueX.length >= SCRIPT_CUES_PER_PAGE * candidates.length;
+  if ((scenes < SCRIPT_MIN_SCENES && !sceneless) || fitAll < SCRIPT_FIT_SHARE * rowsAll)
+    return undefined;
   const firstScript = cut.find((c) => fitByPage.get(c.page.index)?.script)?.page.index;
   if (firstScript === undefined) return undefined;
   const out = new Set<number>();
@@ -599,9 +617,11 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
   for (const p of textPages.slice(0, SCRIPT_TITLE_MAX_PAGES)) {
     if (p.index >= firstScript) break;
     const rows = pageRows(p);
+    // W-1236 (changed in WP-BY): the first page with text may be set in any face (a title
+    // page set in a display face before a typed script); later ones are typed.
     if (
       rows.length > SCRIPT_TITLE_MAX_ROWS ||
-      fixedShare(rows.flat(), even) < SCRIPT_MONO_SHARE / 2
+      (p !== textPages[0] && fixedShare(rows.flat(), even) < SCRIPT_MONO_SHARE / 2)
     )
       continue;
     // A page that opens a scene is script, not a title page.
@@ -620,13 +640,14 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
     out.add(p.index);
   }
   const titlePage = [...titlePages].sort((a, b) => a - b)[0];
-  const title =
-    titlePage === undefined ? undefined : titleGroups(pages[titlePage] as PageLines)[0]?.text;
+  const tp = titlePage === undefined ? undefined : pages[titlePage];
+  const title = tp ? titlePageTitle(titleRows(tp), tp)?.title : undefined;
   return {
     model,
     pages: out,
     titlePages,
     title,
+    runningTitle: runningTitle(pages, out),
     ids: new Set(),
     ends: new Map(),
     cues: cueX.length,
@@ -634,7 +655,7 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
 }
 
 /** W-1236: a title page's lines in groups set apart by blank space. */
-function titleGroups(page: PageLines): Array<{ lines: Line[]; text: string }> {
+function titleGroups(page: PageLines): Array<{ rows: Line[][]; lines: Line[]; text: string }> {
   const rows = pageRows(page);
   const groups: Line[][][] = [];
   let prev: Line | undefined;
@@ -646,6 +667,7 @@ function titleGroups(page: PageLines): Array<{ lines: Line[]; text: string }> {
     prev = l;
   }
   return groups.map((g) => ({
+    rows: g,
     lines: g.flat(),
     text: g
       .map((r) =>
@@ -657,6 +679,208 @@ function titleGroups(page: PageLines): Array<{ lines: Line[]; text: string }> {
       .join(" ")
       .replace(/\s+/gu, " "),
   }));
+}
+
+/** W-1236 (WP-BY): a title-page row is centred when its middle is this share of the width off. */
+export const SCRIPT_TITLE_CENTRE_SHARE = 0.05;
+
+const MONTH =
+  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+/** W-1236 (WP-BY): a date ("5.31.22", "19/01/2023", "8th June 2018", "March 3, 1998"). */
+const DATE = new RegExp(
+  `\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4}|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}\\.?,?\\s+\\d{4}\\b|\\b${MONTH}\\.?\\s+(?:\\d{1,2},?\\s+)?\\d{4}\\b`,
+  "iu",
+);
+/** W-1236 (WP-BY): the words of a draft's state, its format and its revision. */
+const DRAFT_WORD =
+  /^(?:drafts?|revisions?|revised|amend(?:s|ed|ments?)?|versions?|rolling|shooting|non-shooting|scripts?|screenplay|teleplay|final|conform(?:ed)?|post-production|pages)$/iu;
+/** The coloured revision pages ("BLUE AMENDS", "WHITE draft", "Pink Revisions"). */
+const PAGE_COLOUR =
+  /^(?:white|blue|pink|yellow|green|goldenrod|buff|salmon|cherry|tan|grey|gray|ivory|orange)$/iu;
+/** A word that follows a page colour in a revision's name. */
+const COLOUR_NEXT = /^(?:drafts?|amend(?:s|ed|ments?)?|revisions?|revised|rev|pages|versions?)$/iu;
+/** A file name's extension, as a screenwriting program saves it. */
+const FILE_EXT = /\.(?:fdx|fdr|fadein|celtx|fountain|pdf|docx?|rtf|txt|wps|scw|mmsw)\b/iu;
+/** W-1236 (WP-BY): a credit line ("Written by", "by", "Screenplay by", "Based on …"). */
+const CREDIT =
+  /^(?:by|(?:original\s+)?(?:story|screenplay|teleplay|written|created|adapted|developed|directed)\b.*\bby|based\s+on\b.*|from\s+the\s+(?:novel|book|play)\b.*)$/iu;
+/** W-1236 (WP-BY): contacts, companies and rights lines. */
+const CONTACT =
+  /@|©|\bp\.?\s?o\.?\s+box\b|\bwga\w*\b|\(c\)|\bcopyright\b|all rights reserved|\b(?:tel|phone|fax|e-?mail)\b|\+?\d[\d ()-]{8,}\d|\b\d+[a-z]?\s+(?:[\p{L}.'-]+\s+){0,3}(?:st|street|rd|road|ave|avenue|dr|drive|lane|ln|blvd|boulevard|way|place|pl|square|sq)\b\.?|\b[A-Z]{1,2}\d{1,2}[A-Z]?\s+\d[A-Z]{2}\b|\b[A-Z]{2}\s+\d{5}\b|\b(?:ltd|llc|inc|productions?|pictures|films|studios|entertainment|agency|management|literary)\b\.?/iu;
+/** W-1236 (WP-BY): an episode line ("Episode 1:", "EP.1", "PILOT EPISODE", "Episode One"). */
+const EPISODE =
+  /^(?:(?:episode|ep\.?)\s*[\p{L}\p{N}]+|pilot(?:\s+episode)?|[\p{L}\p{N}]+\s+episode):?$/iu;
+
+const strip = (w: string) => w.replace(/^[("'“‘[-]+|[)"'”’\]:,.;-]+$/gu, "");
+
+/**
+ * W-1236 (WP-BY): a title cut short of its draft words: "Go - Final Shooting Script" → "Go",
+ * "A STUDY IN PINK MASTERgreen22.04.10 Script" → "A STUDY IN PINK". The cut is at the first
+ * word of a draft's state or format, a date, a file name's extension, a page colour named
+ * before such a word, or "by" after a full stop or a dash. `clean` when nothing was cut.
+ */
+export function scriptTitleText(text: string | undefined): { title?: string; clean: boolean } {
+  if (!text?.trim()) return { clean: false };
+  const words = text.trim().split(/\s+/u);
+  let cut = words.length;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i] as string;
+    const bare = strip(w);
+    const next = strip(words[i + 1] ?? "");
+    const prev = words[i - 1] ?? "";
+    if (
+      DRAFT_WORD.test(bare) ||
+      DATE.test(w) ||
+      FILE_EXT.test(w) ||
+      (PAGE_COLOUR.test(bare) &&
+        (COLOUR_NEXT.test(next) || (/^\d/u.test(next) && DATE.test(next)))) ||
+      (/^by$/iu.test(bare) && /[.–—-]$/u.test(prev))
+    ) {
+      cut = i;
+      break;
+    }
+  }
+  const title = words
+    .slice(0, cut)
+    .join(" ")
+    .replace(/[\s\-–—:;,.(@/|]+$/u, "")
+    .replace(/^["“'‘](.*)["”'’]$/u, "$1")
+    .trim();
+  return { title: lettersOf(title).length ? title : undefined, clean: cut === words.length };
+}
+
+type TitleKind = "text" | "episode" | "credit" | "small";
+
+interface TitleRow {
+  lines: Line[];
+  text: string;
+  size: number;
+  strong: boolean;
+  kind: TitleKind;
+  /** The first row of a group set apart by blank space. */
+  starts: boolean;
+}
+
+/** W-1236 (WP-BY): a title page's rows, each with what it is. */
+function titleRows(page: PageLines): TitleRow[] {
+  const rows: TitleRow[] = [];
+  // After a credit that ends in "by", the names under it, down to the next blank line.
+  let names = false;
+  for (const g of titleGroups(page)) {
+    let first = true;
+    for (const r of g.rows) {
+      const text = r
+        .map((l) => l.text.trim())
+        .join(" ")
+        .replace(/\s+/gu, " ")
+        .trim();
+      const size = Math.max(...r.map((l) => l.size));
+      const strong = r.some((l) => l.runs.some((u) => u.style.bold));
+      const bare = text.replace(/^[-–—\s]+|[-–—\s]+$/gu, "");
+      const prev = rows.at(-1);
+      const afterBy = prev?.kind === "credit" && /\bby$/iu.test(prev.text);
+      if (first && !afterBy) names = false;
+      let kind: TitleKind = "text";
+      if (CREDIT.test(bare) || afterBy || names) kind = "credit";
+      else if (EPISODE.test(bare)) kind = "episode";
+      else if (
+        DATE.test(bare) ||
+        CONTACT.test(bare) ||
+        FILE_EXT.test(bare) ||
+        transitionLine(bare) ||
+        !scriptTitleText(bare).clean
+      )
+        kind = "small";
+      if (afterBy) names = true;
+      rows.push({ lines: r, text, size, strong, kind, starts: first });
+      first = false;
+    }
+    // A group holding an address or a rights line is a contact block: its other lines (a
+    // name, a town) are small too.
+    const block = rows.slice(rows.length - g.rows.length);
+    if (block.some((r) => CONTACT.test(r.text)))
+      for (const r of block) if (r.kind === "text") r.kind = "small";
+  }
+  return rows;
+}
+
+/**
+ * W-1236 (changed in WP-BY): the title page's title: its most prominent row (the largest type,
+ * then bold, then capitals, then centred, then the topmost) that is no draft,
+ * date, credit, contact or episode line, with the rows under it set alike; and the episode
+ * line, when there is one, after it ("BODYGUARD – Episode 1").
+ */
+function titlePageTitle(
+  rows: TitleRow[],
+  page: PageLines,
+): { rows: Set<TitleRow>; title: string } | undefined {
+  const mid = page.width / 2;
+  const centred = (r: TitleRow) => {
+    const b = boxOf(r.lines);
+    return Math.abs(b.x + b.width / 2 - mid) <= SCRIPT_TITLE_CENTRE_SHARE * page.width;
+  };
+  const score = (r: TitleRow): number[] => [
+    Math.round(r.size * 2),
+    r.strong ? 1 : 0,
+    capitalsLine(r.text) ? 1 : 0,
+    centred(r) ? 1 : 0,
+  ];
+  let best: TitleRow | undefined;
+  for (const r of rows) {
+    if (r.kind !== "text" || !lettersOf(r.text).length) continue;
+    if (!best) {
+      best = r;
+      continue;
+    }
+    const a = score(r);
+    const b = score(best);
+    const k = a.findIndex((v, i) => v !== b[i]);
+    if (k >= 0 && (a[k] as number) > (b[k] as number)) best = r;
+  }
+  if (!best) return undefined;
+  const chosen = new Set<TitleRow>([best]);
+  for (let i = rows.indexOf(best) + 1; i < rows.length; i++) {
+    const r = rows[i] as TitleRow;
+    if (r.starts || r.kind !== "text" || Math.abs(r.size - best.size) > 0.5) break;
+    if (r.strong !== best.strong) break;
+    chosen.add(r);
+  }
+  let title = scriptTitleText([...chosen].map((r) => r.text).join(" ")).title;
+  if (!title) return undefined;
+  const ep = rows.find((r) => r.kind === "episode");
+  if (ep) title += ` – ${ep.text.replace(/:$/u, "")}`;
+  return { rows: chosen, title };
+}
+
+/**
+ * W-1236 (WP-BY): the running head the script's pages share (on half of them at least), cut
+ * short of its draft words: a title for a script with no title page.
+ */
+function runningTitle(pages: PageLines[], script: Set<number>): string | undefined {
+  const count = new Map<string, number>();
+  for (const i of script) {
+    const page = pages[i];
+    if (!page) continue;
+    const byRow = new Map<number, Line[]>();
+    // A head set right of the middle is a revision's label ("Pink Rev.", a draft's name).
+    for (const l of page.lines)
+      if (l.furniture === "running-head" && l.box.x < page.width / 2)
+        byRow.set(l.row, [...(byRow.get(l.row) ?? []), l]);
+    const seen = new Set<string>();
+    for (const ls of byRow.values()) {
+      const text = ls
+        .sort((a, b) => a.box.x - b.box.x)
+        .map((l) => l.text.trim())
+        .join(" ")
+        .replace(/\s+/gu, " ");
+      if (seen.has(text) || CONTINUED.test(text) || MORE.test(text)) continue;
+      seen.add(text);
+      count.set(text, (count.get(text) ?? 0) + 1);
+    }
+  }
+  const [text, n] = [...count].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+  if (n < script.size / 2) return undefined;
+  return scriptTitleText(text).title;
 }
 
 /** Lines with the fixed-pitch style taken off: in a script it is the page's type, not code. */
@@ -696,10 +920,25 @@ const markFurniture = (lines: Line[], rule: string) => {
   }
 };
 
+/** W-1239 (WP-BY): a name: up to three words, each opening with a capital, no full stop. */
+function nameLine(text: string): boolean {
+  const bare = text.replace(/\([^)]*\)?/gu, "").trim();
+  const words = bare.split(/\s+/u);
+  return (
+    bare.length > 0 &&
+    [...text].length <= SCRIPT_CUE_MAX_CHARS &&
+    words.length <= 3 &&
+    words.every((w) => /^\p{Lu}/u.test(w)) &&
+    !/[.!?,;:]["'”’]?$/u.test(bare)
+  );
+}
+
 /** W-1231: a row's role by its indent and text. */
 function roleOf(r: Row, next: Row | undefined, m: ScriptModel, openParen: boolean): ScriptRole {
   const t = r.text;
   if (transitionLine(t)) return "trans";
+  // W-1237 (WP-BY): an omitted scene is a line of the text, not a heading.
+  if (OMITTED.test(t.trim())) return "omit";
   const atAction = r.x < (m.action + m.dialogue) / 2;
   if (atAction && (SLUG.test(t) || (r.numbered && capitalsLine(t)))) return "slug";
   const cueCut = (Math.max(m.dialogue, m.paren) + m.cue) / 2;
@@ -709,6 +948,17 @@ function roleOf(r: Row, next: Row | undefined, m: ScriptModel, openParen: boolea
     next.x < r.x - 2 * m.char &&
     next.x > (m.action + m.dialogue) / 2;
   if (r.x >= cueCut - m.char && capitalsLine(t) && followed) return "cue";
+  // W-1239 (WP-BY): a cue typed in mixed case ("Jaggu", "SarFARAZ (V.O.)"): a name
+  // of three words at most on the cue indent, with its speech on the next line at the
+  // dialogue or parenthetical indent.
+  if (
+    followed &&
+    near(r.x, m.cue, m) &&
+    nameLine(t) &&
+    next !== undefined &&
+    (near(next.x, m.dialogue, m) || near(next.x, m.paren, m))
+  )
+    return "cue";
   if (openParen && !atAction) return "paren";
   if (!atAction && r.x < cueCut + m.char) return t.startsWith("(") ? "paren" : "dialogue";
   if (atAction) return "action";
@@ -794,6 +1044,7 @@ export function screenplayBlocks(
       last?.role === "slug" &&
       !blankBefore &&
       role !== "cue" &&
+      role !== "omit" &&
       r.x < (m.action + m.dialogue) / 2 &&
       capitalsLine(r.text)
     )
@@ -880,7 +1131,11 @@ function pageBlocksOf(pageIndex: number, blocks: Block[]): PageBlocks {
   };
 }
 
-/** W-1236: the title page: its first group of lines is the title (a heading), the rest centred. */
+/**
+ * W-1236 (changed in WP-BY): the title page as text: its title first (a centred h1), then its
+ * other rows in page order, centred, the draft, date and contact lines in small type. Nothing
+ * on it is dropped.
+ */
 function titleBlocks(
   page: PageLines,
   sp: Screenplay,
@@ -888,28 +1143,40 @@ function titleBlocks(
   id: () => string,
   blocks: Block[],
 ) {
-  const groups = titleGroups(page);
-  groups.forEach((g, k) => {
-    const content = inlineContent(unmono(g.lines), stats);
-    if (k === 0 && sp.titlePages.size && page.index === Math.min(...sp.titlePages)) {
-      blocks.push({
-        kind: "heading",
-        id: id(),
-        pageIndex: page.index,
-        box: boxOf(g.lines),
-        lines: g.lines,
-        level: 1,
+  const rows = titleRows(page);
+  const picked = titlePageTitle(rows, page);
+  const first = sp.titlePages.size > 0 && page.index === Math.min(...sp.titlePages);
+  const head = first && picked ? rows.filter((r) => picked.rows.has(r) && r.kind === "text") : [];
+  if (head.length) {
+    const lines = head.flatMap((r) => r.lines);
+    blocks.push({
+      kind: "heading",
+      id: id(),
+      pageIndex: page.index,
+      box: boxOf(lines),
+      lines,
+      level: 1,
+      content: inlineContent(unmono(lines), stats),
+      navLabel: picked?.title ?? head.map((r) => r.text).join(" "),
+      chapterStart: false,
+      source: "pattern",
+      align: "center",
+      className: "script-title",
+    });
+  }
+  for (const r of rows) {
+    if (head.includes(r)) continue;
+    const content = inlineContent(unmono(r.lines), stats);
+    blocks.push(
+      paragraph(
+        page.index,
+        id(),
+        r.lines,
         content,
-        navLabel: g.text,
-        chapterStart: false,
-        source: "pattern",
-        align: "center",
-        className: "script-title",
-      });
-      return;
-    }
-    blocks.push(paragraph(page.index, id(), g.lines, content, "script-title"));
-  });
+        r.kind === "small" ? "script-title-small" : "script-title",
+      ),
+    );
+  }
 }
 
 /**
@@ -1069,7 +1336,9 @@ p.script-cue { text-indent: 0; text-align: left; font-weight: bold; margin: 0.9e
 p.script-paren { text-indent: 0; text-align: left; font-style: italic; margin: 0 0 0 1.2em; page-break-after: avoid; }
 p.script-dialogue { text-indent: 0; text-align: left; margin: 0 0 0 1.2em; }
 p.script-trans { text-indent: 0; text-align: right; font-size: 0.85em; margin: 0.6em 0; }
-p.script-title { text-indent: 0; text-align: center; margin: 0.5em 0; }
+p.script-title { text-indent: 0; text-align: center; margin: 0.3em 0; }
+p.script-title-small { text-indent: 0; text-align: center; font-size: 0.8em; margin: 0.2em 0; }
+p.script-omit { text-indent: 0; text-align: left; font-size: 0.8em; margin: 0.6em 0; }
 `;
 
 /** Whether a block list holds script blocks (for the stylesheet). */

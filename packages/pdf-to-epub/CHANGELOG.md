@@ -35,3 +35,9 @@
   "(MORE)", "CONTINUED" and the cue repeated after a page break go to the drop ledger, so a
   speech broken by the page reads as one. The title page gives the book's title
   (W-1230 to W-1236).
+- Screenplays: the title is the title page's most prominent line, not a draft, date, credit
+  or address line, with the episode line after it; a PDF title or running head is cut short of
+  draft words and file names. The title page is text (the draft and contact lines small), and
+  page 1 is no longer drawn as the cover. Omitted scenes stay out of the contents, scripts
+  with no scene headings are found by their cues, and cues typed in mixed case are cues
+  (W-1236 to W-1239).

@@ -14,6 +14,7 @@ import type {
   PdfMetadata,
   Report,
 } from "../types.ts";
+import { scriptTitleText } from "./s9-screenplay.ts";
 
 /** Used when nothing else gives a date, so output never depends on the clock (W-96, W-98). */
 export const FIXED_MODIFIED = "2000-01-01T00:00:00Z";
@@ -38,6 +39,10 @@ export interface DetectedMetadata {
    * are mostly a draft's file name or "Print").
    */
   scriptTitle?: string;
+  /** W-1236 (WP-BY): the book is a screenplay (its PDF title is cut short of draft words). */
+  screenplay?: boolean;
+  /** W-1236 (WP-BY): the running head of a screenplay's pages, cut short of draft words. */
+  scriptRunningTitle?: string;
 }
 
 export function resolveMetadata(
@@ -63,13 +68,20 @@ export function resolveMetadata(
   const xmp = (key: string) => clean(pdf.xmp[key]);
   const junkTitle = (t: string | undefined) => usableTitle(t, [pdf.producer, pdf.creator]);
 
+  const pdfTitle = junkTitle(xmp("dc:title")) ?? junkTitle(pdf.title);
+  // W-1236 (changed in WP-BY): a screenplay's PDF title is mostly its draft's file name; it
+  // counts as it is only when it holds no draft words, else after the running head, cut.
+  // The largest text of its first pages (W-89) is a scene heading, never the title.
+  const scriptPdf = detected.screenplay ? scriptTitleText(pdfTitle) : undefined;
   const title =
     pick<string>(
       "title",
       ["caller", caller(input.title)],
       ["detected", clean(detected.scriptTitle)],
-      ["pdf", junkTitle(xmp("dc:title")) ?? junkTitle(pdf.title)],
-      ["detected", clean(detected.title)],
+      ["pdf", scriptPdf ? (scriptPdf.clean ? scriptPdf.title : undefined) : pdfTitle],
+      ["detected", clean(detected.scriptRunningTitle)],
+      ["pdf", scriptPdf?.title],
+      ["detected", detected.screenplay ? undefined : clean(detected.title)],
       ["detected", titleFromFileName(input.fileName)],
       ["default", "Untitled"],
     ) ?? "Untitled";

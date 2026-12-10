@@ -875,6 +875,8 @@ async function convertOnce(
           callerCover: callerCover && imageType(callerCover) ? callerCover : undefined,
           // W-82 (changed in WP-G): a one-page document's text is not a cover.
           otherText: pages.some((p) => p.index !== first.index && bodyLines(p).length > 0),
+          // W-1236 (WP-BY): a screenplay's first page is typed text, never drawn as the cover.
+          renderPage: script ? false : undefined,
         }),
       );
       warnings.push(...chosen.warnings);
@@ -1113,6 +1115,8 @@ async function convertOnce(
         title: pageTitle,
         // W-1236: a screenplay's title is the first lines of its title page.
         scriptTitle: script?.title,
+        screenplay: script !== undefined,
+        scriptRunningTitle: script?.runningTitle,
       },
     );
     report.metadata = sources;

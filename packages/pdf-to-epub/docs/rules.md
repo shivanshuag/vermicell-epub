@@ -6851,6 +6851,60 @@ title page is not removed as a cover (W-82). The title is the book's title, ahea
 title, which for scripts is mostly the draft's file name or "Print". The scene headings are
 listed under it in the contents. S14 does not re-rank the script's headings.
 
+*(Changed in WP-BY.)* Titles were often wrong: the draft line at the top of the page, the PDF's
+file name, a running head's revision label, a scene heading read as the largest text.
+- **Which pages.** The first page with text may be set in any face (a title page set in a
+  display face before a typed script); later title pages are half fixed-pitch as before. A
+  page counts as the script's first page only for a cue whose next line is set left of it (a
+  speech), not for a centred title of two lines in capitals.
+- **Which line.** Each row of the title page is read as: a credit ("Written by", "by",
+  "Screenplay by", "Based on …", and the names under a credit ending in "by", down to the next
+  blank line); an episode line ("Episode 1:", "EP.1", "PILOT EPISODE"); a small line (a date, a
+  draft or revision word, a page colour before such a word, a file name, an address, a phone
+  number, an e-mail, a company, a copyright line, a transition, and every line of a group that
+  holds an address or a registration); or text. The title is the most
+  prominent text row: the largest type, then bold, then capitals, then centred (its middle within
+  `SCRIPT_TITLE_CENTRE_SHARE` of the width from the page's middle), then the topmost, with the
+  rows under it in the same group set alike. The episode line, when there is one, follows it
+  after a dash ("BODYGUARD – Episode 1").
+- **Layout.** The title is the page's h1, first; every other row follows in page order as a
+  centred paragraph, the small lines in small type (`script-title-small`). Nothing on the page
+  is dropped.
+- **Other sources.** With no title from a title page, a PDF title counts as it is only when it
+  holds no draft word; otherwise the running head on half the script pages or more comes next
+  (pieces set left of the page's middle; a head at the right is a revision label, "Pink Rev." or
+  a draft's name; "CONTINUED" is no head), then the PDF title cut short. The cut is at the first
+  draft or format word (draft, revised, amends, version, shooting, script, screenplay, final,
+  pages, …), date, file extension (".fdx", ".pdf", …), page colour before a revision word, or
+  "by" after a full stop or a dash: "Go - Final Shooting Script" → "Go", "Great Expectations -
+  Shooting Script (10122011.fdx" → "Great Expectations". The largest text of the first pages
+  (W-89) is never a screenplay's title (it is a scene heading or "FADE IN"); the file name
+  comes after.
+- **Cover.** A screenplay's page 1 is never drawn as the cover (W-82 step 2): it is typed text,
+  and at the size of a small screen a picture of it cannot be read. A picture on page 1 (W-82
+  step 1, artwork) is still the cover; else the book has none.
+- *How it could go wrong:* a title that is itself a draft word ("Final Draft", "The Script")
+  is cut to nothing from the PDF title, and on a title page it is read as a small line, so the
+  next row is taken; a title page whose title is a picture gives the PDF title or the file
+  name.
+
+**W-1237 A scene left out reads as a line.** *(New in WP-BY; `roleOf`.)* "OMITTED", "OMIT",
+"DELETED" and "SCENE 7 OMITTED" (with or without a scene number in the margin) are a small
+paragraph of the text (`script-omit`), not a scene heading, so the contents list only scenes
+that are there. They never count as scenes for W-1230.
+
+**W-1238 Some scripts have no scene headings.** *(New in WP-BY; `findScreenplay`.)* A script
+written as one continuous scene (no INT./EXT. headings, no transitions) is still a screenplay
+when it shows at least `SCRIPT_CUES_PER_PAGE` cues for each of its fixed-pitch pages; all the
+other tests of W-1230 hold as before. *How it could go wrong:* a typed transcript with a name
+over each indented answer would be laid out as a script, which reads as it should.
+
+**W-1239 A cue may be typed in mixed case.** *(New in WP-BY; `roleOf`.)* On a script page, a
+row of a name (three words at most, each opening with a capital, no closing full stop or
+comma) set on the cue indent, with the next line at the dialogue or parenthetical indent one
+line pitch below, is a cue ("Jaggu", "SarFARAZ (V.O.)"). It is not used to find a screenplay
+(W-1230 counts capitals cues only).
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

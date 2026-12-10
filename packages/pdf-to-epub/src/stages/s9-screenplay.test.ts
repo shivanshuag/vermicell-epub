@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { extractor, makePdf, type PageSpec, type TextSpec } from "../../test/pdf.ts";
 import { convertPdf, type Inspected } from "../index.ts";
-import { capitalsLine, cueName, transitionLine } from "./s9-screenplay.ts";
+import { capitalsLine, cueName, scriptTitleText, transitionLine } from "./s9-screenplay.ts";
 
 const SIZE = 12;
 const PITCH = 12;
@@ -84,6 +84,8 @@ function scriptPdf() {
     ...speech("MARY", ["I would rather walk, thank you."]),
     ...action(["Tom shrugs and drives on. Mary watches the truck go."]),
     ...speech("TOM (V.O.)", ["She always did things the hard way."]),
+    ...speech("Tom Jr", ["Me too."]),
+    ...action(["Mary Ellen", "walks on."]),
     [420, "CUT TO:"],
     null,
     ...slug("INT. ROADSIDE DINER - NIGHT"),
@@ -161,6 +163,9 @@ describe("W-1230…W-1236 screenplays", () => {
     );
     expect(xhtml).toMatch(/class="script-action">A dusty road runs between two fields\. MARY/);
     expect(xhtml).toMatch(/class="script-trans">CUT TO:<\/p>/);
+    // A cue typed in mixed case is a cue; a name on the action indent is action.
+    expect(xhtml).toMatch(/class="script-cue">Tom Jr<\/p>/);
+    expect(xhtml).toMatch(/class="script-action">Mary Ellen walks on\.<\/p>/);
     // The speech broken by the page reads as one; (MORE) and the repeated cue are in the ledger.
     expect(xhtml).not.toContain("(MORE)");
     expect(xhtml).not.toContain("CONT'D");
@@ -221,6 +226,121 @@ describe("W-1230…W-1236 screenplays", () => {
     const pdf = await makePdf([typed(rows.slice(0, 52)), typed(rows.slice(0, 52))]);
     const { result } = await convert(pdf);
     expect(result.report.rules["W-1230"]).toBeUndefined();
+  });
+
+  it("finds a script written without scene headings by its cues on every page", async () => {
+    // Each page says other things (repeated lines would be running heads).
+    const page = (k: number) =>
+      typed([
+        ...action([`The set is dark. Voices come and go, overlapping, take ${k}.`]),
+        ...speech(`VOICE ${k}`, [`We are coming to the end of part ${k}.`]),
+        ...speech("CANDY", [
+          `I started getting dry eyes on day ${k}.`,
+          `From nowhere, ${k} times.`,
+        ]),
+        ...action([`A man crosses the stage with ${k} coils of cable.`]),
+        ...speech(`AD ${k}`, [`Sorry, they need to check light ${k}.`]),
+        ...speech("CANDY", [`Like there was grit in them, ${k} grains.`], `(laughing ${k})`),
+        ...speech("JAY", [`I love you all, ${k} times over.`]),
+      ]);
+    const title = typed([null, null, null, null, null, null, null, null, [266, "THE SET"]]);
+    const { result, xhtml } = await convert(await makePdf([title, page(1), page(2), page(3)]));
+    expect(result.report.rules["W-1230"]).toBe(4);
+    expect(xhtml).toMatch(/class="script-cue">CANDY<\/p>/);
+    expect(result.report.metadata.title?.value).toBe("THE SET");
+  });
+
+  it("needs scene headings when the cues are few", async () => {
+    // Two speeches a page, no scene heading: a typed report quoting people, not a script.
+    const page = (k: number) =>
+      typed([
+        ...action([`The committee met on day ${k} and heard the witnesses in turn.`]),
+        ...speech(`WITNESS ${k}`, [`I saw nothing of the kind on day ${k}.`]),
+        ...action([`The chair asked for the record to show answer ${k} and moved on.`]),
+        ...speech("CHAIR", [`Noted. Witness ${k + 1}, please.`]),
+        ...action([`The meeting went on until ${k} in the evening, with a short break.`]),
+        ...action([`Its minutes were circulated ${k} weeks later to all the members.`]),
+      ]);
+    const { result } = await convert(await makePdf([page(1), page(2), page(3), page(4)]));
+    expect(result.report.rules["W-1230"]).toBeUndefined();
+  });
+
+  it("takes the title page's title, keeps its other lines as text and draws no cover", async () => {
+    const title: PageSpec = {
+      width: 612,
+      height: 792,
+      texts: [
+        { text: "BLUE draft 5.31.22", x: 400, y: 72, size: SIZE, font: "Courier" },
+        { text: "The Long Road", x: 259, y: 300, size: SIZE, font: "Courier" },
+        { text: "Episode 2:", x: 270, y: 324, size: SIZE, font: "Courier" },
+        { text: "by", x: 299, y: 360, size: SIZE, font: "Courier" },
+        { text: "A. N. Writer", x: 263, y: 384, size: SIZE, font: "Courier" },
+        { text: "Copyright 2022 Long Road Pictures", x: 72, y: 700, size: SIZE, font: "Courier" },
+      ],
+    };
+    const base = await scriptPdf();
+    const { PDFDocument } = await import("pdf-lib");
+    const doc = await PDFDocument.load(base);
+    const front = await PDFDocument.load(await makePdf([title]));
+    const [page] = await doc.copyPages(front, [0]);
+    doc.removePage(0);
+    if (page) doc.insertPage(0, page);
+    doc.setTitle("The Long Road - Final Shooting Script (v3.fdx");
+    const { result, xhtml } = await convert(await doc.save());
+    expect(result.report.metadata.title?.value).toBe("The Long Road – Episode 2");
+    expect(xhtml).toMatch(/<h1 id="[^"]+" class="script-title">The Long Road<\/h1>/);
+    // Nothing on the title page is lost: the draft line in small type, the credits centred.
+    expect(xhtml).toMatch(/class="script-title-small">BLUE draft 5\.31\.22<\/p>/);
+    expect(xhtml).toMatch(/class="script-title">A\. N\. Writer<\/p>/);
+    expect(xhtml).toMatch(/class="script-title-small">Copyright 2022/);
+    // No picture of the typed page as the cover.
+    expect(result.report.warnings.join(" ")).not.toContain("cover-none");
+    expect(xhtml).not.toMatch(/<img/);
+  });
+
+  it("keeps an omitted scene as a line of the text, not a heading", async () => {
+    const rows = [
+      ...slug("EXT. COUNTRY ROAD - DAY"),
+      ...action(["A dusty road runs between two fields. MARY walks on."]),
+      ...speech("MARY", ["Nobody said it would be this far."]),
+      ...speech("TOM", ["Need a ride to town?"]),
+      ...speech("MARY", ["I would rather walk."]),
+      [A, "OMITTED"],
+      null,
+      ...slug("INT. ROADSIDE DINER - NIGHT"),
+      ...speech("WAITRESS", ["You look like you walked a long way."]),
+      ...speech("MARY", ["I did."]),
+      ...speech("TOM", ["Still walking?"]),
+    ] as Array<[number, string] | null>;
+    const at = rows.findIndex((r) => r?.[1] === "OMITTED");
+    const { result, xhtml } = await convert(
+      await makePdf([typed(rows, numbers(7, at)), typed(rows)]),
+    );
+    expect(result.report.rules["W-1230"]).toBe(2);
+    expect(xhtml).toMatch(/class="script-omit">OMITTED<\/p>/);
+    expect(xhtml).not.toMatch(/<h\d[^>]*>OMITTED/);
+  });
+
+  it("cuts a PDF title short of its draft words", () => {
+    expect(scriptTitleText("Go - Final Shooting Script")).toEqual({ title: "Go", clean: false });
+    expect(scriptTitleText("Jay Kelly Screenplay").title).toBe("Jay Kelly");
+    expect(scriptTitleText("A STUDY IN PINK MASTERgreen22.04.10 Script").title).toBe(
+      "A STUDY IN PINK",
+    );
+    expect(scriptTitleText("LOM Episode 1 Final - non-shooting format .fdr Script").title).toBe(
+      "LOM Episode 1",
+    );
+    expect(scriptTitleText("SHOW - EP 1 BLUE AMENDS - 19.01.23 WHITE VERSION").title).toBe(
+      "SHOW - EP 1",
+    );
+    expect(scriptTitleText("WHITE draft 5.31.22").title).toBeUndefined();
+    expect(scriptTitleText("HAPPY DAYS. EPISODE ONE. BY A WRITER").title).toBe(
+      "HAPPY DAYS. EPISODE ONE",
+    );
+    // Titles that only look like drafts stay whole.
+    expect(scriptTitleText("Green Book")).toEqual({ title: "Green Book", clean: true });
+    expect(scriptTitleText("The Pink Panther").clean).toBe(true);
+    expect(scriptTitleText("Stand by Me").clean).toBe(true);
   });
 
   it("reads cues and transitions", () => {
