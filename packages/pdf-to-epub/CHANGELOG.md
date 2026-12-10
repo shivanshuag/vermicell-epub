@@ -28,3 +28,10 @@
   the mark once and drop the pieces; such pieces are no longer counted as garble (W-157).
   A sara am drawn as a ring mapped to U+FFFD and sara aa, or with its ring mapped as a
   second tone mark, comes back as sara am.
+- Screenplays typed to the usual format (a fixed-pitch face, indents for action, dialogue,
+  parentheticals and cues) are laid out as scripts instead of code blocks, tables or page
+  pictures. Scene headings become headings in the contents, action and dialogue reflow, and
+  cues, parentheticals and transitions keep their own lines. Scene numbers, timecodes,
+  "(MORE)", "CONTINUED" and the cue repeated after a page break go to the drop ledger, so a
+  speech broken by the page reads as one. The title page gives the book's title
+  (W-1230 to W-1236).

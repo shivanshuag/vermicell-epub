@@ -3,6 +3,7 @@
 // fixed timestamp, so the same book always gives the same bytes (W-96, W-112).
 
 import { FIT_TABLE_CSS, fitTablesXhtml, SIX_INCH_CHARS } from "@vermicell/epub-narrow/fit";
+import { SCRIPT_CSS } from "../stages/s9-screenplay.ts";
 import { contentsLabel } from "./labels.ts";
 import type { EpubBook, EpubChapter, Landmark } from "./model.ts";
 import { navXhtml, ncxXml } from "./nav.ts";
@@ -167,11 +168,15 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
     href: printedToc?.href ?? "nav.xhtml",
   });
 
+  let script = false;
   for (const chapter of book.chapters) {
     const href = `${chapter.id}.xhtml`;
     manifest.push({ id: chapter.id, href, mediaType: "application/xhtml+xml" });
     spine.push(chapter.linear === false ? { id: chapter.id, linear: false } : { id: chapter.id });
-    text(`OEBPS/${href}`, chapterXhtml(chapter, book));
+    const xhtml = chapterXhtml(chapter, book);
+    // W-1231: a screenplay's look is written only into books that have script elements.
+    if (xhtml.includes(' class="script-')) script = true;
+    text(`OEBPS/${href}`, xhtml);
   }
   // The nav is in the spine only as the toc landmark; a printed contents page replaces it.
   if (!printedToc) spine.push({ id: "nav", linear: false });
@@ -187,7 +192,7 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
       : [];
   text("OEBPS/nav.xhtml", navXhtml({ ...book, toc, landmarks, stylesheet: STYLESHEET }));
   text("OEBPS/toc.ncx", ncxXml({ metadata: book.metadata, toc, pageList: book.pageList }));
-  text(`OEBPS/${STYLESHEET}`, stylesheet());
+  text(`OEBPS/${STYLESHEET}`, script ? stylesheet() + SCRIPT_CSS : stylesheet());
   text(
     OPF_PATH,
     opfXml({ metadata: book.metadata, manifest, spine, guide, hasCover: !!book.cover }),

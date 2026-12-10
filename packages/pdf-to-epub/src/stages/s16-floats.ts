@@ -4320,7 +4320,12 @@ function merge(cands: Candidate[], lines: Line[] = [], m?: FloatMetrics) {
  */
 export function detectFloats(
   pages: PageLines[],
-  options: { render: boolean; repeated?: Record<number, string[]> },
+  options: {
+    render: boolean;
+    repeated?: Record<number, string[]>;
+    /** W-1230: pages laid out as a screenplay hold no floats. */
+    skip?: Set<number>;
+  },
 ): FloatsResult {
   const m = floatMetrics(pages);
   const floats: FloatRegion[] = [];
@@ -4335,7 +4340,7 @@ export function detectFloats(
     if (marked) rules["W-862"] = marked;
   }
   for (const page of pages) {
-    if (options.render) {
+    if (options.render && !options.skip?.has(page.index)) {
       try {
         floats.push(...detectPageFloats(page, m, new Set(options.repeated?.[page.index] ?? [])));
       } catch {

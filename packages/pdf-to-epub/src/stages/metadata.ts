@@ -33,6 +33,11 @@ export interface DetectedMetadata {
   source?: Identifier;
   /** W-89: the largest text on the first pages, for a missing or junk PDF title. */
   title?: string;
+  /**
+   * W-1236: a screenplay's title-page title. It wins over the PDF title (scripts' PDF titles
+   * are mostly a draft's file name or "Print").
+   */
+  scriptTitle?: string;
 }
 
 export function resolveMetadata(
@@ -62,6 +67,7 @@ export function resolveMetadata(
     pick<string>(
       "title",
       ["caller", caller(input.title)],
+      ["detected", clean(detected.scriptTitle)],
       ["pdf", junkTitle(xmp("dc:title")) ?? junkTitle(pdf.title)],
       ["detected", clean(detected.title)],
       ["detected", titleFromFileName(input.fileName)],

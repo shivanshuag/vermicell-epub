@@ -3,6 +3,7 @@
 Turns a PDF into a reflowable EPUB 3. It runs in a browser Web Worker or in Node, with no
 server and no native code. When a PDF would read badly as an EPUB (a scan, garbled fonts,
 heavy maths), it says so and gives no book, so the caller can keep the PDF instead.
+Typed screenplays are laid out as scripts (scene headings, cues, dialogue), not as code.
 
 **Status: experimental** (0.1). Every stage is built: S1 to S18 (page triage through EPUB
 assembly), with the S19 drop ledger and report. `docs/limits.md` lists what is known to go

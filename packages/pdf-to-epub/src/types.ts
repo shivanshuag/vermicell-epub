@@ -376,7 +376,9 @@ export type FurnitureKind =
   | "watermark"
   | "rotated"
   | "line-number"
-  | "float";
+  | "float"
+  /** W-1232/W-1233: a screenplay's margin numbers, "(MORE)", "CONTINUED", a repeated cue. */
+  | "screenplay";
 
 /**
  * A visual line within one column. A row of text split by a tab gap gives several lines that
@@ -819,7 +821,8 @@ export interface ParagraphAttrs {
   /** Visually a heading but not in the nav (W-55), or title-page text (W-56). */
   /** W-115 (paper round): "reference" is one entry of a reference list. */
   /** W-901 (WP-AS): "bold" is a short paragraph set wholly bold (W-882), kept bold. */
-  className?: "heading-like" | "title-page" | "reference" | "bold";
+  /** W-1231 (WP-BX): "script-…" is one element of a screenplay (cue, dialogue, …). */
+  className?: "heading-like" | "title-page" | "reference" | "bold" | ScriptClass;
   dropcap?: boolean;
 }
 
@@ -843,7 +846,19 @@ export interface HeadingBlock extends BlockBase {
   source: "tags" | "outline" | "style" | "pattern" | "contents";
   /** As printed (W-39 test), kept from the candidate for the W-56 style key. */
   align?: "center" | "right";
+  /** W-1231: a screenplay's scene heading or title. */
+  className?: "script-slug" | "script-title";
 }
+
+/** W-1231: the classes of a screenplay's elements. */
+export type ScriptClass =
+  | "script-action"
+  | "script-shot"
+  | "script-cue"
+  | "script-paren"
+  | "script-dialogue"
+  | "script-trans"
+  | "script-title";
 
 export interface VerseBlock extends BlockBase {
   kind: "verse";

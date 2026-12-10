@@ -6766,6 +6766,91 @@ used is gone: a five-column table of sentences now stacks, and a seven-column ta
 stays a table. *Accessibility:* a kept table keeps its `th` headers; row blocks keep each value
 next to its header in text, so a screen reader speaks "Header: value" without table navigation.
 
+**W-1230 A screenplay is found by its typed indents.** *(New in WP-BX; `s9-screenplay.ts`
+`findScreenplay`, called after S5.)* A script typed to the screenplay convention sets every line
+at one of four left indents (action, dialogue, parenthetical, character cue) in a fixed-pitch
+face. The book is a screenplay when all of these hold on its pages that are at least
+`SCRIPT_MONO_SHARE` fixed-pitch (by the font, by runs that advance 0.6 em a character, as a
+typewriter face does, or by a font whose short runs all advance alike, `SCRIPT_EVEN_SHARE`):
+- the action indent is the leftmost indent that 5% of rows start at, with scene numbers and
+  timecodes taken off;
+- at least `SCRIPT_MIN_CUES` cues are found, with `SCRIPT_CUE_SHARE` of them at one indent. A cue
+  is a row in capitals, no longer than `SCRIPT_CUE_MAX_CHARS`, at least 8 characters right of
+  action, with a row under it that is indented less but more than action;
+- the dialogue indent (the median under cues) is at least `SCRIPT_INDENT_MIN_STEP` characters
+  from action and from the cue indent;
+- at least `SCRIPT_MIN_SCENES` scene headings (INT./EXT., or capitals after a scene number) or
+  transitions are found;
+- at least `SCRIPT_FIT_SHARE` of the rows start at one of the four indents (within
+  `SCRIPT_INDENT_TOL` characters), are transitions, or end at the right margin.
+
+The script's pages are those from the first page with a cue or a scene, each with
+`SCRIPT_PAGE_FIT_SHARE` of its rows on the indents. The book's own measures are used throughout:
+the character advance, the line pitch (the smallest baseline step at least a quarter as common
+as the most common one) and the action lines' right edge (their 95th percentile, short of
+margin marks). Script pages get no floats (W-114) and skip S8–S10. *Why:* typed scripts came out
+as `<pre>` code (fixed-pitch text, deep indents), as tables, or as pictures of the page. On a
+6-inch or narrow screen the code block scrolls sideways or shrinks the type. *How it could go
+wrong:* a typed document with a cue-like pattern, such as capitals over indented lines at four
+indents with scene headings. Code listings, typewritten novels and forms fail the cue and scene
+tests (see the tests). A stage play set in a fixed-pitch face with centred cues and no scene
+headings is not found and goes through the normal stages.
+
+**W-1231 A script page is laid out by its elements.** *(New in WP-BX; `screenplayBlocks`.)*
+Each row of a script page takes a role:
+- a transition (capitals of five words at most, ending in "TO:" or opening with FADE, CUT,
+  DISSOLVE and the like) is a `script-trans` paragraph, set right in small type;
+- a scene heading at the action indent becomes an h2 heading (`script-slug`), listed in the
+  contents under the title. A heading set over two rows is one heading;
+- a cue (capitals at the cue side with a dialogue row under it) is a bold `script-cue`
+  paragraph;
+- a row in parentheses on the dialogue side is an italic `script-paren` paragraph;
+- other rows on the dialogue side are `script-dialogue`;
+- rows at the action indent are `script-action`. A lone short row in capitals between blank
+  lines is a `script-shot`.
+
+Rows of one role with no blank line between them join into one reflowed paragraph. The
+fixed-pitch style is dropped from the runs, so nothing is set as code. The look is a stylesheet
+written only into books with script elements: cues, parentheticals and dialogue indented 1.2 em
+(margins only, no flex or grid). *Why:* a reader wants the conventions (who speaks, what they
+say, where the scene is) without the typewriter geometry, which does not fit a small screen.
+
+**W-1232 A script's margin numbers go to the ledger.** *(New in WP-BX.)* Scene numbers ("12",
+"12A", "A12", with revision stars) and timecodes ("10:00:40") are taken off as furniture
+(kind `screenplay`) and listed in the drop ledger:
+- at a row's left, set apart by two spaces, or by half a character when the text after them
+  starts on the action indent;
+- at a row's right, two spaces past the text and right of the action column's middle;
+- when they are cut out of a piece that also holds the heading (left of the action indent with
+  the heading on it, or running past the action lines' right edge), at the typewriter's advance.
+
+Pieces right of the action lines' right edge (revision marks, music and sound notes in a margin
+column) and lone numbers in the margins go too. *Why:* the numbers are production furniture.
+Left in, they made every scene heading read "12 INT. HOUSE - DAY 12". *How it could go wrong:*
+a margin note of real content (a music cue's title) is dropped; it is in the ledger.
+
+**W-1233 "(MORE)", "CONTINUED" and the repeated cue go to the ledger.** *(New in WP-BX;
+`joinSpeeches`.)* "(MORE)" under a speech, "CONTINUED:" or "(CONTINUED)" at a page's top or foot,
+and a cue that opens a page and repeats the speaker the page before ended on ("NAME (CONT'D)",
+or the bare name after "(MORE)") are dropped to the ledger. A cue's own "(CONT'D)" inside a page
+(the speaker resumes after action) is kept.
+
+**W-1234 Dual dialogue reads one speech after the other.** *(New in WP-BX.)* A row with two cues
+side by side is followed down to the next blank line, and each row is split at the middle
+between the two cues. The left speech is written first, then the right.
+
+**W-1235 A speech broken by the page reads as one.** *(New in WP-BX.)* When W-1233 drops the
+repeated cue and the page goes on with that speaker's dialogue, the dialogue joins the paragraph
+it continues, with the page marker between them.
+
+**W-1236 The title page gives the title.** *(New in WP-BX.)* Among the first
+`SCRIPT_TITLE_MAX_PAGES` pages with text, a page before the script's first page with at most
+`SCRIPT_TITLE_MAX_ROWS` rows, half of them fixed-pitch and none a scene heading, is a title page. Its first group of lines
+is the title, a centred h1 (`script-title`), and its other groups are centred paragraphs. The
+title page is not removed as a cover (W-82). The title is the book's title, ahead of the PDF's
+title, which for scripts is mostly the draft's file name or "Print". The scene headings are
+listed under it in the contents. S14 does not re-rank the script's headings.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

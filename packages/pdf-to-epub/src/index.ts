@@ -32,6 +32,12 @@ import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
 import { computeBookStats } from "./stages/s7-statistics.ts";
 import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
 import { buildParagraphs } from "./stages/s9-paragraphs.ts";
+import {
+  findScreenplay,
+  joinSpeeches,
+  mergeScriptBlocks,
+  screenplayBlocks,
+} from "./stages/s9-screenplay.ts";
 import { classifyBlocks } from "./stages/s10-block-types.ts";
 import { inlineText } from "./stages/s11-inline-styles.ts";
 import { joinPages } from "./stages/s12-joins.ts";
@@ -470,9 +476,17 @@ async function convertOnce(
     const pageLabel = (i: number) => furniture.numbering[i]?.label ?? String(i + 1);
     const pageLabels = pages.map((p) => pageLabel(p.index));
 
+    // W-1230: a screenplay's pages are laid out by its indents (S9), never as floats.
+    const script = timed("s9", () => findScreenplay(pages));
+    if (script) addRules({ "W-1230": script.pages.size });
+
     // W-114 float regions (figures, tables, algorithm boxes, display equations), before S6.
     const floats = timed("s16", () =>
-      detectFloats(pages, { render: Boolean(session?.render), repeated: furniture.images }),
+      detectFloats(pages, {
+        render: Boolean(session?.render),
+        repeated: furniture.images,
+        skip: script?.pages,
+      }),
     );
     addRules(floats.rules);
     // W-450: a pictured page's floats are in its picture; the page is one float.
@@ -534,6 +548,14 @@ async function convertOnce(
           images: page.images,
         }),
       );
+      // W-1231: a screenplay page is laid out by the script's indents.
+      if (script?.pages.has(page.index)) {
+        const sp = timed("s9", () => screenplayBlocks(page, script, stats));
+        addRules(sp.rules);
+        pageBlocks.push(sp.blocks);
+        previous = sp.blocks;
+        continue;
+      }
       if (zones.notes.length) notesPage = page.index;
       if (zones.notes.length) previousNoteOpen = noteOpen(zones);
       else if (zones.regions.some((r) => r.lines.length)) previousNoteOpen = false;
@@ -566,6 +588,8 @@ async function convertOnce(
       if (overTime()) return giveUp(timeout);
     }
 
+    // W-1233: a speech broken by the page reads as one.
+    if (script) addRules(joinSpeeches(pageBlocks, script, pageLabel));
     inspect?.("pageBlocks", pageBlocks);
 
     // Pass F, whole book. S12 cross-page joins.
@@ -626,9 +650,13 @@ async function convertOnce(
       stats,
     });
     const shortPages = new Set(pageBlocks.filter((pb) => pb.short).map((pb) => pb.pageIndex));
+    // W-1236: a screenplay's own blocks keep the headings it gave them.
+    const scriptBlocks = script ? joined.blocks.filter((b) => script.ids.has(b.id)) : [];
     const headings = timed("s14", () =>
       settleHeadings({
-        blocks: joined.blocks,
+        blocks: scriptBlocks.length
+          ? joined.blocks.filter((b) => !script?.ids.has(b.id))
+          : joined.blocks,
         outline: info.outline,
         outlineUsable: book.outlineUsable,
         tagged: book.mode === "tagged",
@@ -639,6 +667,11 @@ async function convertOnce(
     );
     addRules(headings.rules);
     warnings.push(...headings.warnings);
+    if (scriptBlocks.length) {
+      const merged = mergeScriptBlocks(headings.blocks, scriptBlocks, headings.nav);
+      headings.blocks = merged.blocks;
+      headings.nav = merged.nav;
+    }
     let blocks = headings.blocks;
     // W-115 reference lists: one block per entry.
     const references = timed("s14", () => markReferences(blocks, stats.bodySize));
@@ -863,7 +896,8 @@ async function convertOnce(
         biggest >= COVER_PHOTO_SHARE * pageArea
       )
         renderedCover = first.index;
-      if (chosen.removePage) {
+      // W-1236: a screenplay's title page stays: its text is the title.
+      if (chosen.removePage && !script?.titlePages.has(first.index)) {
         blocks = removePageBlocks(blocks, first.index);
         skipPages.add(first.index);
         skipped.push({ pageIndex: first.index, label: pageLabel(first.index), reason: "cover" });
@@ -1077,6 +1111,8 @@ async function convertOnce(
         isbn: isbn.identifier,
         source: isbn.source,
         title: pageTitle,
+        // W-1236: a screenplay's title is the first lines of its title page.
+        scriptTitle: script?.title,
       },
     );
     report.metadata = sources;

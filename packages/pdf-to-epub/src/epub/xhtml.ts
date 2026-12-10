@@ -132,7 +132,8 @@ function renderBlock(block: Block, ctx: RenderContext): string {
         ? `<span class="label">${renderInlines(block.label, ctx)}</span><br/>`
         : "";
       const content = renderInlines(block.content, ctx);
-      return `<h${level}${id}${scriptAttrs(content, ctx)}>${label}${content}</h${level}>`;
+      const cls = block.className ? ` class="${block.className}"` : "";
+      return `<h${level}${id}${cls}${scriptAttrs(content, ctx)}>${label}${content}</h${level}>`;
     }
     case "verse": {
       // W-38 (changed after KOReader review): a stanza is a block of one paragraph per printed
