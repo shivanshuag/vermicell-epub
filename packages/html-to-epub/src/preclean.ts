@@ -348,6 +348,30 @@ const RELATED_PREFIX =
   /^(read more|read also|also read|related|see also|more|watch|listen|recommended|lesen sie auch|mehr zum thema|lire aussi|à lire aussi|leggi anche|lee también|ये भी पढ़ें|यह भी पढ़ें|اقرأ أيضا|اقرأ أيضاً|相关报道|延伸阅读)\s*[:：|»>-]/iu;
 
 /** Removes boilerplate; returns a short note per removal for the report. */
+/** Lower-case letters and digits of a text, joined by single hyphens. */
+const slug = (t: string) =>
+  t
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join("-");
+
+/**
+ * The element's id is made from its own words: a docs or essay section's anchor from its first
+ * heading, or a heading's or a defined term's anchor from its text ("...---committer-date-is-
+ * author-date" on the term "--committer-date-is-author-date").
+ */
+function headingSlug(el: Element): boolean {
+  const id = el.getAttribute("id");
+  if (!id?.includes("-")) return false;
+  const h = [...el.children].find((c) => /^h[1-6]$/.test(tag(c)));
+  // A numbered heading ("3.2.1. Import-related ...") keeps its number out of the id.
+  // A heading that is itself a pitch ("Sign up for our newsletter") names the box's kind.
+  if (h) return slug(textOf(h)).endsWith(slug(id)) && !BOX_PITCH.test(textOf(h));
+  const own = slug(textOf(el));
+  return /^(h[1-6]|dt)$/.test(tag(el)) && own.includes("-") && slug(id).endsWith(own);
+}
+
 export function removeBoilerplate(root: Document | Element, removed: string[]): void {
   const doc = "documentElement" in root ? root : root.ownerDocument;
   const scope: ParentNode = "documentElement" in root ? root : root;
@@ -391,7 +415,9 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
     if (el.closest("pre")) continue;
     // "with-sidebar", "has-comments": a state of the box (a layout that has a sidebar beside
     // the text), not the sidebar or the comments themselves.
-    const ci = classAndId(el).replace(
+    // An id made from the box's own heading ("import-related-attributes" under "Import-related
+    // attributes") names its topic, not its kind.
+    const ci = (headingSlug(el) ? (el.getAttribute("class") ?? "") : classAndId(el)).replace(
       /(^|[\s_])(with|has|beside|next-to|above|below)-[\w-]+/gi,
       "$1",
     );
@@ -428,6 +454,23 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
         text >= 100 &&
         linkDensity(el) < 0.5 &&
         !/newsletter|subscri|sign-?up|sponsor|advert|promo|cookie|consent|comment/i.test(ci)
+      )
+        continue;
+      // A heading, list or short paragraph marked only "paywall" (or "piano") among the
+      // article's paragraphs that carry the same mark: the text sent whole and hidden by a
+      // script, not a pitch to subscribe.
+      if (
+        /^(h[1-6]|p|ul|ol|blockquote|figure|table)$/.test(t) &&
+        !JUNK.test(ci.replace(/paywall|piano/gi, " ")) &&
+        !/subscri|sign.?up|log.?in|abonn|abbona|suscr/i.test(textOf(el)) &&
+        [el.previousElementSibling, el.nextElementSibling].some(
+          (s) =>
+            !!s &&
+            tag(s) === "p" &&
+            classAndId(s) === classAndId(el) &&
+            textOf(s).length >= 100 &&
+            linkDensity(s) < 0.5,
+        )
       )
         continue;
       // A box marked only "paywall" (or "piano") that holds the text itself, in two or more
@@ -595,7 +638,35 @@ export function dropRepeatedBlocks(article: Element, removed: string[]): void {
   }
 }
 
+/**
+ * Sections and terms whose id is their own words ("import-related-attributes-on-module-objects")
+ * hide that id from Readability, which drops any box whose id or class reads like furniture
+ * ("related", "comment", "share") however much text it holds, and takes a short one whose id
+ * says "author" for the byline. `postClean` gives it back.
+ */
+/** Words Readability (0.6) reads in a class or id as furniture or a byline. */
+const READER_FURNITURE =
+  /-ad-|banner|combx|comment|community|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|pagination|pager|popup|hidden|com-|contact|masthead|media|meta|outbrain|promo|scroll|share|shopping|tags|widget|byline|author|dateline|writtenby/i;
+/** Words Readability reads as the article's: such an id only helps its box, and stays. */
+const READER_ARTICLE = /article|body|content|entry|main|page|post|text|blog|story/i;
+
+export function shieldHeadingIds(doc: Document): number {
+  let n = 0;
+  for (const el of all(doc, "[id]")) {
+    const id = el.getAttribute("id") ?? "";
+    if (!READER_FURNITURE.test(id) || READER_ARTICLE.test(id) || !headingSlug(el)) continue;
+    el.setAttribute("data-h2e-id", el.getAttribute("id") ?? "");
+    el.removeAttribute("id");
+    n++;
+  }
+  return n;
+}
+
 export function postClean(article: Element, removed: string[]): void {
+  for (const el of all(article, "[data-h2e-id]")) {
+    if (!el.hasAttribute("id")) el.setAttribute("id", el.getAttribute("data-h2e-id") ?? "");
+    el.removeAttribute("data-h2e-id");
+  }
   removeBoilerplate(article, removed);
   for (const el of all(article, "*")) {
     if (!article.contains(el)) continue;
@@ -708,12 +779,75 @@ export function dropEmptyBrackets(root: Element): void {
 
 const ITEM_BLOCKS = "h1, h2, h3, h4, h5, h6, p, figure, ul, ol, blockquote, table, pre";
 
+/** Inline content that is not text of its own: kept inside a run of loose text, never alone. */
+const LOOSE_SKIP =
+  /^(script|style|noscript|template|button|svg|iframe|form|input|select|textarea)$/;
+
+/**
+ * An item's content blocks (a definition list whole) in reading order, with the text set loose beside them (sentences
+ * and bold labels between `<br>`s, straight inside a wrapper that also holds headings or
+ * paragraphs) gathered into paragraphs of their own, so flattening the item does not drop it.
+ * A wrapper without blocks of its own (an image's frame, a slide counter, an ad slot) adds
+ * nothing, as before, and neither does a run that is only links (a "Buy" button) or only
+ * elements with no words of its own (a "Link copied" toast).
+ */
+function itemContent(doc: Document, item: Element): Node[] {
+  const out: Node[] = [];
+  const walk = (box: Element) => {
+    let run: Node[] = [];
+    const flush = () => {
+      const text = run.map((n) => n.textContent ?? "").join("");
+      const linked = run
+        .filter((n): n is Element => n.nodeType === 1)
+        .map((e) => (tag(e) === "a" ? textOf(e) : all(e, "a").map(textOf).join("")))
+        .join("");
+      // A "Buy" or "Read more" link beside the item's text is the card's, not the author's;
+      // a run that is only elements, with no words set loose (a "Link copied" toast in a
+      // span), is the page's widget.
+      const loose = run.some((n) => n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.textContent ?? ""));
+      if (loose && linked.replace(/\s+/g, "").length < text.replace(/\s+/g, "").length) {
+        const p = doc.createElement("p");
+        while (run[0] && run[0].nodeName === "BR") run.shift();
+        for (const n of run) p.appendChild(n);
+        while (
+          p.lastChild &&
+          (p.lastChild.nodeName === "BR" || !(p.lastChild.textContent ?? "").trim())
+        )
+          p.removeChild(p.lastChild);
+        out.push(p);
+      }
+      run = [];
+    };
+    for (const n of [...box.childNodes]) {
+      if (n.nodeType === 3) {
+        run.push(n);
+        continue;
+      }
+      if (n.nodeType !== 1) continue;
+      const e = n as Element;
+      if (e.matches(ITEM_BLOCKS) || tag(e) === "dl") {
+        flush();
+        out.push(e);
+      } else if (e.querySelector(ITEM_BLOCKS)) {
+        flush();
+        walk(e);
+      } else if (/^(div|section|article|aside|header|footer|nav|li|dl|figcaption)$/.test(tag(e))) {
+        flush();
+      } else if (!LOOSE_SKIP.test(tag(e))) run.push(e);
+    }
+    flush();
+  };
+  walk(item);
+  return out;
+}
+
 /**
  * Listicles and galleries put each item in its own deep stack of wrappers ("subbuzz"), with ads
  * between them. Readability scores a few levels up from each paragraph, so it picks one item
  * and drops the rest. When five or more siblings share a class and each holds a paragraph or a
- * heading with some text, each is replaced by its own content blocks, so the items' paragraphs
- * become siblings and their common parent wins.
+ * heading with some text, each is replaced by its own content blocks (and the loose text set
+ * beside them, `itemContent`), so the items' paragraphs become siblings and their common parent
+ * wins.
  */
 export function flattenRepeatedItems(doc: Document): number {
   let flattened = 0;
@@ -742,9 +876,8 @@ export function flattenRepeatedItems(doc: Document): number {
       if (withText.length < 5 || withText.length < items.length * 0.6) continue;
       // Only items that are themselves wrappers (a block inside a nested div).
       if (!blocks.some((bs, i) => bs.some((b) => b.parentElement !== items[i]))) continue;
-      items.forEach((it, i) => {
-        if (!it.isConnected) return;
-        it.replaceWith(...(blocks[i] ?? []));
+      items.forEach((it) => {
+        if (it.isConnected) it.replaceWith(...itemContent(doc, it));
       });
       flattened += items.length;
       break;
@@ -756,6 +889,9 @@ export function flattenRepeatedItems(doc: Document): number {
 /** Words in a box that ask the reader to do something for the site. */
 const BOX_PITCH =
   /subscri|newsletter|sign(ing)? ?up|log ?in|donat|support (us|our)|become a member|follow us|share this|abonn|suscr/i;
+
+/** A table or code sample, whose words are the subject of the text around it. */
+const SAMPLE = "pre, code, table, samp, kbd";
 
 /** Classes inside a box that make it a card for another page or a pull quote. */
 const BOX_NOT_TEXT = /pull-?quote|related|teaser|promo|(^|[\s_-])card/i;
@@ -785,9 +921,11 @@ function prose(p: Element): boolean {
  * mark them `<aside>` (often with a "sidebar" class), and both Readability (which deletes every
  * aside in what it keeps) and the boilerplate classes then drop prose the author wrote. A box
  * is the text's own when it sits among the text's paragraphs (its container, past wrappers that
- * hold only it, has two or more prose paragraphs of its own), holds prose itself (20 or more
- * words in paragraphs or list items, few links), carries no form or frame (a copy button on
- * its code is fine), no class word of boilerplate other than "sidebar", no pitch to the reader,
+ * hold only it, has two or more prose paragraphs of its own, counting those of the sections
+ * beside it when the container is a headed section of an essay), holds prose itself (20 or more
+ * words in paragraphs or list items, or in loose text when it has neither; few links), carries no form or frame (a copy button on
+ * its code is fine), no class word of boilerplate other than "sidebar", no pitch to the reader (in
+ * its prose: a "login" in its table or code sample is the subject, not a pitch),
  * is not a card for another page (a linked headline, a "related", "card" or "teaser" class
  * inside) and does not repeat the page's text (a pull quote: half or more of its runs of four
  * words also stand elsewhere on the page, which catches a quote reworded from the text). Such a
@@ -809,9 +947,21 @@ export function keepTextBoxes(doc: Document): number {
     const ci = classAndId(box).replace(/(^|[\s_-])sidebar(?=[\s_-]|$)/gi, " ");
     if (ci.trim() && JUNK.test(ci)) continue;
     const text = textOf(box).replace(/\s+/g, " ").trim();
-    if (BOX_PITCH.test(text) || linkDensity(box) > 0.3) continue;
+    // A pitch is in the box's prose: "login" in a table or code sample is the subject.
+    let prosy = text;
+    if (box.querySelector(SAMPLE)) {
+      const c = box.cloneNode(true) as Element;
+      for (const e of all(c, SAMPLE)) e.remove();
+      prosy = textOf(c);
+    }
+    if (BOX_PITCH.test(prosy) || linkDensity(box) > 0.3) continue;
     const own = all(box, "p, li").filter((p) => !p.querySelector("p, li"));
-    const words = own.reduce((n, p) => n + textOf(p).split(/\s+/).filter(Boolean).length, 0);
+    const count = (t: string) => t.split(/\s+/).filter(Boolean).length;
+    let words = own.reduce((n, p) => n + count(textOf(p)), 0);
+    // A box written as loose text with line breaks, no paragraphs: its words outside headings.
+    if (!own.length)
+      words =
+        count(text) - all(box, "h1, h2, h3, h4, h5, h6").reduce((n, h) => n + count(textOf(h)), 0);
     if (words < 20) continue;
     let slot: Element = box;
     while (
@@ -822,7 +972,13 @@ export function keepTextBoxes(doc: Document): number {
       slot = slot.parentElement;
     const container = slot.parentElement;
     if (!container) continue;
-    const paras = [...container.children].filter((c) => tag(c) === "p" && prose(c));
+    // An essay in sections: the box sits between the sections of a headed section, and their
+    // paragraphs are the text around it.
+    const around = [...container.children];
+    if (tag(container) === "section" && around.some((c) => /^h[1-6]$/.test(tag(c))))
+      for (const c of [...around])
+        if (tag(c) === "section" && c !== slot) around.push(...c.children);
+    const paras = around.filter((c) => tag(c) === "p" && prose(c));
     if (paras.length < 2) continue;
     page ??= fourGrams(textOf(doc.body ?? doc.documentElement));
     const mine = fourGrams(text);

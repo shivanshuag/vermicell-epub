@@ -10,6 +10,7 @@ import {
   flattenRepeatedItems,
   plainImageUrl,
   removeBoilerplate,
+  shieldHeadingIds,
 } from "../src/preclean.ts";
 import { article, picture } from "./helpers.ts";
 
@@ -51,9 +52,89 @@ describe("list pages", () => {
     expect(all(main, "figure img").length).toBe(6);
   });
 
+  it("keeps the text set loose beside the headings of each item", async () => {
+    const item = (i: number) =>
+      `<div class="slide-view"><div class="slide"><h2><strong>Part ${i}</strong></h2>Loose sentence ${i} ${words(14)} said the study.&nbsp;<h3>${i}. A group that grows the fastest of all</h3><strong>Label ${i}: </strong>first claim ${words(10)}.<br><strong>Second ${i}: </strong>another claim ${words(10)}.<br><div class="count">${i}/6</div><a class="more" href="/m">Read more</a><span class="copied">Link copied to clipboard</span></div></div>`;
+    const d = await body(
+      `<main>${Array.from({ length: 6 }, (_, i) => item(i + 1)).join("")}</main>`,
+    );
+    expect(flattenRepeatedItems(d)).toBe(6);
+    const main = d.querySelector("main") as Element;
+    const text = textOf(main);
+    for (let i = 1; i <= 6; i++) {
+      expect(text).toContain(`Loose sentence ${i}`);
+      expect(text).toContain(`Label ${i}:`);
+      expect(text).toContain(`Second ${i}:`);
+      expect(text).not.toContain(`${i}/6`);
+    }
+    expect(text).not.toContain("Read more");
+    expect(text).not.toContain("Link copied");
+    expect(all(main, ":scope > p").length).toBe(12);
+    expect(all(main, ":scope > p br").length).toBe(6);
+  });
+
   it("leaves fewer than five items alone", async () => {
     const d = await body(`<main>${`<div class="card"><p>${words(12)}</p></div>`.repeat(3)}</main>`);
     expect(flattenRepeatedItems(d)).toBe(0);
+  });
+});
+
+describe("text marked as behind the paywall", () => {
+  it("keeps headings and lists marked like the paragraphs around them", async () => {
+    const d = await body(
+      `<article><p>${words(40)}</p><h2 class="paywall">Check the clearance shelf for savings</h2><p class="paywall">Closeout items ${words(30)} can be good buys.</p><ul class="paywall"><li>first point</li><li>second point</li></ul><p class="paywall">More text ${words(30)} here.</p><h2 class="paywall">Subscribe to keep reading</h2><div class="paywall-bar"><p>Log in or subscribe.</p></div></article>`,
+    );
+    removeBoilerplate(d, []);
+    const text = textOf(d.querySelector("article"));
+    expect(text).toContain("Check the clearance shelf");
+    expect(text).toContain("second point");
+    expect(text).not.toContain("Subscribe to keep reading");
+    expect(text).not.toContain("Log in or subscribe");
+  });
+});
+
+describe("section anchors", () => {
+  it("keeps a section whose id is made from its heading, whatever words it has", async () => {
+    const d = await body(
+      `<main><section id="import-related-attributes"><h2>3.1. Import-related attributes</h2><p>${words(40)}</p></section><div id="related-posts"><p>${words(20)}</p></div><div id="sign-up-for-our-newsletter"><h2>Sign up for our newsletter</h2><p>${words(20)}</p></div></main>`,
+    );
+    const removed: string[] = [];
+    removeBoilerplate(d, removed);
+    expect(d.querySelector("section#import-related-attributes p")).toBeTruthy();
+    expect(d.querySelector("#related-posts")).toBeNull();
+    expect(d.querySelector("#sign-up-for-our-newsletter")).toBeNull();
+  });
+
+  it("keeps such a section through Readability, with its id", async () => {
+    const sec = (id: string, h: string, i: number) =>
+      `<section id="${id}"><h2>${h}</h2><p>Section ${i} ${words(60)}, and more.</p><p>Then ${words(50)}.</p></section>`;
+    const html = `<html><head><title>Reference</title></head><body><main><h1>Reference</h1>${sec("modules", "Modules", 1)}${sec("import-related-attributes", "3.1. Import-related attributes", 2)}${sec("comments-and-docstrings", "Comments and docstrings", 3)}${sec("classes", "Classes", 4)}</main></body></html>`;
+    const r = await convertHtml({ html, url: "https://docs.example/ref", now: NOW });
+    const x = article(r.epub as Uint8Array);
+    expect(x).toContain("Section 2");
+    expect(x).toContain("Section 3");
+  });
+
+  it("leaves alone a heading id that Readability reads as the article's", async () => {
+    const d = await body(
+      `<main><h2 id="too-much-posthog" class="x">Too much PostHog</h2><h2 id="the-related-work">The related work</h2></main>`,
+    );
+    expect(shieldHeadingIds(d)).toBe(1);
+    expect(d.querySelector("#too-much-posthog")).toBeTruthy();
+  });
+
+  it("keeps a defined term whose id reads like a byline, and takes no byline from it", async () => {
+    const terms = ["keep-base", "committer-date-is-author-date", "quiet", "verbose"]
+      .map(
+        (t) =>
+          `<dt id="opt---${t}"><a class="anchor" href="#opt---${t}"></a>--${t}</dt><dd><p>The option ${t} ${words(30)}.</p></dd>`,
+      )
+      .join("");
+    const html = `<html><head><title>Options</title></head><body><main><h1>Options</h1><p>${words(60)}</p><dl>${terms}</dl><p>${words(40)}</p></main></body></html>`;
+    const r = await convertHtml({ html, url: "https://docs.example/opts", now: NOW });
+    const x = article(r.epub as Uint8Array);
+    expect(x).toContain("--committer-date-is-author-date");
+    expect(x).not.toMatch(/By --committer/);
   });
 });
 

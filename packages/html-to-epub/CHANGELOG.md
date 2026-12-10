@@ -31,5 +31,12 @@
 - Pages from a streaming server renderer (React) keep their article: the content sent later in
   hidden containers is moved into place as the page's script would, instead of being dropped
   as hidden with only the placeholder left.
+- Less text lost: list and gallery items that set sentences and bold labels loose between
+  line breaks keep them, and items holding a definition list keep its terms (before,
+  flattening the items kept only their headings and paragraphs, so a docs page's option
+  names went); a sidebar set between an essay's sections, written as loose text, or with
+  "login" in its table is kept; headings and lists marked "paywall" like the paragraphs
+  around them stay; a section whose id is made from its heading ("import-related-...") is no
+  longer dropped as a "related" box.
 - Node helpers in `./node` (`fetchPage`, `nodeImageFetcher`, `cachedFetcher`, `decodeHtml`) and
   the `html-to-epub` command.

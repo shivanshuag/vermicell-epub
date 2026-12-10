@@ -29,12 +29,26 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    paragraphs (an `<aside>`: an essay's sidebar, a "how we did it" note, a fact box, a docs
    note) is the author's prose and is kept, set off as a box, though Readability deletes every
    aside and "sidebar" is a boilerplate class: its container has two or more prose paragraphs
-   of its own, it holds 20 or more words of prose with few links, no form or frame, no other
-   boilerplate class word, no pitch (subscribe, sign up, donate), is not a card for another
+   of its own (or, when the container is a headed section of an essay, among the paragraphs of
+   the sections beside it), it holds 20 or more words of prose (in loose text with line breaks
+   when it has no paragraphs) with few links, no form or frame, no other boilerplate class
+   word, no pitch in its prose (subscribe, sign up, donate; a "login" in its table or code
+   sample does not count), is not a card for another
    page (a linked headline) and does not repeat the page's text (a pull quote: half or more of
    its four-word runs stand elsewhere on the page). A box folded shut by the page's script
    (`aria-hidden` on its text) is shown open. The page's own sidebars sit beside the article,
-   not among its paragraphs, and still go.
+   not among its paragraphs, and still go. A heading, list or short paragraph marked
+   "paywall" like the prose paragraphs next to it is the article sent whole, not a pitch, and
+   stays. An id made from a box's own heading (`import-related-attributes` under "3.2.
+   Import-related attributes"), or from a heading's or defined term's own words, names its
+   topic, so neither the boilerplate rules nor Readability read it as a "related" box (or a
+   term whose id says "author" as the byline); a heading that is itself a pitch ("Sign up for
+   our newsletter") still names its box's kind. When five or more siblings share a class and
+   each wraps a heading or paragraph (a listicle, a gallery of slides, a docs page's option
+   sections), each is replaced by its blocks, a definition list whole (terms and all), and
+   text set loose between them (sentences and bold labels between `<br>`s) becomes paragraphs
+   too; a run that is only links ("Buy", "Read more") or only elements with no words of its
+   own (a "Link copied" toast) is left out.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a

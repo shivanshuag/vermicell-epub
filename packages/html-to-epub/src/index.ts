@@ -25,6 +25,7 @@ import {
   postClean,
   removeBoilerplate,
   replaceEmbeds,
+  shieldHeadingIds,
   unwrapInline,
 } from "./preclean.ts";
 import { escapeAttr, escapeText, type Heading, sanitise } from "./sanitize.ts";
@@ -303,6 +304,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   keepTextBoxes(doc);
   removeBoilerplate(doc, report.removed);
   flattenRepeatedItems(doc);
+  shieldHeadingIds(doc);
   lap("clean");
 
   // Figures and paragraphs in page order, to find a hero figure Readability leaves out.

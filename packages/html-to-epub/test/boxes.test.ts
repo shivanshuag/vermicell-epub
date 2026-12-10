@@ -33,6 +33,29 @@ describe("a box among the text's paragraphs", () => {
     expect(x.indexOf("An older way")).toBeLessThan(x.indexOf("Paragraph 4"));
   });
 
+  it("keeps a sidebar set between the sections of an essay", async () => {
+    const box = `<aside class="sidebar no-float"><h2>Tables save the day</h2><p>A colleague told me ${words(40, "story")} and the box tells that story.</p></aside>`;
+    const sub = (i: number) => `<section><h3>Part ${i}</h3>${paras(i * 10, 3)}</section>`;
+    const html = page(
+      `<main><article><h1>An essay</h1>${paras(1, 2)}<section><h2>Core ideas</h2>${sub(1)}${sub(2)}${box}${sub(3)}</section></article></main>`,
+    );
+    const x = article((await convert(html)).epub as Uint8Array);
+    expect(x).toContain("the box tells that story");
+    expect(x.indexOf("Paragraph 22")).toBeLessThan(x.indexOf("Tables save the day"));
+    expect(x.indexOf("Tables save the day")).toBeLessThan(x.indexOf("Paragraph 30"));
+  });
+
+  it("keeps a box written as loose text, and one whose table says log in", async () => {
+    const loose = `<aside class="sidebar"><h2>A story from the field</h2>A colleague <a href="/p">told me</a> ${words(30, "story")} and it ends well.<br>The code <a href="/c">is still there</a>, ${words(10, "code")}.</aside>`;
+    const table = `<aside class="sidebar"><p>Rows can carry state, ${words(20, "row")}, as here:</p><pre>| action | result |\n| login as admin | ok |</pre><p>Each row ${words(15, "cell")} stands alone.</p></aside>`;
+    const html = page(
+      `<main><article><h1>An essay</h1>${paras(1, 3)}${loose}${paras(4, 2)}${table}${paras(6, 2)}</article></main>`,
+    );
+    const x = article((await convert(html)).epub as Uint8Array);
+    expect(x).toContain("and it ends well");
+    expect(x).toContain("login as admin");
+  });
+
   it("keeps a closing note on method with its heading", async () => {
     const box = `<aside class="wp-block-group article-aside"><h2>How we counted</h2><p>We read ${words(30, "record")} from the public files.</p><p>Each case was counted once, ${words(20, "count")}.</p></aside>`;
     const html = page(`<main><article><h1>An essay</h1>${paras(1, 6)}${box}</article></main>`);
