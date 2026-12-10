@@ -41,6 +41,11 @@
   page 1 is no longer drawn as the cover. Omitted scenes stay out of the contents, scripts
   with no scene headings are found by their cues, and cues typed in mixed case are cues
   (W-1236 to W-1239).
+- Screenplays set at one speech indent (sitcom, post-production and other scripts, in a
+  proportional face too): found by recurring speakers taking turns, their cues over or before
+  the speech, and by scene headings (a bold line naming INT or EXT too). Double-spaced
+  speeches read as one paragraph, a side column of timecodes and music cues goes to the margin
+  or to small notes, and revision marks ("*") leave the text (W-1240 to W-1243).
 - Words in a tightly justified line, whose space characters are drawn a fraction of a point
   wide, no longer run together ("Historikerund", "Representatives,Committee"): a space
   character drawn in the gap between two pieces of a line is a word space however narrow the

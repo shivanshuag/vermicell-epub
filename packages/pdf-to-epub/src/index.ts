@@ -479,6 +479,10 @@ async function convertOnce(
     // W-1230: a screenplay's pages are laid out by its indents (S9), never as floats.
     const script = timed("s9", () => findScreenplay(pages));
     if (script) addRules({ "W-1230": script.pages.size });
+    // W-1241: the script is set at one speech indent; W-1240: its speeches are double-spaced.
+    if (script?.model.speech) addRules({ "W-1241": script.pages.size });
+    if (script && script.model.dialoguePitch > script.model.pitch)
+      addRules({ "W-1240": script.pages.size });
 
     // W-114 float regions (figures, tables, algorithm boxes, display equations), before S6.
     const floats = timed("s16", () =>

@@ -860,7 +860,8 @@ export type ScriptClass =
   | "script-trans"
   | "script-title"
   | "script-title-small"
-  | "script-omit";
+  | "script-omit"
+  | "script-note";
 
 export interface VerseBlock extends BlockBase {
   kind: "verse";

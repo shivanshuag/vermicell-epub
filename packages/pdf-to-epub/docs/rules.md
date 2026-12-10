@@ -6950,6 +6950,62 @@ comma) set on the cue indent, with the next line at the dialogue or parenthetica
 line pitch below, is a cue ("Jaggu", "SarFARAZ (V.O.)"). It is not used to find a screenplay
 (W-1230 counts capitals cues only).
 
+**W-1240 Double-spaced speeches and revision marks.** *(New in WP-CA; `dialoguePitchOf`,
+`screenplayBlocks`, `cutRows`.)* Multi-camera scripts type their dialogue double-spaced. The
+step from a speech's first line to its second is measured over the script (at most
+`SCRIPT_DOUBLE_MAX` line pitches); when at least `SCRIPT_DOUBLE_MIN_SPEECHES` speeches are
+measured, fewer than `SCRIPT_SINGLE_SHARE` of them are within a quarter pitch of the line
+pitch, and their median step is more than one and a half line pitches, that step is the
+speech's own line pitch (a single-spaced script measures an element gap after each one-line
+speech followed by action at its indent, but its longer speeches step one pitch), and a speech breaks into paragraphs only where a line lies more than
+`SCRIPT_GAP_PITCH` of those steps below the last. Before, each line of such a speech was its
+own paragraph. A piece of asterisks alone ("*", "**") set right of the text's middle, at least
+half a character from the text, is a revision mark and goes to the margin (drop ledger,
+W-1232). *How it could go wrong:* a script that double-spaces only some speeches joins the
+single-spaced ones as before and its double-spaced ones line by line.
+
+**W-1241 Scripts set at one speech indent.** *(New in WP-CA; `findSpeechScript`,
+`speechElements`.)* When W-1230 finds no indent model (the face is proportional, or the
+script has fewer indents), a script is still found by its speeches. A cue is a row of
+capitals naming at most `SCRIPT_CUE_MAX_WORDS` words (parentheses aside; not a scene heading,
+transition, "MORE", "CONTINUED", number or "OMITTED"), set off by a blank line above, either
+alone on its row with spoken text (lower case, or a parenthetical) on the next line at its x
+("stacked"), or ending in a colon with spoken text a character or more to its right on the
+same row ("inline", "DOROTHY: What's on?"; a line S3 kept in one piece is cut at that gap).
+The script is found when it has `SCRIPT_MIN_CUES` cues, `SCRIPT_CUE_SHARE` of them at one x
+(the speech indent); at least two speakers named `SCRIPT_NAME_REPEAT` times, together naming
+`SCRIPT_NAME_REPEAT_SHARE` of the cues; the speaker changing from one cue to the next at
+least `SCRIPT_TURN_SHARE` of the time; cues on `SCRIPT_SPEECH_PAGE_SHARE` of the text pages,
+`SCRIPT_CUES_PER_PAGE` for each; `SCRIPT_MIN_SCENES` scene headings (W-1242) or transitions;
+and `SCRIPT_FIT_SHARE` of the rows starting at the speech indent or the action indent (the
+commonest other start). A page is laid out when `SCRIPT_PAGE_FIT_SHARE` of its rows fit and
+at most `SCRIPT_SPLIT_ROW_SHARE` of them are split into columns. On the page, a cue is its own
+paragraph (`script-cue`) and the lines after it at the speech indent are its speech (joined by
+W-1240's step; a line wholly in parentheses right after the cue is a parenthetical) until a
+blank line; other lines are action, joined while they stay at one x with no blank between;
+leading scene numbers go to the margin. The rows S5 took for a running head are given back
+when they sit at the speech or action indent and their text is on fewer than half of the
+script's pages (a scene heading or a cue at a page's top). *How it could go wrong:* a play
+or interview transcript with scene headings is laid out as a script, which reads as it
+should; one without them, and a manual's "NOTE:" and "WARNING:" lines, have no scenes and
+are left alone.
+
+**W-1242 A bold line naming INT or EXT is a scene heading.** *(New in WP-CA; `speechSlug`.)*
+In a W-1241 script, a scene heading is a line opening with INT./EXT. (W-1231), or a line all
+in bold that names INT or EXT as a word ("1- CHALET, SALON – INT/JOUR", "SCENE 4. PUB. INT.
+STUDIO"); a bold heading running onto a second bold line is one heading.
+
+**W-1243 A side column of notes and timecodes.** *(New in WP-CA; `findSpeechScript`,
+`speechElements`.)* Post-production scripts set timecodes, music cues and captions in a
+column left of the script. When at least `SCRIPT_SIDE_SHARE` of the pieces starting three
+characters or more left of the speech indent end before it, the pieces starting left of that
+line are a side column: timecodes and numbers go to the margin (drop ledger, W-1232), other
+side lines (joined while they lie within one and a half line pitches of each other) become a
+small italic note (`script-note`) before the script element they stand beside. A side line
+that S3 ran into the script column is cut where a run starts in the column. *How it could go
+wrong:* a script whose action starts well left of its speeches and stays short would read its
+action as notes; the share test keeps a script whose action runs past the speech indent out.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

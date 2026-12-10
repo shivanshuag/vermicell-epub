@@ -354,3 +354,173 @@ describe("W-1230…W-1236 screenplays", () => {
     expect(cueName("EDWARD (V.O.) (cont'd)")).toBe("EDWARD");
   });
 });
+
+// W-1240…W-1243: scripts set at one speech indent (sitcoms, post-production scripts), in a
+// proportional face, with double-spaced speeches, inline cues or a side column of timecodes.
+type Row = [number, string, TextSpec["font"]?] | null;
+
+/** A page of rows `step` apart, from the top margin down; null is a blank line. */
+function rowsPage(rows: Row[], step: number, font: TextSpec["font"] = "TimesRoman"): PageSpec {
+  const texts: TextSpec[] = [];
+  let y = 72;
+  for (const r of rows) {
+    if (r) texts.push({ text: r[1], x: r[0], y, size: SIZE, font: r[2] ?? font });
+    y += step;
+  }
+  return { width: 612, height: 792, texts };
+}
+
+describe("W-1240…W-1243 one-indent scripts", () => {
+  it("lays out a sitcom whose cues sit over double-spaced speeches at one indent", async () => {
+    const S = 180;
+    const A = 220;
+    const said = (name: string, a: string, b: string): Row[] => [
+      [S, `${name}:`, "TimesRomanBold"],
+      [S, a],
+      null,
+      [S, b],
+      null,
+    ];
+    const page = (k: number): Row[] => [
+      [A, `INT. PUB - DAY ${k}`],
+      null,
+      [A, `JONNY SITS AT THE BAR WITH PINT ${k}.`],
+      // Pages differ in length (lines repeated at one place on each page are running heads).
+      ...Array.from({ length: k }, (): Row => [A, `HE WAITS FOR ROUND ${k}.`]),
+      null,
+      ...said("JONNY", `Gaz, where were you on day ${k}?`, "Nobody has seen you all week."),
+      ...said("GAZ", `I was at work until ${k} o'clock.`, "Some of us have jobs, Jonny."),
+      ...said("JANET", `Leave him alone, it is round ${k}.`, "He bought the last one too."),
+      [A, `GAZ LOOKS AT HIS GLASS FOR ${k} SECONDS.`],
+      null,
+      ...said("JONNY", `Go on then, pint ${k + 1}.`, "You know you want to."),
+      ...said("GAZ", `Fine. Pint ${k + 1} is on me.`, "But only the one, mind."),
+      ...said("JANET", `And one for me, that makes ${k + 2}.`, "Large, thank you."),
+      // (a line on every page at one place would be a watermark)
+      ...(k === 2 ? ([[440, "CUT TO:"]] as Row[]) : []),
+    ];
+    const pages = [1, 2, 3].map((k) => rowsPage(page(k), 13.5));
+    // A revision mark in the right margin of one action line.
+    pages[1]?.texts?.push({ text: "*", x: 540, y: 72 + 3 * 13.5, size: SIZE, font: "TimesRoman" });
+    const { result, xhtml } = await convert(await makePdf(pages));
+    expect(result.report.rules["W-1241"]).toBe(3);
+    expect(result.report.rules["W-1240"]).toBe(3);
+    expect(xhtml).toMatch(/class="script-slug">INT\. PUB - DAY 2</);
+    expect(xhtml).toMatch(/class="script-cue">JONNY:<\/p>/);
+    // The double-spaced speech is one paragraph.
+    expect(xhtml).toContain(
+      'class="script-dialogue">Gaz, where were you on day 2? Nobody has seen you all week.</p>',
+    );
+    expect(xhtml).toMatch(/class="script-action">JONNY SITS AT THE BAR WITH PINT 2\. HE WAITS/);
+    expect(xhtml).toMatch(/class="script-trans">CUT TO:<\/p>/);
+    expect(xhtml).not.toMatch(/>\s*\*\s*</);
+  });
+
+  it("reads a cue set before its speech on the same line", async () => {
+    const X = 72;
+    const T = 160;
+    const page = (k: number): PageSpec => {
+      const texts: TextSpec[] = [];
+      let y = 72;
+      const put = (x: number, text: string) =>
+        texts.push({ text, x, y, size: SIZE, font: "TimesRoman" });
+      const speechAt = (name: string, a: string, b: string) => {
+        put(X, `${name}:`);
+        put(T, a);
+        y += 14;
+        put(X, b);
+        y += 28;
+      };
+      put(X, `INT. KITCHEN - NIGHT ${k}`);
+      y += 28;
+      put(X, `THEY ARE WASHING UP AFTER DINNER ${k}.`);
+      y += 28 + 14 * k;
+      speechAt("DOROTHY", `What is on tonight, love? Channel ${k}?`, "Nothing much at all, I bet.");
+      speechAt("GARY", `I can't tell, the screen is ${k} inches.`, "It is far too small to see.");
+      speechAt("DOROTHY", `We said we would never do this, ${k} times.`, "Never watch it in bed.");
+      put(X, `GARY HESITATES FOR ${k} SECONDS.`);
+      y += 28;
+      speechAt("GARY", `Close the door on your way out, ${k}.`, "Quietly, if you would.");
+      return { width: 612, height: 792, texts };
+    };
+    const { result, xhtml } = await convert(await makePdf([page(1), page(2), page(3)]));
+    expect(result.report.rules["W-1241"]).toBe(3);
+    expect(xhtml).toMatch(/class="script-cue">DOROTHY:<\/p>/);
+    expect(xhtml).toContain(
+      'class="script-dialogue">What is on tonight, love? Channel 2? Nothing much at all, I bet.</p>',
+    );
+    expect(xhtml).toMatch(/class="script-action">GARY HESITATES FOR 2 SECONDS\.<\/p>/);
+  });
+
+  it("sets a side column's notes apart and its timecodes in the margin", async () => {
+    const L = 54;
+    const S = 230;
+    const page = (k: number): Row[] => [
+      [L, `10:0${k}:00`],
+      [S, `INT. SITTING ROOM - NIGHT ${k}`],
+      null,
+      [L, `MUSIC IN – SONG ${k}`],
+      [S, `GRANDDAD IS ASLEEP IN CHAIR ${k}.`],
+      ...Array.from({ length: k }, (): Row => [S, `THE TELLY IS ON CHANNEL ${k}.`]),
+      null,
+      [S, "AGNES:"],
+      [S, `Wake up, it is ${k} o'clock.`],
+      null,
+      [S, "GRANDDAD:"],
+      [S, `I was resting my eyes for ${k} minutes.`],
+      null,
+      [L, `MUSIC OUT – SONG ${k}`],
+      [S, "AGNES:"],
+      [S, `Resting them for ${k} hours more like.`],
+      null,
+      [S, "DERMOT:"],
+      [S, `Leave him, Mammy, it is day ${k}.`],
+      null,
+      [S, "AGNES:"],
+      [S, `Don't you start, son number ${k}.`],
+      null,
+      [S, "DERMOT:"],
+      [S, `Fine, ${k} it is.`],
+      null,
+      [S, "GRANDDAD:"],
+      [S, `Can I go back to sleep for ${k} more?`],
+    ];
+    const pages = [1, 2, 3].map((k) => rowsPage(page(k), 12, "Courier"));
+    const { result, xhtml, ledger } = await convert(await makePdf(pages));
+    expect(result.report.rules["W-1241"]).toBe(3);
+    expect(result.report.rules["W-1243"]).toBeGreaterThan(0);
+    expect(xhtml).toMatch(/class="script-note">MUSIC IN – SONG 2<\/p>/);
+    expect(xhtml).toMatch(/class="script-cue">GRANDDAD:<\/p>/);
+    expect(xhtml).toMatch(/class="script-dialogue">I was resting my eyes for 2 minutes\.<\/p>/);
+    expect(xhtml).not.toContain("10:02:00");
+    expect(ledger.filter((d) => d.rule === "W-1232").map((d) => d.text.trim())).toContain(
+      "10:02:00",
+    );
+  });
+
+  it("leaves an interview transcript and a manual's notes alone", async () => {
+    const transcript = (k: number): Row[] => {
+      const rows: Row[] = [];
+      for (let i = 0; i < 8; i++) {
+        rows.push([72, i % 2 ? "SMITH:" : "INTERVIEWER:"], [72, `Answer ${k}.${i} about the war.`]);
+        rows.push(null);
+      }
+      return rows;
+    };
+    const manual = (k: number): Row[] => {
+      const rows: Row[] = [];
+      for (let i = 0; i < 8; i++) {
+        rows.push([72, `Step ${k}.${i}: turn the valve to the left and wait.`], null);
+        rows.push([108, i % 2 ? "WARNING:" : "NOTE:"], [108, `Do not open panel ${i} hot.`], null);
+      }
+      return rows;
+    };
+    for (const page of [transcript, manual]) {
+      const pages = [1, 2, 3].map((k) => rowsPage(page(k), 13.5));
+      const { result, css } = await convert(await makePdf(pages));
+      expect(result.gaveUp).toBeUndefined();
+      expect(result.report.rules["W-1230"]).toBeUndefined();
+      expect(css).not.toContain("script-cue");
+    }
+  });
+});

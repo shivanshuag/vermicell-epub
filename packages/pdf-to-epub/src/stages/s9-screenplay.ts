@@ -46,6 +46,18 @@ export const SCRIPT_INDENT_TOL = 1.5;
 export const SCRIPT_INDENT_MIN_STEP = 3;
 /** W-1231: a step of more than this many line pitches is a blank line (a new element). */
 export const SCRIPT_GAP_PITCH = 1.5;
+/**
+ * W-1240 (WP-CA): a speech's lines step at most this many line pitches apart (double-spaced
+ * dialogue steps two; three is a blank line between elements).
+ */
+export const SCRIPT_DOUBLE_MAX = 2.5;
+/** W-1240 (WP-CA): speeches measured, at least, before their own step is used. */
+export const SCRIPT_DOUBLE_MIN_SPEECHES = 6;
+/**
+ * W-1240 (WP-CA): speeches are single-spaced when this share of the measured steps is a line
+ * pitch (a one-line speech followed by action at its indent measures an element gap).
+ */
+export const SCRIPT_SINGLE_SHARE = 0.25;
 /** W-1230: a character cue is at most this many characters long. */
 export const SCRIPT_CUE_MAX_CHARS = 50;
 /** W-1236: a title page holds at most this many lines. */
@@ -72,6 +84,8 @@ const TRANSITION_START =
   /^(?:FADE|CUT|DISSOLVE|SMASH|MATCH|JUMP|WIPE|IRIS|INTERCUT|TIME CUT|HARD CUT|BACK TO)\b/u;
 /** W-1237 (WP-BY): an omitted scene ("OMITTED", "SCENE 7 OMITTED", "SCENES 12-14 OMIT"). */
 const OMITTED = /^(?:SCENES?\s+[\dA-Z,&\s-]*\s)?(?:OMIT|OMITTED|DELETED)\.?$/iu;
+/** W-1240 (WP-CA): a revision mark, as scripts print them in the right margin. */
+const REVISION_MARK = /^\*+$/u;
 /** W-1233: "(MORE)" under a speech broken by the page. */
 const MORE = /^\(\s*MORE\s*\)$/iu;
 /** W-1233: "CONTINUED:", "(CONTINUED)", "CONTINUED: (2)" at a page's top or foot. */
@@ -89,7 +103,8 @@ export type ScriptRole =
   | "dialogue"
   | "trans"
   | "title"
-  | "omit";
+  | "omit"
+  | "note";
 
 /** W-1230: the script's indents and measures, in points. */
 export interface ScriptModel {
@@ -103,6 +118,18 @@ export interface ScriptModel {
   pitch: number;
   /** One character's advance. */
   char: number;
+  /**
+   * W-1240 (WP-CA): the step between the lines of one speech: the line pitch, or two of them
+   * where dialogue is double-spaced (the multi-camera format).
+   */
+  dialoguePitch: number;
+  /**
+   * W-1241 (WP-CA): a script set at one speech indent, its cues over (or before) the speech at
+   * the same indent, not at four indents. `cue`, `dialogue` and `paren` are then that indent.
+   */
+  speech?: boolean;
+  /** W-1241 (WP-CA): pieces starting left of this x are a side column of notes and timecodes. */
+  side?: number;
 }
 
 /** What a page ended on, for the speech carried over the page break (W-1233). */
@@ -150,6 +177,20 @@ const quantile = (xs: number[], q: number): number => {
 };
 
 const lettersOf = (t: string) => t.replace(/[^\p{L}]/gu, "");
+
+/**
+ * W-1240 (WP-CA): the step between the lines of a speech: the median of the steps measured
+ * from a speech's first line to its second, when it is clearly more than the line pitch (the
+ * multi-camera format double-spaces dialogue); else the line pitch.
+ */
+function dialoguePitchOf(steps: number[], pitch: number): number {
+  if (steps.length < SCRIPT_DOUBLE_MIN_SPEECHES) return pitch;
+  // (a step within a quarter pitch of the line pitch)
+  const single = steps.filter((d) => d <= 1.25 * pitch);
+  if (single.length >= SCRIPT_SINGLE_SHARE * steps.length) return pitch;
+  const m = median(steps);
+  return m > SCRIPT_GAP_PITCH * pitch ? m : pitch;
+}
 
 /** W-1230: a font is even (fixed-pitch) when this share of its short runs share one advance. */
 export const SCRIPT_EVEN_SHARE = 0.9;
@@ -210,10 +251,10 @@ function fixedShare(lines: Line[], even?: Set<string>): number {
 }
 
 /** The page's body lines as rows (S3's pieces of one baseline), top to bottom. */
-function pageRows(page: PageLines): Line[][] {
+function pageRows(page: PageLines, keep?: Set<Line>): Line[][] {
   const by = new Map<number, Line[]>();
   for (const l of page.lines) {
-    if (l.furniture || !l.text.trim()) continue;
+    if ((l.furniture && !keep?.has(l)) || !l.text.trim()) continue;
     const list = by.get(l.row);
     if (list) list.push(l);
     else by.set(l.row, [l]);
@@ -409,7 +450,12 @@ function cutRows(rows: Line[][], m: ScriptModel | undefined, char: number): Cut 
       while (ps.length) {
         const z = ps.at(-1) as Line;
         const prev = ps.at(-2);
-        const beyond = z.box.x > m.right + char;
+        // W-1240 (WP-CA): a revision mark ("*") set right of the text's middle.
+        const beyond =
+          z.box.x > m.right + char ||
+          (REVISION_MARK.test(z.text.trim()) &&
+            z.box.x >= m.action + (m.right - m.action) / 2 &&
+            (!prev || z.box.x - right(prev) >= char / 2));
         const trailingNumber =
           prev !== undefined &&
           isNumberPiece(z.text) &&
@@ -425,6 +471,7 @@ function cutRows(rows: Line[][], m: ScriptModel | undefined, char: number): Cut 
         if (
           (isNumberPiece(z.text) && z.box.x < m.action - char) ||
           z.box.x > m.right + char ||
+          (REVISION_MARK.test(z.text.trim()) && z.box.x >= m.action + (m.right - m.action) / 2) ||
           right(z) < m.action - char
         ) {
           margin.push(ps.pop() as Line);
@@ -486,6 +533,10 @@ function fits(r: Row, m: ScriptModel): boolean {
  * Returns the pages to lay out as script, or undefined.
  */
 export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
+  return findIndentScript(pages) ?? findSpeechScript(pages);
+}
+
+function findIndentScript(pages: PageLines[]): Screenplay | undefined {
   const candidates: Array<{ page: PageLines; rows: Line[][] }> = [];
   const even = evenFonts(pages);
   for (const page of pages) {
@@ -542,9 +593,11 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
     right: quantile(actionRights, 0.95),
     pitch,
     char,
+    dialoguePitch: pitch,
   };
   // Cues and what follows them.
   const cueX: number[] = [];
+  const speechSteps: number[] = [];
   const dialogueX: number[] = [];
   const parenX: number[] = [];
   const cut = first.map((c) => ({ page: c.page, rows: cutRows(c.rows, partial, char).rows }));
@@ -557,6 +610,16 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
       if (n.x < action + 2 * char || n.x > r.x - 2 * char) continue;
       cueX.push(r.x);
       (n.text.startsWith("(") ? parenX : dialogueX).push(n.x);
+      // W-1240: the step from the speech's first line to its second.
+      const n2 = c.rows[i + 2];
+      if (
+        n2 &&
+        !n.text.startsWith("(") &&
+        !n2.text.startsWith("(") &&
+        Math.abs(n2.x - n.x) <= SCRIPT_INDENT_TOL * char &&
+        n2.baseline - n.baseline <= SCRIPT_DOUBLE_MAX * pitch
+      )
+        speechSteps.push(n2.baseline - n.baseline);
     }
   if (cueX.length < SCRIPT_MIN_CUES || !dialogueX.length) return undefined;
   const cue = median(cueX);
@@ -566,7 +629,13 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
   const paren = parenX.length ? median(parenX) : dialogue;
   if (dialogue - action < SCRIPT_INDENT_MIN_STEP * char) return undefined;
   if (cue - Math.max(dialogue, paren) < SCRIPT_INDENT_MIN_STEP * char) return undefined;
-  const model: ScriptModel = { ...partial, dialogue, paren, cue };
+  const model: ScriptModel = {
+    ...partial,
+    dialogue,
+    paren,
+    cue,
+    dialoguePitch: dialoguePitchOf(speechSteps, pitch),
+  };
   // Scenes, and how much of the text fits the indents.
   let scenes = 0;
   let rowsAll = 0;
@@ -611,6 +680,21 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
   const out = new Set<number>();
   for (const [i, f] of fitByPage)
     if (i >= firstScript && f.fit >= SCRIPT_PAGE_FIT_SHARE * f.rows) out.add(i);
+  return finishScreenplay(pages, even, model, out, firstScript, cueX.length);
+}
+
+/**
+ * W-1236: the script's title pages (the first few pages with text before the script, short,
+ * typed), its title, and the running title.
+ */
+function finishScreenplay(
+  pages: PageLines[],
+  even: Set<string>,
+  model: ScriptModel,
+  out: Set<number>,
+  firstScript: number,
+  cues: number,
+): Screenplay {
   // W-1236: title pages: the first few pages with text before the script, short, typed.
   const titlePages = new Set<number>();
   const textPages = pages.filter((p) => p.triage.kind === "text" && pageRows(p).length);
@@ -650,8 +734,476 @@ export function findScreenplay(pages: PageLines[]): Screenplay | undefined {
     runningTitle: runningTitle(pages, out),
     ids: new Set(),
     ends: new Map(),
-    cues: cueX.length,
+    cues,
   };
+}
+
+// W-1241…W-1243 (WP-CA): scripts set at one speech indent (the UK and multi-camera sitcom
+// formats, post-production scripts, scripts typed in a word processor): the cue stands over its
+// speech at the same indent ("JONNY:" over "Gaz, why…"), or before it on the same line
+// ("GARY:<tab>I can't tell…"); action stands at the same or another indent, often in capitals.
+
+/** W-1241 (WP-CA): the share of the text pages that carry a cue. */
+export const SCRIPT_SPEECH_PAGE_SHARE = 0.5;
+/** W-1241 (WP-CA): a speaker recurs when named over this many speeches at least. */
+export const SCRIPT_NAME_REPEAT = 3;
+/** W-1241 (WP-CA): the share of cues that name a recurring speaker. */
+export const SCRIPT_NAME_REPEAT_SHARE = 0.6;
+/** W-1241 (WP-CA): the share of one cue to the next where the speaker changes. */
+export const SCRIPT_TURN_SHARE = 0.5;
+/** W-1241 (WP-CA): a cue is a name of at most this many words (its parentheses aside). */
+export const SCRIPT_CUE_MAX_WORDS = 4;
+/** W-1243 (WP-CA): the share of the pieces left of the speech indent that end before it. */
+export const SCRIPT_SIDE_SHARE = 0.75;
+/** W-1241 (WP-CA): a page whose rows are split in columns beyond this share is not script. */
+export const SCRIPT_SPLIT_ROW_SHARE = 0.1;
+
+/** The line pitch: the smallest common baseline step between rows. */
+function linePitchOf(rowLists: Line[][][]): number {
+  const steps = new Map<number, number>();
+  for (const rows of rowLists)
+    for (let i = 1; i < rows.length; i++) {
+      const d =
+        ((rows[i] as Line[])[0] as Line).baseline - ((rows[i - 1] as Line[])[0] as Line).baseline;
+      if (d <= 0) continue;
+      const k = Math.round(d * 4) / 4;
+      steps.set(k, (steps.get(k) ?? 0) + 1);
+    }
+  const most = Math.max(0, ...steps.values());
+  return Math.min(...[...steps].filter(([, n]) => n >= 0.25 * most).map(([k]) => k));
+}
+
+/** A cue's text: capitals, a name of a few words, no heading, transition or furniture. */
+function speechCueText(t: string): boolean {
+  if (!capitalsLine(t) || transitionLine(t) || SLUG.test(t) || OMITTED.test(t)) return false;
+  if (MORE.test(t) || CONTINUED.test(t) || isNumberPiece(t)) return false;
+  const bare = t
+    .replace(/\([^)]*\)?/gu, "")
+    .replace(/[:.\s]+$/u, "")
+    .trim();
+  const words = bare.split(/\s+/u).filter(Boolean);
+  return words.length >= 1 && words.length <= SCRIPT_CUE_MAX_WORDS;
+}
+
+/** Spoken text: it has lower-case letters, or opens with a parenthetical. */
+const spoken = (t: string) => /\p{Ll}/u.test(t) || t.trim().startsWith("(");
+
+/** The baseline step up to the nearest row above with a piece reaching right of `x`. */
+function gapAbove(rows: Line[][], i: number, x: number): number {
+  const b = ((rows[i] as Line[])[0] as Line).baseline;
+  for (let j = i - 1; j >= 0; j--) {
+    const r = rows[j] as Line[];
+    if (r.some((l) => right(l) > x)) return b - (r[0] as Line).baseline;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * W-1241: the cue of piece `k` of row `i`: "stacked" (the row's last piece, set off by a blank
+ * line above, with spoken text on the next line at its indent) or "inline" ("NAME:" with
+ * spoken text after a tab gap on its row).
+ */
+function speechCueKind(
+  rows: Line[][],
+  i: number,
+  k: number,
+  pitch: number,
+  char: number,
+): "stacked" | "inline" | undefined {
+  const row = rows[i] as Line[];
+  const p = row[k] as Line;
+  const t = p.text.trim();
+  if (!speechCueText(t)) return undefined;
+  if (gapAbove(rows, i, p.box.x) <= SCRIPT_GAP_PITCH * pitch) return undefined;
+  const after = row[k + 1];
+  if (after)
+    return /:$/u.test(t) && spoken(after.text) && after.box.x - right(p) >= char
+      ? "inline"
+      : undefined;
+  const next = rows[i + 1];
+  if (!next || (next[0] as Line).baseline - p.baseline > SCRIPT_GAP_PITCH * pitch) return undefined;
+  const q = next.find((l) => Math.abs(l.box.x - p.box.x) <= SCRIPT_INDENT_TOL * char);
+  return q && spoken(q.text) ? "stacked" : undefined;
+}
+
+const allBold = (lines: Line[]) =>
+  lines.every((l) => l.runs.every((r) => r.style.bold || !r.text.trim()));
+
+/** W-1242: a scene heading at one speech indent: INT./EXT., or a bold line naming INT or EXT. */
+function speechSlug(text: string, lines: Line[]): boolean {
+  const t = text.trim();
+  if (SLUG.test(t)) return true;
+  return allBold(lines) && /\b(?:INT|EXT)\b/u.test(t);
+}
+
+/** A row's pieces with a leading scene number cut off (into `margin`). */
+function dropLeadingNumber(ps: Line[], char: number, margin: Line[]): Line[] {
+  const a = ps[0];
+  const b = ps[1];
+  if (a && b && isNumberPiece(a.text) && b.box.x - right(a) >= 2 * char) {
+    margin.push(a);
+    return ps.slice(1);
+  }
+  return ps;
+}
+
+/**
+ * W-1241 (WP-CA): finds a script set at one speech indent. Its cues (stacked or inline, see
+ * `speechCueKind`) stand at one indent on half of its pages at least, three for each such
+ * page; most of them name a few recurring speakers, and the speaker changes from one cue to the
+ * next more often than not; it has scene headings or transitions (W-1242); and its rows start
+ * at the speech indent or one action indent. A narrow column left of the speech indent (times,
+ * music, captions) is a side column (W-1243).
+ */
+/**
+ * W-1241: a line that opens with an inline cue ("NAME:") a tab before its speech, which S3 kept
+ * in one piece, cut in two at the tab.
+ */
+function splitInlineCue(l: Line, char: number): Line[] {
+  let text = "";
+  for (let k = 1; k < l.runs.length; k++) {
+    const a = l.runs[k - 1] as LineRun;
+    const b = l.runs[k] as LineRun;
+    text += (k > 1 && a.gapBefore !== "none" ? " " : "") + a.text;
+    if (b.x - (a.x + a.width) < char) continue;
+    const t = text.trim();
+    const rest = l.runs
+      .slice(k)
+      .map((u) => u.text)
+      .join("");
+    return /:$/u.test(t) && speechCueText(t) && spoken(rest) ? splitRuns(l, k) : [l];
+  }
+  return [l];
+}
+
+/** The page's rows with inline cues cut from their speeches (W-1241). */
+const speechRows = (page: PageLines, char: number, keep?: Set<Line>) =>
+  pageRows(page, keep).map((r) => r.flatMap((l) => splitInlineCue(l, char)));
+
+function findSpeechScript(pages: PageLines[]): Screenplay | undefined {
+  const text = pages
+    .filter((p) => p.triage.kind === "text")
+    .map((page) => ({ page, rows: pageRows(page) }))
+    .filter((c) => c.rows.length);
+  if (!text.length) return undefined;
+  const adv: number[] = [];
+  for (const c of text)
+    for (const l of c.rows.flat())
+      for (const r of l.runs) {
+        const n = [...r.text].length;
+        if (n >= 4 && r.width > 0) adv.push(r.width / n);
+      }
+  const char = median(adv);
+  for (const c of text) c.rows = speechRows(c.page, char);
+  const pitch = linePitchOf(text.map((c) => c.rows));
+  if (!(char > 0) || !(pitch > 0) || !Number.isFinite(pitch)) return undefined;
+  const tol = SCRIPT_INDENT_TOL * char;
+  const cues: Array<{ page: number; x: number; name: string; next?: Line[] }> = [];
+  const speechSteps: number[] = [];
+  for (const c of text)
+    for (let i = 0; i < c.rows.length; i++) {
+      const row = c.rows[i] as Line[];
+      for (let k = 0; k < row.length; k++) {
+        const kind = speechCueKind(c.rows, i, k, pitch, char);
+        if (!kind) continue;
+        const p = row[k] as Line;
+        cues.push({ page: c.page.index, x: p.box.x, name: cueName(p.text.replace(/:\s*$/u, "")) });
+        if (kind === "stacked") {
+          // W-1240: the step from the speech's first line to its second.
+          const n1 = c.rows[i + 1]?.find((l) => Math.abs(l.box.x - p.box.x) <= tol);
+          const n2 = c.rows[i + 2]?.find((l) => Math.abs(l.box.x - p.box.x) <= tol);
+          if (n1 && n2 && spoken(n2.text) && !speechCueText(n2.text.trim())) {
+            const d = n2.baseline - n1.baseline;
+            if (d > 0 && d <= SCRIPT_DOUBLE_MAX * pitch) speechSteps.push(d);
+          }
+        }
+        break;
+      }
+    }
+  if (cues.length < SCRIPT_MIN_CUES) return undefined;
+  const speechX = median(cues.map((c) => c.x));
+  const at = cues.filter((c) => Math.abs(c.x - speechX) <= 3 * char);
+  if (at.length < SCRIPT_CUE_SHARE * cues.length) return undefined;
+  // Recurring speakers, taking turns.
+  const names = new Map<string, number>();
+  for (const c of at) names.set(c.name, (names.get(c.name) ?? 0) + 1);
+  const recurring = [...names.values()].filter((n) => n >= SCRIPT_NAME_REPEAT);
+  if (
+    recurring.length < 2 ||
+    recurring.reduce((s, n) => s + n, 0) < SCRIPT_NAME_REPEAT_SHARE * at.length
+  )
+    return undefined;
+  let turns = 0;
+  for (let i = 1; i < at.length; i++) if (at[i]?.name !== at[i - 1]?.name) turns++;
+  if (turns < SCRIPT_TURN_SHARE * (at.length - 1)) return undefined;
+  const speechPages = new Set(at.map((c) => c.page));
+  if (speechPages.size < SCRIPT_SPEECH_PAGE_SHARE * text.length) return undefined;
+  if (at.length < SCRIPT_CUES_PER_PAGE * speechPages.size) return undefined;
+  const onSpeech = text.filter((c) => speechPages.has(c.page.index));
+  // W-1243: a side column: what starts left of the speech indent ends before it.
+  const leftPieces = onSpeech
+    .flatMap((c) => c.rows.flat())
+    .filter((l) => l.box.x < speechX - 3 * char);
+  const side =
+    leftPieces.length &&
+    leftPieces.filter((l) => right(l) <= speechX).length >= SCRIPT_SIDE_SHARE * leftPieces.length
+      ? speechX - 3 * char
+      : undefined;
+  const mainOf = (r: Line[]) => (side === undefined ? r : r.filter((l) => l.box.x >= side));
+  // The action indent: the commonest start of a row other than the speech indent.
+  const starts = onSpeech.flatMap((c) =>
+    c.rows.flatMap((r) => {
+      const ps = dropLeadingNumber(mainOf(r), char, []);
+      return ps.length ? [(ps[0] as Line).box.x] : [];
+    }),
+  );
+  const other = clusters(starts, tol)
+    .filter((g) => g.n >= 0.05 * starts.length && Math.abs(g.x - speechX) > 3 * char)
+    .sort((a, b) => b.n - a.n)[0];
+  const action = other?.x ?? speechX;
+  // Running heads that are the script's own lines (a scene heading or a cue at a page's top
+  // that S5 took for a running head): on fewer than half the script's pages, at its indents.
+  const headPages = new Map<string, Set<number>>();
+  for (const c of text)
+    for (const l of c.page.lines)
+      if (l.furniture === "running-head") {
+        const k = l.text.trim();
+        if (!headPages.has(k)) headPages.set(k, new Set());
+        headPages.get(k)?.add(c.page.index);
+      }
+  const restore = new Set<Line>();
+  for (const c of onSpeech)
+    for (const l of c.page.lines)
+      if (
+        l.furniture === "running-head" &&
+        (headPages.get(l.text.trim())?.size ?? 0) < speechPages.size / 2 &&
+        (Math.abs(l.box.x - speechX) <= tol || Math.abs(l.box.x - action) <= tol)
+      )
+        restore.add(l);
+  // Scenes, and how much of each page fits.
+  let scenes = 0;
+  let rowsAll = 0;
+  let fitAll = 0;
+  const fitByPage = new Map<number, boolean>();
+  for (const c of text) {
+    const rows = speechRows(c.page, char, restore);
+    let fit = 0;
+    let split = 0;
+    for (const r of rows) {
+      const ps = dropLeadingNumber(mainOf(r), char, []);
+      if (!ps.length) continue;
+      const t = ps.map((l) => l.text.trim()).join(" ");
+      const x = (ps[0] as Line).box.x;
+      if (speechSlug(t, ps) || transitionLine(t)) scenes++;
+      if (Math.abs(x - speechX) <= tol || Math.abs(x - action) <= tol || transitionLine(t)) fit++;
+      const inline = ps.length >= 2 && /:$/u.test((ps[0] as Line).text.trim());
+      if (ps.length >= 2 && !inline && (ps[1] as Line).box.x - right(ps[0] as Line) >= 4 * char)
+        split++;
+    }
+    if (speechPages.has(c.page.index)) {
+      rowsAll += rows.length;
+      fitAll += fit;
+    }
+    fitByPage.set(
+      c.page.index,
+      fit >= SCRIPT_PAGE_FIT_SHARE * rows.length && split <= SCRIPT_SPLIT_ROW_SHARE * rows.length,
+    );
+  }
+  if (scenes < SCRIPT_MIN_SCENES || fitAll < SCRIPT_FIT_SHARE * rowsAll) return undefined;
+  const firstScript = Math.min(...speechPages);
+  const out = new Set<number>();
+  for (const [i, ok] of fitByPage) if (i >= firstScript && ok) out.add(i);
+  for (const l of restore)
+    if (out.has(pageOfLine(pages, l))) {
+      l.furniture = undefined;
+      l.furnitureRule = undefined;
+    }
+  const mainRights = onSpeech.flatMap((c) =>
+    c.rows.map((r) => Math.max(...mainOf(r).map(right), 0)),
+  );
+  const model: ScriptModel = {
+    action,
+    dialogue: speechX,
+    paren: speechX,
+    cue: speechX,
+    right: quantile(mainRights, 0.95),
+    pitch,
+    char,
+    dialoguePitch: dialoguePitchOf(speechSteps, pitch),
+    speech: true,
+    side,
+  };
+  return finishScreenplay(pages, new Set(), model, out, firstScript, at.length);
+}
+
+function pageOfLine(pages: PageLines[], line: Line): number {
+  for (const p of pages) if (p.lines.includes(line)) return p.index;
+  return -1;
+}
+
+/**
+ * W-1241…W-1243 (WP-CA): one page of a one-indent script → elements. A stacked cue, or the
+ * "NAME:" of an inline one, is the cue; the lines after it at the speech indent, down to a
+ * blank line (by the speech's own step, W-1240), its speech; a line wholly in parentheses
+ * after a cue, a parenthetical; scene headings (W-1242) and transitions as in W-1231; other
+ * lines action. A side column's timecodes and scene numbers go to the ledger (W-1232); its
+ * other lines (music, captions) are kept as small notes before the element they stand beside.
+ */
+function speechElements(
+  page: PageLines,
+  m: ScriptModel,
+  fire: (rule: string, n?: number) => void,
+  end: PageEnd,
+): Element[] {
+  const tol = SCRIPT_INDENT_TOL * m.char;
+  const margin: Line[] = [];
+  const notes: Array<{ lines: Line[]; at: number; baseline: number }> = [];
+  const rows: Row[] = [];
+  // A side line run into the speech column (S3 kept them in one piece) is cut where a run
+  // starts in the column.
+  // Inline cues are cut from their speeches (W-1241), as when the script was found.
+  const side = m.side;
+  page.lines = page.lines.flatMap((l) => {
+    if (l.furniture) return [l];
+    if (side === undefined || l.box.x >= side || right(l) <= m.cue)
+      return splitInlineCue(l, m.char);
+    const k = l.runs.findIndex((u, j) => j > 0 && u.x >= side);
+    return k > 0 ? splitRuns(l, k) : [l];
+  });
+  const raw = pageRows(page);
+  for (const r of raw) {
+    const sideP = m.side === undefined ? [] : r.filter((l) => l.box.x < (m.side as number));
+    let main = r.filter((l) => !sideP.includes(l));
+    for (const l of sideP) {
+      if (isNumberPiece(l.text)) {
+        margin.push(l);
+        continue;
+      }
+      // Side lines one line pitch apart are one note.
+      const last = notes.at(-1);
+      if (last && l.baseline - last.baseline <= SCRIPT_GAP_PITCH * m.pitch) {
+        last.lines.push(l);
+        last.baseline = l.baseline;
+      } else notes.push({ lines: [l], at: rows.length, baseline: l.baseline });
+    }
+    main = dropLeadingNumber(main, m.char, margin);
+    while (main.length && REVISION_MARK.test((main.at(-1) as Line).text.trim()))
+      margin.push(main.pop() as Line);
+    if (!main.length) continue;
+    const first = main[0] as Line;
+    rows.push({
+      lines: main,
+      x: first.box.x,
+      right: Math.max(...main.map(right)),
+      baseline: first.baseline,
+      size: first.size,
+      text: main
+        .map((l) => l.text.trim())
+        .join(" ")
+        .replace(/\s+/gu, " "),
+      numbered: false,
+    });
+  }
+  if (margin.length) {
+    markFurniture(margin, RULE_MARGIN);
+    fire(RULE_MARGIN, margin.length);
+  }
+  const elements: Array<Element & { at: number }> = [];
+  let speaking = false;
+  let prev: Row | undefined;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i] as Row;
+    const next = rows[i + 1];
+    const t = r.text.trim();
+    if (MORE.test(t) || CONTINUED.test(t)) {
+      markFurniture(r.lines, RULE_BREAK);
+      fire(RULE_BREAK);
+      if (MORE.test(t)) end.more = true;
+      continue;
+    }
+    const gap = prev ? r.baseline - prev.baseline : Number.POSITIVE_INFINITY;
+    const blank = gap > SCRIPT_GAP_PITCH * m.pitch;
+    const last = elements.at(-1);
+    const atSpeech = Math.abs(r.x - m.cue) <= tol;
+    const head = r.lines[0] as Line;
+    let role: ScriptRole;
+    if (transitionLine(t)) role = "trans";
+    else if (OMITTED.test(t)) role = "omit";
+    else if (
+      speechSlug(t, r.lines) ||
+      // A bold heading broken over two lines, INT or EXT on the second.
+      (blank &&
+        allBold(r.lines) &&
+        next !== undefined &&
+        next.baseline - r.baseline <= SCRIPT_GAP_PITCH * m.pitch &&
+        speechSlug(next.text, next.lines))
+    )
+      role = "slug";
+    else if (last?.role === "slug" && !blank && (capitalsLine(t) || allBold(r.lines)))
+      role = "slug";
+    else if (
+      r.lines.length >= 2 &&
+      blank &&
+      speechCueText(head.text.trim()) &&
+      /:$/u.test(head.text.trim()) &&
+      spoken((r.lines[1] as Line).text) &&
+      (r.lines[1] as Line).box.x - right(head) >= m.char
+    ) {
+      // An inline cue: the name, then its speech.
+      elements.push({ role: "cue", lines: [head], text: head.text.trim(), at: i });
+      const rest = r.lines.slice(1);
+      elements.push({
+        role: "dialogue",
+        lines: rest,
+        text: rest.map((l) => l.text.trim()).join(" "),
+        at: i,
+      });
+      speaking = true;
+      prev = r;
+      continue;
+    } else if (
+      r.lines.length === 1 &&
+      blank &&
+      speechCueText(t) &&
+      next !== undefined &&
+      next.baseline - r.baseline <= SCRIPT_GAP_PITCH * m.pitch &&
+      Math.abs(next.x - r.x) <= tol &&
+      spoken(next.text)
+    )
+      role = "cue";
+    else if (speaking && atSpeech && gap <= SCRIPT_GAP_PITCH * m.dialoguePitch)
+      role = last?.role === "cue" && /^\(.*\)$/u.test(t) ? "paren" : "dialogue";
+    else role = "action";
+    speaking = role === "cue" || role === "dialogue" || role === "paren";
+    const joins =
+      last !== undefined &&
+      last.role === role &&
+      ((role === "dialogue" && gap <= SCRIPT_GAP_PITCH * m.dialoguePitch) ||
+        (!blank &&
+          (role === "slug" ||
+            (role === "action" && Math.abs(r.x - (last.lines[0] as Line).box.x) <= tol))));
+    if (joins) {
+      last.lines.push(...r.lines);
+      last.text += ` ${t}`;
+    } else elements.push({ role, lines: [...r.lines], text: t, at: i });
+    prev = r;
+  }
+  // Notes go before the element their first line stands beside, or the next one.
+  const out: Element[] = [];
+  let n = 0;
+  for (const e of elements) {
+    while (n < notes.length && (notes[n] as { at: number }).at <= e.at) {
+      const note = notes[n++] as { lines: Line[] };
+      out.push({ role: "note", lines: note.lines, text: note.lines.map((l) => l.text).join(" ") });
+    }
+    out.push(e);
+  }
+  for (; n < notes.length; n++) {
+    const note = notes[n] as { lines: Line[] };
+    out.push({ role: "note", lines: note.lines, text: note.lines.map((l) => l.text).join(" ") });
+  }
+  if (notes.length) fire("W-1243", notes.length);
+  return out;
 }
 
 /** W-1236: a title page's lines in groups set apart by blank space. */
@@ -999,71 +1551,77 @@ export function screenplayBlocks(
     sp.ends.set(page.index, end);
     return { blocks: pageBlocksOf(page.index, blocks), rules };
   }
-  splitPageNumbers(page, m);
-  const { rows, margin } = cutRows(pageRows(page), m, m.char);
-  if (margin.length) {
-    markFurniture(margin, RULE_MARGIN);
-    fire(RULE_MARGIN, margin.length);
-  }
   const elements: Element[] = [];
-  let openParen = false;
-  let prev: Row | undefined;
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i] as Row;
-    const next = rows[i + 1];
-    if (MORE.test(r.text) || CONTINUED.test(r.text)) {
-      markFurniture(r.lines, RULE_BREAK);
-      fire(RULE_BREAK);
-      if (MORE.test(r.text)) end.more = true;
-      continue;
+  if (m.speech) elements.push(...speechElements(page, m, fire, end));
+  else {
+    splitPageNumbers(page, m);
+    const { rows, margin } = cutRows(pageRows(page), m, m.char);
+    if (margin.length) {
+      markFurniture(margin, RULE_MARGIN);
+      fire(RULE_MARGIN, margin.length);
     }
-    // W-1234: two speeches side by side (dual dialogue): left one, then right one.
-    const dual = dualRows(rows, i, m);
-    if (dual) {
-      for (const side of dual.sides) elements.push(...side);
-      i = dual.last;
-      prev = rows[i];
-      openParen = false;
-      fire("W-1234");
-      continue;
+    let openParen = false;
+    let prev: Row | undefined;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] as Row;
+      const next = rows[i + 1];
+      if (MORE.test(r.text) || CONTINUED.test(r.text)) {
+        markFurniture(r.lines, RULE_BREAK);
+        fire(RULE_BREAK);
+        if (MORE.test(r.text)) end.more = true;
+        continue;
+      }
+      // W-1234: two speeches side by side (dual dialogue): left one, then right one.
+      const dual = dualRows(rows, i, m);
+      if (dual) {
+        for (const side of dual.sides) elements.push(...side);
+        i = dual.last;
+        prev = rows[i];
+        openParen = false;
+        fire("W-1234");
+        continue;
+      }
+      let role = roleOf(r, next, m, openParen);
+      const gapBefore = prev ? r.baseline - prev.baseline : Number.POSITIVE_INFINITY;
+      const gapAfter = next ? next.baseline - r.baseline : Number.POSITIVE_INFINITY;
+      const blankBefore = gapBefore > SCRIPT_GAP_PITCH * m.pitch;
+      const last = elements.at(-1);
+      if (
+        role === "action" &&
+        shotLine(r.text) &&
+        blankBefore &&
+        gapAfter > SCRIPT_GAP_PITCH * m.pitch
+      )
+        role = "shot";
+      // A scene heading broken over two lines.
+      if (
+        last?.role === "slug" &&
+        !blankBefore &&
+        role !== "cue" &&
+        role !== "omit" &&
+        r.x < (m.action + m.dialogue) / 2 &&
+        capitalsLine(r.text)
+      )
+        role = "slug";
+      if (role === "paren") openParen = !/\)\s*$/u.test(r.text);
+      else openParen = false;
+      // W-1240 (WP-CA): double-spaced dialogue is one speech.
+      const blankInSpeech =
+        role === "dialogue" ? gapBefore > SCRIPT_GAP_PITCH * m.dialoguePitch : blankBefore;
+      const joins =
+        last !== undefined &&
+        !blankInSpeech &&
+        last.role === role &&
+        (role === "action" ||
+          role === "dialogue" ||
+          role === "slug" ||
+          (role === "paren" && !/\)\s*$/u.test(last.text)));
+      if (joins) {
+        last.lines.push(...r.lines);
+        last.text += ` ${r.text}`;
+      } else elements.push({ role, lines: [...r.lines], text: r.text });
+      prev = r;
     }
-    let role = roleOf(r, next, m, openParen);
-    const gapBefore = prev ? r.baseline - prev.baseline : Number.POSITIVE_INFINITY;
-    const gapAfter = next ? next.baseline - r.baseline : Number.POSITIVE_INFINITY;
-    const blankBefore = gapBefore > SCRIPT_GAP_PITCH * m.pitch;
-    const last = elements.at(-1);
-    if (
-      role === "action" &&
-      shotLine(r.text) &&
-      blankBefore &&
-      gapAfter > SCRIPT_GAP_PITCH * m.pitch
-    )
-      role = "shot";
-    // A scene heading broken over two lines.
-    if (
-      last?.role === "slug" &&
-      !blankBefore &&
-      role !== "cue" &&
-      role !== "omit" &&
-      r.x < (m.action + m.dialogue) / 2 &&
-      capitalsLine(r.text)
-    )
-      role = "slug";
-    if (role === "paren") openParen = !/\)\s*$/u.test(r.text);
-    else openParen = false;
-    const joins =
-      last !== undefined &&
-      !blankBefore &&
-      last.role === role &&
-      (role === "action" ||
-        role === "dialogue" ||
-        role === "slug" ||
-        (role === "paren" && !/\)\s*$/u.test(last.text)));
-    if (joins) {
-      last.lines.push(...r.lines);
-      last.text += ` ${r.text}`;
-    } else elements.push({ role, lines: [...r.lines], text: r.text });
-    prev = r;
   }
   // Blocks.
   const plain = (lines: Line[]) => inlineContent(unmono(lines), stats);
@@ -1339,6 +1897,7 @@ p.script-trans { text-indent: 0; text-align: right; font-size: 0.85em; margin: 0
 p.script-title { text-indent: 0; text-align: center; margin: 0.3em 0; }
 p.script-title-small { text-indent: 0; text-align: center; font-size: 0.8em; margin: 0.2em 0; }
 p.script-omit { text-indent: 0; text-align: left; font-size: 0.8em; margin: 0.6em 0; }
+p.script-note { text-indent: 0; text-align: left; font-size: 0.8em; font-style: italic; margin: 0.4em 0; }
 `;
 
 /** Whether a block list holds script blocks (for the stylesheet). */
