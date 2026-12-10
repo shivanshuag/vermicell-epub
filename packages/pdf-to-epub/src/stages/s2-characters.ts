@@ -475,9 +475,29 @@ export function insertSpaces(runs: Run[], rtl = false, spaces: Box[] = []): Line
         // space however narrow the gap: pdf.js parts a Hebrew or Arabic line where a number or
         // a Latin word starts, and the space between them comes as an item of its own, a
         // fraction of a point wide ("בשנת 2021 התרחבה" came out "בשנת2021התרחבה").
-        (rtl &&
-          gap >= SPACE_MIN_EM_FONT_CHANGE * em &&
-          spaceInGap(spaces, rtl ? run.x + run.width : prev.x + prev.width, gap, run.baseline, em))
+        // W-156 (changed in WP-BW): left to right too, however narrow the gap: a tightly
+        // justified line draws its space characters a fraction of a point wide and the words
+        // all but touch ("Historikerund", "Representatives,Committee"). Only a space narrower
+        // than half its gap counts there: pdf.js fills a gap of a tenth of an em or more with a
+        // space of its own, exactly as wide as the gap, where maths changes font ("f (t"). Both
+        // pieces sit on one baseline: a reference raised after its word
+        // ("generation⁶") stays against it, and so does a comma or a closing bracket after an
+        // italic title ("Power , Vol."). A page that draws a space glyph after a hyphen or an
+        // opening bracket marks a place to break the line, not a word space ("age-standardized").
+        (gap > 0 &&
+          (rtl
+            ? gap >= SPACE_MIN_EM_FONT_CHANGE * em
+            : sameSetting(prev, run) &&
+              !CLOSING.test(run.text.trimStart()) &&
+              !OPENING.test(prev.text.trimEnd())) &&
+          spaceInGap(
+            spaces,
+            rtl ? run.x + run.width : prev.x + prev.width,
+            gap,
+            run.baseline,
+            em,
+            !rtl,
+          ))
       ) {
         const before = [...prev.text.trimEnd()].at(-1) ?? "";
         const after = [...run.text.trimStart()][0] ?? "";
@@ -519,10 +539,30 @@ const unspacedPair = (a: string, b: string) =>
   isCjk([...a.trimEnd()].at(-1) ?? "") && isCjk([...b.trimStart()][0] ?? "");
 
 /** W-156: a space character's middle lies in the gap [from, from + gap]. */
-export function spaceInGap(spaces: Box[], from: number, gap: number, baseline: number, em: number) {
+/** W-156 (WP-BW): punctuation that closes what comes before it, never after a word space. */
+const CLOSING = /^[\p{Pe},.;:!?]/u;
+
+/** W-156 (WP-BW): a hyphen or an opening bracket, never before a word space. */
+const OPENING = /[\p{Ps}\-\u2010\u2011]$/u;
+
+/** W-156 (WP-BW): two runs on one baseline, neither raised nor lowered against the other. */
+function sameSetting(a: { baseline: number; size: number }, b: { baseline: number; size: number }) {
+  return Math.abs(a.baseline - b.baseline) <= SUPSUB_MIN_SHIFT_EM * Math.min(a.size, b.size);
+}
+
+export function spaceInGap(
+  spaces: Box[],
+  from: number,
+  gap: number,
+  baseline: number,
+  em: number,
+  drawn = false,
+) {
   const mid = baseline - em / 2;
   return spaces.some((s) => {
     if (Math.abs(s.y - mid) > em / 2) return false;
+    // W-156 (WP-BW): a space the page draws, not one pdf.js made up to fill the gap.
+    if (drawn && s.width > gap / 2) return false;
     const centre = s.x + s.width / 2;
     return centre >= from && centre <= from + gap;
   });

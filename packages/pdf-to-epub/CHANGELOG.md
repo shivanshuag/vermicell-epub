@@ -41,3 +41,14 @@
   page 1 is no longer drawn as the cover. Omitted scenes stay out of the contents, scripts
   with no scene headings are found by their cues, and cues typed in mixed case are cues
   (W-1236 to W-1239).
+- Words in a tightly justified line, whose space characters are drawn a fraction of a point
+  wide, no longer run together ("Historikerund", "Representatives,Committee"): a space
+  character drawn in the gap between two pieces of a line is a word space however narrow the
+  gap (W-156).
+- A prefix the book writes with a hyphen and a space mid-line before several of its words
+  ("wh- in situ", "wh- de sujeito"), or a suspended compound it writes the same way ("pre- and
+  post-war"), keeps its hyphen and the space when a line ends on it, instead of joining the
+  next word (W-1220).
+- The missing-text check finds text it counted as lost by mistake: text inside pictures on
+  pages cut from a spread, running heads and footers cut into words differently, words
+  printed without spaces in the PDF's text layer, and letter-spaced titles with kerned pairs.

@@ -99,11 +99,17 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfFacts> {
       let items = markArtifacts(content.items);
       if (items.some((it) => MISREAD.test(it.str))) items = await renamedItems(pdfjs, page, items);
       if (items.some((it) => CONTROL_CODE.test(it.str))) items = await namedItems(page, items);
+      // A page whose box does not start at the origin (a page cut from a spread, a crop box
+      // inside a larger media box) is measured from its box's top left corner, as the
+      // converter measures it; before, its lines missed the converter's float boxes.
+      const [x0 = 0, , , y1 = vp.height] = vp.viewBox;
+      const moved = vp.rotation === 0 && (x0 !== 0 || y1 !== vp.height);
+      const placed = moved ? items.map((it) => shifted(it, x0, y1 - vp.height)) : items;
       pages.push({
         index: n - 1,
         width: vp.width,
         height: vp.height,
-        lines: toLines(items, vp.height),
+        lines: toLines(placed, vp.height),
         rotated: rotatedText(items),
       });
       page.cleanup();
@@ -172,6 +178,13 @@ async function namedItems(page: PDFPageProxy, items: Item[]): Promise<Item[]> {
     const text = read[i]?.text ?? it.str;
     return text === it.str ? it : { ...it, str: text };
   });
+}
+
+/** An item moved by the page box's origin (`dx` left, `dy` down). */
+function shifted(it: Item, dx: number, dy: number): Item {
+  if (!("str" in it) || !it.transform) return it;
+  const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = it.transform;
+  return { ...it, transform: [a, b, c, d, e - dx, f - dy] };
 }
 
 /** The strings of the items `toLines` leaves out as rotated or mirrored. */

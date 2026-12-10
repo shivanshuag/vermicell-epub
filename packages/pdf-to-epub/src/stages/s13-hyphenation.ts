@@ -45,6 +45,9 @@ export interface Lexicon {
   dashes: { spaced: number; unspaced: number };
   /** W-707: words seen starting in lower case (folded), when counted. */
   lower?: Map<string, number>;
+  /** W-1220: words the book writes mid-line with a hyphen and then a space ("wh- in situ"), with
+   * the words that follow them there. */
+  suspended?: Map<string, Set<string>>;
 }
 
 const fold = (s: string) => s.normalize("NFC").toLowerCase().replace(/’/g, "'");
@@ -112,6 +115,7 @@ export function buildLexicon(blocks: Block[]): Lexicon {
   const words = new Map<string, number>();
   const compounds = new Map<string, number>();
   const lower = new Map<string, number>();
+  const suspended = new Map<string, Set<string>>();
   const dashes = { spaced: 0, unspaced: 0 };
   forEachInlines(blocks, (inlines) => {
     const text = flatText(inlines);
@@ -125,11 +129,21 @@ export function buildLexicon(blocks: Block[]): Lexicon {
       if (parts.length > 1) bump(compounds, parts.join("-"));
       for (const p of parts) bump(words, p);
       for (const p of raw.split(/[-‐]+/)) if (/^\p{Ll}/u.test(p)) bump(lower, fold(p));
+      // W-1220: a hyphen with a space after it and a word after that, mid-line.
+      const end = (m.index ?? 0) + m[0].length;
+      const follower = /\p{L}[-‐]$/u.test(m[0])
+        ? /^[^\S\n]+([\p{L}\p{M}]+)/u.exec(text.slice(end, end + 64))
+        : null;
+      if (follower) {
+        const seen = suspended.get(token) ?? new Set<string>();
+        seen.add(fold(follower[1] as string));
+        suspended.set(token, seen);
+      }
     }
     // W-53: mid-line dash style. Em dashes (or "--") decide; en dashes only when there are none.
     countDashes(text, dashes);
   });
-  return { words, compounds, dashes, lower };
+  return { words, compounds, dashes, lower, suspended };
 }
 
 function countDashes(text: string, out: { spaced: number; unspaced: number }) {
@@ -147,10 +161,18 @@ function countDashes(text: string, out: { spaced: number; unspaced: number }) {
 const UNHYPHENATED =
   /[\u0590-\u08FF\u0900-\u0DFF\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 
-export type HyphenStep = "soft" | "capital-digit" | "compound" | "word" | "no-evidence";
+export type HyphenStep =
+  | "soft"
+  | "capital-digit"
+  | "compound"
+  | "word"
+  | "suspended"
+  | "no-evidence";
 
 export interface HyphenDecision {
   join: boolean;
+  /** W-1220: the hyphen is kept with a space after it ("wh- pelas", "pre- and"). */
+  spaced?: boolean;
   /** Which W-52 step decided. */
   step: HyphenStep;
 }
@@ -205,7 +227,21 @@ export function decideHyphen(
   const lowerB = lexicon.lower ? (lexicon.lower.get(fold(b)) ?? 0) > 0 : true;
   const keep = words(a) >= HYPHEN_HALF_MIN_COUNT && words(b) >= HYPHEN_HALF_MIN_COUNT && lowerB;
   if (unhyphenated) return { join: false, step: "no-evidence" };
-  return { join: !(keep && [...a].length >= 3), step: "no-evidence" };
+  // W-1220 (WP-BW): the book writes these very two words mid-line as "a- b" ("pre- and").
+  const followers = [...(lexicon.suspended?.get(fold(before)) ?? [])];
+  if (followers.includes(fold(b)) && words(b) >= HYPHEN_HALF_MIN_COUNT) {
+    return { join: false, spaced: true, step: "suspended" };
+  }
+  if (keep && [...a].length >= 3) return { join: false, step: "no-evidence" };
+  // W-1220 (WP-BW): where step 5 would join, the book writing "a-" mid-line with a space after
+  // it, followed there by two or more different words it also writes elsewhere ("wh- in situ",
+  // "wh- de sujeito"), makes it a prefix or a suspended compound: kept with its hyphen and the
+  // space. A word broken and left mid-line ("com- bustors") is followed by the rest of itself,
+  // seen nowhere else; a one-off "low- and high-" is too little to override step 5.
+  if (followers.filter((f) => words(f) >= HYPHEN_HALF_MIN_COUNT).length >= HYPHEN_HALF_MIN_COUNT) {
+    return { join: false, spaced: true, step: "suspended" };
+  }
+  return { join: true, step: "no-evidence" };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -301,12 +337,13 @@ export function resolveHyphens(
       }
       const { before, after } = words;
       const decision = decideHyphen(before, after, lexicon, last === SOFT_HYPHEN, unhyphenated);
-      fire(`W-52.${stepNumber[decision.step]}`);
+      fire(decision.step === "suspended" ? "W-1220" : `W-52.${stepNumber[decision.step]}`);
       result.decisions.push({ before, after, ...decision });
       if (decision.join) {
         prev.text = prevText.slice(0, -1);
         result.joined++;
       } else {
+        if (decision.spaced && nextText !== "") prev.text += " ";
         result.kept++;
       }
     }
@@ -400,7 +437,7 @@ function wordBefore(inlines: Inline[], prev: TextInline, prevText: string): stri
 
 const raised = (x: TextInline) => !!x.style?.sup || !!x.style?.sub;
 
-const stepNumber: Record<HyphenStep, number> = {
+const stepNumber: Record<Exclude<HyphenStep, "suspended">, number> = {
   soft: 1,
   "capital-digit": 2,
   compound: 3,

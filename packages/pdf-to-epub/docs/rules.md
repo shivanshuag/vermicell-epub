@@ -1181,6 +1181,23 @@ between two runs is a word space when the page draws a space item in it. *Origin
 *Why:* pdf.js parts a Hebrew line at each number and keeps the word spaces as items a fraction
 of a point wide, so the runs met with almost no gap: "בשנת2021התרחבה" for "בשנת 2021 התרחבה".
 
+*(Changed in WP-BW.)* Left-to-right lines too, with no smallest gap: a space item whose middle
+lies in a gap wider than zero between two runs, and that is no wider than half the gap, is a
+word space. *Why:* a tightly justified line
+draws each space character a fraction of a point wide (or with a negative word spacing), so the
+words met with a gap under `SPACE_MIN_EM`: "Enzyklopädisten,Historikerund Richter",
+"Representatives,Committee" in reference lists and notes. The page's own space character is
+drawn a fraction of a point wide; pdf.js also makes up a space item, exactly as wide as the gap,
+for a gap of a tenth of an em or more where the font changes ("f (t" in maths), and a space
+wider than half its gap is taken for that one and ignored. Two more conditions keep the rule
+to word spaces: both runs sit on one baseline (within `SUPSUB_MIN_SHIFT_EM`), so a note
+reference raised after its word stays against it ("generation⁶"), and the second run does not
+start with a comma, full stop, colon, semicolon, question or exclamation mark or a closing
+bracket, which a page sometimes draws after a space glyph ("Power , Vol."), and the first run
+does not end with a hyphen or an opening bracket: some pages draw a space glyph after a
+compound's hyphen to mark a place to break the line ("age-standardized"). *How it could go wrong:* a font that draws a space glyph inside a word (a broken
+ligature) now opens a space there, as the PDF's own text layer does.
+
 **W-157 Indic vowel signs mapped twice or with nothing to sit on.** *(New in WP-L3; the
 Devanagari profile's `normalise` and S2's item loop; S1 and S4 for the counts.)*
 - Devanagari: a dependent vowel sign, anusvara or candrabindu given twice in a row (with or
@@ -5624,6 +5641,20 @@ table or a list at a page's foot, set smaller, whose first item number equals a 
 the page (an exponent); it would need the book's note size too. A note whose marker is not
 raised in the text (notes keyed by line or page) is not learnt.
 
+**W-1220 A prefix the book writes with a hyphen and a space keeps both at a line end.**
+*(New in WP-BW; S13 `buildLexicon` and `decideHyphen`, inside W-52's step 5.)* The lexicon
+notes the words the book writes mid-line with a hyphen and then a space, and the words that
+follow them there ("wh- in situ", "wh- de sujeito", "pre- and post-war"). A line-end "a-" + "b"
+that steps 1 to 4 left open keeps its hyphen and a space after it (a) when the book writes
+"a- b" itself mid-line and "b" at least `HYPHEN_HALF_MIN_COUNT` times, or (b) when step 5 would
+join and "a-" is followed mid-line by at least `HYPHEN_HALF_MIN_COUNT` different words that the
+book writes that often. *Origin:* W-52 step 5. *Why:* step 5 joins a prefix of under three
+letters, so a linguistics book's "wh- pelas" read "whpelas", and a suspended compound at a line
+end ("pre-" / "and post-war") read "pre-and". *How it could go wrong:* a text layer with words
+broken mid-line ("com- bustors") would look like evidence; what follows such a break is the
+rest of the word, seen nowhere else in the book, so it does not count. A compound step 5
+keeps ("low-" / "block") is left alone unless the book writes "low- block" itself.
+
 **W-760 Letter-spaced text drawn with tracking reads as words.** *(New in WP-AL; extraction,
 `src/extract/tracked.ts` `closeTracking`, called from `pdfjs.ts` `trackedItems`.)* pdf.js puts a
 space between the letters of a line set with wide character spacing ("C A P Í T U L O 7"). The
@@ -6688,6 +6719,20 @@ explains line drops before whole-page drops, in page order.
   least `DROP_LETTERS_SHARE` (80 %) of that line's letters explains that line's words: a side
   tab of letters drawn one under another, which the converter reads in another order than the
   checker (and with a few letters overprinted away).
+
+*(Changed in WP-BW.)* Four checker fixes, after most of the open sets' remaining "lost"
+words turned out to be the checker's own misreadings:
+- a page whose box does not start at the origin (a page cut from a spread) is measured from its
+  box's corner, so the text inside its pictures is found inside the floats' boxes;
+- a PDF line of at least `LINE_STREAM_MIN` (6) letters whose letters, spaces left out, are a
+  run of its page's dropped letters is explained by that drop: a running head the two readers
+  cut into words differently ("Le Re GARD É T RAN GER" against "LE REGARD ÉTRANGER"), or a
+  footer the converter dropped in two pieces;
+- a missing word of `GLUED_MIN` (10) letters or more, printed with no spaces in the PDF's text
+  layer ("TheResultsandEffects"), is found in the EPUB's letters with spaces left out;
+- a letter-spaced run takes in two-letter pieces between single letters (a kerned pair: "C o
+  m pa r i s o n s"), while at least `SPACED_SINGLE_SHARE` (60 %) of its pieces are single
+  letters.
 
 An audit of the ledger, kept apart as `drop-suspicious`, flags drops that look wrong even
 though they are listed: one drop over `DROP_SUSPICIOUS_WORDS` (25) words (unless its text

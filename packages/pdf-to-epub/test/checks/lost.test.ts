@@ -47,6 +47,31 @@ describe("content-lost", () => {
     expect(checkLost(book, cut, ledger).unexplained).toBe(0);
   });
 
+  it("a dropped head the two readers cut into words differently is explained", () => {
+    // Small capitals read as pieces by the check, and as two drops by the converter.
+    const heads = fakePdf([
+      [["Le Re GARD É T RAN GER", 72, 300, 30], ...bodyLines(3, "Some body text")],
+      [["FACULTAD DE CIENCIAS EXACTAS", 72, 300, 30], ...bodyLines(3, "More body text")],
+    ]);
+    const book = fakeBook({ chapters: [`<p>${body}</p><p>${more}</p>`] });
+    const ledger = {
+      drops: [drop(0, "LE REGARD ÉTRANGER"), drop(1, "FACULTAD DE CIENCIAS E"), drop(1, "XACTAS")],
+      bodySize: 10,
+    };
+    expect(checkLost(book, heads, ledger).unexplained).toBe(0);
+    // A body line the drops do not hold is still lost.
+    const lostLine = fakeBook({ chapters: [`<p>${body}</p>`] });
+    expect(checkLost(lostLine, heads, ledger).unexplained).toBeGreaterThan(0);
+  });
+
+  it("a long word the PDF prints with no spaces is found in the spaced EPUB", () => {
+    const glued = fakePdf([[["TheResultsandEffects Achieved", 72, 300, 100]]]);
+    const book = fakeBook({ chapters: ["<p>The Results and Effects Achieved</p>"] });
+    expect(checkLost(book, glued, { drops: [] }).unexplained).toBe(0);
+    const gone = fakeBook({ chapters: ["<p>Achieved</p>"] });
+    expect(checkLost(gone, glued, { drops: [] }).unexplained).toBe(1);
+  });
+
   it("without the ledger the furniture is unexplained", () => {
     const book = fakeBook({ chapters: [`<p>${body}</p><p>${more}</p>`] });
     expect(checkLost(book, pdf, { drops: [] }).unexplained).toBe(6);
@@ -57,6 +82,13 @@ describe("content-lost", () => {
     const vocab = new Set(["chapter", "ii"]);
     expect(joinSpaced(tokens("C H A P T E R I I"), vocab)).toEqual(["chapter", "ii"]);
     expect(splitSpaced("together", new Set(["to"]))).toEqual(["together"]);
+    // Kerned pairs inside the run; a real two-letter word after it stays a word.
+    const words = new Set(["comparisons", "introduction", "of"]);
+    expect(joinSpaced(tokens("C o m pa r i s o n s of"), words)).toEqual(["comparisons", "of"]);
+    expect(joinSpaced(tokens("I n t ro d u c t i o n"), words)).toEqual(["introduction"]);
+    // A formula's letters and pairs are no word the other side has: as before.
+    expect(joinSpaced(tokens("l a b ij k"), words)).toEqual(["lab", "ij", "k"]);
+    expect(joinSpaced(tokens("a to be in"))).toEqual(["a", "to", "be", "in"]);
     const spaced = fakePdf([[["C H A P T E R I I", 72, 300, 100], ...bodyLines(2)]]);
     const book = fakeBook({
       chapters: [

@@ -762,6 +762,12 @@ const JUMP_LINE = /\bpages?\s+\d{1,4}\.?$/iu;
 const JUMP_LINE_MAX_WORDS = 5;
 /** WP-K2: a drop holding this share of a PDF line's letters, in another order, is that line. */
 export const DROP_LETTERS_SHARE = 0.8;
+/** A letter-spaced run with kerned pairs in it is at least this share single letters. */
+export const SPACED_SINGLE_SHARE = 0.6;
+/** A PDF line found in its page's dropped letters has this many letters or more. */
+export const LINE_STREAM_MIN = 6;
+/** A missing word printed with no spaces is found in the EPUB's letters at this length. */
+export const GLUED_MIN = 10;
 /** A drop whose text prints on this many pages or more is furniture by its repeats. */
 export const DROP_REPEAT_PAGES = 3;
 
@@ -774,14 +780,43 @@ export function joinSpaced(words: string[], vocabulary?: Set<string>): string[] 
   let run: string[] = [];
   const single = (w: string) =>
     [...w].length === 1 && /\p{L}/u.test(w) && !NO_SPACES.test(w) && !SHAPED.test(w);
-  const flush = () => {
-    if (run.length >= 3)
-      out.push(...(vocabulary ? splitSpaced(run.join(""), vocabulary) : [run.join("")]));
-    else out.push(...run);
-    run = [];
+  // A kerned pair keeps no space between its letters ("C o m pa r i s o n s"): a piece of two
+  // letters inside the run, with single letters on both sides, is part of it.
+  const pair = (w: string) => [...w].length === 2 && /^\p{L}+$/u.test(w) && !NO_SPACES.test(w);
+  // Three single letters or more in a row are one word (the rule before kerned pairs).
+  const plain = (ws: string[]) => {
+    let r: string[] = [];
+    const done = () => {
+      if (r.length >= 3)
+        out.push(...(vocabulary ? splitSpaced(r.join(""), vocabulary) : [r.join("")]));
+      else out.push(...r);
+      r = [];
+    };
+    for (const w of ws)
+      if (single(w)) r.push(w);
+      else {
+        done();
+        out.push(w);
+      }
+    done();
   };
+  const flush = () => {
+    while (run.length && !single(run.at(-1) as string)) pending.unshift(run.pop() as string);
+    const singles = run.filter(single).length;
+    const joined = run.join("");
+    const split = vocabulary ? splitSpaced(joined, vocabulary) : [joined];
+    // A run holding pairs is taken whole only as a word the other side has: single letters
+    // and pairs in a formula ("l a b", "δ ij i d") are no letter-spaced word.
+    const made = singles === run.length || vocabulary?.has(joined) === true;
+    if (singles >= 3 && singles >= SPACED_SINGLE_SHARE * run.length && made) out.push(...split);
+    else plain(run);
+    out.push(...pending);
+    run = [];
+    pending = [];
+  };
+  let pending: string[] = [];
   for (const w of words) {
-    if (single(w)) run.push(w);
+    if (single(w) || (run.length && pair(w))) run.push(w);
     else {
       flush();
       out.push(w);
@@ -1207,6 +1242,56 @@ export function checkLost(
         }
       }
     });
+  // The two readers may cut a dropped line into words differently: a running head in letter-
+  // spaced or small capitals ("LE REGARD É T RAN GER", "juli O - D i C i EM br E"), or one the
+  // converter read in two pieces where its capital sits on another baseline ("FACULTAD DE
+  // CIENCIAS E" and "XACTAS"). A PDF line whose letters, spaces left out, are a run of its
+  // page's dropped letters (the page's drops in a row, spaces left out) is dropped; its words
+  // are explained by the drop that holds most of it.
+  const dropsByPage = new Map<number, number[]>();
+  drops.forEach((d, i) => {
+    if (hiddenCopy.get(d)?.explains === false) return;
+    dropsByPage.set(d.pageIndex, [...(dropsByPage.get(d.pageIndex) ?? []), i]);
+  });
+  const vocabulary = new Set(ew);
+  for (const [pageIndex, ids] of dropsByPage) {
+    const pg = pdf.pages.find((x) => x.index === pageIndex);
+    if (!pg) continue;
+    const streams = ids.map((i) => letterStream(drops[i]?.text ?? ""));
+    const all = streams.join("");
+    for (const l of pg.lines) {
+      const toks = joinSpaced(tokens(l.text), vocabulary);
+      if (!toks.some((t) => (budget.get(t) ?? 0) > 0)) continue;
+      const mine = letterStream(l.text);
+      if ([...mine].length < LINE_STREAM_MIN || !all.includes(mine)) continue;
+      let best = 0;
+      streams.forEach((s, k) => {
+        if (s.length > (streams[best] ?? "").length && (mine.includes(s) || s.includes(mine)))
+          best = k;
+      });
+      for (const t of toks) {
+        const n = budget.get(t) ?? 0;
+        if (n <= 0) continue;
+        budget.set(t, n - 1);
+        explainedBy[ids[best] ?? 0]?.push(t);
+      }
+    }
+  }
+  // A word the PDF's text layer prints with no spaces ("TheResultsandEffects") that the
+  // converter spaced from the glyphs' places: a missing token that is no EPUB word at all, of
+  // GLUED_MIN letters or more, whose letters are in the EPUB's letter stream as often as it is
+  // missing, is there.
+  const glue = [...budget].filter(
+    ([w, n]) => n > 0 && !e.has(w) && /^\p{L}+$/u.test(w) && [...w].length >= GLUED_MIN,
+  );
+  if (glue.length) {
+    const stream = letterStream(ew0.join(" "));
+    for (const [w, n] of glue) {
+      let seen = 0;
+      for (let at = stream.indexOf(w); at >= 0 && seen < n; at = stream.indexOf(w, at + 1)) seen++;
+      budget.set(w, n - seen);
+    }
+  }
   let explained = 0;
   for (const [w, n] of missing) explained += n - (budget.get(w) ?? 0);
   const unexplained = [...budget].reduce((s, [w, n]) => s + (countable(w) ? n : 0), 0);
