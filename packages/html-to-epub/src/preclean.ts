@@ -372,11 +372,21 @@ function headingSlug(el: Element): boolean {
   return /^(h[1-6]|dt)$/.test(tag(el)) && own.includes("-") && slug(id).endsWith(own);
 }
 
+/** A heading whose whole text is one button's. */
+function buttonHeading(h: Element): boolean {
+  if (!/^h[1-6]$/.test(tag(h))) return false;
+  const b = h.querySelector("button");
+  const t = b ? textOf(b).trim() : "";
+  return !!t && textOf(h).trim() === t;
+}
+
 export function removeBoilerplate(root: Document | Element, removed: string[]): void {
   const doc = "documentElement" in root ? root : root.ownerDocument;
   const scope: ParentNode = "documentElement" in root ? root : root;
   // Still in the tree. Not isConnected: after Readability the article is a detached element.
   const live = (e: Element) => (root as Node).contains(e);
+  /** Headings whose text was a button's (see below). */
+  const tabNames = new Set<Element>();
   for (const el of all(
     scope,
     'script, style, template, link, meta, form, button, input, select, textarea, svg, canvas, dialog, nav, [hidden], [aria-hidden="true"], [role="navigation"], [role="banner"], [role="search"], [role="dialog"], [role="alertdialog"], [role="complementary"], [role="contentinfo"]',
@@ -393,6 +403,20 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
       continue;
     if (el.closest("[data-h2e-note]") && tag(el) !== "script" && tag(el) !== "style") continue;
     if (tag(el) === "svg" && el.closest("figure")) continue;
+    // A button that is a heading's whole text (a fold-out panel's name, a question over its
+    // answer; a tab's, "Ingredients") is the heading's text. Of a row of such tab headings
+    // only the first is kept: it names the panel shown first, and the rest have no panel
+    // beside them (the later panels usually carry their own label).
+    const h = tag(el) === "button" ? el.parentElement : null;
+    if (h && buttonHeading(h)) {
+      const prev = h.previousElementSibling;
+      if (prev && (buttonHeading(prev) || tabNames.has(prev))) {
+        tabNames.add(h);
+        remove(el);
+      } else unwrap(el);
+      tabNames.add(h);
+      continue;
+    }
     remove(el);
   }
   const body = "documentElement" in root ? root.body : root;
@@ -660,6 +684,151 @@ export function shieldHeadingIds(doc: Document): number {
     n++;
   }
   return n;
+}
+
+/** A class, id or itemprop naming a recipe's ingredients ("recipe-ingredients", "ingredients-list"). */
+const INGREDIENTS = /(^|[\s_-])ingredients?([\s_-]|$)|recipeingredient/i;
+/** One naming its steps: a recipe's only on a page that declares one, inside a box named for it. */
+const STEPS =
+  /(^|[\s_-])(instructions?|directions?|method|steps?|preparation)([\s_-]|$)|recipeinstructions/i;
+/** One naming a recipe (a recipe plugin's card, schema.org microdata). */
+const RECIPE = /(^|[\s_-])recipes?([\s_-]|$)/i;
+/** How far up from a list its name may be given ("…-ingredients-container" > group > list). */
+const RECIPE_NAME_DEPTH = 4;
+/** How many of the elements after a recipe box are marked as following it. */
+const RECIPE_FOLLOWERS = 12;
+
+/** An element's class, id and itemprop: what names it. */
+const namesOf = (el: Element) => `${classAndId(el)} ${el.getAttribute("itemprop") ?? ""}`;
+
+/** A page that declares a recipe (schema.org Recipe, as JSON-LD or microdata). */
+function declaresRecipe(doc: Document): boolean {
+  if (
+    all(doc, "[itemtype]").some((e) =>
+      /schema\.org\/Recipe\b/i.test(e.getAttribute("itemtype") ?? ""),
+    )
+  )
+    return true;
+  return all(doc, 'script[type="application/ld+json"]').some((s) =>
+    /"@type"\s*:\s*(\[[^\]]*)?"Recipe"/.test(s.textContent ?? ""),
+  );
+}
+
+/**
+ * A recipe's ingredients and steps, which Readability drops: a recipe card's class names hold
+ * words it reads as furniture ("…-recipe-header" round the name and summary, "…-recipe-meta"
+ * round servings and time), its ingredient lists are short items, often links to a shop or a
+ * glossary ("a little linky"), and a card or tabbed ingredients panel set beside the text's
+ * container scores too low to join it. So, before Readability:
+ *
+ * - every list named for ingredients (by its class, id or itemprop, an item's, or a wrapper's
+ *   up to RECIPE_NAME_DEPTH levels), and on a page that declares a recipe every list named
+ *   for its steps inside a box named for a recipe, is marked `data-h2e-recipe`; `reader()`
+ *   keeps Readability's conditional clean-up off it and the boxes holding it;
+ * - the box round such lists named for a recipe (its card: the outermost one, when it holds
+ *   under half the page's paragraph words, so never the post itself) is marked
+ *   `data-h2e-recipe-box`, and its own and its contents' class names and ids are set aside
+ *   (`data-h2e-class`, `data-h2e-id`) until Readability is done, as the bare retry does;
+ *   without a card, the outermost box named for ingredients is marked instead.
+ *
+ * Boilerplate inside a card (print and pin buttons, ratings) was taken out before, by class.
+ * `restoreRecipes` (index.ts) puts back a marked box Readability left out.
+ */
+export function shieldRecipes(doc: Document): number {
+  const body = doc.body;
+  if (!body) return 0;
+  const declared = declaresRecipe(doc);
+  const named = (list: Element, re: RegExp) => {
+    if (re.test(namesOf(list)) || [...list.children].some((li) => re.test(namesOf(li))))
+      return true;
+    let up = list.parentElement;
+    for (let i = 0; up && up !== body && i < RECIPE_NAME_DEPTH; i++, up = up.parentElement)
+      if (re.test(namesOf(up))) return true;
+    return false;
+  };
+  const inRecipe = (el: Element) => {
+    for (let up = el.parentElement; up && up !== body; up = up.parentElement)
+      if (
+        RECIPE.test(namesOf(up)) ||
+        /schema\.org\/Recipe\b/i.test(up.getAttribute("itemtype") ?? "")
+      )
+        return true;
+    return false;
+  };
+  const lists = all(body, "ul, ol").filter(
+    (l) =>
+      !l.closest("nav, footer, form") &&
+      l.querySelector("li") &&
+      textOf(l).trim() &&
+      (named(l, INGREDIENTS) || (declared && named(l, STEPS) && inRecipe(l))),
+  );
+  if (!lists.length) return 0;
+  const words = (el: Element) =>
+    all(el, "p").reduce((n, p) => n + textOf(p).split(/\s+/).filter(Boolean).length, 0);
+  const pageWords = words(body);
+  const boxes = new Set<Element>();
+  for (const l of lists) {
+    l.setAttribute("data-h2e-recipe", "1");
+    let card: Element | undefined;
+    let panel: Element | undefined;
+    for (let up = l.parentElement; up && up !== body; up = up.parentElement) {
+      if (words(up) * 2 >= pageWords && words(up) > 0) break;
+      const names = namesOf(up);
+      if (RECIPE.test(names) || /schema\.org\/Recipe\b/i.test(up.getAttribute("itemtype") ?? ""))
+        card = up;
+      if (INGREDIENTS.test(names)) panel = up;
+    }
+    const box = card ?? panel;
+    if (box) boxes.add(box);
+  }
+  // The outermost boxes only.
+  const outer = [...boxes].filter((b) => ![...boxes].some((o) => o !== b && o.contains(b)));
+  for (const [k, box] of outer.entries()) {
+    box.setAttribute("data-h2e-recipe-box", String(k));
+    // What follows the box in the page (the method's heading after a tabbed ingredients
+    // panel), so that a box put back goes before it rather than into the first step.
+    let n = 0;
+    for (
+      let up: Element | null = box;
+      up && up !== body && n < RECIPE_FOLLOWERS;
+      up = up.parentElement
+    )
+      for (
+        let sib = up.nextElementSibling;
+        sib && n < RECIPE_FOLLOWERS;
+        sib = sib.nextElementSibling
+      )
+        for (const el of [sib, ...all(sib, "*")]) {
+          if (n >= RECIPE_FOLLOWERS) break;
+          if (el.hasAttribute("data-h2e-follows") || !textOf(el).trim()) continue;
+          el.setAttribute("data-h2e-follows", String(k));
+          n++;
+        }
+    for (const el of [box, ...all(box, "[class], [id]")]) {
+      if (el.hasAttribute("class")) {
+        el.setAttribute("data-h2e-class", el.getAttribute("class") ?? "");
+        el.removeAttribute("class");
+      }
+      if (el.hasAttribute("id")) {
+        el.setAttribute("data-h2e-id", el.getAttribute("id") ?? "");
+        el.removeAttribute("id");
+      }
+    }
+  }
+  return lists.length;
+}
+
+/** Class names set aside before Readability (`shieldRecipes`, the bare retry) put back. */
+export function restoreClasses(root: Element): void {
+  for (const el of all(root, "[data-h2e-class]")) {
+    el.setAttribute("class", el.getAttribute("data-h2e-class") ?? "");
+    el.removeAttribute("data-h2e-class");
+  }
+  for (const el of all(root, "[data-h2e-follows], [data-h2e-recipe], [data-h2e-recipe-box]")) {
+    el.removeAttribute("data-h2e-follows");
+    el.removeAttribute("data-h2e-recipe");
+    el.removeAttribute("data-h2e-recipe-box");
+  }
 }
 
 export function postClean(article: Element, removed: string[]): void {

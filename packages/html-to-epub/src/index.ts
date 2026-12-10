@@ -25,7 +25,9 @@ import {
   postClean,
   removeBoilerplate,
   replaceEmbeds,
+  restoreClasses,
   shieldHeadingIds,
+  shieldRecipes,
   unwrapInline,
 } from "./preclean.ts";
 import { escapeAttr, escapeText, type Heading, sanitise } from "./sanitize.ts";
@@ -305,15 +307,17 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   removeBoilerplate(doc, report.removed);
   flattenRepeatedItems(doc);
   shieldHeadingIds(doc);
+  shieldRecipes(doc);
   lap("clean");
 
   // Figures and paragraphs in page order, to find a hero figure Readability leaves out.
   const order = new Map<Element, number>();
-  for (const [i, el] of all(doc, "figure, p, h1").entries()) order.set(el, i);
+  for (const [i, el] of all(doc, "figure, p, h1, [data-h2e-recipe-box]").entries())
+    order.set(el, i);
   const blocks: Block[] = [...order].map(([el, i]) => ({
     el,
     i,
-    kind: tag(el),
+    kind: el.hasAttribute("data-h2e-recipe-box") ? "recipe" : tag(el),
     clone: el.cloneNode(true) as Element,
     text: textOf(el).replace(/\s+/g, " ").trim(),
     src: tag(el) === "figure" ? (el.querySelector("img[src]")?.getAttribute("src") ?? "") : "",
@@ -385,12 +389,12 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       kept >= 0.6 * firstWords.size &&
       prose >= shortWords + 20
     ) {
-      for (const el of all(again.content, "[data-h2e-class]")) {
-        el.setAttribute("class", el.getAttribute("data-h2e-class") ?? "");
-        el.removeAttribute("data-h2e-class");
-      }
       parsed = again;
     }
+  }
+  if (parsed?.content) {
+    restoreRecipes(parsed.content, blocks);
+    restoreClasses(parsed.content);
   }
   lap("readability");
   // A discussion thread (a link aggregator's item page, a forum topic): the opening post and
@@ -746,13 +750,20 @@ interface ReadabilityInside {
   _headerDuplicatesTitle(node: Element): boolean;
   _textSimilarity(a: string, b: string): number;
   _articleTitle: string;
+  _cleanConditionally(e: Element, tag: string): void;
+  _removeNodes(
+    list: ArrayLike<Element>,
+    filter?: (this: unknown, node: Element, i: number, list: ArrayLike<Element>) => boolean,
+  ): void;
 }
 
 /**
  * Readability, except that it drops the first h1 or h2 whose words are mostly in the title
  * only when the title's words are mostly in it too: a section heading such as "Try X" under
  * the title "X does Y" is the text's, not the title again. (The title heading itself is
- * removed later, by the sanitiser and laterPage.)
+ * removed later, by the sanitiser and laterPage.) And its conditional clean-up (lists, divs
+ * and tables of short or linked lines) leaves a recipe's ingredients and steps alone, and the
+ * boxes that hold them (`data-h2e-recipe`, shieldRecipes).
  */
 function reader(
   doc: Document,
@@ -763,6 +774,22 @@ function reader(
   const own = inside._headerDuplicatesTitle.bind(r);
   inside._headerDuplicatesTitle = (node) =>
     own(node) && inside._textSimilarity(textOf(node), inside._articleTitle) > 0.75;
+  const clean = inside._cleanConditionally.bind(r);
+  const removeNodes = inside._removeNodes;
+  inside._cleanConditionally = (e, tagName) => {
+    inside._removeNodes = function (list, filter) {
+      return removeNodes.call(this, list, function (this: unknown, node, i, l) {
+        if (node.hasAttribute("data-h2e-recipe") || node.querySelector("[data-h2e-recipe]"))
+          return false;
+        return filter ? filter.call(this, node, i, l) : true;
+      });
+    };
+    try {
+      clean(e, tagName);
+    } finally {
+      inside._removeNodes = removeNodes;
+    }
+  };
   return r;
 }
 
@@ -924,6 +951,54 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     if (!anchor?.parentNode) continue;
     anchor.parentNode.insertBefore(article.ownerDocument.importNode(f.clone, true), anchor);
     srcs.add(f.src);
+  }
+}
+
+/**
+ * A recipe's card or ingredients panel (`data-h2e-recipe-box`, shieldRecipes) that Readability
+ * left out: it sits beside the text's container (a tabbed ingredients panel before the method)
+ * and scores too low to join it. When the box's list items are mostly not in the article and a
+ * paragraph the article kept follows it in the page, with no paragraph of prose left out in
+ * between, it goes back before that paragraph; else after the last kept paragraph before it,
+ * on the same terms.
+ */
+function restoreRecipes(article: Element, blocks: Block[]): void {
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const text = norm(textOf(article));
+  const paras = new Map(all(article, "p").map((p) => [norm(textOf(p)), p] as const));
+  const nodeOf = (b: Block) =>
+    article.contains(b.el) ? b.el : b.text ? paras.get(b.text) : undefined;
+  const prose = (b: Block) => b.kind === "p" && countWords(b.text) >= 25;
+  for (const box of blocks) {
+    if (box.kind !== "recipe" || article.contains(box.el)) continue;
+    if (box.el.parentElement?.closest("[data-h2e-recipe-box]")) continue;
+    const items = all(box.clone, "li")
+      .map((li) => norm(textOf(li)))
+      .filter(Boolean);
+    if (!items.length || items.filter((t) => text.includes(t)).length * 2 >= items.length) continue;
+    const outside = (b: Block) => b.el !== box.el && !box.el.contains(b.el);
+    const after = blocks.filter((b) => b.i > box.i && outside(b) && b.kind === "p");
+    const before = blocks.filter((b) => b.i < box.i && outside(b) && b.kind === "p").reverse();
+    const firstKept = (run: Block[]) => {
+      for (const b of run) {
+        const node = nodeOf(b);
+        if (node?.parentNode) return node;
+        if (prose(b)) return undefined;
+      }
+      return undefined;
+    };
+    const node = article.ownerDocument.importNode(box.clone, true) as Element;
+    let next: Element | undefined = firstKept(after);
+    // Before what followed the box in the page (a heading over the first step), when the
+    // article kept it; never inside a list or table.
+    const k = box.el.getAttribute("data-h2e-recipe-box");
+    const follower = all(article, `[data-h2e-follows="${k}"]`)[0];
+    if (follower && (!next || follower === next || follower.compareDocumentPosition(next) & 4))
+      next = follower;
+    if (next) next = next.parentElement?.closest("ul, ol, table, dl") ?? next;
+    if (next && article.contains(next) && next !== article)
+      next.parentNode?.insertBefore(node, next);
+    else firstKept(before)?.after(node);
   }
 }
 

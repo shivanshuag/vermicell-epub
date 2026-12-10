@@ -48,7 +48,18 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    sections), each is replaced by its blocks, a definition list whole (terms and all), and
    text set loose between them (sentences and bold labels between `<br>`s) becomes paragraphs
    too; a run that is only links ("Buy", "Read more") or only elements with no words of its
-   own (a "Link copied" toast) is left out.
+   own (a "Link copied" toast) is left out. A heading whose whole text is a button (a tab's
+   or a fold-out panel's name: "Ingredients", a question over its answer) keeps that text; of
+   a row of such tab headings only the first stays, naming the panel shown first. A recipe's
+   ingredients and steps are kept from Readability: lists named for ingredients by their
+   class, id or itemprop (or an item's, or a wrapper's a few levels up), and on a page that
+   declares a schema.org Recipe lists named for its steps inside a box named for a recipe,
+   are spared Readability's clean-up of short, linked lines; the recipe card round them (when
+   it holds under half the page's paragraph words), or else the ingredients panel, has its
+   class names and ids set aside until Readability is done, so its name, summary, servings
+   and times are not read as a header or meta line; and a card or panel Readability left out
+   (a tabbed ingredients panel beside the method) is put back where it stood, before what
+   followed it (the method's heading), when no prose paragraph between was dropped.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -57,7 +68,9 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    as are label-only lines ("Image Article") and brackets left empty by the clean-up
    ("Tardigrades (),", once the pronunciation is gone). Readability drops the first heading
    whose words are mostly the title's; here only one that is the title both ways goes, so a
-   section heading such as "Try X" under the title "X does Y" stays.
+   section heading such as "Try X" under the title "X does Y" stays. A figure of two or more
+   figures, each a picture with its own caption (a recipe's step photos), is set as those
+   figures, then the outer caption; read as one figure it kept only the first caption.
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that

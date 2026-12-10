@@ -524,6 +524,25 @@ class Sanitiser {
   }
 
   private figure(el: Element, idAttr: string, _wrap: boolean, captionEl?: Element): string {
+    // A gallery: a figure of figures, two or more pictures each with its own caption (a
+    // recipe's step photos with the step under each), and no picture outside them. Each
+    // figure is set on its own, then the gallery's caption; read as one figure, all captions
+    // but the first were lost.
+    const inner = all(el, "figure").filter((f) => f.parentElement?.closest("figure") === el);
+    const captioned = (f: Element) =>
+      all(f, "figcaption").some((c) => c.closest("figure") === f && textOf(c).trim());
+    if (
+      !captionEl &&
+      inner.length >= 2 &&
+      inner.every((f) => f.querySelector("img") && captioned(f)) &&
+      all(el, "img").every((i) => inner.some((f) => f.contains(i)))
+    ) {
+      let out = "";
+      for (const f of inner) out += this.skip(f) ? "" : this.figure(f, "", _wrap);
+      const own = all(el, "figcaption").find((c) => c.closest("figure") === el);
+      const cap = own ? this.captionHtml(own) : "";
+      return `${idAttr ? `<div${idAttr}></div>` : ""}${out}${cap ? `<p class="caption">${cap}</p>\n` : ""}`;
+    }
     const imgs = all(el, "img").filter((i) => i.getAttribute("src") && !this.skip(i));
     const caption =
       captionEl ??
