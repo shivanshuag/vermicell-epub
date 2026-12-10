@@ -34,7 +34,7 @@ with the intermediate results (`pages`, `floats`, `layouts`, `blocks`, …; see 
 | S6 | `s6-reading-order.ts` | rows, bands, columns, reading order per page |
 | S7 | `s7-statistics.ts` | body size and font, line and paragraph pitch, margins |
 | S8 | `s8-footnote-zones.ts` | the footnote zone apart from the body |
-| S9 | `s9-paragraphs.ts` | lines into paragraphs, verse, code |
+| S9 | `s9-paragraphs.ts` (+ `s9-screenplay.ts`) | lines into paragraphs, verse, code; typed screenplays laid out as scripts |
 | S10 | `s10-block-types.ts` | block kinds: heading candidates, lists, breaks, contents entries |
 | S11 | `s11-inline-styles.ts` | bold, italic, super- and subscripts, small caps |
 | S12 | `s12-joins.ts` | paragraphs joined across pages and columns |
