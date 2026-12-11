@@ -170,9 +170,12 @@ function withSideBoxes(page: PageLines, options: ReadingOrderOptions): PageLayou
   if (layout.columns > 1) {
     const whole = orderRegions(page, options);
     const tol = COLUMN_MIN_GUTTER_EM * em;
+    // W-1244 (WP-CC): a gutter that is only a box's margin beside the page text is no column.
+    const outside = outsideBoxes(page.lines, boxes).filter((l) => !l.furniture && l.text !== "");
     const kept = whole.gutters.every(
       (g) =>
         boxes.some((sb) => sb.box.x < g && g < sb.box.x + sb.box.width) ||
+        boxes.some((sb) => besideGap(sb.box, outside, g, tol)) ||
         layout.gutters.some((h) => Math.abs(h - g) <= tol),
     );
     if (!kept) return whole;
@@ -278,6 +281,51 @@ function withSideBoxes(page: PageLines, options: ReadingOrderOptions): PageLayou
     return { ...r, band };
   });
   return layout;
+}
+
+/**
+ * W-1244: a gutter `g` of the whole page (ordered with its boxes) that is only the blank between
+ * a box and the page text beside it, on the box's rows: from the edge of the nearest text on
+ * one side of the box to the box itself (within `tol`), where that side's column runs past `g`
+ * off the box's rows (the median far edge of its own lines there, which start, or end, where
+ * most lines beside the box do). Such a gap is the box's margin, not a column boundary: the text
+ * beside a pull quote or a box set into a column is that column's short lines, and the gutter
+ * goes when the box is taken out. A column that stays clear of `g` above and below the box is
+ * a column of its own, and its gutter stands.
+ */
+function besideGap(box: Box, lines: Line[], g: number, tol: number): boolean {
+  const on = (l: Line) => {
+    const cy = l.box.y + l.box.height / 2;
+    return cy > box.y && cy < box.y + box.height;
+  };
+  const rows = lines.filter(on);
+  const off = lines.filter((l) => !on(l));
+  const right = (l: Line) => l.box.x + l.box.width;
+  const lefts = rows.filter((l) => right(l) <= box.x);
+  const rights = rows.filter((l) => l.box.x >= box.x + box.width);
+  if (lefts.length >= COLUMN_MIN_ROWS) {
+    const edge = Math.max(...lefts.map(right));
+    const start = mid(lefts.map((l) => l.box.x));
+    const own = off.filter((l) => Math.abs(l.box.x - start) <= tol).map(right);
+    if (g >= edge - tol && g <= box.x + tol && runsPast(own, (e) => e > g + tol)) return true;
+  }
+  if (rights.length >= COLUMN_MIN_ROWS) {
+    const edge = Math.min(...rights.map((l) => l.box.x));
+    const end = mid(rights.map(right));
+    const own = off.filter((l) => Math.abs(right(l) - end) <= tol).map((l) => l.box.x);
+    if (g >= box.x + box.width - tol && g <= edge + tol && runsPast(own, (e) => e < g - tol))
+      return true;
+  }
+  return false;
+}
+
+/** W-1244: at least `COLUMN_MIN_ROWS` edges, and their median passes the test. */
+function runsPast(edges: number[], past: (e: number) => boolean): boolean {
+  return edges.length >= COLUMN_MIN_ROWS && past(mid(edges));
+}
+
+function mid(v: number[]): number {
+  return [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] as number;
 }
 
 /**

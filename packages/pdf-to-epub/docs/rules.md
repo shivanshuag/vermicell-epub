@@ -1887,6 +1887,10 @@ still be found without them, within `COLUMN_MIN_GUTTER_EM`; else the page is ord
 before W-170. On a flow chart of framed steps in four columns, taking out some of the frames
 left the columns between them short of lines, the gutters moved, and two columns were woven.
 
+*(Changed in WP-CC.)* A gutter of the whole page that is only the blank between a box and the
+text beside it on the box's rows, where that column runs past it above or below the box, needs
+no match without the boxes (W-1244).
+
 **W-180 A TeX extension font's wide accents, and maths pieces in a sentence's row.** *(New in
 WP-P; S3 `wideAccent` in `s3-lines.ts`, S16 `pageStrayMath` in `s16-floats.ts`.)* A TeX
 extension font with no Unicode map gives its wide hats as "b" "c" "d" and its wide tildes as
@@ -7005,6 +7009,26 @@ small italic note (`script-note`) before the script element they stand beside. A
 that S3 ran into the script column is cut where a run starts in the column. *How it could go
 wrong:* a script whose action starts well left of its speeches and stays short would read its
 action as notes; the share test keeps a script whose action runs past the speech indent out.
+
+**W-1244 A box's margin is no gutter.** *(New in WP-CC; S6 `besideGap` in `withSideBoxes`, on
+W-170 and W-381.)* W-170 orders a page without its side boxes and pull quotes, then checks that
+every gutter of the whole page (ordered with the boxes) is still found without them, else it
+orders the page whole. A gutter of the whole page is now also kept when it is only the blank
+between a box and the page text beside it on the box's rows: between the box's edge and the
+nearest edge of the text on that side, with `COLUMN_MIN_GUTTER_EM` of slack, and at least
+`COLUMN_MIN_ROWS` lines on that side; and that side's column runs past the gutter off the box's
+rows (the median far edge of at least `COLUMN_MIN_ROWS` lines there that start, or end, where
+most lines beside the box do). *Origin:* new. *Why:* a pull quote set over the gutter of a
+two-column magazine page, or a box set into one column, leaves the lines beside it short; the
+whole page then found (or took from the book's W-117 grid, which the magazine's three-column
+pages set) a gutter in the blank beside the box. The page without the box read as the two
+columns it is, but that gutter was missing there, so W-170 fell back to the whole page, which
+cut the rows above and below the box into one band per row and wove the two columns line by
+line; W-84 then kept the page as a picture (W-450), or the whole issue gave up. A column that stays clear of the gutter above and below the box is a column of its own (a
+tinted column of three that starts under a figure is taken for a box), and its gutters stand.
+*How it could go wrong:* a column set short only on the box's rows and nowhere else on the page
+(a box that runs the column's whole height) gives no lines off the box's rows, so its gutter
+still vetoes the page without the box, as before.
 
 ## 3. Constants
 

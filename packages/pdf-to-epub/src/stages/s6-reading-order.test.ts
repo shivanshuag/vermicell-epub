@@ -525,6 +525,83 @@ describe("WP-R2 pull quotes and big labels", () => {
     expect(t.slice(at, at + 3)).toEqual(quote);
   });
 
+  it("W-1244: a pull quote over the gutter of two columns leaves both columns whole", () => {
+    // Two columns (50–250, 280–480) of 30 rows; rows 5–24 are set short on either side of
+    // an 18 pt quote standing over the gutter (x 195–355).
+    const lines: Line[] = [];
+    for (let k = 0; k < 30; k++) {
+      const y = 100 + 12 * k;
+      const short = k >= 5 && k <= 24;
+      lines.push(
+        line(`L${k} ${bodyText(0, k, short ? 22 : 36)}`, 50, y, {
+          width: short ? 120 : 200,
+          order: 2 * k,
+        }),
+      );
+      lines.push(
+        line(`R${k} ${bodyText(1, k, short ? 18 : 36)}`, short ? 380 : 280, y, {
+          width: short ? 100 : 200,
+          order: 2 * k + 1,
+        }),
+      );
+    }
+    const quote = [
+      "“The quote runs",
+      "over six lines",
+      "of display type",
+      "set in the middle",
+      "of the page, over",
+      "the gutter.”",
+    ];
+    quote.forEach((t, i) => {
+      lines.push(line(t, 195, 190 + 30 * i, { size: 18, width: 160, order: 100 + i }));
+    });
+    // The book's three-column pages make a grid whose gutters fall in the blanks either side
+    // of the quote: ordered with the quote, the page reads as three columns.
+    const grid = {
+      gutters: [
+        { mid: 181, left: 174, right: 188, fromText: 131 },
+        { mid: 368, left: 360, right: 376, fromText: 318 },
+      ],
+      pages: [0, 1, 2],
+      eligible: 3,
+    };
+    const t = textOf(orderPage(page(0, lines, { width: 530 }), { grid }));
+    const num = (p: string) =>
+      t.filter((s) => s.startsWith(p)).map((s) => Number(s.split(" ")[0]?.slice(1)));
+    const all = Array.from({ length: 30 }, (_, k) => k);
+    expect(num("L")).toEqual(all);
+    expect(num("R")).toEqual(all);
+    // Each column reads whole: the left column's lines all come before the right's.
+    const lastL = t.findIndex((s) => s.startsWith("L29 "));
+    const firstR = t.findIndex((s) => s.startsWith("R0 "));
+    expect(lastL).toBeLessThan(firstR);
+    const at = t.indexOf(quote[0] as string);
+    expect(t.slice(at, at + 6)).toEqual(quote);
+  });
+
+  it("W-1244: a tinted column of three is no box set into its neighbours", () => {
+    // Three columns (57, 228, 399; 140–150 wide) of 60 rows under a page-wide title; the
+    // middle one is tinted and starts low, under a figure, and a figure stands over the right
+    // column's top. The left column never reaches its gutter off the tint's rows, so the blank
+    // beside the tint is a gutter of the page, not the tint's margin.
+    const lines: Line[] = [line("A Title Across The Page", 57, 60, { size: 20, width: 436 })];
+    for (let k = 0; k < 60; k++) {
+      const y = 100 + 11 * k;
+      const width = 140 + (k % 3) * 5;
+      lines.push(line(`L${k} ${bodyText(0, k, 30)}`, 57, y, { width }));
+      if (k >= 30) lines.push(line(`M${k} ${bodyText(1, k, 30)}`, 228, y, { size: 8.5, width }));
+      if (k <= 2 || k >= 25) lines.push(line(`R${k} ${bodyText(2, k, 30)}`, 399, y, { width }));
+    }
+    const tint = { box: { x: 222, y: 418, width: 162, height: 342 }, fill: true, stroke: false };
+    const t = textOf(orderPage(page(0, lines, { width: 595, height: 842, paths: [tint] })));
+    const first = (p: string) => t.findIndex((s) => s.startsWith(p));
+    const last = (p: string) => t.length - 1 - [...t].reverse().findIndex((s) => s.startsWith(p));
+    // Left, middle, right: each column whole, in its place.
+    expect(last("L")).toBeLessThan(first("M"));
+    expect(last("M")).toBeLessThan(first("R"));
+  });
+
   it("W-381: a heading in one column of two stays in place", () => {
     const lines = twoColumns(20).filter((l) => !/^R(8|9|10) /.test(l.text));
     lines.push(line("A Heading Set", 280, 196, { size: 18, width: 150 }));
