@@ -322,7 +322,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
 
   // Figures and paragraphs in page order, to find a hero figure Readability leaves out.
   const order = new Map<Element, number>();
-  for (const [i, el] of all(doc, "figure, p, h1, [data-h2e-recipe-box]").entries())
+  for (const [i, el] of all(doc, "figure, p, h1, dd, [data-h2e-recipe-box]").entries())
     order.set(el, i);
   const blocks: Block[] = [...order].map(([el, i]) => ({
     el,
@@ -332,6 +332,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     text: textOf(el).replace(/\s+/g, " ").trim(),
     src: tag(el) === "figure" ? (el.querySelector("img[src]")?.getAttribute("src") ?? "") : "",
     box: `${boxKind(el.parentElement)} ${boxKind(el.parentElement?.parentElement)}`,
+    up: el.parentElement,
+    up2: el.parentElement?.parentElement ?? null,
   }));
   // Readability changes the page as it reads it; keep a copy for a second look (below).
   const spare = doc.cloneNode(true) as Document;
@@ -922,6 +924,9 @@ function dropLeadingJunk(article: Element, authors: string[]): void {
   }
 }
 
+/** Fewest words in a description under the headline read as its standfirst (restoreLead). */
+const LEDE_DD_WORDS = 20;
+
 interface Block {
   el: Element;
   i: number;
@@ -931,6 +936,9 @@ interface Block {
   src: string;
   /** The kind (tag and first class) of its parent and grandparent in the page, before Readability. */
   box: string;
+  /** Its parent and grandparent in the page, before Readability (which moves elements). */
+  up: Element | null;
+  up2: Element | null;
 }
 
 function boxKind(e: Element | null | undefined): string {
@@ -953,21 +961,29 @@ function restoreLead(article: Element, blocks: Block[]): void {
   if (!first) return;
   const before = blocks.filter((b) => b.i < first.i && !kept(b));
   const h1 = before.findLast((b) => b.kind === "h1");
+  // A summary set as a term's description under the headline (Date, Source, Summary): a
+  // description of LEDE_DD_WORDS or more words counts as a standfirst.
+  const ledeKind = (b: Block) =>
+    b.kind === "p" || (b.kind === "dd" && countWords(b.text) >= LEDE_DD_WORDS);
   const isLede = (b: Block) => {
-    if (!h1 || b.i < h1.i || b.kind !== "p" || b.text.length < 60) return false;
+    if (!h1 || b.i < h1.i || !ledeKind(b) || b.text.length < 60) return false;
     const links = all(b.clone, "a").reduce((n, a) => n + textOf(a).length, 0);
     return links / b.text.length < 0.3;
   };
   // Only paragraphs directly under the headline: the first non-lede paragraph ends the run.
   const ledes: Block[] = [];
+  // Nor a line in an author's bio box.
   const aside = (b: Block) =>
-    b.el.closest("figure, figcaption, details, aside, nav, footer, form, button") !== null;
-  for (const b of before.filter((x) => h1 && x.i > h1.i && x.kind === "p" && !aside(x))) {
+    b.el.closest("figure, figcaption, details, aside, nav, footer, form, button") !== null ||
+    inBio(b);
+  for (const b of before.filter((x) => h1 && x.i > h1.i && ledeKind(x) && !aside(x))) {
     if (!isLede(b)) break;
     ledes.push(b);
   }
   // (A caption's paragraph is not the text: the hero's own caption comes after it.)
-  const prevPara = before.findLast((b) => long(b) && !ledes.includes(b) && !b.el.closest("figure"));
+  const prevPara = before.findLast(
+    (b) => long(b) && !ledes.includes(b) && !b.el.closest("figure") && !inBio(b),
+  );
   const srcs = new Set(all(article, "img").map((i) => i.getAttribute("src")));
   const hero = before.findLast(
     (b) =>
@@ -985,8 +1001,13 @@ function restoreLead(article: Element, blocks: Block[]): void {
       : article;
   const anchor = at.firstChild;
   for (const b of add) {
-    const node = article.ownerDocument.importNode(b.clone, true) as Element;
-    if (b.kind === "p") node.setAttribute("class", "lede");
+    let node = article.ownerDocument.importNode(b.clone, true) as Element;
+    if (b.kind === "dd") {
+      const p = article.ownerDocument.createElement("p");
+      while (node.firstChild) p.appendChild(node.firstChild);
+      node = p;
+    }
+    if (b.kind === "p" || b.kind === "dd") node.setAttribute("class", "lede");
     at.insertBefore(node, anchor);
   }
 }
@@ -1048,7 +1069,7 @@ function restoreProse(article: Element, blocks: Block[]): void {
   const stray = (b: Block) => {
     if (countWords(b.text) < 15 || linkedLength(b.clone) >= 0.3 * b.text.length) return false;
     if (BOX_PITCH.test(b.text) || text.includes(b.text)) return false;
-    if (b.el.closest(STRAY_NOT_TEXT)) return false;
+    if (b.el.closest(STRAY_NOT_TEXT) || inBio(b)) return false;
     const mine = fourGrams(b.text);
     let repeated = 0;
     let runs = 0;
@@ -1058,22 +1079,74 @@ function restoreProse(article: Element, blocks: Block[]): void {
     }
     return !(runs && repeated * 2 >= runs);
   };
+  // The last paragraph Readability kept, and a closing box right after its box (closingBox):
+  // that box's paragraphs go back, whatever sits between them inside it (an embed's line).
+  const last = paras.findLastIndex((x) => nodeOf(x));
+  const closing = (k: number) => {
+    const lastKept = paras[last];
+    const b = paras[k];
+    if (!lastKept || !b || k <= last || !closingBox(lastKept, b, paras)) return false;
+    const box = b.up;
+    return !!box && paras.slice(last + 1, k).every((x) => x.up === box || box.contains(x.el));
+  };
+  const headed = new Set<Element>();
   for (const [k, b] of paras.entries()) {
     if (nodeOf(b) || !stray(b)) continue;
     const prev = paras.slice(0, k).findLast((x) => nodeOf(x));
     const next = paras.slice(k + 1).find((x) => nodeOf(x));
     const at = prev && nodeOf(prev);
-    if (!prev || !at || (prev.box !== b.box && next?.box !== b.box)) continue;
-    // Past the last kept paragraph, only the paragraphs right after it in its kind of box (an
-    // article's last lines): further on is what Readability judged not the text.
-    if (!next && (prev.box !== b.box || paras[k - 1] !== prev)) continue;
+    if (!prev || !at) continue;
+    if (next) {
+      if (prev.box !== b.box && next.box !== b.box) continue;
+    } else if (!(paras[k - 1] === prev && prev.box === b.box) && !closing(k)) {
+      // Past the last kept paragraph, only the paragraphs right after it in its kind of box
+      // (an article's last lines), or in a box of prose set right after its box (a
+      // newsletter's closing box of another colour): further on is what Readability judged
+      // not the text.
+      continue;
+    }
     // Never inside a list, table or quote: after it.
     const box = at.parentElement?.closest("ul, ol, dl, table, blockquote");
     const anchor = box && article.contains(box) ? box : at;
     const node = article.ownerDocument.importNode(b.clone, true) as Element;
     anchor.after(node);
     back.set(b, node);
+    // A closing box's own heading, set before its first paragraph, comes back with it.
+    const head = b.up?.firstElementChild;
+    if (
+      head &&
+      /^h[2-6]$/.test(tag(head)) &&
+      !headed.has(b.up as Element) &&
+      closing(k) &&
+      countWords(textOf(head)) <= 12
+    ) {
+      node.before(article.ownerDocument.importNode(head, true));
+      headed.add(b.up as Element);
+    }
   }
+}
+
+/**
+ * The box of `b` is a later sibling of the box of `prev` (the last kept paragraph) in the page,
+ * with no paragraph between them, and holds two or more paragraphs of prose (15 or more words,
+ * under 30% links, not a pitch) that make most of its text: the text's closing box, which
+ * Readability scores apart because its class differs. (Parents as they were before Readability,
+ * which moves the boxes it keeps.)
+ */
+function closingBox(prev: Block, b: Block, paras: Block[]): boolean {
+  const box = b.up;
+  if (!box || !prev.up || box === prev.up || !b.up2 || b.up2 !== prev.up2) return false;
+  if (!/^(div|section)$/.test(tag(box))) return false;
+  const prose = paras.filter(
+    (x) =>
+      x.up === box &&
+      countWords(x.text) >= 15 &&
+      linkedLength(x.clone) < 0.3 * x.text.length &&
+      !BOX_PITCH.test(x.text),
+  );
+  const all = paras.filter((x) => x.up === box).reduce((n, x) => n + countWords(x.text), 0);
+  const words = prose.reduce((n, x) => n + countWords(x.text), 0);
+  return prose.length >= 2 && words >= 0.6 * all;
 }
 
 const STRAY_NOT_TEXT =
@@ -1311,4 +1384,16 @@ function uuidFrom(s: string): string {
 
 function now(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
+/**
+ * A block inside a box whose class names a bio ("minibios", "author-bio"): the author's line.
+ * Read from its parent and grandparent as they were before extraction, which may detach it.
+ */
+function inBio(b: Block): boolean {
+  const bio = (e: Element) =>
+    (e.getAttribute("class") ?? "").split(/[\s_-]+/).some((c) => /^(mini)?bios?$/i.test(c));
+  for (const start of [b.el, b.up, b.up2])
+    for (let up = start?.parentElement ?? null; up; up = up.parentElement) if (bio(up)) return true;
+  return !!(b.up && bio(b.up)) || !!(b.up2 && bio(b.up2));
 }

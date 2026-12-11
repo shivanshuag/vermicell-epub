@@ -119,6 +119,20 @@ export function findFootnotes(doc: Document): Notes {
     f.ref.setAttribute("data-h2e-noteref", key);
   }
   if (!notes.size) return { notes };
+  // A note may cite another note (an explanatory note citing its source): the copies were
+  // made before those inner links were marked, so mark them in the copies too. A note cited
+  // only from another note is then written as well.
+  for (const note of notes.values()) {
+    for (const a of all(note.content, 'a[href^="#"]')) {
+      let frag = (a.getAttribute("href") ?? "").slice(1);
+      try {
+        frag = decodeURIComponent(frag);
+      } catch {}
+      const target = frag ? byId.get(frag) : undefined;
+      const key = target && keyOf.get(target);
+      if (key) a.setAttribute("data-h2e-noteref", key);
+    }
+  }
 
   // An inline "Notes" label before the first wrapped note (<b>Notes</b><br/><br/>[1] …).
   let heading: string | undefined;

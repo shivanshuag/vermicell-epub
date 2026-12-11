@@ -107,6 +107,19 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    or following two or more free boxes of prose) stay with the body; an ad box among them still
    goes. A caption written inside a `<picture>` element stays when the picture becomes its
    image. A caption in a repeated item (a slide's or a video's) is read as a paragraph.
+   A data table whose class names its header cells (`plainrowheaders`, `sticky-header`; two
+   or more rows of two or more cells, no table inside, under half links) keeps its class out
+   of the way too, but a heading that only titles a box of cards (the rest of its box all
+   links) does not: the box goes heading and all. A frame of up to 12 pictures whose only text
+   is one caption (a wiki's multiple-image box) becomes one figure of them all under that
+   caption. A box holding a heading (an article header with its headline, standfirst and the
+   lead picture) is not replaced by the figure: the figure takes the place of the picture's
+   own branch when that holds only pictures and captions, and the caption's branch, holding
+   only the caption and its credit (the caption three fifths of it), goes into the figure. Two
+   copies of one picture (the same alt; a phone and a desktop size, a hidden placeholder)
+   count as one, the largest. A line in a box whose class names a bio ("minibios") is not put
+   back as a standfirst or a paragraph Readability left out. A "Find this an interesting
+   read? Share it" line is a pitch and goes.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -141,7 +154,17 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    "version added/changed" and "deprecated" boxes) is kept without a full stop. A caption box
    (a class with a "caption" part, or one wrapping such a box that holds three fifths of its
    text) is spared the clean-up when it holds 1 to 600 characters of words, links under 30%
-   of its text, no pitch, heading, form, frame, button or nav.
+   of its text, no pitch, heading, form, frame, button or nav; a caption beside its pictures
+   (the class part may be "thumbcaption" or "imagecaption", and a box up to three levels up
+   holds a picture and little other text) may be up to 80% links, as its links name what is
+   shown. A summary set as a term's description under the headline (Date, Source, Summary; 20
+   or more words) is put back as the standfirst. A closing box of prose after the body (a
+   newsletter's last box: a div or section beside the body's box under the same parent, two
+   or more prose paragraphs that make three fifths of its words) goes back after the last kept
+   paragraph, with its own heading. A note cited only from another note (a wiki's "[a]" inside
+   a reference) is kept and linked like any other note.
+   The clean-up after extraction keeps a space set alone in a span (`<span>&nbsp;</span>`
+   between a number and its unit) as text, where an empty span is dropped.
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that

@@ -796,7 +796,9 @@ class Sanitiser {
 
   private link(a: Element): string {
     const key = a.getAttribute("data-h2e-noteref");
-    if (key && this.opts.notes.has(key) && !this.inNotes && !this.inLink) {
+    // A note's own citations of other notes count too: a note cited only from another note
+    // is written after the others.
+    if (key && this.opts.notes.has(key) && !this.inLink) {
       const n = (this.refCount.get(key) ?? 0) + 1;
       this.refCount.set(key, n);
       if (n === 1) this.noteOrder.push(key);

@@ -736,7 +736,7 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
 
 /** Elements Readability tends to keep from the page's furniture. */
 const PITCH =
-  /^(enjoying [\p{L}\p{N}\s'’.&-]{1,40}\s?\? (subscribe|sign up|join)\b|(if you (try|make|made) this recipe|did you (make|try) this recipe\?).{0,200}\b(comment|rate|tag|instagram|let us know)|if you (enjoyed|liked|value|appreciate) (this|our) (article|story|post|work|journalism)\b.{0,200}\b(premium|subscri|member|support|donat|patreon|tips?)\b|(did you )?(enjoy|like|love)(ed)? (this|our|the) (newsletter|issue|article|story|post)\?.{0,200}\b(forward|share|subscri|sign up|reply)|want more\b.{0,120}\b(subscri|sign up|newsletter)|was this (e-?mail|newsletter|issue) forwarded to you\b|if you (like|enjoy)(d|ed)? [\p{L}\p{N}\s'’.&-]{1,40}, (sign up|subscribe|join)\b|to support [\p{L}\p{N}\s'’.&-]{1,40}, (visit|become|join|consider)\b.{0,80}\b(patreon|member|donat|subscri)|join (our|the) [\p{L}\s]{0,40}\b(community|members|discord|newsletter)\b)/iu;
+  /^(enjoying [\p{L}\p{N}\s'’.&-]{1,40}\s?\? (subscribe|sign up|join)\b|(if you (try|make|made) this recipe|did you (make|try) this recipe\?).{0,200}\b(comment|rate|tag|instagram|let us know)|if you (enjoyed|liked|value|appreciate) (this|our) (article|story|post|work|journalism)\b.{0,200}\b(premium|subscri|member|support|donat|patreon|tips?)\b|(did you )?(enjoy|like|love)(ed)? (this|our|the) (newsletter|issue|article|story|post)\?.{0,200}\b(forward|share|subscri|sign up|reply)|want more\b.{0,120}\b(subscri|sign up|newsletter)|was this (e-?mail|newsletter|issue) forwarded to you\b|if you (like|enjoy)(d|ed)? [\p{L}\p{N}\s'’.&-]{1,40}, (sign up|subscribe|join)\b|to support [\p{L}\p{N}\s'’.&-]{1,40}, (visit|become|join|consider)\b.{0,80}\b(patreon|member|donat|subscri)|join (our|the) [\p{L}\s]{0,40}\b(community|members|discord|newsletter)\b|(find|found) this (one )?(an? )?(interesting|useful|helpful|good) read\?.{0,200}\b(share|forward|subscri))/iu;
 
 /** Lines that close a page, not the article: follow prompts, a filing line, a © line. */
 const END_CHROME =
@@ -798,6 +798,21 @@ const READER_FURNITURE =
 /** Words Readability reads as the article's: such an id only helps its box, and stays. */
 const READER_ARTICLE = /article|body|content|entry|main|page|post|text|blog|story/i;
 
+/**
+ * A heading that titles a box of cards for other pages ("More recipes": the heading, then
+ * pictures and titles that are all links): the box goes as a whole, heading and all.
+ */
+function titlesCards(h: Element): boolean {
+  const box = h.parentElement;
+  if (!box || tag(box) === "body" || tag(box) === "article" || tag(box) === "main") return false;
+  const rest = textOf(box).replace(/\s+/g, "").length - textOf(h).replace(/\s+/g, "").length;
+  if (rest <= 0 || box.querySelector("p:not(a p)")) return false;
+  const linked = all(box, "a")
+    .filter((a) => !h.contains(a))
+    .reduce((t, a) => t + textOf(a).replace(/\s+/g, "").length, 0);
+  return all(box, "a[href]").filter((a) => !h.contains(a)).length >= 2 && linked >= 0.9 * rest;
+}
+
 export function shieldHeadingIds(doc: Document): number {
   let n = 0;
   for (const el of all(doc, "[id]")) {
@@ -816,7 +831,21 @@ export function shieldHeadingIds(doc: Document): number {
     const cls = el.getAttribute("class") ?? "";
     if (!LAYOUT_FURNITURE.test(cls) || READER_FURNITURE.test(cls.replace(LAYOUT_FURNITURE_G, "")))
       continue;
-    if (!textOf(el).trim()) continue;
+    if (!textOf(el).trim() || titlesCards(el)) continue;
+    el.setAttribute("data-h2e-class", cls);
+    el.removeAttribute("class");
+    n++;
+  }
+  // So too a table of data whose class names its header cells ("plainrowheaders",
+  // "sticky-header"): Readability drops the whole table, rows and all. A data table has two or
+  // more rows of two or more cells, no table inside and is not mostly links (a layout table
+  // of navigation is left to it).
+  for (const el of all(doc, "table[class]")) {
+    const cls = el.getAttribute("class") ?? "";
+    if (!LAYOUT_FURNITURE.test(cls) || READER_FURNITURE.test(cls.replace(LAYOUT_FURNITURE_G, "")))
+      continue;
+    const rows = all(el, "tr").filter((tr) => all(tr, "td, th").length >= 2);
+    if (rows.length < 2 || el.querySelector("table") || linkDensity(el) >= 0.5) continue;
     el.setAttribute("data-h2e-class", cls);
     el.removeAttribute("class");
     n++;
@@ -1047,8 +1076,12 @@ export function postClean(article: Element, removed: string[]): void {
       !el.querySelector("img, figure, table, pre, hr, br, [data-h2e-note], [id]") &&
       // A highlighted space in code (`<span class="w"> </span>`) is part of the program.
       !el.closest("pre")
-    )
-      remove(el);
+    ) {
+      // A span of spaces between words ("11.8<span>&nbsp;</span>km/s", a template's no-break
+      // space) is the gap between them: it stays as a space.
+      if (tag(el) === "span" && el.textContent) el.replaceWith(el.textContent);
+      else remove(el);
+    }
   }
   for (const el of all(article, "font, center")) unwrap(el);
   // A disclosure that the site earns from its links, wherever it sits.
@@ -1538,12 +1571,15 @@ export function neutralProseBox(box: Element): boolean {
  * Readability weighs its class by the furniture word in it ("meta") and drops it. A box is one
  * when a part of its class names it a caption (or it wraps such a caption, which holds
  * CAPTION_SHARE of its text, and a credit line), it holds words in few links (CAPTION_MAX_CHARS
- * at most, under a third links), no heading, form or frame, asks nothing of the reader, and is
+ * at most, under a third links, or CAPTION_LINKS_PICTURED in a small box with its pictures), no
+ * heading, form or frame, asks nothing of the reader, and is
  * no card for another page.
  */
 export function captionBox(box: Element): boolean {
   const named = (e: Element) =>
-    (e.getAttribute("class") ?? "").split(/[\s_-]+/).some((p) => /^caption$/i.test(p));
+    (e.getAttribute("class") ?? "")
+      .split(/[\s_-]+/)
+      .some((p) => /^(thumb|image|img)?caption$/i.test(p));
   // Or the box round such a caption and its credit line: the caption holds most of its text.
   if (!named(box)) {
     const cap = all(box, "[class]").find(named);
@@ -1558,9 +1594,24 @@ export function captionBox(box: Element): boolean {
     text.length <= CAPTION_MAX_CHARS &&
     /\p{L}{2}/u.test(text) &&
     !BOX_PITCH.test(text) &&
-    linkDensity(box) < 0.3
+    linkDensity(box) < (besidePicture(box, text) ? CAPTION_LINKS_PICTURED : 0.3)
   );
 }
+
+/**
+ * The caption sits in a small box with its pictures (a wiki's multi-picture frame: rows of
+ * pictures, then the caption): its links name what is shown, so it may be mostly links.
+ */
+function besidePicture(box: Element, text: string): boolean {
+  let up = box.parentElement;
+  for (let i = 0; up && i < 3; i++, up = up.parentElement) {
+    if (textOf(up).replace(/\s+/g, " ").trim().length > text.length + 60) return false;
+    if (all(up, "img").some((img) => !box.contains(img))) return true;
+  }
+  return false;
+}
+/** Share of links a caption beside its pictures may hold (captionBox). */
+const CAPTION_LINKS_PICTURED = 0.8;
 /** Longest caption box kept by captionBox. */
 const CAPTION_MAX_CHARS = 600;
 /** Share of a caption's wrapper's text the caption holds (the rest a credit line). */
@@ -1708,11 +1759,14 @@ export function dropIcons(doc: Document): number {
 const ICON_SIZE = 32;
 
 const CAPTION = 'figcaption, [itemprop="caption"], [class*="caption" i]';
+/** Most pictures in one frame made a figure under one caption (figuresFromCaptions). */
+const MULTI_FIGURE_MAX = 12;
 
 /**
  * An image and its caption in plain divs (a news site's "image_large" with an itemprop caption
  * and a credit) become a <figure>, so Readability keeps them and the caption stays with the picture.
- * Stops at a box with prose, with a second image, or that is itself boilerplate (a related card).
+ * Stops at a box with prose, with a second image, or that is itself boilerplate (a related card);
+ * a frame of several pictures whose only text is the caption becomes one figure of them all.
  */
 export function figuresFromCaptions(doc: Document): number {
   let made = 0;
@@ -1722,8 +1776,37 @@ export function figuresFromCaptions(doc: Document): number {
     for (let i = 0; box && i < 5 && tag(box) !== "body"; i++, box = box.parentElement) {
       const ci = classAndId(box).replace(/metadata/gi, "");
       if (ci.trim() && JUNK.test(ci) && !KEEP.test(ci)) break;
-      const imgs = all(box, "img");
-      if (imgs.length > 1) break;
+      // A box holding a heading is the article's header or a section, not the picture's frame:
+      // the figure takes the picture's place and the box stays (its headline, standfirst and
+      // byline would go with it).
+      const headed = all(box, "h1, h2, h3, h4, h5, h6").some((h) => !h.closest(CAPTION));
+      // One picture in two sizes (a desktop and a phone copy with the same alt) counts once,
+      // as its largest copy (a smaller one may be a hidden placeholder).
+      const alt = (im: Element) => (im.getAttribute("alt") ?? "").trim();
+      const width = (e: Element) => Number(e.getAttribute("width")) || 0;
+      const found = all(box, "img");
+      const imgs = found.filter((im) => {
+        if (!alt(im)) return true;
+        const twins = found.filter((x) => alt(x) === alt(im));
+        return twins.reduce((a, b) => (width(b) > width(a) ? b : a)) === im;
+      });
+      if (imgs.length > 1) {
+        if (headed) break;
+        // A frame of several pictures with one caption below them all (a wiki's multiple-image
+        // box), when the caption is all the text the frame holds: one figure of them all.
+        const own = textOf(box).replace(/\s+/g, " ").trim();
+        const capText = textOf(cap).replace(/\s+/g, " ").trim();
+        if (imgs.length <= MULTI_FIGURE_MAX && capText && own === capText) {
+          const figure = doc.createElement("figure");
+          for (const im of imgs) figure.appendChild(im);
+          const fc = doc.createElement("figcaption");
+          fc.textContent = spacedText(cap);
+          figure.appendChild(fc);
+          box.replaceWith(figure);
+          made++;
+        }
+        break;
+      }
       if (
         all(box, "p").some((p) => !p.closest(CAPTION) && textOf(p).trim().length > 150) ||
         tag(box) === "article" ||
@@ -1732,6 +1815,38 @@ export function figuresFromCaptions(doc: Document): number {
         break;
       const img = imgs[0];
       if (!img) continue;
+      // In a headed box, only this caption (its outermost caption box): others are not its.
+      let own: Element = cap;
+      for (let up = cap.parentElement; up && up !== box; up = up.parentElement)
+        if (up.matches(CAPTION) && !up.querySelector("img")) own = up;
+      // In a headed box the figure takes the place of the picture's highest box holding no
+      // heading.
+      let slot: Element = img;
+      while (
+        slot.parentElement &&
+        slot.parentElement !== box &&
+        !slot.parentElement.querySelector("h1, h2, h3, h4, h5, h6")
+      )
+        slot = slot.parentElement;
+      // And the caption's branch of the box holds only the caption and its credit line (the
+      // caption CAPTION_SHARE of it; not the body's first line), no heading and no picture.
+      let capSlot: Element = cap;
+      while (capSlot.parentElement && capSlot.parentElement !== box)
+        capSlot = capSlot.parentElement;
+      const flat = (e: Element) => textOf(e).replace(/\s+/g, " ").trim();
+      if (
+        headed &&
+        (capSlot.contains(img) ||
+          capSlot.querySelector("h1, h2, h3, h4, h5, h6") ||
+          flat(own).length < CAPTION_SHARE * flat(capSlot).length)
+      )
+        break;
+      // The picture's branch holds nothing but pictures and captions: it is the figure.
+      if (headed) {
+        const rest = slot.cloneNode(true) as Element;
+        for (const c of all(rest, CAPTION)) c.remove();
+        if (flat(rest)) break;
+      }
       // The outermost captions in the box. The box's own class may name a caption too
       // ("wp-caption" around the picture and its "wp-caption-text"): an element holding the
       // picture is not a caption.
@@ -1740,20 +1855,29 @@ export function figuresFromCaptions(doc: Document): number {
           if (up.matches(CAPTION) && !up.querySelector("img")) return true;
         return false;
       };
-      const parts = all(box, CAPTION).filter((c) => !c.querySelector("img") && !inner(c));
+      const parts = headed
+        ? [capSlot]
+        : all(box, CAPTION).filter((c) => !c.querySelector("img") && !inner(c));
       const texts: string[] = [];
       for (const p of parts) {
         const t = spacedText(p);
         if (t && !texts.some((x) => x.includes(t))) texts.push(t);
       }
       const figure = doc.createElement("figure");
-      figure.appendChild(img);
+      // Of the branch's copies of the picture (sizes, an overlay), the largest.
+      const pic = headed
+        ? all(slot, "img").reduce((a, b) => (width(b) > width(a) ? b : a), img)
+        : img;
+      figure.appendChild(pic);
       if (texts.length) {
         const fc = doc.createElement("figcaption");
         fc.textContent = texts.join(" ");
         figure.appendChild(fc);
       }
-      box.replaceWith(figure);
+      if (headed) {
+        slot.replaceWith(figure);
+        capSlot.remove();
+      } else box.replaceWith(figure);
       made++;
       break;
     }
