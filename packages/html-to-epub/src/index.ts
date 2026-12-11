@@ -16,6 +16,7 @@ import {
 } from "./metadata.ts";
 import {
   BOX_PITCH,
+  captionBox,
   dropAuthorBio,
   dropBylineEcho,
   dropIcons,
@@ -818,6 +819,8 @@ function reader(
         if (node.hasAttribute("data-h2e-recipe") || node.querySelector("[data-h2e-recipe]"))
           return false;
         if (!filter) return true;
+        // A picture's caption in a box of its own (captionBox), weighed down by its class.
+        if (captionBox(node)) return false;
         // A box of the text's prose whose class names read as furniture to Readability only
         // by a layout word ("scroll", "media": neutralProseBox) is weighed without that word.
         if (inside._getClassWeight(node) < 0 && neutralProseBox(node)) {

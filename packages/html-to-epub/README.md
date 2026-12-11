@@ -91,6 +91,22 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    numbered legend) gets a space after it. A live code editor (CodeMirror's `.cm-content`, one
    div per line) becomes one `<pre><code>` of its lines in place of the editor, which
    Readability had dropped for its "scroller" box or read as one-line paragraphs.
+   Readability takes a heading for furniture when its class names a "header" (an anchor
+   heading's `header-anchor-post`, a docs page's `markdown-heading`) or a "scroll" (a scroll
+   margin); such a heading with text keeps its class out of the way during extraction, and a
+   div holding only a heading and its anchor link, icon or button is replaced by the heading.
+   A heading alone in its own component box, followed by a box of the same tag and class that
+   holds prose (a body built of one box per run of paragraphs and per subheading), moves into
+   that box before its first block, as Readability never weighs a box of only a heading. A
+   generated heading id that carries an entity's name (`h-4-nbsp-…-nbsp`) is matched to the
+   heading's text without it, so the heading is not judged by its id's words. A section
+   folded until found (`hidden="until-found"`, opened by the browser's find) is shown, unless
+   it sits in a table (an infobox's long field, extra rows), is only a table (a calendar) or is
+   half or more links (a folded list of links). Paywall
+   boxes after the free body (two or more boxes of the same marks, one with a prose paragraph,
+   or following two or more free boxes of prose) stay with the body; an ad box among them still
+   goes. A caption written inside a `<picture>` element stays when the picture becomes its
+   image. A caption in a repeated item (a slide's or a video's) is read as a paragraph.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -121,7 +137,11 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    paragraph before it or after it, goes back after the kept paragraph before it (a body cut
    into many small boxes, of which Readability keeps the larger); not a pitch, not in a link,
    figure, aside, nav, header, footer, form, button or details, not hidden, and not repeating
-   the article (a pull quote).
+   the article (a pull quote). A note box whose class names it a note (also a docs page's
+   "version added/changed" and "deprecated" boxes) is kept without a full stop. A caption box
+   (a class with a "caption" part, or one wrapping such a box that holds three fifths of its
+   text) is spared the clean-up when it holds 1 to 600 characters of words, links under 30%
+   of its text, no pitch, heading, form, frame, button or nav.
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that
@@ -146,6 +166,10 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    only. A heading at the head of each item of a list that only numbers it ("Step 1",
    "Step 2": the items' headings differ only by their numbers, with at most one other word)
    is the item's bold label, kept out of the contents; a heading that names the item stays.
+   A card for another page among the text (a live post's "read more" story: a heading that is
+   wholly one link to another page, then one short paragraph of 40 words or fewer and nothing
+   else in its box) is a bold line, not a heading in the contents; a heading alone in its
+   wrapper (a wiki's linked section title) stays a heading.
    A photo credit a figure prints beside its caption rather than in it (a credit line over
    the picture, its class naming a credit, source or copyright) joins the caption as its
    credit.

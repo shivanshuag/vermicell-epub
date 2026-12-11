@@ -235,7 +235,11 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
         .filter(Boolean);
       if (set.length) img.setAttribute("data-h2e-srcset", set.join(", "));
     }
-    pic.replaceWith(img);
+    // A caption some pages set inside the <picture> (against the markup's rules) follows it.
+    const rest = [...pic.children].filter(
+      (c) => c !== img && tag(c) !== "source" && !!textOf(c).trim(),
+    );
+    pic.replaceWith(img, ...rest);
   }
 
   for (const img of all(doc, "img")) {
@@ -406,6 +410,12 @@ const JUNK_TEXT =
 const RELATED_PREFIX =
   /^(read more|read also|also read|related|see also|more|watch|listen|recommended|lesen sie auch|mehr zum thema|lire aussi|à lire aussi|leggi anche|lee también|ये भी पढ़ें|यह भी पढ़ें|اقرأ أيضا|اقرأ أيضاً|相关报道|延伸阅读)\s*[:：|»>-]/iu;
 
+/** Tags removed whatever their marks (scripts, forms, navigation). */
+/** Most link share of a folded section that is shown (removeBoilerplate). */
+const FOLD_LINKS = 0.5;
+const BOILER_TAGS =
+  "script, style, template, link, meta, form, button, input, select, textarea, svg, canvas, dialog, nav";
+
 /** Removes boilerplate; returns a short note per removal for the report. */
 /** Lower-case letters and digits of a text, joined by single hyphens. */
 const slug = (t: string) =>
@@ -428,7 +438,9 @@ function headingSlug(el: Element): boolean {
   // A heading that is itself a pitch ("Sign up for our newsletter") names the box's kind.
   if (h) return slug(textOf(h)).endsWith(slug(id)) && !BOX_PITCH.test(textOf(h));
   const own = slug(textOf(el));
-  return /^(h[1-6]|dt)$/.test(tag(el)) && own.includes("-") && slug(id).endsWith(own);
+  // An entity's name can leak into a generated id ("h-4-nbsp-its-…" for "4.&nbsp;It's …").
+  const idSlug = slug(id).replace(/(^|-)(nbsp|amp|quot)(?=-|$)/g, "");
+  return /^(h[1-6]|dt)$/.test(tag(el)) && own.includes("-") && idSlug.endsWith(own);
 }
 
 /** A heading whose whole text is one button's. */
@@ -455,6 +467,20 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
   )) {
     if (!live(el)) continue;
     if (tag(el) === "img" && !el.hasAttribute("hidden")) continue;
+    // A folded section ("until-found": the browser's find-in-page opens it) is the page's text,
+    // set closed to save room, as a <details> is; not a fold in a table (an infobox's long
+    // field, a table's extra rows), one that is only a table (a calendar) or one that is
+    // mostly links (a folded list of links).
+    if (
+      el.getAttribute("hidden") === "until-found" &&
+      !el.matches(BOILER_TAGS) &&
+      !el.closest("table") &&
+      !(el.querySelector("table") && !el.querySelector("p")) &&
+      linkDensity(el) < FOLD_LINKS
+    ) {
+      el.removeAttribute("hidden");
+      continue;
+    }
     // aria-hidden footnote markers and figure parts stay.
     if (
       el.hasAttribute("aria-hidden") &&
@@ -582,7 +608,7 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
         continue;
       // One "paywall" box per paragraph: a box marked only so that holds a paragraph or figure (no
       // pitch, no frame), among sibling boxes of the same marks holding paragraphs, one of
-      // them prose.
+      // them prose, or after two or more sibling boxes of the free part of the text that do.
       const paragraphBox = (b: Element) =>
         !!b.querySelector("p, h2, h3, h4, h5, h6, ul, ol, blockquote, figure") &&
         !!textOf(b) &&
@@ -593,10 +619,18 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
             (b) => classAndId(b) === classAndId(el) && paragraphBox(b),
           )
         : [];
+      const proseBox = (b: Element) =>
+        all(b, "p").some((p) => textOf(p).length >= 100 && linkDensity(p) < 0.5);
+      const freeBefore = (b: Element) => {
+        let n = 0;
+        for (let s = b.previousElementSibling; s; s = s.previousElementSibling)
+          if (tag(s) === tag(b) && classAndId(s) !== classAndId(b) && proseBox(s)) n++;
+        return n;
+      };
       if (
         !JUNK.test(ci.replace(/paywall|piano/gi, " ")) &&
         boxes.length >= 2 &&
-        boxes.some((b) => all(b, "p").some((p) => textOf(p).length >= 100 && linkDensity(p) < 0.5))
+        (boxes.some(proseBox) || freeBefore(el) >= 2)
       )
         continue;
       if (
@@ -771,6 +805,84 @@ export function shieldHeadingIds(doc: Document): number {
     if (!READER_FURNITURE.test(id) || READER_ARTICLE.test(id) || !headingSlug(el)) continue;
     el.setAttribute("data-h2e-id", el.getAttribute("id") ?? "");
     el.removeAttribute("id");
+    n++;
+  }
+  // A section heading whose class reads as furniture only by a layout word ("header" in
+  // "subheader", "header-anchor", "callout__header"; "scroll" in a scroll-margin utility):
+  // Readability drops it as an unlikely candidate, so its section loses its title. Its class
+  // is set aside until Readability is done (`restoreClasses`). A heading whose class holds
+  // another furniture word ("related", "share", "hidden") is left to it.
+  for (const el of all(doc, "h1[class], h2[class], h3[class], h4[class], h5[class], h6[class]")) {
+    const cls = el.getAttribute("class") ?? "";
+    if (!LAYOUT_FURNITURE.test(cls) || READER_FURNITURE.test(cls.replace(LAYOUT_FURNITURE_G, "")))
+      continue;
+    if (!textOf(el).trim()) continue;
+    el.setAttribute("data-h2e-class", cls);
+    el.removeAttribute("class");
+    n++;
+  }
+  n += unwrapHeadingWrappers(doc);
+  n += headingsIntoBoxes(doc);
+  return n;
+}
+
+/**
+ * A body built of component boxes, one per block ("ComponentWrapper" for each run of
+ * paragraphs and each subheading): Readability keeps the boxes of paragraphs as siblings of its
+ * pick (same class) but never weighs a box that holds only a heading, so the sections lose their
+ * titles. A heading alone in its box (the box's text is the heading's), followed by a box of the
+ * same tag and class that holds a prose paragraph, moves into that box, before its first block.
+ */
+function headingsIntoBoxes(doc: Document): number {
+  let n = 0;
+  for (const h of all(doc, "h2, h3, h4, h5, h6")) {
+    const own = textOf(h).trim();
+    if (!own) continue;
+    let slot: Element = h;
+    while (
+      slot.parentElement &&
+      !/^(body|main|article)$/.test(tag(slot.parentElement)) &&
+      textOf(slot.parentElement).trim() === own
+    )
+      slot = slot.parentElement;
+    if (slot === h || !slot.getAttribute("class")?.trim()) continue;
+    const next = slot.nextElementSibling;
+    if (!next || tag(next) !== tag(slot)) continue;
+    if (next.getAttribute("class") !== slot.getAttribute("class")) continue;
+    const first = all(next, "p, ul, ol, blockquote, figure, pre, table").find(
+      (b) => !!textOf(b).trim(),
+    );
+    if (!first?.parentElement || !all(next, "p").some(prose)) continue;
+    first.parentElement.insertBefore(h, first);
+    slot.remove();
+    n++;
+  }
+  return n;
+}
+
+/** Furniture words in a heading's class that only say where it sits. */
+const LAYOUT_FURNITURE = /header|scroll/i;
+const LAYOUT_FURNITURE_G = /header|scroll/gi;
+
+/**
+ * A box that only wraps a section heading and its anchor link or copy button (a heading
+ * component: the heading, then a "#" link holding an icon): Readability weighs it as a box of
+ * no text and drops it, heading and all. The heading takes the box's place; the textless
+ * links and buttons go with the box.
+ */
+function unwrapHeadingWrappers(doc: Document): number {
+  let n = 0;
+  for (const h of all(doc, "h1, h2, h3, h4, h5, h6")) {
+    const box = h.parentElement;
+    if (box?.tagName !== "DIV" || !box.parentElement) continue;
+    const others = [...box.children].filter((c) => c !== h);
+    if (!others.length || all(box, "h1, h2, h3, h4, h5, h6").length !== 1) continue;
+    if (
+      [...box.childNodes].some((c) => c.nodeType === 3 && (c.nodeValue ?? "").trim()) ||
+      others.some((c) => textOf(c).trim() || !/^(A|SVG|BUTTON|SPAN)$/i.test(c.tagName))
+    )
+      continue;
+    box.replaceWith(h);
     n++;
   }
   return n;
@@ -1100,9 +1212,19 @@ function itemContent(doc: Document, item: Element): Node[] {
       if (e.matches(ITEM_BLOCKS) || tag(e) === "dl") {
         flush();
         out.push(e);
-      } else if (e.querySelector(ITEM_BLOCKS) || (tag(e) === "div" && looseText(e))) {
+      } else if (
+        e.querySelector(ITEM_BLOCKS) ||
+        e.querySelector("figcaption") ||
+        (tag(e) === "div" && looseText(e))
+      ) {
         flush();
         walk(e);
+      } else if (tag(e) === "figcaption" && textOf(e).trim() && linkDensity(e) < 0.5) {
+        // A caption outside a figure (a video player's): its words, as a paragraph.
+        flush();
+        const p = doc.createElement("p");
+        while (e.firstChild) p.appendChild(e.firstChild);
+        out.push(p);
       } else if (/^(div|section|article|aside|header|footer|nav|li|dl|figcaption)$/.test(tag(e))) {
         flush();
       } else if (!LOOSE_SKIP.test(tag(e))) run.push(e);
@@ -1360,9 +1482,11 @@ export function linkedProseBox(box: Element): boolean {
   if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
     return false;
   const text = textOf(box).replace(/\s+/g, " ").trim();
-  if (BOX_PITCH.test(text) || !/[.!?。！？]/u.test(text)) return false;
-  // A box its class names a note ("info", "tip") may be one sentence long.
-  const least = NOTE_CLASS.test(classAndId(box)) ? MIN_NOTE_WORDS : MIN_BOX_WORDS;
+  // A box its class names a note ("info", "tip", a docs page's "versionchanged") may be one
+  // sentence long, and that sentence may end in a link without a stop.
+  const note = NOTE_CLASS.test(classAndId(box));
+  if (BOX_PITCH.test(text) || (!note && !/[.!?。！？]/u.test(text))) return false;
+  const least = note ? MIN_NOTE_WORDS : MIN_BOX_WORDS;
   if (unlinkedWords(box) < least) return false;
   let up: Element | null = box.parentElement;
   for (let i = 0; up && i < BOX_TEXT_LEVELS; i++, up = up.parentElement) {
@@ -1409,6 +1533,39 @@ export function neutralProseBox(box: Element): boolean {
   }
   return false;
 }
+/**
+ * A picture's caption set in a box of its own beside the picture ("image__meta__caption"):
+ * Readability weighs its class by the furniture word in it ("meta") and drops it. A box is one
+ * when a part of its class names it a caption (or it wraps such a caption, which holds
+ * CAPTION_SHARE of its text, and a credit line), it holds words in few links (CAPTION_MAX_CHARS
+ * at most, under a third links), no heading, form or frame, asks nothing of the reader, and is
+ * no card for another page.
+ */
+export function captionBox(box: Element): boolean {
+  const named = (e: Element) =>
+    (e.getAttribute("class") ?? "").split(/[\s_-]+/).some((p) => /^caption$/i.test(p));
+  // Or the box round such a caption and its credit line: the caption holds most of its text.
+  if (!named(box)) {
+    const cap = all(box, "[class]").find(named);
+    if (!cap || textOf(cap).trim().length < CAPTION_SHARE * textOf(box).trim().length) return false;
+  }
+  if (box.querySelector("h1, h2, h3, h4, h5, h6, form, input, iframe, button, nav")) return false;
+  if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
+    return false;
+  const text = textOf(box).replace(/\s+/g, " ").trim();
+  return (
+    text.length > 0 &&
+    text.length <= CAPTION_MAX_CHARS &&
+    /\p{L}{2}/u.test(text) &&
+    !BOX_PITCH.test(text) &&
+    linkDensity(box) < 0.3
+  );
+}
+/** Longest caption box kept by captionBox. */
+const CAPTION_MAX_CHARS = 600;
+/** Share of a caption's wrapper's text the caption holds (the rest a credit line). */
+const CAPTION_SHARE = 0.6;
+
 /** Words a prose box with a layout class word holds outside its links (neutralProseBox). */
 const NEUTRAL_BOX_WORDS = 25;
 
@@ -1428,7 +1585,7 @@ function cardHeadings(box: Element): boolean {
 const MIN_BOX_WORDS = 15;
 /** A note box by its class word: a docs page's one-sentence "info" or "tip". */
 const NOTE_CLASS =
-  /(^|[\s_-])(note|notice|info|tip|hint|warning|caution|important|admonition|callout)([\s_-]|$)/i;
+  /(^|[\s_-])(note|notice|info|tip|hint|warning|caution|important|admonition|callout|version(added|changed|modified)|deprecated)([\s_-]|$)/i;
 const MIN_NOTE_WORDS = 6;
 /** How far above a box the text's paragraphs are looked for (a note inside a list item). */
 const BOX_TEXT_LEVELS = 3;

@@ -92,6 +92,29 @@ function numberedLabel(h: Element): boolean {
   });
   return same.length >= 2;
 }
+/**
+ * A card for another page set in the text (a live post's "read more" story): a heading whose
+ * whole text is one link to another page, followed by a short blurb (CARD_BLURB_WORDS at
+ * most, in one paragraph) and nothing else before its box ends; a heading alone in its box (a
+ * wiki's linked section title in its heading wrapper) is no card. A card is no section of the
+ * text, so it is set as a bold line, not a heading in the contents.
+ */
+function cardTitle(h: Element): boolean {
+  const links = Array.from(h.querySelectorAll("a[href]"));
+  const a = links[0];
+  if (links.length !== 1 || !a || textOf(a).trim() !== textOf(h).trim()) return false;
+  if (!/^https?:/i.test(a.getAttribute("href") ?? "")) return false;
+  const after: Element[] = [];
+  for (let n = h.nextElementSibling; n; n = n.nextElementSibling) after.push(n);
+  const blurb = after[0];
+  if (after.length !== 1 || !blurb) return false;
+  return (
+    tag(blurb) === "p" && textOf(blurb).split(/\s+/).filter(Boolean).length <= CARD_BLURB_WORDS
+  );
+}
+/** Most words in a card's blurb (cardTitle). */
+const CARD_BLURB_WORDS = 40;
+
 /** Words (other than its number) a numbering heading may hold: "Step", "Schritt", "Stage". */
 const LABEL_WORDS = 1;
 
@@ -415,7 +438,7 @@ class Sanitiser {
         }
         const inner = tidyInline(this.inlineChildren(el));
         if (!inner) return "";
-        if (numberedLabel(el)) {
+        if (numberedLabel(el) || cardTitle(el)) {
           this.stats.paragraphs++;
           return `<p${idAttr}><strong>${inner}</strong></p>\n`;
         }
