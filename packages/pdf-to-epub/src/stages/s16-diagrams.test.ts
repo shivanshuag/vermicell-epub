@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bodyText, line, page } from "../../test/lines.ts";
 import type { Line, PageLines, PathBox } from "../types.ts";
-import { boxDiagrams, cellGrid } from "./s16-diagrams.ts";
+import { boxDiagrams, cellGrid, columnRuledGrid } from "./s16-diagrams.ts";
 import { detectPageFloats, floatMetrics } from "./s16-floats.ts";
 
 const prose = (pageIndex: number, from: number, n: number, y: number): Line[] =>
@@ -215,5 +215,57 @@ describe("W-601 / W-602 a ruled grid of a name and its description is a table (W
     const box = { x: 40, y: 240, width: 350, height: 170 };
     expect(cellGrid(paths, [...cells, across], box, 3.5)).toBe(false);
     expect(cellGrid(paths, cells, box, 3.5)).toBe(true);
+  });
+});
+
+describe("column-ruled grids (W-1245)", () => {
+  /** A transcript: a code, a speaker and a speech column, ruled down, a rule under the head and
+   * at the foot, turns parted by space only; `dividers` is which inner rules are drawn. */
+  function transcript(turns: number, top: number, dividers = [100, 180], ruleHeight = 1) {
+    const x0 = 40;
+    const x3 = 520;
+    const pitch = 12;
+    const paths: PathBox[] = [];
+    const cells: Line[] = [
+      line("Code", x0 + 6, top + 13),
+      line("Speaker", 106, top + 13),
+      line("What was said", 186, top + 13),
+    ];
+    let y = top + 13 + 24;
+    for (let t = 0; t < turns; t++) {
+      cells.push(line(`C${t}`, x0 + 6, y));
+      cells.push(line(`Speaker ${t}`, 106, y));
+      const n = 2 + (t % 2);
+      for (let k = 0; k < n; k++)
+        cells.push(line(bodyText(0, 40 + 3 * t + k, 52).slice(0, 52), 186, y + k * pitch));
+      y += n * pitch + 12;
+    }
+    const height = y - top;
+    paths.push(stroke(x0, top, x3 - x0, 0.5));
+    paths.push(stroke(x0, top + 20, x3 - x0, 0.5));
+    paths.push(stroke(x0, y, x3 - x0, 0.5));
+    for (const x of [x0, x3]) paths.push(stroke(x, top, 0.5, height));
+    for (const x of dividers) paths.push(stroke(x, top, 0.5, height * ruleHeight));
+    return { paths, cells, box: { x: x0, y: top, width: x3 - x0, height } };
+  }
+
+  it("takes a transcript ruled down but not across as a table, a row per turn", () => {
+    const { paths, cells, box } = transcript(6, 200);
+    expect(cellGrid(paths, cells, box, 3.5)).toBe(false);
+    expect(columnRuledGrid(paths, cells, box, 3.5)).toBe(true);
+    const p = page(0, [...prose(0, 0, 10, 60), ...cells, ...prose(0, 20, 6, 640)], { paths });
+    const table = detectPageFloats(p, floatMetrics([p])).find((f) => f.kind === "table");
+    expect(table?.grid?.rows.length).toBeGreaterThanOrEqual(6);
+    for (const l of cells) expect(furniture(p, l)).toBe("float");
+  });
+
+  it("is no column-ruled grid with one column rule (a framed page of two columns)", () => {
+    const { paths, cells, box } = transcript(6, 200, [180]);
+    expect(columnRuledGrid(paths, cells, box, 3.5)).toBe(false);
+  });
+
+  it("is no column-ruled grid when the rules stop part of the way down", () => {
+    const { paths, cells, box } = transcript(6, 200, [100, 180], 0.5);
+    expect(columnRuledGrid(paths, cells, box, 3.5)).toBe(false);
   });
 });

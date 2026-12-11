@@ -319,10 +319,103 @@ const centreYIn = (l: Box, b: Box) => {
   return cy >= b.y && cy <= bottom(b);
 };
 
+/** W-1245: a column rule runs down at least this share of its grid's height. */
+export const COLUMN_RULE_COVER = 0.9;
+/** W-1245: a column-ruled grid has at least this many inner column rules (three columns). */
+export const COLUMN_RULED_MIN_DIVIDERS = 2;
+
+/** How much of [lo, hi] the pieces' spans cover. */
+function covered(spans: Array<[number, number]>, lo: number, hi: number): number {
+  const s = spans
+    .map(([a, b]) => [Math.max(a, lo), Math.min(b, hi)] as [number, number])
+    .filter(([a, b]) => b > a)
+    .sort((p, q) => p[0] - q[0]);
+  let total = 0;
+  let end = lo;
+  for (const [a, b] of s) {
+    if (b <= end) continue;
+    total += b - Math.max(a, end);
+    end = b;
+  }
+  return total;
+}
+
+/**
+ * W-1245 (new in WP-CF): a column-ruled grid, a table whose columns are ruled all the way down
+ * but whose rows are not (an interview transcript's speaker and speech columns, a plan's
+ * parallel columns of steps, rows parted by space or by a rule every few rows). At least
+ * `COLUMN_RULED_MIN_DIVIDERS` inner dividers (upright thin pieces at one x, within 1 pt) each
+ * cover `COLUMN_RULE_COVER` of the box's height or more (a rule drawn a row at a time counts
+ * whole), two level rules or more run across `COLUMN_RULE_COVER` of its width (its frame, a
+ * header's rule), no run of text crosses a divider where it is drawn, and `GRID_MIN_ROWS` rows
+ * of text or more have words on both sides of one inner divider.
+ */
+export function columnRuledGrid(paths: PathBox[], lines: Line[], box: Box, thin: number): boolean {
+  const ups = paths.filter((p) => p.box.width <= thin && p.box.height > 2 * thin);
+  const levels = paths.filter((p) => p.box.height <= thin && p.box.width > 2 * thin);
+  const mid = (b: Box) => b.x + b.width / 2;
+  const at = new Map<number, PathBox[]>();
+  for (const p of ups) {
+    const key = [...at.keys()].find((x) => Math.abs(x - mid(p.box)) < 1) ?? mid(p.box);
+    at.set(key, [...(at.get(key) ?? []), p]);
+  }
+  const inner = [...at.entries()]
+    .filter(([x]) => x > box.x + thin + 2 && x < right(box) - thin - 2)
+    .filter(
+      ([, ps]) =>
+        covered(
+          ps.map((p) => [p.box.y, bottom(p.box)]),
+          box.y,
+          bottom(box),
+        ) >=
+        COLUMN_RULE_COVER * box.height,
+    )
+    .map(([x]) => x);
+  if (inner.length < COLUMN_RULED_MIN_DIVIDERS) return false;
+  const rows = new Map<number, PathBox[]>();
+  for (const p of levels) {
+    const y = p.box.y + p.box.height / 2;
+    const key = [...rows.keys()].find((v) => Math.abs(v - y) < 1) ?? y;
+    rows.set(key, [...(rows.get(key) ?? []), p]);
+  }
+  const across = [...rows.values()].filter(
+    (ps) =>
+      covered(
+        ps.map((p) => [p.box.x, right(p.box)]),
+        box.x,
+        right(box),
+      ) >=
+      COLUMN_RULE_COVER * box.width,
+  );
+  if (across.length < 2) return false;
+  for (const l of lines)
+    for (const p of ups) {
+      const x = mid(p.box);
+      if (!centreYIn(l.box, p.box)) continue;
+      if (l.runs.some((r) => r.x < x - 1 && r.x + r.width > x + 1)) return false;
+    }
+  // Rows of text (lines on one baseline) with words on both sides of an inner divider.
+  const both = new Set<number>();
+  for (const x of inner)
+    for (const l of lines) {
+      if (right(l.box) > x || !/\p{L}/u.test(l.text)) continue;
+      const tol = 0.5 * l.size;
+      if (
+        lines.some(
+          (o) => o.box.x >= x && Math.abs(o.baseline - l.baseline) <= tol && /\p{L}/u.test(o.text),
+        ) &&
+        ![...both].some((b) => Math.abs(b - l.baseline) <= tol)
+      )
+        both.add(l.baseline);
+    }
+  return both.size >= GRID_MIN_ROWS;
+}
+
 /**
  * W-601: a ruled grid that W-130 can write as a table of text. A grid whose cells it cannot
  * part (cells spanning rows, bulleted lists in a cell) would be drawn as a picture of a table;
  * it is left to the older tests, which keep its words as text.
+ * W-1245 (new in WP-CF): so is a column-ruled grid.
  */
 export function textGrid(
   page: PageLines,
@@ -332,7 +425,7 @@ export function textGrid(
   thin: number,
   B: number,
 ): boolean {
-  if (!cellGrid(paths, lines, box, thin)) return false;
+  if (!cellGrid(paths, lines, box, thin) && !columnRuledGrid(paths, lines, box, thin)) return false;
   const probe = { ...page, lines: lines.map((l) => ({ ...l, float: "grid-probe" })) };
   return tableGrid(probe, "grid-probe", box, B) !== undefined;
 }

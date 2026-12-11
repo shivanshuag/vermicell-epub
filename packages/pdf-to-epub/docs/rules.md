@@ -7030,6 +7030,28 @@ tinted column of three that starts under a figure is taken for a box), and its g
 (a box that runs the column's whole height) gives no lines off the box's rows, so its gutter
 still vetoes the page without the box, as before.
 
+**W-1245 A table ruled down but not across is a ruled grid.** *(New in WP-CF; S16
+`columnRuledGrid` in s16-diagrams.ts; changes W-601's `textGrid`.)* W-601 takes a cluster as a
+ruled grid of cells only when `GRID_MIN_ROWS` bands between row rules hold text on both sides of
+a divider. A table whose columns are ruled all the way down but whose rows are parted by space,
+or by a rule every few rows, has one or two such bands, so it was no grid. It is now a
+**column-ruled grid** when at least `COLUMN_RULED_MIN_DIVIDERS` inner dividers (upright thin
+pieces at one x, within 1 pt; a rule drawn a row at a time counts whole) each run down
+`COLUMN_RULE_COVER` of the cluster's height or more, two level rules or more run across
+`COLUMN_RULE_COVER` of its width (its frame, the rule under its head), no run of text crosses a
+divider where it is drawn, and at least `GRID_MIN_ROWS` rows of text (lines on one baseline)
+have words on both sides of an inner divider. As with W-601, it counts only when W-130's
+`tableGrid` can part its lines into cells (it finds the rows from the space between them), and
+is then a table written as text. *Origin:* new. *Why:* an interview transcript set as a table
+(a case code, the speaker, the speech in sentences over several lines), a thesis's plan of
+parallel columns of steps, a page-tall comparison of two columns of prose: the cluster's
+prose share made it an aside, so its lines stayed page text, S6 read the cells row by row
+across the columns (a speaker's name between two lines of the speech before it, or the lines
+of four cells woven into one), and W-84 kept the page as a picture (W-450). *How it could go
+wrong:* a framed page or box of three columns of running text with column rules between them
+is taken as a three-column table with a row per paragraph gap; one column rule (a framed page
+of two columns, a box with a side gloss) is never enough.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).
