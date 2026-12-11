@@ -2450,6 +2450,11 @@ block's inlines plain, so the inline test missed it), or, in such a chain, when 
 all capitals.
 A one-item list whose marker is a square ornament (■ ▪ ◼ ◾), with its text in bold, in
 capitals or larger, is a heading too, without the ornament ("■ RESULTS AND DISCUSSION").
+*(Changed in WP-CH.)* So is one whose marker is a pointer ornament (► ▶ ▸ ➤ ➢) when its line is
+set larger than the body (`HEADING_SIZE_RATIO`) and its text has letters; bold alone is not
+enough, since the same pointers mark plain bullet items. *Why:* once W-1246 read Wingdings 3's
+pointer code as "►", a report's chapter heads set after one became one-item lists, and W-54
+then took their bookmarks for list items and dropped them from the contents.
 
 The outline also *creates* headings. For each outline entry, find a heading candidate (or any
 paragraph of at most 3 lines) on the target page, or the next page, whose text fuzzy-matches the
@@ -4187,6 +4192,11 @@ every reader, and a `replaced-glyph` finding) or as the plain letter ("r Leave b
 belongings."). Either way W-62 saw no marker: the list came out as paragraphs that each began
 with a stray symbol or letter.
 
+*(Changed in WP-CH.)* A lone U+F0B7 in a font named only by its resource ("F7", "CIDFont+F7",
+"T1_0") or not named at all is a bullet too: it is Symbol's bullet code, which Word writes in a
+symbol font that some producers leave unnamed. A font with a real name is left to its own
+encoding (W-1246).
+
 **W-1120 Kana marks are unspaced; cell, note and caption lines join as prose does.** *(New in
 WP-BE; `UNSPACED_CHAR` in scripts.ts, S18 `linesToInlines`; changes W-08, W-40.)* The prolonged
 sound mark "ー" (and its half-width form "ｰ") and the voicing marks ゛゜ count as unspaced-script
@@ -4494,6 +4504,14 @@ of a tab or a soft hyphen were lost ("в 193" for "в 1932"). *How it could go w
 names do not say what its glyphs draw (the name is all the PDF says, and readers that copy text
 read it the same way); an item drawn with glyphs the stream cannot match (it is left as pdf.js
 gave it); a white glyph's place taken by pdf.js's own word space.
+
+*(Changed in WP-CH.)* W-1181 also reads a glyph pdf.js gave as a private-use code (U+E000–F8FF,
+shown as a box by every reader) when the glyph's name reads as a character outside private use;
+a name that reads as private use itself ("uniF644") changes nothing. A name for a mark set on a
+space ("space_dotbelowcomb") reads as the mark alone, since the glyph is drawn after the letter
+it marks, and the glyph list's combining marks (gravecomb, acutecomb, tildecomb, hookabovecomb,
+dotbelowcomb) are read. *Why:* an edition's dot under a doubtful letter, set as such a glyph,
+came out as a box after the letter.
 
 **W-281 Hidden lines cut by a hyphen go to the ledger whole.** *(New in WP-K3; extractor,
 W-150.)* Consecutive W-133 drops, the first ending in a letter and a hyphen and the next
@@ -7051,6 +7069,41 @@ of four cells woven into one), and W-84 kept the page as a picture (W-450). *How
 wrong:* a framed page or box of three columns of running text with column rules between them
 is taken as a three-column table with a row per paragraph gap; one column rule (a framed page
 of two columns, a box with a side gloss) is never enough.
+
+**W-1246 The classic symbol fonts' codes read in their own encodings.** *(New in WP-CH; S2
+`mapSymbolEncodings` in s2-glyphs.ts, after W-1081 and before W-108's `repairSymbolFonts`.)* A
+run in Symbol, Wingdings, Wingdings 3 or Zapf Dingbats (the font's name less its subset prefix,
+spaces and underscores: "SymbolMT", "Symbol,Bold", "StandardSymbolsPS", "Wingdings-Regular",
+"Wingdings3", "ZapfDingbatsITC", "Dingbats") has each private-use character U+F020–F0FF read as
+the character its code (less U+F000) stands for in that font's published chart: Symbol's Greek
+letters, maths signs, arrows and big-sign pieces (A0–FE); Wingdings' signs, circled numbers,
+bullets, stars and arrows; Wingdings 3's plain arrows and pointers (21–24, 74–75); Zapf
+Dingbats' whole chart (U+2701 onward, with the signs Unicode moved elsewhere). A code with no
+character in a chart, or one whose Unicode character is a picture no reader's fonts draw, stays
+as it was. Other fonts are untouched; a font that only names a symbol font in its family (a
+"Symbol" text face) is not one of these names. *Origin:* new. *Why:* Word embeds these fonts as
+subsets whose ToUnicode sends each glyph to U+F000 plus its code, so π, λ, ∑, ↑, ↓, ►, ➡, ⬄,
+✓ came out as boxes ("where  t is headline inflation"), in formulas, arrows between steps and
+tick tables of reports and theses. *How it could go wrong:* a font named like one of these
+whose glyphs follow another encoding would get the chart's characters; W-108's lexicon check
+still runs after, on what is left.
+
+**W-1247 A tall sign's pieces read as the sign.** *(New in WP-CH; `ADOBE_PIECES` in
+s2-characters.ts `cleanText`, `signPiecesOnly` at S9, S18 `joinSignPieces`; works with W-11 and
+W-705.)* The Adobe glyph list's codes for the pieces of a tall bracket, brace, integral and bar
+(U+F8E5–F8FE, which pdf.js gives for TeX's extension fonts) are written as Unicode's pieces
+(U+239B–23AE, ⏐ U+23D0, ⎯ U+23AF); the list's ®©™ codes (F8E8–F8EA) as ®©™. A paragraph of
+nothing but pieces (the parts of a brace set beside other lines) goes to the drop ledger
+(`sign-piece`). Last, in every text of the book, a run of pieces (spaces allowed between them)
+becomes the one piece that stands for the whole sign: an opener's top piece ⎛ ⎡ ⎧ gives ( [ {,
+a closer's bottom piece ⎠ ⎦ ⎭ gives ) ] }, an integral's top ⌠ gives ∫, and the other pieces go
+(middles, extensions and the other end), leaving one space where they stood between words.
+*Origin:* new. *Why:* braces of case analyses and logic programs, brackets round feature
+matrices and big parentheses came out as boxes; once read as pieces, a stack of them still read
+"⎧⎪⎪⎨ … ⎪⎪⎪⎬" between the words, and a line of pieces alone became a section break ("* * *",
+W-705) in the middle of a formula. *How it could go wrong:* a sign whose top piece fell on
+another line than its text puts the opener before the line above; a closer whose bottom piece
+was lost is dropped; an opener drawn without its top (a bracket of only extensions) is lost.
 
 ## 3. Constants
 

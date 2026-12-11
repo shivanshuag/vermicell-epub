@@ -217,6 +217,44 @@ const EXPERT_PUA = /[\uF721-\uF77E\uF7A1-\uF7FF]/gu;
 const fromExpert = (ch: string) => String.fromCharCode((ch.codePointAt(0) ?? 0) - 0xf700);
 
 /**
+ * W-1247 (new in WP-CH): the Adobe glyph list's private-use codes for the pieces of big signs
+ * (U+F8E5–F8FE: "bracelefttp", "parenrightex", "arrowvertex" …), which pdf.js gives the
+ * pieces of TeX's and Symbol's extension fonts, are written as the Unicode pieces made for them
+ * (U+239B–23AE, "⎧⎨⎩⎪"), and the sans-serif registered, copyright and trade marks as the plain
+ * ones. Like W-108's expert set this is a published convention, the same in every font.
+ */
+const ADOBE_PIECES: Record<number, string> = {
+  63717: "\u203e",
+  63718: "⏐",
+  63719: "⎯",
+  63720: "®",
+  63721: "©",
+  63722: "™",
+  63723: "⎛",
+  63724: "⎜",
+  63725: "⎝",
+  63726: "⎡",
+  63727: "⎢",
+  63728: "⎣",
+  63729: "⎧",
+  63730: "⎨",
+  63731: "⎩",
+  63732: "⎪",
+  63733: "⎮",
+  63734: "⎞",
+  63735: "⎟",
+  63736: "⎠",
+  63737: "⎤",
+  63738: "⎥",
+  63739: "⎦",
+  63740: "⎫",
+  63741: "⎬",
+  63742: "⎭",
+};
+const ADOBE_PIECE = /[\uF8E5-\uF8FE]/gu;
+const fromAdobePiece = (ch: string) => ADOBE_PIECES[ch.codePointAt(0) ?? 0] ?? ch;
+
+/**
  * W-07: expand ligatures, fold exotic spaces, delete control characters, and keep a soft hyphen
  * only at the very end (S3 drops it again unless the run ends its line).
  */
@@ -352,6 +390,7 @@ export function cleanText(text: string): string {
     .replace(LIGATURES, (ch) => ch.normalize("NFKC"))
     .replace(CJK_COMPAT, fromCjkCompat)
     .replace(EXPERT_PUA, fromExpert)
+    .replace(ADOBE_PIECE, fromAdobePiece)
     .replace(EXOTIC_SPACES, " ")
     .replace(CONTROLS, "")
     .replace(SPACED_LETTERS, closeSpacedLetters)

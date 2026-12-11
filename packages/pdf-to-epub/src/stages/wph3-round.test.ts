@@ -149,6 +149,32 @@ describe("W-118 a head after a square ornament (WP-H3)", () => {
   });
 });
 
+describe("W-118 a head after a pointer ornament (WP-CH)", () => {
+  const pointer = (text: string, pageIndex: number, size: number): ListBlock => ({
+    kind: "list",
+    id: `p${pageIndex + 1}-b1`,
+    pageIndex,
+    ordered: false,
+    lines: [streamLine(`► ${text}`, 50, 100, { page: pageIndex, size, bold: true })],
+    box: { x: 50, y: 100, width: 200, height: size },
+    items: [{ marker: "►", content: [{ kind: "text", text, style: { bold: true } }] }],
+  });
+
+  it("makes '► Introduction' set larger than the body a heading without the pointer (should fire)", () => {
+    const out = style([
+      pointer("Introduction", 4, 16),
+      body(long, 4, 160),
+      pointer("Next steps", 5, 16),
+    ]);
+    expect(heads(out.blocks).map((h) => h[1])).toEqual(["Introduction", "Next steps"]);
+  });
+
+  it("leaves a bold one-item bullet at body size a list (should not fire)", () => {
+    const out = style([pointer("Key point", 4, 10), body(long, 4, 160)]);
+    expect(out.blocks.some((b) => b.kind === "list")).toBe(true);
+  });
+});
+
 describe("W-54 bookmark matching (WP-H3)", () => {
   it("matches a bookmark that leaves out the heading's maths (should fire)", () => {
     const head = para([streamLine("2. Without Φ6 term", 50, 300, { page: 1 })]);

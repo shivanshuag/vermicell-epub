@@ -1360,6 +1360,7 @@ export function pageGlyphs(
 // "uni" name of two or more characters.
 const UNREAD_NAME = /^.+\.|_|^uni(?:[0-9A-F]{4}){2,}/u;
 const WHITE = /\s/u;
+const PRIVATE_USE_TEXT = /^[\uE000-\uF8FF]+$/u;
 
 /**
  * W-1181 (new in WP-BP): the text a simple font's glyph is read as from the name its
@@ -1374,9 +1375,16 @@ const WHITE = /\s/u;
 export function glyphNameText(name: string, code: number, unicode: string): string | undefined {
   const glyph = glyphNameToUnicode(name);
   // As W-1180: a small capital drawn for a lower-case letter reads as that letter.
-  const text = SMALL_CAP_OF_LOWER.test(name) ? glyph?.text.toLowerCase() : glyph?.text;
-  if (!text || WHITE.test(text) || HAS_CONTROL_CODE.test(text) || text === "�") return undefined;
-  if (unicode === "�") return text;
+  let text = SMALL_CAP_OF_LOWER.test(name) ? glyph?.text.toLowerCase() : glyph?.text;
+  // W-1181 (changed in WP-CH): a mark set on a space ("space_dotbelowcomb", an editor's dot
+  // under a doubtful letter) is drawn after the letter it marks: the mark alone.
+  if (text && /^ \p{M}+$/u.test(text) && PRIVATE_USE_TEXT.test(unicode)) text = text.slice(1);
+  if (!text || WHITE.test(text) || HAS_CONTROL_CODE.test(text) || text === "\uFFFD")
+    return undefined;
+  // W-1181 (changed in WP-CH): pdf.js gives a glyph whose name it cannot read a private-use
+  // code, which readers show as a box; a name we can read says the character.
+  if (unicode === "\uFFFD" || (PRIVATE_USE_TEXT.test(unicode) && !PRIVATE_USE_TEXT.test(text)))
+    return text;
   if (unicode !== String.fromCharCode(code)) return undefined;
   if (!UNREAD_NAME.test(name) || text.toLowerCase() === unicode.toLowerCase()) return undefined;
   return text;

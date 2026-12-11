@@ -17,7 +17,12 @@ import { imageType, resolveMetadata, sha256 } from "./stages/metadata.ts";
 import { scriptSignals, triagePage } from "./stages/s1-page-triage.ts";
 import { cleanPrebuiltLines, cleanRuns } from "./stages/s2-characters.ts";
 import { finishDropcaps } from "./stages/s2-dropcaps.ts";
-import { countLigatures, mapDingbatBullets, repairSymbolFonts } from "./stages/s2-glyphs.ts";
+import {
+  countLigatures,
+  mapDingbatBullets,
+  mapSymbolEncodings,
+  repairSymbolFonts,
+} from "./stages/s2-glyphs.ts";
 import { caselessFonts, markSmallCaps } from "./stages/s2-smallcaps.ts";
 import { buildLines } from "./stages/s3-lines.ts";
 import {
@@ -31,7 +36,7 @@ import { detectFurniture } from "./stages/s5-furniture.ts";
 import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
 import { computeBookStats } from "./stages/s7-statistics.ts";
 import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
-import { buildParagraphs } from "./stages/s9-paragraphs.ts";
+import { buildParagraphs, signPiecesOnly } from "./stages/s9-paragraphs.ts";
 import {
   findScreenplay,
   joinSpeeches,
@@ -71,7 +76,7 @@ import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.
 import { markTitleBlocks, moveLicenceNotes, titleFromPages } from "./stages/s16-title.ts";
 import { qualityGate, textInPictures } from "./stages/s17-quality.ts";
 import { assemble } from "./stages/s18-assemble.ts";
-import { blockText, dropLoneOrnaments } from "./stages/s18-inlines.ts";
+import { blockText, dropLoneOrnaments, joinSignPieces } from "./stages/s18-inlines.ts";
 import { placeLinks } from "./stages/s18-links.ts";
 import {
   type MathLetterCounts,
@@ -350,8 +355,10 @@ async function convertOnce(
           const c = cleanRuns(page);
           // W-108 symbol-font repair, then W-109 small caps, before lines are built.
           // W-1081: symbol-font bullets first, so they never count as unmapped text.
-          const bullets = mapDingbatBullets(c.runs, (id) => page.fonts[id]?.name ?? "");
-          const repaired = repairSymbolFonts(bullets);
+          const fontName = (id: string) => page.fonts[id]?.name ?? "";
+          const bullets = mapDingbatBullets(c.runs, fontName);
+          // W-1246: the classic symbol fonts' codes read in their own encodings.
+          const repaired = repairSymbolFonts(mapSymbolEncodings(bullets, fontName));
           return { ...c, runs: markSmallCaps(repaired.runs) };
         });
         rotated = clean.rotated;
@@ -572,7 +579,20 @@ async function convertOnce(
           )
           .map((im) => im.box),
       ];
-      const paragraphs = timed("s9", () => buildParagraphs(zones, stats, obstacles));
+      const built = timed("s9", () => buildParagraphs(zones, stats, obstacles));
+      // W-1247: a paragraph of big-sign pieces alone says nothing; the ledger keeps it.
+      const paragraphs = built.filter((p) => {
+        if (!signPiecesOnly(p)) return true;
+        const text = p.lines.map((l) => l.text).join("\n");
+        drops.push({
+          rule: "W-1247",
+          kind: "sign-piece",
+          pageIndex: page.index,
+          text,
+          size: p.size,
+        });
+        return false;
+      });
       const pb = timed("s10", () =>
         classifyBlocks(zones, paragraphs, stats, {
           pageCount: pages.length,
@@ -1010,6 +1030,9 @@ async function convertOnce(
     // W-705 (WP-AI): lone undecodable ornaments go.
     const ornaments = dropLoneOrnaments(blocks);
     if (ornaments) addRules({ "W-705": ornaments });
+    // W-1247: a tall sign's pieces read as the sign.
+    const pieces = joinSignPieces(blocks);
+    if (pieces) addRules({ "W-1247": pieces });
     inspect?.("blocks", blocks);
     // W-150: S5's furniture joins the ledger last (S16 may have taken lines back as floats).
     drops.unshift(...furnitureDrops(pages));

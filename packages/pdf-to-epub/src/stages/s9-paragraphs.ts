@@ -322,6 +322,22 @@ export function listMarker(line: Line): ItemMarker | undefined {
   return { marker: token, family, left: line.box.x, hangingIndent: hanging };
 }
 
+/**
+ * W-1247 (new in WP-CH): pieces of a big bracket, brace or integral drawn from an extension
+ * font (U+239B–23B3, U+23AF, U+23D0, "⎧", "⎪"), with nothing else in the paragraph. The pieces
+ * stacked beside a display that S3 could not put on a row of it read as a paragraph of their
+ * own, which said nothing but "⎪⎪⎪" (or, as private-use text, came out as a "* * *" scene
+ * break); the drop ledger keeps them.
+ */
+const SIGN_PIECES = /^[\u239B-\u23B3\u23D0\u2320\u2321]+$/u;
+export function signPiecesOnly(p: Paragraph): boolean {
+  const t = p.lines
+    .map((l) => l.text)
+    .join("")
+    .replace(/\s+/g, "");
+  return t !== "" && SIGN_PIECES.test(t);
+}
+
 /** W-68: the line is only 1 to SCENE_SYMBOL_MAX repeats of one non-letter symbol. */
 const CJK_LINE_PUNCT = /[、。，．！？；：」』）〉》】〕｝]/u;
 

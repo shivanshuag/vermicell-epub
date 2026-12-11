@@ -9,6 +9,7 @@ import type { Run } from "../types.ts";
 const LIGATURE = /[ﬀ-ﬆ]/gu;
 const PRIVATE_USE = /[-]/u;
 const SYMBOL_PUA = /[-]/gu;
+const SYMBOL_PUA_ANY = /[\uF020-\uF0FF]/u;
 const WORD = /\p{L}[\p{L}\p{M}'’]*/gu;
 
 /** W-108: how many ligature characters a text holds (each expands to its letters). */
@@ -112,6 +113,14 @@ for (const pair of (
   "asciicircum ^ asciitilde ~ grave ` numero № estimated ℮"
 ).matchAll(/(\S+) (\S+)/gu))
   AGL[pair[1] as string] = pair[2] as string;
+// W-1181 (changed in WP-CH): the glyph list's combining marks.
+Object.assign(AGL, {
+  gravecomb: "̀",
+  acutecomb: "́",
+  tildecomb: "̃",
+  hookabovecomb: "̉",
+  dotbelowcomb: "̣",
+});
 
 export interface GlyphChar {
   text: string;
@@ -259,11 +268,17 @@ const DINGBAT_FONTS: Array<{ name: RegExp; codes: Record<number, string> }> = [
   },
 ];
 
+/** A font named only by its resource ("F7", "CIDFont+F7", "T1_0") or not at all. */
+const NAMELESS_FONT = /^((CIDFont|Font)\+)?([A-Z]{1,2}\d+(_\d+)?)?$/;
+
 /**
  * W-1081 (WP-BC): a run of one character in a symbol or dingbat font (its name, without the
  * subset prefix, starts "Symbol" or holds "Wingdings" or "Dingbats") whose code is a bullet in
  * that font is written as the bullet's own character. Only a lone character: a font whose
  * codes pdf.js maps needs nothing, and a longer run is no bullet.
+ *
+ * *(Changed in WP-CH.)* A lone U+F0B7 in a font with no name to go by (a writer's own
+ * "CIDFont+F7") is a bullet too: it is the symbol-font code of the bullet Word puts on lists.
  */
 export function mapDingbatBullets(runs: Run[], fontName: (id: string) => string): Run[] {
   return runs.map((r) => {
@@ -271,9 +286,154 @@ export function mapDingbatBullets(runs: Run[], fontName: (id: string) => string)
     if ([...t].length !== 1) return r;
     const name = fontName(r.font).replace(/^[A-Z]{6}\+/, "");
     const font = DINGBAT_FONTS.find((f) => f.name.test(name));
-    if (!font) return r;
     const cp = t.codePointAt(0) as number;
+    if (!font) {
+      return cp === 0xf0b7 && NAMELESS_FONT.test(name) ? { ...r, text: r.text.replace(t, "•") } : r;
+    }
     const ch = font.codes[cp >= 0xf000 && cp <= 0xf0ff ? cp - 0xf000 : cp];
     return ch ? { ...r, text: r.text.replace(t, ch) } : r;
+  });
+}
+
+/**
+ * W-1246 (new in WP-CH): what the codes of the classic symbol fonts draw, as Unicode. A font
+ * of this kind that a writer embeds with a "symbol" map gives its text as U+F020–F0FF (the
+ * code plus U+F000), so readers show boxes or "?". The code is the font's own encoding:
+ * Adobe's Symbol encoding (Greek, maths signs, arrows; "SymbolMT", the URW clones), Microsoft's
+ * Wingdings and Wingdings 3, and ITC Zapf Dingbats, each as published by its maker. Where the
+ * standard character lies outside the Basic Multilingual Plane (Wingdings' heavy arrows) or
+ * only names a piece of a drawn sign, the nearest plain one stands in (➡ for 🡪), since
+ * reading devices carry no fonts for those planes. Codes left out (Wingdings' pictures with
+ * no plain equivalent) stay as they are.
+ */
+const SYMBOL_ENCODING = encodingTable(
+  0x20,
+  " !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼",
+  0xa0,
+  "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊⟨®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪",
+  0xf1,
+  "⟩∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭",
+);
+const WINGDINGS = encodingTable(
+  0x22,
+  "✂✁",
+  0x28,
+  "☎✆",
+  0x36,
+  "⌛",
+  0x3e,
+  "✇✍",
+  0x41,
+  "✌",
+  0x45,
+  "☜☞☝☟",
+  0x4a,
+  "☺",
+  0x4c,
+  "☹",
+  0x4e,
+  "☠",
+  0x51,
+  "✈☼",
+  0x54,
+  "❄",
+  0x56,
+  "✞",
+  0x58,
+  "✠✡☪☯ॐ☸♈♉♊♋♌♍♎♏♐♑♒♓",
+  0x6c,
+  "●❍■□",
+  0x71,
+  "❑❒⬧⧫◆❖⬥⌧",
+  0x7a,
+  "⌘",
+  0x80,
+  "⓪①②③④⑤⑥⑦⑧⑨⑩⓿❶❷❸❹❺❻❼❽❾❿",
+  0x9e,
+  "·•▪○",
+  0xa4,
+  "◉◎",
+  0xa7,
+  "▪◻",
+  0xaa,
+  "✦★✶✴✹✵",
+  0xb1,
+  "⌖⟡⌑",
+  0xb5,
+  "✪✰",
+  0xd5,
+  "⌫⌦",
+  0xd8,
+  "➢",
+  0xdf,
+  "⬅➡⬆⬇⬉⬈⬋⬊⬅➡⬆⬇⬉⬈⬋⬊⇦⇨⇧⇩⬄⇳",
+  0xfb,
+  "✗✓☒☑",
+);
+const WINGDINGS_3 = encodingTable(0x21, "←→↑↓", 0x74, "◄►");
+/** Zapf Dingbats: Unicode's Dingbats block follows its order, less the signs coded elsewhere. */
+const ZAPF_DINGBATS = (() => {
+  const t: Record<number, string> = {};
+  for (let c = 0x21; c <= 0x7e; c++) t[c] = String.fromCodePoint(0x2700 + c - 0x20);
+  const moved: Record<number, string> = {
+    37: "☎",
+    42: "☛",
+    43: "☞",
+    72: "★",
+    108: "●",
+    110: "■",
+    115: "▲",
+    116: "▼",
+    117: "◆",
+    119: "◗",
+  };
+  Object.assign(t, moved);
+  for (let c = 0x80; c <= 0x8d; c++) t[c] = String.fromCodePoint(0x2768 + c - 0x80);
+  for (let c = 0xa1; c <= 0xa7; c++) t[c] = String.fromCodePoint(0x2761 + c - 0xa1);
+  Object.assign(t, { 168: "♣", 169: "♦", 170: "♥", 171: "♠" });
+  for (let c = 0xac; c <= 0xb5; c++) t[c] = String.fromCodePoint(0x2460 + c - 0xac);
+  for (let c = 0xb6; c <= 0xd3; c++) t[c] = String.fromCodePoint(0x2776 + c - 0xb6);
+  Object.assign(t, { 212: "➔", 213: "→", 214: "↔", 215: "↕" });
+  for (let c = 0xd8; c <= 0xef; c++) t[c] = String.fromCodePoint(0x2798 + c - 0xd8);
+  for (let c = 0xf1; c <= 0xfe; c++) t[c] = String.fromCodePoint(0x27b1 + c - 0xf1);
+  return t;
+})();
+
+/** A code table from (first code, characters) pairs, one character per code from the first. */
+function encodingTable(...pairs: Array<number | string>): Record<number, string> {
+  const t: Record<number, string> = {};
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    let code = pairs[i] as number;
+    for (const ch of pairs[i + 1] as string) t[code++] = ch;
+  }
+  return t;
+}
+
+/** W-1246: the encoding a font's name (without its subset prefix) says it has. */
+function encodingOf(name: string): Record<number, string> | undefined {
+  const n = name.replace(/^[A-Z]{6}\+/, "").replace(/[\s_]/g, "");
+  if (/^(Symbol(MT|PS)?|StandardSym(L|bolsPS)?)([,-].*)?$/i.test(n)) return SYMBOL_ENCODING;
+  if (/^Wingdings-?3([,-].*)?$/i.test(n)) return WINGDINGS_3;
+  if (/^Wingdings(MT)?([,-].*)?$/i.test(n)) return WINGDINGS;
+  if (/^(ITC)?ZapfDingbats|^Dingbats([,-].*)?$/i.test(n)) return ZAPF_DINGBATS;
+  return undefined;
+}
+
+/**
+ * W-1246: each run in a font that W-1246 names has its U+F020–F0FF characters written as what
+ * that code draws in the font's encoding. Characters with no entry are left for W-108.
+ */
+export function mapSymbolEncodings(runs: Run[], fontName: (id: string) => string): Run[] {
+  const cache = new Map<string, Record<number, string> | undefined>();
+  return runs.map((r) => {
+    if (!SYMBOL_PUA_ANY.test(r.text)) return r;
+    if (!cache.has(r.font)) cache.set(r.font, encodingOf(fontName(r.font)));
+    const table = cache.get(r.font);
+    if (!table) return r;
+    const text = r.text.replace(
+      SYMBOL_PUA,
+      (ch) => table[(ch.codePointAt(0) as number) - 0xf000] ?? ch,
+    );
+    return text === r.text ? r : { ...r, text };
   });
 }

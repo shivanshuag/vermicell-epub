@@ -195,6 +195,55 @@ export function titleSimilarity(a: string, b: string): number {
   return (2 * shared) / (ta.length + tb.length);
 }
 
+/** The pieces a tall bracket, brace or integral is built from (U+239B–23AE, ⌠ ⌡). */
+const PIECE_RUN = /[⎛-⎮⌠⌡](?:[  ]*[⎛-⎮⌠⌡])*( ?)/gu;
+const HAS_PIECE = /[⎛-⎮⌠⌡]/u;
+/** The piece that stands for the whole sign: an opener's top, a closer's bottom. */
+const WHOLE_SIGN: Record<string, string> = {
+  "⎛": "(",
+  "⎡": "[",
+  "⎧": "{",
+  "⎠": ")",
+  "⎦": "]",
+  "⎭": "}",
+  "⌠": "∫",
+};
+
+/**
+ * W-1247 (new in WP-CH): a tall sign drawn from pieces (a brace over several lines of a case
+ * analysis, a bracket round a matrix) reaches the text as its pieces, scattered over the lines
+ * they sit beside ("⎧⎪⎪⎨", "⎪⎪⎪⎬"): read aloud as a column of bars. Each piece that stands for
+ * the whole sign (an opener's top piece, a closer's bottom one, an integral's top) becomes the
+ * sign itself, once; the other pieces (middles, extensions, the other end) go, with a space
+ * beside them where they stood alone. A text with no pieces is untouched. Returns how many
+ * pieces went or were replaced.
+ */
+export function joinSignPieces(blocks: Block[]): number {
+  let n = 0;
+  const fix = (text: string) =>
+    text.replace(PIECE_RUN, (m: string, tail: string, at: number, all: string) => {
+      const pieces = [...m.replace(/[  ]/g, "")];
+      n += pieces.length;
+      const kept = pieces.map((p) => WHOLE_SIGN[p] ?? "").join("");
+      if (kept) return kept + tail;
+      // Nothing left: one space stays between the words either side, and none is added.
+      if (at === 0 || /\s/.test(all[at - 1] as string)) return "";
+      const end = at + m.length >= all.length || /\s/.test(all[at + m.length] as string);
+      return tail || (end ? "" : " ");
+    });
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) for (const x of v) walk(x);
+    else if (v && typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      if (o.kind === "text" && typeof o.text === "string" && HAS_PIECE.test(o.text))
+        o.text = fix(o.text);
+      for (const [k, x] of Object.entries(o)) if (k !== "lines" && k !== "box") walk(x);
+    }
+  };
+  walk(blocks);
+  return n;
+}
+
 const LONE_ORNAMENT = /(^|\s)�{1,3}(?=\s|$)/gu;
 
 /**

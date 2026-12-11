@@ -17,6 +17,13 @@ describe("W-1181 the text of a misread glyph's name", () => {
     expect(glyphNameText("bar", 124, FFFD)).toBe("|");
   });
 
+  it("WP-CH: reads a glyph pdf.js sent to private use from a name it could not read", () => {
+    expect(glyphNameText("space_dotbelowcomb", 220, "")).toBe("̣");
+    expect(glyphNameText("one.lin", 0x31, "")).toBe("1");
+    expect(glyphNameText("uniF644", 149, "")).toBeUndefined();
+    expect(glyphNameText("g123", 149, "")).toBeUndefined();
+  });
+
   it("reads a code passed on as itself when its name is outside the list (should fire)", () => {
     expect(glyphNameText("two.oldstyle", 0x81, "\u0081")).toBe("2");
     expect(glyphNameText("uni0646.init", 0xcd, "Í")).toBe("ن");

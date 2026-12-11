@@ -543,6 +543,8 @@ function itemLines(lines: Line[], chain: ListItem[]): Line[][] | undefined {
 
 /** Square ornaments some journals set before their section heads. */
 const SQUARE_MARK = /^[■▪◼◾]$/u;
+/** Pointer ornaments some reports set before their chapter heads (also bullet markers). */
+const POINTER_MARK = /^[►▶▸➤➢]$/u;
 
 /** W-118: a list item as a heading, when it reads as a numbered section head. */
 function numberedHead(
@@ -557,7 +559,10 @@ function numberedHead(
   // (WP-H3) or a square ornament before a head in capitals or bold ("■ RESULTS AND
   // DISCUSSION"): the ornament is dropped.
   const square = !chained && SQUARE_MARK.test(marker);
-  if (!SECTION_NUMBER.test(marker) && !square) return undefined;
+  // (WP-CH) or a pointer ornament before a head set larger than the body ("► Introduction"):
+  // the pointer is a bullet too, so size, not bold, is the evidence.
+  const pointer = !chained && POINTER_MARK.test(marker);
+  if (!SECTION_NUMBER.test(marker) && !square && !pointer) return undefined;
   const text = inlinesText(item.content).trim();
   const words = text.split(/\s+/).length;
   if (!text || words > HEADING_MAX_WORDS || /[.!?:;,]$/u.test(text)) return undefined;
@@ -575,8 +580,9 @@ function numberedHead(
       (lines.length > 0 && lines.every(allBold)) ||
       (chained && letters.length >= 2 && isAllCaps(letters)));
   const large = lines.some((l) => l.size >= HEADING_SIZE_RATIO * stats.bodySize);
+  if (pointer && !(large && letters.length >= 2)) return undefined;
   if (!styled && !large && !(square && letters.length >= 2 && isAllCaps(letters))) return undefined;
-  if (square)
+  if (square || pointer)
     return {
       kind: "heading",
       id: b.id,
