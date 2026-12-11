@@ -40,6 +40,61 @@ export interface Sanitised {
   };
 }
 
+/**
+ * A label set straight before its value ("kcal" then "354", "Servings" then "4"): sites space
+ * them apart with CSS only, so the words would run together. A `<label>` or an element whose
+ * class name ends in "label", followed at once by a letter or digit, gets a space after it.
+ */
+function labelBeforeValue(el: Element): boolean {
+  if (tag(el) !== "label" && !/label(\s|$)/i.test(el.getAttribute("class") ?? "")) return false;
+  if (!/[\p{L}\p{N}]$/u.test(textOf(el))) return false;
+  let next = el.nextSibling;
+  while (next && next.nodeType !== TEXT && !isElement(next)) next = next.nextSibling;
+  return !!next && /^[\p{L}\p{N}]/u.test(next.textContent ?? "");
+}
+
+/**
+ * Unwrapped flow (a list item's content) gives the phrasing of a block it holds as is: a block
+ * set after phrasing, or phrasing after a block's phrasing ("8g" then a box saying "low"),
+ * starts a new line, not the same word.
+ */
+function lineBreak(out: string, next: string): string {
+  if (!out || !next || out.endsWith("\n") || /^\s/.test(next) || /\s$|<br\/>$/.test(out)) return "";
+  return /^<(p|h[1-6]|ul|ol|dl|blockquote|pre|figure|table|hr|div|aside|section)[\s>]/.test(next)
+    ? ""
+    : "<br/>";
+}
+
+/** A heading's words with its numbers taken out ("Step 3" → "step"). */
+const labelWords = (h: Element) =>
+  textOf(h)
+    .toLowerCase()
+    .replace(/[\p{N}\p{P}\s]+/gu, " ")
+    .trim();
+
+/**
+ * A heading at the head of a list item that only numbers it ("Step 1", "Step 2"): the items of
+ * the list carry headings that differ only by their numbers. It is the item's label, not a
+ * section, so it is set as bold text at the item's head and kept out of the contents (a recipe
+ * would list every step there). Headings that name something ("1. The harbour") stay.
+ */
+function numberedLabel(h: Element): boolean {
+  const li = h.parentElement;
+  if (!li || tag(li) !== "li" || li.firstElementChild !== h || !/\p{N}/u.test(textOf(h)))
+    return false;
+  const words = labelWords(h);
+  if (words.split(" ").filter(Boolean).length > LABEL_WORDS) return false;
+  const list = li.parentElement;
+  if (!list) return false;
+  const same = Array.from(list.children).filter((item) => {
+    const first = item.firstElementChild;
+    return tag(item) === "li" && !!first && tag(first) === tag(h) && labelWords(first) === words;
+  });
+  return same.length >= 2;
+}
+/** Words (other than its number) a numbering heading may hold: "Step", "Schritt", "Stage". */
+const LABEL_WORDS = 1;
+
 const BLOCK_TAGS = new Set([
   "p",
   "h1",
@@ -294,7 +349,7 @@ class Sanitiser {
           out += `<p>${t}</p>\n`;
           this.stats.paragraphs++;
         }
-      } else out += t;
+      } else out += lineBreak(out, t) + t;
     };
     for (const child of Array.from(parent.childNodes)) {
       if (child.nodeType === TEXT) {
@@ -305,7 +360,8 @@ class Sanitiser {
       const t = tag(child);
       if (BLOCK_TAGS.has(t) || this.blockish(child)) {
         flush();
-        out += this.block(child, wrap);
+        const b = this.block(child, wrap);
+        out += wrap ? b : lineBreak(out, b) + b;
       } else buf += this.inline(child);
     }
     flush();
@@ -359,6 +415,10 @@ class Sanitiser {
         }
         const inner = tidyInline(this.inlineChildren(el));
         if (!inner) return "";
+        if (numberedLabel(el)) {
+          this.stats.paragraphs++;
+          return `<p${idAttr}><strong>${inner}</strong></p>\n`;
+        }
         const level = Math.min(6, Math.max(2, Number(t[1]) + this.headingShift));
         const hid = id ?? `h-${this.headings.length + 1}`;
         this.headings.push({ level, text: textOf(el), id: hid });
@@ -570,11 +630,27 @@ class Sanitiser {
       .map((img) => this.image(img, false))
       .filter(Boolean)
       .join("");
-    const cap = caption
+    let cap = caption
       ? this.captionHtml(caption)
       : // No element names the caption (Readability turns a caption <div> into a bare <p>):
         // the figure's own text beside its pictures is the caption.
         this.captionHtml(withoutPictures(el));
+    if (caption) {
+      // A photo credit the figure prints beside its caption, not in it (a credit line over
+      // the picture), joins the caption as its credit rather than being left out.
+      const loose = all(el, "*").filter(
+        (c) =>
+          CREDIT.test(classAndId(c)) &&
+          !caption.contains(c) &&
+          !c.contains(caption) &&
+          !c.querySelector("img, picture, video") &&
+          textOf(c).trim(),
+      );
+      const outer = loose.filter((c) => !loose.some((o) => o !== c && o.contains(c)));
+      const parts = outer.map((c) => tidyInline(this.inlineChildren(c))).filter(Boolean);
+      if (parts.length)
+        cap = `${cap ? `${cap} ` : ""}<span class="credit">${parts.join(" ")}</span>`;
+    }
     if (!tokens && !cap) return "";
     return `<figure${idAttr}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n`;
   }
@@ -691,7 +767,8 @@ class Sanitiser {
     }
     // span, font, label, time, bdi … : just the content.
     const inner = this.inlineChildren(el);
-    return id ? `<span id="${id}">${inner}</span>` : inner;
+    const out = id ? `<span id="${id}">${inner}</span>` : inner;
+    return labelBeforeValue(el) ? `${out} ` : out;
   }
 
   private link(a: Element): string {

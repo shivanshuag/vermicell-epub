@@ -10,6 +10,7 @@ import {
   pageKey,
   remove,
   resolveUrl,
+  spacedText,
   tag,
   textOf,
   unwrap,
@@ -387,6 +388,9 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
   const live = (e: Element) => (root as Node).contains(e);
   /** Headings whose text was a button's (see below). */
   const tabNames = new Set<Element>();
+  const title = pageTitle(doc);
+  /** The article's own header (see articleHeader). */
+  const ownHeader = (el: Element) => !!title && articleHeader(el, title);
   for (const el of all(
     scope,
     'script, style, template, link, meta, form, button, input, select, textarea, svg, canvas, dialog, nav, [hidden], [aria-hidden="true"], [role="navigation"], [role="banner"], [role="search"], [role="dialog"], [role="alertdialog"], [role="complementary"], [role="contentinfo"]',
@@ -417,6 +421,8 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
       tabNames.add(h);
       continue;
     }
+    // A post header marked as the page banner (role=banner) that holds the title and standfirst.
+    if (el.getAttribute("role") === "banner" && ownHeader(el)) continue;
     remove(el);
   }
   const body = "documentElement" in root ? root.body : root;
@@ -425,6 +431,7 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
   // so the clean-up after it still knows them.
   for (const a of all(body, "aside")) a.setAttribute("data-h2e-aside", "1");
   const totalText = textOf(body).length || 1;
+  const headers: Element[] = [];
   for (const el of all(body, "*")) {
     if (!live(el)) continue;
     const t = tag(el);
@@ -441,10 +448,12 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
     // the text), not the sidebar or the comments themselves.
     // An id made from the box's own heading ("import-related-attributes" under "Import-related
     // attributes") names its topic, not its kind.
-    const ci = (headingSlug(el) ? (el.getAttribute("class") ?? "") : classAndId(el)).replace(
-      /(^|[\s_])(with|has|beside|next-to|above|below)-[\w-]+/gi,
-      "$1",
-    );
+    // Inside the article's own header (articleHeader), "masthead" names that header's
+    // layout ("post-header--masthead", "recipe-masthead__description"), not the site's.
+    const inHeader = headers.some((h) => h.contains(el));
+    const ci = (headingSlug(el) ? (el.getAttribute("class") ?? "") : classAndId(el))
+      .replace(/(^|[\s_])(with|has|beside|next-to|above|below)-[\w-]+/gi, "$1")
+      .replace(inHeader ? /masthead/gi : /$^/, " ");
     const style = el.getAttribute("style") ?? "";
     if (
       /display\s*:\s*none|visibility\s*:\s*hidden/i.test(style) &&
@@ -472,6 +481,10 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
     if (ci.trim() && JUNK.test(ci) && !KEEP.test(ci) && !captionMeta && !ctaEmbed && !headingText) {
       const text = textOf(el).length;
       if (el.querySelector("[data-h2e-note], [data-h2e-noteref]")) continue;
+      if (ownHeader(el)) {
+        headers.push(el);
+        continue;
+      }
       // A prose paragraph marked "paywall" (Condé Nast) or similar is still the article.
       if (
         t === "p" &&
@@ -507,6 +520,25 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
             linkDensity(p) < 0.5 &&
             !/subscri|sign.?up|log.?in|abonn|abbona|suscr/i.test(textOf(p)),
         ).length >= 2
+      )
+        continue;
+      // One "paywall" box per paragraph: a box marked only so that holds a paragraph or figure (no
+      // pitch, no frame), among sibling boxes of the same marks holding paragraphs, one of
+      // them prose.
+      const paragraphBox = (b: Element) =>
+        !!b.querySelector("p, h2, h3, h4, h5, h6, ul, ol, blockquote, figure") &&
+        !!textOf(b) &&
+        !b.querySelector("iframe, form, button") &&
+        !/subscri|sign.?up|log.?in|abonn|abbona|suscr/i.test(textOf(b));
+      const boxes = paragraphBox(el)
+        ? Array.from(el.parentElement?.children ?? []).filter(
+            (b) => classAndId(b) === classAndId(el) && paragraphBox(b),
+          )
+        : [];
+      if (
+        !JUNK.test(ci.replace(/paywall|piano/gi, " ")) &&
+        boxes.length >= 2 &&
+        boxes.some((b) => all(b, "p").some((p) => textOf(p).length >= 100 && linkDensity(p) < 0.5))
       )
         continue;
       if (
@@ -1016,7 +1048,7 @@ function itemContent(doc: Document, item: Element): Node[] {
  * and drops the rest. When five or more siblings share a class and each holds a paragraph or a
  * heading with some text, each is replaced by its own content blocks (and the loose text set
  * beside them, `itemContent`), so the items' paragraphs become siblings and their common parent
- * wins.
+ * wins. A list item keeps its own element, with those blocks inside it.
  */
 export function flattenRepeatedItems(doc: Document): number {
   let flattened = 0;
@@ -1045,8 +1077,14 @@ export function flattenRepeatedItems(doc: Document): number {
       if (withText.length < 5 || withText.length < items.length * 0.6) continue;
       // Only items that are themselves wrappers (a block inside a nested div).
       if (!blocks.some((bs, i) => bs.some((b) => b.parentElement !== items[i]))) continue;
+      // A list item stays one: its content blocks take the place of its wrappers inside it,
+      // so a numbered step keeps its label and its text together. An item whose heading
+      // links to another page is a card (a job, a related story), set out as before.
       items.forEach((it) => {
-        if (it.isConnected) it.replaceWith(...itemContent(doc, it));
+        if (!it.isConnected) return;
+        if (tag(it) === "li" && !it.querySelector(LINKED_HEADING))
+          it.replaceChildren(...itemContent(doc, it));
+        else it.replaceWith(...itemContent(doc, it));
       });
       flattened += items.length;
       break;
@@ -1054,6 +1092,97 @@ export function flattenRepeatedItems(doc: Document): number {
   }
   return flattened;
 }
+
+/**
+ * An article body split in two or more boxes of the same tag and class ("post-content" before
+ * an ad and again after it, each in its own grid cell or wrapper): Readability scores the
+ * paragraphs a few levels up, so it takes one box and leaves the rest. When boxes of one class
+ * (none inside another, not all in one parent, their wrappers not all built alike, no
+ * boilerplate class, no prose, picture, heading, quote or caption between them outside them) each hold MIN_SPLIT_PROSE or more prose
+ * paragraphs and together hold SPLIT_SHARE of the page's prose, the later boxes' content is
+ * moved to the end of the first, in page order. Of wrappers around the same boxes, the
+ * innermost is taken. Returns the number of boxes joined.
+ */
+export function joinSplitBody(doc: Document): number {
+  if (!doc.body) return 0;
+  const proseOf = (el: Element) => all(el, "p").filter(prose);
+  const total = proseOf(doc.body).length;
+  if (!total) return 0;
+  const groups = new Map<string, Element[]>();
+  for (const el of all(doc.body, "div, section, article")) {
+    const cls = (el.getAttribute("class") ?? "").trim().replace(/\s+/g, " ");
+    if (!cls || JUNK.test(cls)) continue;
+    const k = `${tag(el)}.${cls}`;
+    const g = groups.get(k) ?? [];
+    g.push(el);
+    groups.set(k, g);
+  }
+  let best: { boxes: Element[]; prose: number } | undefined;
+  for (const els of groups.values()) {
+    if (els.length < 2) continue;
+    if (els.some((e, i) => els.some((o, j) => i !== j && o.contains(e)))) continue;
+    // Boxes side by side are Readability's to join (with what stands between them).
+    if (els.every((e) => e.parentElement === els[0]?.parentElement)) continue;
+    if (textBetween(els)) continue;
+    // Boxes in wrappers built alike (a stream of cards, one box in each) are scored together
+    // through their common ancestor; a body split by the page sits in wrappers built apart.
+    if (new Set(els.map((e) => wrapperPath(e, els))).size < 2) continue;
+    const counts = els.map((e) => proseOf(e).length);
+    if (counts.some((n) => n < MIN_SPLIT_PROSE)) continue;
+    const sum = counts.reduce((a, b) => a + b, 0);
+    if (sum < SPLIT_SHARE * total) continue;
+    // The same paragraphs in wrappers around the boxes: the innermost, whose paragraphs
+    // Readability scores together once joined.
+    if (
+      !best ||
+      sum > best.prose ||
+      (sum === best.prose && !!best.boxes[0]?.contains(els[0] ?? null))
+    )
+      best = { boxes: els, prose: sum };
+  }
+  if (!best) return 0;
+  const [first, ...rest] = best.boxes;
+  if (!first) return 0;
+  for (const box of rest) {
+    first.append(...Array.from(box.childNodes));
+    box.remove();
+  }
+  return rest.length;
+}
+/** The tags and classes of a box's ancestors below the common ancestor of all the boxes. */
+function wrapperPath(box: Element, boxes: Element[]): string {
+  const path: string[] = [];
+  for (let el = box.parentElement; el; el = el.parentElement) {
+    if (boxes.every((b) => el?.contains(b))) break;
+    path.push(`${tag(el)}.${(el.getAttribute("class") ?? "").trim().replace(/\s+/g, " ")}`);
+  }
+  return path.join("<");
+}
+/**
+ * Prose, a picture, a heading, a quote or a caption between the boxes of a split body, outside
+ * them: the text's own, which joining the boxes would leave behind.
+ */
+function textBetween(boxes: Element[]): boolean {
+  const first = boxes[0];
+  const last = boxes[boxes.length - 1];
+  if (!first || !last) return false;
+  const after = (a: Node, b: Node) => (a.compareDocumentPosition(b) & 4) !== 0;
+  return all(
+    first.ownerDocument,
+    "p, figure, figcaption, img, picture, h2, h3, h4, h5, h6, blockquote",
+  ).some(
+    (e) =>
+      after(first, e) &&
+      after(e, last) &&
+      !boxes.some((b) => b.contains(e)) &&
+      (tag(e) !== "p" || prose(e)) &&
+      (!/^(h\d|blockquote|figcaption)$/.test(tag(e)) || !!textOf(e).trim()),
+  );
+}
+/** Prose paragraphs each box of a split body holds. */
+const MIN_SPLIT_PROSE = 2;
+/** Share of the page's prose paragraphs the boxes of a split body hold together. */
+const SPLIT_SHARE = 0.6;
 
 /** Words in a box that ask the reader to do something for the site. */
 const BOX_PITCH =
@@ -1084,6 +1213,75 @@ function prose(p: Element): boolean {
   return textOf(p).split(/\s+/).filter(Boolean).length >= 15 && linkDensity(p) < 0.5;
 }
 
+/** The page's title as its head gives it (og:title, else <title>), or "". */
+function pageTitle(doc: Document | null | undefined): string {
+  if (!doc) return "";
+  const og = doc.querySelector('meta[property="og:title"], meta[name="og:title"]');
+  return (og?.getAttribute("content") || doc.querySelector("title")?.textContent || "").trim();
+}
+
+const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * The article's own header, though its class or role reads as the site's ("masthead",
+ * role=banner, a "hidden" overflow helper): it holds an h1 whose words are the page's title
+ * (TITLE_WORD_SHARE of them in the head's title) and a paragraph of prose (the standfirst,
+ * `prose`), and is not mostly links. Its furniture inside (share buttons, ratings, ads) is
+ * still removed one piece at a time.
+ */
+function articleHeader(el: Element, title: string): boolean {
+  const h1 = el.querySelector("h1");
+  if (!h1 || linkDensity(el) >= 0.5) return false;
+  const hw = words(textOf(h1));
+  const tw = new Set(words(title));
+  if (!hw.length || hw.filter((w) => tw.has(w)).length < TITLE_WORD_SHARE * hw.length) return false;
+  return all(el, "p").some((p) => !p.closest("a") && prose(p));
+}
+/** Share of the h1's words found in the page title for it to be the article's title. */
+const TITLE_WORD_SHARE = 0.8;
+
+/** Words of an element's text outside its links. */
+function unlinkedWords(el: Element): number {
+  const c = el.cloneNode(true) as Element;
+  for (const a of all(c, "a[href]")) a.remove();
+  return textOf(c)
+    .split(/\s+/)
+    .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}
+
+/**
+ * A note or callout box among the text's paragraphs (a docs page's "Note" or "Tip", a recipe's
+ * "Serving suggestions"): a few sentences that link to other pages as they go, so a fifth or more
+ * of its text is links. Readability's clean-up drops such a box when its class names carry no
+ * weight ("low weight and a little linky"); `reader()` (index.ts) gives it the leeway it gives
+ * boxes with a weighty class name: links up to half the text. A box is one when it holds
+ * MIN_BOX_WORDS words outside its links, in sentences; asks nothing of the reader (BOX_PITCH);
+ * is no card for another page (a linked heading, a "related", "teaser", "promo" or "card"
+ * class) and holds no form or frame; and sits among the text, which an element holding it
+ * (up to BOX_TEXT_LEVELS above it) shows with two or more prose paragraphs of its own.
+ */
+export function linkedProseBox(box: Element): boolean {
+  if (box.querySelector("form, input, select, textarea, iframe, nav, button")) return false;
+  if (box.querySelector(LINKED_HEADING)) return false;
+  if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
+    return false;
+  const text = textOf(box).replace(/\s+/g, " ").trim();
+  if (BOX_PITCH.test(text) || !/[.!?。！？]/u.test(text)) return false;
+  if (unlinkedWords(box) < MIN_BOX_WORDS) return false;
+  let up: Element | null = box.parentElement;
+  for (let i = 0; up && i < BOX_TEXT_LEVELS; i++, up = up.parentElement) {
+    const paras = all(up, "p").filter((p) => !box.contains(p) && prose(p));
+    if (paras.length >= 2) return true;
+  }
+  return false;
+}
+/** A heading that is a link, or inside one: the title of a card for another page. */
+const LINKED_HEADING = "a h1, a h2, a h3, a h4, a h5, a h6, h1 a, h2 a, h3 a, h4 a, h5 a, h6 a";
+/** Words a linked prose box holds outside its links. */
+const MIN_BOX_WORDS = 15;
+/** How far above a box the text's paragraphs are looked for (a note inside a list item). */
+const BOX_TEXT_LEVELS = 3;
+
 /**
  * Boxes set inside the article's text: a sidebar between two sections of an essay, a "how we
  * did it" note at the end of a report, a fact box in a news story, a note in a docs page. Sites
@@ -1111,8 +1309,7 @@ export function keepTextBoxes(doc: Document): number {
     if (box.querySelector("form, input, iframe, select, textarea, nav, aside")) continue;
     if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
       continue;
-    if (box.querySelector("a h1, a h2, a h3, a h4, a h5, a h6, h1 a, h2 a, h3 a, h4 a, h5 a, h6 a"))
-      continue;
+    if (box.querySelector(LINKED_HEADING)) continue;
     const ci = classAndId(box).replace(/(^|[\s_-])sidebar(?=[\s_-]|$)/gi, " ");
     if (ci.trim() && JUNK.test(ci)) continue;
     const text = textOf(box).replace(/\s+/g, " ").trim();
@@ -1206,7 +1403,7 @@ export function figuresFromCaptions(doc: Document): number {
       const parts = all(box, CAPTION).filter((c) => !c.querySelector("img") && !inner(c));
       const texts: string[] = [];
       for (const p of parts) {
-        const t = textOf(p).replace(/\s+/g, " ").trim();
+        const t = spacedText(p);
         if (t && !texts.some((x) => x.includes(t))) texts.push(t);
       }
       const figure = doc.createElement("figure");

@@ -3,7 +3,7 @@
 import { Readability } from "@mozilla/readability";
 import { FIT_TABLE_CSS, fitTablesXhtml, SIX_INCH_CHARS } from "@vermicell/epub-narrow/fit";
 import { cardCanDraw, titleCard } from "./cover/titlecard.ts";
-import { all, linkedLength, parseHtml, tag, textOf } from "./dom.ts";
+import { all, linkedLength, parseHtml, spacedText, tag, textOf } from "./dom.ts";
 import { type EpubWriter, minimalWriter, type NavEntry, type Resource } from "./epub/writer.ts";
 import { findFootnotes } from "./footnotes.ts";
 import { type BookImage, prepareImage, processImages } from "./images/process.ts";
@@ -21,7 +21,9 @@ import {
   figuresFromCaptions,
   fixUrlsAndImages,
   flattenRepeatedItems,
+  joinSplitBody,
   keepTextBoxes,
+  linkedProseBox,
   postClean,
   removeBoilerplate,
   replaceEmbeds,
@@ -306,6 +308,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   keepTextBoxes(doc);
   removeBoilerplate(doc, report.removed);
   flattenRepeatedItems(doc);
+  joinSplitBody(doc);
   shieldHeadingIds(doc);
   shieldRecipes(doc);
   lap("clean");
@@ -746,10 +749,14 @@ function dropPageNav(article: Element, removed: string[]): void {
   }
 }
 
+/** The share of a linked prose box's text that links may hold (Readability's for weighty boxes). */
+const BOX_LINK_SHARE = 0.5;
+
 interface ReadabilityInside {
   _headerDuplicatesTitle(node: Element): boolean;
   _textSimilarity(a: string, b: string): number;
   _articleTitle: string;
+  _linkDensityModifier: number;
   _cleanConditionally(e: Element, tag: string): void;
   _removeNodes(
     list: ArrayLike<Element>,
@@ -781,7 +788,19 @@ function reader(
       return removeNodes.call(this, list, function (this: unknown, node, i, l) {
         if (node.hasAttribute("data-h2e-recipe") || node.querySelector("[data-h2e-recipe]"))
           return false;
-        return filter ? filter.call(this, node, i, l) : true;
+        if (!filter) return true;
+        // A note or callout of a few linked sentences among the text (linkedProseBox): links
+        // may hold up to half its text, as Readability allows a box with a weighty class name.
+        if (tagName === "div" && linkedProseBox(node)) {
+          const modifier = inside._linkDensityModifier;
+          inside._linkDensityModifier = Math.max(modifier, BOX_LINK_SHARE - 0.2);
+          try {
+            return filter.call(this, node, i, l);
+          } finally {
+            inside._linkDensityModifier = modifier;
+          }
+        }
+        return filter.call(this, node, i, l);
       });
     };
     try {
@@ -816,6 +835,7 @@ async function laterPage(
   figuresFromCaptions(doc);
   removeBoilerplate(doc, removed);
   flattenRepeatedItems(doc);
+  joinSplitBody(doc);
   const parsed = reader(doc, {
     keepClasses: true,
     charThreshold: 400,
@@ -1036,7 +1056,7 @@ function leadImageInfo(
  */
 function captionNear(img: Element): string | undefined {
   const clean = (e: Element | null | undefined) => {
-    const t = e ? textOf(e).replace(/\s+/g, " ").trim() : "";
+    const t = e ? spacedText(e) : "";
     return t.length >= 3 && t.length <= 400 ? t : undefined;
   };
   const fig = img.closest("figure");

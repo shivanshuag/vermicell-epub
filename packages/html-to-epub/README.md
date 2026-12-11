@@ -59,7 +59,20 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    class names and ids set aside until Readability is done, so its name, summary, servings
    and times are not read as a header or meta line; and a card or panel Readability left out
    (a tabbed ingredients panel beside the method) is put back where it stood, before what
-   followed it (the method's heading), when no prose paragraph between was dropped.
+   followed it (the method's heading), when no prose paragraph between was dropped. A list
+   item among such repeated items stays a list item, its blocks inside it, so a numbered
+   step keeps its label and its text together (not a card whose heading links elsewhere). The article's own header is kept though its
+   class reads as the site's ("masthead", or `role=banner`): it holds an h1 whose words are
+   the page's title and a paragraph of prose (the standfirst), and is not mostly links; inside
+   it "masthead" names the header's layout, and its share buttons and ratings still go one by
+   one. A body sent as one "paywall" box per paragraph (sibling boxes of the same marks, each
+   holding a paragraph or a figure with no pitch or frame, one of them prose) stays. An
+   article body split in two or more boxes of one class in different wrappers (before an ad
+   and after it), each holding two or more prose paragraphs, together three fifths of the
+   page's, with no prose, picture, heading, quote or caption between them outside them, is
+   joined into the first box so Readability takes it whole; boxes whose wrappers are all
+   built alike (a stream of cards) are left to Readability, which reads them together. A caption built from caption-like boxes (a slide's
+   description and its credit in two divs) keeps a space between them.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -71,6 +84,13 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    section heading such as "Try X" under the title "X does Y" stays. A figure of two or more
    figures, each a picture with its own caption (a recipe's step photos), is set as those
    figures, then the outer caption; read as one figure it kept only the first caption.
+   Readability's clean-up drops a box with no weighty class name when a fifth of its text is
+   links; a note or callout of a few sentences that link as they go (a docs page's "Note", a
+   recipe's "Serving suggestions") gets the leeway a weighty box gets, links up to half its
+   text, when it holds 15 or more words outside its links in sentences, asks nothing of the
+   reader, is no card for another page (a linked heading, a "related", "teaser", "promo" or
+   "card" class) and holds no form or frame, and an element up to three levels above it has
+   two or more prose paragraphs of its own.
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that
@@ -89,6 +109,15 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    element named as the caption, the figure's own text beside its pictures), sub/sup.
    Unknown elements are read as inline text, except a custom element (a web component: a
    tag name with a hyphen) holding headings, paragraphs or lists, which is a container.
+   In a list item, a box after a line of text starts a new line ("8g", then a box "low"),
+   and a label set straight before its value (a `<label>`, or a class name ending in
+   "label": "kcal" then "354") is followed by a space, as the page sets them apart with CSS
+   only. A heading at the head of each item of a list that only numbers it ("Step 1",
+   "Step 2": the items' headings differ only by their numbers, with at most one other word)
+   is the item's bold label, kept out of the contents; a heading that names the item stays.
+   A photo credit a figure prints beside its caption rather than in it (a credit line over
+   the picture, its class naming a credit, source or copyright) joins the caption as its
+   credit.
    A **wide table** (more than 5 columns, with a header row) is unreadable on an e-reader at
    any size, so it becomes one block per row: the row's name in bold (the first column, with
    a short number like "I" joined to the next), then a "Column: value" line per cell, keeping

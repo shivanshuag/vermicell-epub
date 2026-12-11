@@ -149,6 +149,30 @@ export function textOf(n: Node | null | undefined): string {
   return (n?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
+const BLOCK_EDGE =
+  /^(address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|ol|p|section|table|td|th|tr|ul)$/;
+
+/**
+ * An element's text as it reads on the page, with a space where a block (a div, a paragraph,
+ * a line break) begins or ends: a caption's text and its credit set in two divs do not run
+ * into one word, as they do in `textContent`.
+ */
+export function spacedText(n: Node | null | undefined): string {
+  if (!n) return "";
+  const parts: string[] = [];
+  const walk = (x: Node) => {
+    if (x.nodeType === TEXT) parts.push(x.nodeValue ?? "");
+    else if (isElement(x)) {
+      const edge = BLOCK_EDGE.test(tag(x));
+      if (edge) parts.push(" ");
+      for (const c of Array.from(x.childNodes)) walk(c);
+      if (edge) parts.push(" ");
+    }
+  };
+  walk(n);
+  return parts.join("").replace(/\s+/g, " ").trim();
+}
+
 export function classAndId(el: Element): string {
   return `${el.getAttribute("class") ?? ""} ${el.getAttribute("id") ?? ""}`;
 }
