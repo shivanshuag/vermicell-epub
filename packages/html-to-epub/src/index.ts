@@ -15,15 +15,20 @@ import {
   resolveMetadata,
 } from "./metadata.ts";
 import {
+  BOX_PITCH,
   dropAuthorBio,
   dropBylineEcho,
+  dropIcons,
   dropTrustBox,
   figuresFromCaptions,
   fixUrlsAndImages,
   flattenRepeatedItems,
+  fourGrams,
   joinSplitBody,
   keepTextBoxes,
   linkedProseBox,
+  NEUTRAL_CLASS_WORDS,
+  neutralProseBox,
   postClean,
   removeBoilerplate,
   replaceEmbeds,
@@ -305,6 +310,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const { notes, heading: notesHeading } = findFootnotes(doc);
   report.embeds = replaceEmbeds(doc, pageUrl);
   figuresFromCaptions(doc);
+  dropIcons(doc);
   keepTextBoxes(doc);
   removeBoilerplate(doc, report.removed);
   flattenRepeatedItems(doc);
@@ -324,6 +330,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     clone: el.cloneNode(true) as Element,
     text: textOf(el).replace(/\s+/g, " ").trim(),
     src: tag(el) === "figure" ? (el.querySelector("img[src]")?.getAttribute("src") ?? "") : "",
+    box: `${boxKind(el.parentElement)} ${boxKind(el.parentElement?.parentElement)}`,
   }));
   // Readability changes the page as it reads it; keep a copy for a second look (below).
   const spare = doc.cloneNode(true) as Document;
@@ -433,6 +440,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   if (!thread) {
     restoreLead(article, blocks);
     restoreFigures(article, blocks);
+    restoreProse(article, blocks);
     postClean(article, report.removed);
     dropAuthorBio(article, authorNames, report.removed);
     dropTrustBox(article, report.removed);
@@ -749,6 +757,23 @@ function dropPageNav(article: Element, removed: string[]): void {
   }
 }
 
+/**
+ * Readability's class weight of an element whose class and id are read without their layout
+ * words (NEUTRAL_CLASS_WORDS): -25 or +25 for each of the class and id that its negative or
+ * positive words name, as `_getClassWeight` counts.
+ */
+function neutralClassWeight(e: Element, inside: ReadabilityInside): number {
+  if (!(inside._flags & inside.FLAG_WEIGHT_CLASSES)) return 0;
+  let w = 0;
+  for (const name of [e.getAttribute("class") ?? "", e.getAttribute("id") ?? ""]) {
+    const s = name.replace(NEUTRAL_CLASS_WORDS, " ");
+    if (!s.trim()) continue;
+    if (inside.REGEXPS.negative.test(s)) w -= 25;
+    if (inside.REGEXPS.positive.test(s)) w += 25;
+  }
+  return w;
+}
+
 /** The share of a linked prose box's text that links may hold (Readability's for weighty boxes). */
 const BOX_LINK_SHARE = 0.5;
 
@@ -757,6 +782,10 @@ interface ReadabilityInside {
   _textSimilarity(a: string, b: string): number;
   _articleTitle: string;
   _linkDensityModifier: number;
+  _getClassWeight(e: Element): number;
+  _flags: number;
+  FLAG_WEIGHT_CLASSES: number;
+  REGEXPS: { positive: RegExp; negative: RegExp };
   _cleanConditionally(e: Element, tag: string): void;
   _removeNodes(
     list: ArrayLike<Element>,
@@ -789,6 +818,18 @@ function reader(
         if (node.hasAttribute("data-h2e-recipe") || node.querySelector("[data-h2e-recipe]"))
           return false;
         if (!filter) return true;
+        // A box of the text's prose whose class names read as furniture to Readability only
+        // by a layout word ("scroll", "media": neutralProseBox) is weighed without that word.
+        if (inside._getClassWeight(node) < 0 && neutralProseBox(node)) {
+          const weigh = inside._getClassWeight;
+          inside._getClassWeight = (e: Element) =>
+            e === node ? neutralClassWeight(e, inside) : weigh.call(this, e);
+          try {
+            return filter.call(this, node, i, l);
+          } finally {
+            inside._getClassWeight = weigh;
+          }
+        }
         // A note or callout of a few linked sentences among the text (linkedProseBox): links
         // may hold up to half its text, as Readability allows a box with a weighty class name.
         if (tagName === "div" && linkedProseBox(node)) {
@@ -885,6 +926,12 @@ interface Block {
   clone: Element;
   text: string;
   src: string;
+  /** The kind (tag and first class) of its parent and grandparent in the page, before Readability. */
+  box: string;
+}
+
+function boxKind(e: Element | null | undefined): string {
+  return e ? `${tag(e)}.${(e.getAttribute("class") ?? "").trim().split(/\s+/)[0]}` : "";
 }
 
 /**
@@ -973,6 +1020,61 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     srcs.add(f.src);
   }
 }
+
+/**
+ * Paragraphs of the text that Readability left out among kept ones: a body cut into many small
+ * boxes of a paragraph or two, of which it keeps the larger ones. A paragraph of prose (15 or more
+ * words, under 30% links) that sits in the same kind of container as a kept paragraph next to it
+ * in the page (the tag and first class of its parent and grandparent) goes back after the kept
+ * paragraph before it: when that one shares its container kind, or when the kept paragraph after
+ * it does. After the last kept paragraph only the paragraphs that follow it straight on, in its
+ * kind of container, are taken (further on is what Readability judged not the text). Not taken: a pitch, a paragraph in a link, figure, aside, nav, footer, header,
+ * form, button, details or table cell (a cell's text out of its table loses its row), a hidden
+ * one, or one that repeats the text (a pull quote: half or more of its runs of four words are in
+ * the article).
+ */
+function restoreProse(article: Element, blocks: Block[]): void {
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const inArticle = new Map(all(article, "p").map((p) => [norm(textOf(p)), p] as const));
+  const back = new Map<Block, Element>();
+  const nodeOf = (b: Block) =>
+    article.contains(b.el) ? b.el : (back.get(b) ?? (b.text ? inArticle.get(b.text) : undefined));
+  const paras = blocks.filter((b) => b.kind === "p" && b.text && !b.el.closest("figure"));
+  const text = norm(textOf(article));
+  const page = fourGrams(text);
+  const stray = (b: Block) => {
+    if (countWords(b.text) < 15 || linkedLength(b.clone) >= 0.3 * b.text.length) return false;
+    if (BOX_PITCH.test(b.text) || text.includes(b.text)) return false;
+    if (b.el.closest(STRAY_NOT_TEXT)) return false;
+    const mine = fourGrams(b.text);
+    let repeated = 0;
+    let runs = 0;
+    for (const [g, n] of mine) {
+      runs += n;
+      if (page.has(g)) repeated += n;
+    }
+    return !(runs && repeated * 2 >= runs);
+  };
+  for (const [k, b] of paras.entries()) {
+    if (nodeOf(b) || !stray(b)) continue;
+    const prev = paras.slice(0, k).findLast((x) => nodeOf(x));
+    const next = paras.slice(k + 1).find((x) => nodeOf(x));
+    const at = prev && nodeOf(prev);
+    if (!prev || !at || (prev.box !== b.box && next?.box !== b.box)) continue;
+    // Past the last kept paragraph, only the paragraphs right after it in its kind of box (an
+    // article's last lines): further on is what Readability judged not the text.
+    if (!next && (prev.box !== b.box || paras[k - 1] !== prev)) continue;
+    // Never inside a list, table or quote: after it.
+    const box = at.parentElement?.closest("ul, ol, dl, table, blockquote");
+    const anchor = box && article.contains(box) ? box : at;
+    const node = article.ownerDocument.importNode(b.clone, true) as Element;
+    anchor.after(node);
+    back.set(b, node);
+  }
+}
+
+const STRAY_NOT_TEXT =
+  'a, figure, aside, nav, footer, header, form, button, details, td, th, [hidden], [aria-hidden="true"], [style*="display:none" i], [style*="display: none" i]';
 
 /**
  * A recipe's card or ingredients panel (`data-h2e-recipe-box`, shieldRecipes) that Readability

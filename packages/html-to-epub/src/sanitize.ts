@@ -832,7 +832,11 @@ class Sanitiser {
     const cls = classAndId(img);
     // Emoji and maths images read better as their text.
     if (/(^|\s)(emoji|wp-smiley)(\s|$)/.test(cls) || /\/emoji\//.test(src)) return escapeText(alt);
-    if (/mwe-math-fallback/.test(cls) || /\/math\/render\//.test(src))
+    if (
+      /mwe-math-fallback/.test(cls) ||
+      /\/math\/render\//.test(src) ||
+      img.hasAttribute("data-h2e-math")
+    )
       return escapeText(latexText(alt));
     const num = (k: string) => {
       const v = Number.parseInt(img.getAttribute(k) ?? "", 10);
@@ -922,11 +926,12 @@ function mathText(el: Element): string {
 }
 
 function latexText(s: string): string {
-  return s
-    .replace(/^\s*\{\\displaystyle\s*/, "")
-    .replace(/\}\s*$/, "")
-    .replace(/\\,|\\;|\\!/g, " ")
-    .trim();
+  // "{\displaystyle …}" (a wiki's alt) or "\[ … \]" / "\( … \)" (a formula's delimiters).
+  const inner =
+    /^\s*\{\\displaystyle\s*([\s\S]*)\}\s*$/.exec(s)?.[1] ??
+    /^\s*\\[[(]\s*([\s\S]*?)\s*\\[\])]\s*$/.exec(s)?.[1] ??
+    s;
+  return inner.replace(/\\,|\\;|\\!/g, " ").trim();
 }
 
 function norm(s: string): string {

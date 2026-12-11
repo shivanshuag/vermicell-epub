@@ -106,6 +106,43 @@ const UNWRAP =
 export function unwrapInline(doc: Document): void {
   for (const el of all(doc, UNWRAP)) el.replaceWith(...Array.from(el.childNodes));
   linkCardTitles(doc);
+  spaceBadges(doc);
+  editorCode(doc);
+}
+
+/**
+ * A live code editor (CodeMirror's `.cm-content`) shows its code as one div per line, each
+ * line's words in styled spans: read as it is, the code becomes a run of one-line paragraphs
+ * with no indentation, and its `cm-scroller` box is one Readability scores as page chrome. The
+ * editor (with its line-number gutter) is replaced by one `<pre><code>` holding its lines, as a
+ * static code sample is written.
+ */
+export function editorCode(doc: Document): void {
+  for (const box of all(doc, ".cm-content")) {
+    const lines = Array.from(box.children);
+    if (!lines.length || !lines.every((l) => l.classList.contains("cm-line"))) continue;
+    const pre = doc.createElement("pre");
+    const code = doc.createElement("code");
+    code.textContent = lines.map((l) => l.textContent ?? "").join("\n");
+    pre.append(code);
+    (box.closest(".cm-editor") ?? box).replaceWith(pre);
+  }
+}
+
+/**
+ * A number badge set right against its label, the two spaced only by the page's CSS (a
+ * picture's numbered legend: `<span>6</span><span>Light sensor</span>`): a space goes
+ * between them, or the book reads "6Light". Only a span of one to three digits followed, with
+ * nothing between, by a span or link whose text starts with a capital letter.
+ */
+export function spaceBadges(doc: Document): void {
+  for (const badge of all(doc, "span")) {
+    if (!/^\d{1,3}$/.test(textOf(badge)) || badge.children.length) continue;
+    const next = badge.nextElementSibling;
+    if (!next || badge.nextSibling !== next || !/^(span|a)$/.test(tag(next))) continue;
+    if (!/^\p{Lu}/u.test(textOf(next))) continue;
+    badge.after(doc.createTextNode(" "));
+  }
 }
 
 /**
@@ -281,6 +318,15 @@ function embedLink(src: string): string {
   return src;
 }
 
+/** An object that shows a picture: an image type, or an image file named by its data. */
+function objectImage(el: Element, src: string): boolean {
+  const type = el.getAttribute("type") ?? "";
+  if (type) return /^image\//i.test(type);
+  return /\.(svg|png|jpe?g|gif|webp)(\?|#|$)/i.test(src);
+}
+/** TeX source: a command, a display or inline delimiter, or a braced super- or subscript. */
+const TEX = /\\[a-z]+|\\[[(]|[\^_]\{/i;
+
 /** Replaces videos, iframes and social embeds by a paragraph linking to them. */
 export function replaceEmbeds(doc: Document, base: string): number {
   let n = 0;
@@ -306,6 +352,18 @@ export function replaceEmbeds(doc: Document, base: string): number {
     if (t === "lite-youtube" && el.getAttribute("videoid"))
       src = `https://www.youtube.com/embed/${el.getAttribute("videoid")}`;
     const abs = src ? resolveUrl(src, base) : undefined;
+    // A picture set as an object (an SVG of a formula, with its TeX as the fallback text) is
+    // a picture, and its fallback text is its alt; a formula reads as its TeX.
+    if (t === "object" && abs && objectImage(el, abs)) {
+      const img = doc.createElement("img");
+      img.setAttribute("src", abs);
+      const alt = textOf(el).replace(/\s+/g, " ").trim();
+      if (alt) img.setAttribute("alt", alt);
+      if (TEX.test(alt) || /math|latex/i.test(el.getAttribute("class") ?? ""))
+        img.setAttribute("data-h2e-math", "1");
+      el.replaceWith(img);
+      continue;
+    }
     if (!abs || !/^https?:/.test(abs)) {
       remove(el);
       continue;
@@ -1006,14 +1064,27 @@ function itemContent(doc: Document, item: Element): Node[] {
       // a run that is only elements, with no words set loose (a "Link copied" toast in a
       // span), is the page's widget.
       const loose = run.some((n) => n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.textContent ?? ""));
-      if (loose && linked.replace(/\s+/g, "").length < text.replace(/\s+/g, "").length) {
+      // A picture set straight in the item, outside a link (a formula's image, a step's photo).
+      const picture = run.some(
+        (n) =>
+          n.nodeType === 1 &&
+          (tag(n as Element) === "img" || (n as Element).querySelector("img")) &&
+          !(tag(n as Element) === "a" || (n as Element).querySelector("a img")),
+      );
+      if (
+        picture ||
+        (loose && linked.replace(/\s+/g, "").length < text.replace(/\s+/g, "").length)
+      ) {
         const p = doc.createElement("p");
         while (run[0] && run[0].nodeName === "BR") run.shift();
         for (const n of run) p.appendChild(n);
-        while (
-          p.lastChild &&
-          (p.lastChild.nodeName === "BR" || !(p.lastChild.textContent ?? "").trim())
-        )
+        const empty = (n: Node) =>
+          !(n.textContent ?? "").trim() &&
+          !(
+            n.nodeType === 1 &&
+            (tag(n as Element) === "img" || (n as Element).querySelector("img"))
+          );
+        while (p.lastChild && (p.lastChild.nodeName === "BR" || empty(p.lastChild)))
           p.removeChild(p.lastChild);
         out.push(p);
       }
@@ -1029,7 +1100,7 @@ function itemContent(doc: Document, item: Element): Node[] {
       if (e.matches(ITEM_BLOCKS) || tag(e) === "dl") {
         flush();
         out.push(e);
-      } else if (e.querySelector(ITEM_BLOCKS)) {
+      } else if (e.querySelector(ITEM_BLOCKS) || (tag(e) === "div" && looseText(e))) {
         flush();
         walk(e);
       } else if (/^(div|section|article|aside|header|footer|nav|li|dl|figcaption)$/.test(tag(e))) {
@@ -1041,6 +1112,28 @@ function itemContent(doc: Document, item: Element): Node[] {
   walk(item);
   return out;
 }
+
+/**
+ * A div that is a paragraph in all but name: text set straight inside it (sentences between
+ * `<br>`s, a live post's update), LOOSE_LETTERS or more letters outside its block children.
+ * A picture's frame, an ad slot or a slide counter ("3 / 12") holds no such text.
+ */
+function looseText(div: Element): boolean {
+  let n = 0;
+  for (const c of div.childNodes) {
+    if (c.nodeType === 3) n += (c.textContent ?? "").match(/\p{L}/gu)?.length ?? 0;
+    else if (
+      c.nodeType === 1 &&
+      !/^(div|section|article|aside|header|footer|nav|li|dl|figcaption)$/.test(tag(c as Element)) &&
+      !LOOSE_SKIP.test(tag(c as Element))
+    )
+      n += textOf(c).match(/\p{L}/gu)?.length ?? 0;
+    if (n >= LOOSE_LETTERS) return true;
+  }
+  return false;
+}
+/** Letters a div's loose text holds to be read as a paragraph (looseText). */
+const LOOSE_LETTERS = 40;
 
 /**
  * Listicles and galleries put each item in its own deep stack of wrappers ("subbuzz"), with ads
@@ -1185,7 +1278,7 @@ const MIN_SPLIT_PROSE = 2;
 const SPLIT_SHARE = 0.6;
 
 /** Words in a box that ask the reader to do something for the site. */
-const BOX_PITCH =
+export const BOX_PITCH =
   /subscri|newsletter|sign(ing)? ?up|log ?in|donat|support (us|our)|become a member|follow us|share this|abonn|suscr/i;
 
 /** A table or code sample, whose words are the subject of the text around it. */
@@ -1195,7 +1288,7 @@ const SAMPLE = "pre, code, table, samp, kbd";
 const BOX_NOT_TEXT = /pull-?quote|related|teaser|promo|(^|[\s_-])card/i;
 
 /** Runs of four words (lower case, letters and digits only), with how often each occurs. */
-function fourGrams(text: string): Map<string, number> {
+export function fourGrams(text: string): Map<string, number> {
   const w = text
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
@@ -1255,7 +1348,8 @@ function unlinkedWords(el: Element): number {
  * of its text is links. Readability's clean-up drops such a box when its class names carry no
  * weight ("low weight and a little linky"); `reader()` (index.ts) gives it the leeway it gives
  * boxes with a weighty class name: links up to half the text. A box is one when it holds
- * MIN_BOX_WORDS words outside its links, in sentences; asks nothing of the reader (BOX_PITCH);
+ * MIN_BOX_WORDS words outside its links, in sentences (MIN_NOTE_WORDS when its class names it a
+ * note: "info", "tip", "warning" and the like); asks nothing of the reader (BOX_PITCH);
  * is no card for another page (a linked heading, a "related", "teaser", "promo" or "card"
  * class) and holds no form or frame; and sits among the text, which an element holding it
  * (up to BOX_TEXT_LEVELS above it) shows with two or more prose paragraphs of its own.
@@ -1267,7 +1361,9 @@ export function linkedProseBox(box: Element): boolean {
     return false;
   const text = textOf(box).replace(/\s+/g, " ").trim();
   if (BOX_PITCH.test(text) || !/[.!?。！？]/u.test(text)) return false;
-  if (unlinkedWords(box) < MIN_BOX_WORDS) return false;
+  // A box its class names a note ("info", "tip") may be one sentence long.
+  const least = NOTE_CLASS.test(classAndId(box)) ? MIN_NOTE_WORDS : MIN_BOX_WORDS;
+  if (unlinkedWords(box) < least) return false;
   let up: Element | null = box.parentElement;
   for (let i = 0; up && i < BOX_TEXT_LEVELS; i++, up = up.parentElement) {
     const paras = all(up, "p").filter((p) => !box.contains(p) && prose(p));
@@ -1275,10 +1371,65 @@ export function linkedProseBox(box: Element): boolean {
   }
   return false;
 }
+/**
+ * Words of a class or id that say how a box is laid out or animated, not what it holds: a
+ * scrolling story's steps ("scroller__items"), a photo story's slides ("scroll-photo"),
+ * a "media" row of picture and text. Readability weighs them as furniture, and its clean-up
+ * drops any box with such a weight whatever it holds.
+ */
+export const NEUTRAL_CLASS_WORDS = /scroll|media/gi;
+
+/**
+ * A box of the article's prose that Readability's clean-up would drop by a layout word of its
+ * class or id (NEUTRAL_CLASS_WORDS): it holds NEUTRAL_BOX_WORDS words outside its links, in
+ * sentences, with links under a third of its text; asks nothing of the reader; is no card for
+ * another page and holds no form or frame; and the text's paragraphs stand around it (two or
+ * more prose paragraphs outside it in an element up to BOX_TEXT_LEVELS above it).
+ */
+export function neutralProseBox(box: Element): boolean {
+  const names = `${box.getAttribute("class") ?? ""} ${box.getAttribute("id") ?? ""}`;
+  NEUTRAL_CLASS_WORDS.lastIndex = 0;
+  if (!NEUTRAL_CLASS_WORDS.test(names)) return false;
+  NEUTRAL_CLASS_WORDS.lastIndex = 0;
+  if (box.querySelector("form, input, select, textarea, iframe, nav, button")) return false;
+  if (box.querySelector(LINKED_HEADING) || linkDensity(box) >= 0.3) return false;
+  if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
+    return false;
+  const text = textOf(box).replace(/\s+/g, " ").trim();
+  if (BOX_PITCH.test(text) || !/[.!?।。！？]/u.test(text)) return false;
+  if (unlinkedWords(box) < NEUTRAL_BOX_WORDS) return false;
+  // Past the wrappers that hold only the box (a scrolling story's frame, its figure).
+  let slot: Element = box;
+  while (slot.parentElement && textOf(slot.parentElement).trim() === textOf(slot).trim())
+    slot = slot.parentElement;
+  let up: Element | null = slot.parentElement;
+  for (let i = 0; up && i < BOX_TEXT_LEVELS; i++, up = up.parentElement) {
+    const paras = all(up, "p").filter((p) => !box.contains(p) && prose(p));
+    if (paras.length >= 2) return true;
+  }
+  return false;
+}
+/** Words a prose box with a layout class word holds outside its links (neutralProseBox). */
+const NEUTRAL_BOX_WORDS = 25;
+
 /** A heading that is a link, or inside one: the title of a card for another page. */
 const LINKED_HEADING = "a h1, a h2, a h3, a h4, a h5, a h6, h1 a, h2 a, h3 a, h4 a, h5 a, h6 a";
+
+/**
+ * A box of cards: half or more of its headings are links (a timeline whose entries link a
+ * name now and then is text).
+ */
+function cardHeadings(box: Element): boolean {
+  const heads = all(box, "h1, h2, h3, h4, h5, h6");
+  const linked = heads.filter((h) => h.querySelector("a") || h.closest("a")).length;
+  return linked > 0 && linked * 2 >= heads.length;
+}
 /** Words a linked prose box holds outside its links. */
 const MIN_BOX_WORDS = 15;
+/** A note box by its class word: a docs page's one-sentence "info" or "tip". */
+const NOTE_CLASS =
+  /(^|[\s_-])(note|notice|info|tip|hint|warning|caution|important|admonition|callout)([\s_-]|$)/i;
+const MIN_NOTE_WORDS = 6;
 /** How far above a box the text's paragraphs are looked for (a note inside a list item). */
 const BOX_TEXT_LEVELS = 3;
 
@@ -1298,18 +1449,23 @@ const BOX_TEXT_LEVELS = 3;
  * words also stand elsewhere on the page, which catches a quote reworded from the text). Such a
  * box becomes a plain `div` marked `data-h2e-box`, without its class, id and role, so neither
  * Readability nor the clean-up takes it; it is set off as a box in the book, unfolded when the
- * page's script folds it shut (`aria-hidden`, `hidden` on its text). The page's own sidebars and the "more from" boxes beside the article sit next to the
+ * page's script folds it shut. A div or section with a "sidebar" class word is weighed the same
+ * way (a magazine's timeline box set among the paragraphs) (`aria-hidden`, `hidden` on its text). The page's own sidebars and the "more from" boxes beside the article sit next to the
  * article's container, not among its paragraphs, and stay out.
  */
+const SIDE_BOX = 'aside, div[class*="sidebar" i], section[class*="sidebar" i]';
+
 export function keepTextBoxes(doc: Document): number {
   let kept = 0;
   let page: Map<string, number> | undefined;
-  for (const box of all(doc, "aside")) {
+  for (const box of all(doc, SIDE_BOX)) {
     if (!box.isConnected || box.parentElement?.closest("aside, [data-h2e-box]")) continue;
+    // A div classed as a sidebar box of the text (a timeline set beside it), not the page's.
+    if (tag(box) !== "aside" && (box.closest("aside") || box.querySelector(SIDE_BOX))) continue;
     if (box.querySelector("form, input, iframe, select, textarea, nav, aside")) continue;
     if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
       continue;
-    if (box.querySelector(LINKED_HEADING)) continue;
+    if (cardHeadings(box)) continue;
     const ci = classAndId(box).replace(/(^|[\s_-])sidebar(?=[\s_-]|$)/gi, " ");
     if (ci.trim() && JUNK.test(ci)) continue;
     const text = textOf(box).replace(/\s+/g, " ").trim();
@@ -1366,6 +1522,33 @@ export function keepTextBoxes(doc: Document): number {
   }
   return kept;
 }
+
+/**
+ * Icons set in a line of text (a flag before a country's name, a file-type mark before a link):
+ * an image whose declared width and height are both 32 or less, outside a figure, in a list
+ * item, definition, cell or paragraph that has words of its own. The book leaves such icons out
+ * (sanitise drops small pictures), and Readability counts them as pictures, so a list of prose
+ * items each led by a flag reads to it as a gallery and goes. Emoji and maths images are words
+ * and stay.
+ */
+export function dropIcons(doc: Document): number {
+  let n = 0;
+  for (const img of all(doc, "img[width][height]")) {
+    const w = Number.parseInt(img.getAttribute("width") ?? "", 10);
+    const h = Number.parseInt(img.getAttribute("height") ?? "", 10);
+    if (!(w > 0 && h > 0 && w <= ICON_SIZE && h <= ICON_SIZE)) continue;
+    if (img.closest("figure")) continue;
+    const src = img.getAttribute("src") ?? "";
+    if (/emoji|smiley|math/i.test(`${img.getAttribute("class") ?? ""} ${src}`)) continue;
+    if (img.hasAttribute("data-h2e-math")) continue;
+    const line = img.closest("li, dd, dt, td, th, p");
+    if (!line || !/\p{L}/u.test(textOf(line))) continue;
+    img.remove();
+    n++;
+  }
+  return n;
+}
+const ICON_SIZE = 32;
 
 const CAPTION = 'figcaption, [itemprop="caption"], [class*="caption" i]';
 

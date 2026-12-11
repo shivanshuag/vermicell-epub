@@ -72,7 +72,25 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    page's, with no prose, picture, heading, quote or caption between them outside them, is
    joined into the first box so Readability takes it whole; boxes whose wrappers are all
    built alike (a stream of cards) are left to Readability, which reads them together. A caption built from caption-like boxes (a slide's
-   description and its credit in two divs) keeps a space between them.
+   description and its credit in two divs) keeps a space between them. An item of such
+   repeated items whose text is loose lines in an inner box with no blocks of its own (a live
+   blog's entry: a time, then its text between `<br>`s, 40 or more letters) is read into
+   paragraphs, not left out as a card's widget; a picture set straight in an item outside a
+   link (a formula, a step's photo) keeps its line. A div or section with a "sidebar" class
+   word set among the paragraphs (a magazine's timeline box) is weighed like an aside above; a
+   box is a card list, and stays out, only when half or more of its headings are links (a
+   timeline linking a name now and then is text). An `<object>` showing a picture (an image
+   type, or an image file named by its data: an SVG of a formula) becomes that picture with
+   its fallback text as its alt, not an "Embedded content" link; a formula's TeX fallback
+   (`\[…\]`, `\(…\)`, commands or braced scripts, or a "math"/"latex" class) is read as its
+   TeX, as wiki formulas are. An icon set in a line of text (declared width and height 32 or
+   less, outside a figure, in a list item, definition, cell or paragraph with words; not an
+   emoji or a formula) is dropped before extraction, as the book drops it anyway: Readability
+   counted a list of holidays each led by a flag as a gallery and dropped it. A number badge
+   set right against its label (`<span>6</span><span>Light sensor</span>`, a picture's
+   numbered legend) gets a space after it. A live code editor (CodeMirror's `.cm-content`, one
+   div per line) becomes one `<pre><code>` of its lines in place of the editor, which
+   Readability had dropped for its "scroller" box or read as one-line paragraphs.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -90,7 +108,20 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    text, when it holds 15 or more words outside its links in sentences, asks nothing of the
    reader, is no card for another page (a linked heading, a "related", "teaser", "promo" or
    "card" class) and holds no form or frame, and an element up to three levels above it has
-   two or more prose paragraphs of its own.
+   two or more prose paragraphs of its own; a box whose class names it a note ("info", "tip",
+   "warning", "callout" and the like) needs only 6 such words (a docs page's one-sentence
+   "Internally, X uses Y" note). Readability's clean-up also drops any box whose class or id
+   has a word it weighs as furniture; for "scroll" and "media", words of layout (a scrolling
+   story's steps, a photo story's slides), the box is weighed without them when it holds 25 or
+   more words outside its links in sentences, links under a third of its text, no pitch, card,
+   form or frame, and the text's paragraphs stand around it (past wrappers holding only the
+   box, such as the scrolling story's figure). A paragraph of prose (15 or more words, under
+   30% links) that Readability left out among kept ones, in the same kind of container (tag
+   and first class of its parent and grandparent, read before extraction) as the kept
+   paragraph before it or after it, goes back after the kept paragraph before it (a body cut
+   into many small boxes, of which Readability keeps the larger); not a pitch, not in a link,
+   figure, aside, nav, header, footer, form, button or details, not hidden, and not repeating
+   the article (a pull quote).
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that
