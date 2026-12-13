@@ -106,10 +106,26 @@ const UNWRAP =
 
 export function unwrapInline(doc: Document): void {
   for (const el of all(doc, UNWRAP)) el.replaceWith(...Array.from(el.childNodes));
+  openAnchors(doc);
   linkCardTitles(doc);
   spaceBadges(doc);
   editorCode(doc);
 }
+
+/**
+ * A link target left open (`<a id="x">` or `<a name="x">` with no `</a>`, before a heading):
+ * the parser nests the rest of its section inside it, headings and paragraphs, which then read
+ * as one run of inline text in one link. An anchor with no address that holds a block gives its
+ * contents back to its parent, after it, and stays an empty target.
+ */
+export function openAnchors(doc: Document): void {
+  for (const a of all(doc, "a:not([href])")) {
+    if (!a.querySelector(ANCHOR_BLOCKS)) continue;
+    a.after(...Array.from(a.childNodes));
+  }
+}
+const ANCHOR_BLOCKS =
+  "h1, h2, h3, h4, h5, h6, p, ul, ol, dl, table, pre, blockquote, div, section, figure";
 
 /**
  * A live code editor (CodeMirror's `.cm-content`) shows its code as one div per line, each
@@ -440,7 +456,8 @@ const slug = (t: string) =>
  */
 function headingSlug(el: Element): boolean {
   const id = el.getAttribute("id");
-  if (!id?.includes("-")) return false;
+  // Words joined by hyphens or by underscores (a wiki's "Parada_extra").
+  if (!id || !/[-_]/.test(id)) return false;
   const h = [...el.children].find((c) => /^h[1-6]$/.test(tag(c)));
   // A numbered heading ("3.2.1. Import-related ...") keeps its number out of the id.
   // A heading that is itself a pitch ("Sign up for our newsletter") names the box's kind.
@@ -450,6 +467,22 @@ function headingSlug(el: Element): boolean {
   const idSlug = slug(id).replace(/(^|-)(nbsp|amp|quot)(?=-|$)/g, "");
   return /^(h[1-6]|dt)$/.test(tag(el)) && own.includes("-") && idSlug.endsWith(own);
 }
+
+/**
+ * A section heading whose id is a word of its own choosing ("sharing" over "Share by
+ * communicating"): an h2 to h6 of a few words (HEAD_WORDS at most), not a pitch, followed at
+ * once by a paragraph of prose. A box of share buttons or comments has no prose paragraph after
+ * its heading.
+ */
+function headsProse(el: Element): boolean {
+  if (!/^h[2-6]$/.test(tag(el))) return false;
+  const t = textOf(el).trim();
+  if (!t || t.split(/\s+/).length > HEAD_WORDS || BOX_PITCH.test(t)) return false;
+  const next = el.nextElementSibling;
+  return !!next && tag(next) === "p" && prose(next);
+}
+/** Most words in a section heading (headsProse). */
+const HEAD_WORDS = 12;
 
 /** A heading whose whole text is one button's. */
 function buttonHeading(h: Element): boolean {
@@ -543,7 +576,9 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
     // Inside the article's own header (articleHeader), "masthead" names that header's
     // layout ("post-header--masthead", "recipe-masthead__description"), not the site's.
     const inHeader = headers.some((h) => h.contains(el));
-    const ci = (headingSlug(el) ? (el.getAttribute("class") ?? "") : classAndId(el))
+    // So does a section heading's own id over a paragraph of prose (headsProse).
+    const named = headingSlug(el) || headsProse(el);
+    const ci = (named ? (el.getAttribute("class") ?? "") : classAndId(el))
       .replace(/(^|[\s_])(with|has|beside|next-to|above|below)-[\w-]+/gi, "$1")
       .replace(inHeader ? /masthead/gi : /$^/, " ");
     const style = el.getAttribute("style") ?? "";
@@ -825,7 +860,8 @@ export function shieldHeadingIds(doc: Document): number {
   let n = 0;
   for (const el of all(doc, "[id]")) {
     const id = el.getAttribute("id") ?? "";
-    if (!READER_FURNITURE.test(id) || READER_ARTICLE.test(id) || !headingSlug(el)) continue;
+    if (!READER_FURNITURE.test(id) || READER_ARTICLE.test(id)) continue;
+    if (!headingSlug(el) && !headsProse(el)) continue;
     el.setAttribute("data-h2e-id", el.getAttribute("id") ?? "");
     el.removeAttribute("id");
     n++;
@@ -840,6 +876,22 @@ export function shieldHeadingIds(doc: Document): number {
     if (!LAYOUT_FURNITURE.test(cls) || READER_FURNITURE.test(cls.replace(LAYOUT_FURNITURE_G, "")))
       continue;
     if (!textOf(el).trim() || titlesCards(el)) continue;
+    el.setAttribute("data-h2e-class", cls);
+    el.removeAttribute("class");
+    n++;
+  }
+  // So too the box that holds only such a heading (a fold's "header" box over its body), when
+  // paragraphs follow it: a site's header box has none.
+  for (const el of all(doc, "div[class], header[class]")) {
+    const cls = el.getAttribute("class") ?? "";
+    if (!LAYOUT_FURNITURE.test(cls) || READER_FURNITURE.test(cls.replace(LAYOUT_FURNITURE_G, "")))
+      continue;
+    const h = el.firstElementChild;
+    if (!h || el.childElementCount !== 1 || !/^h[2-6]$/.test(tag(h))) continue;
+    const t = textOf(h).trim();
+    if (!t || textOf(el).trim() !== t || titlesCards(el)) continue;
+    const next = el.nextElementSibling;
+    if (!next || !(tag(next) === "p" || next.querySelector("p"))) continue;
     el.setAttribute("data-h2e-class", cls);
     el.removeAttribute("class");
     n++;
@@ -882,19 +934,50 @@ function headingsIntoBoxes(doc: Document): number {
       textOf(slot.parentElement).trim() === own
     )
       slot = slot.parentElement;
-    if (slot === h || !slot.getAttribute("class")?.trim()) continue;
-    const next = slot.nextElementSibling;
-    if (!next || tag(next) !== tag(slot)) continue;
-    if (next.getAttribute("class") !== slot.getAttribute("class")) continue;
-    const first = all(next, "p, ul, ol, blockquote, figure, pre, table").find(
-      (b) => !!textOf(b).trim(),
-    );
-    if (!first?.parentElement || !all(next, "p").some(prose)) continue;
+    if (slot === h) continue;
+    const firstBlock = (box: Element) =>
+      all(box, "p, ul, ol, blockquote, figure, pre, table").find((b) => !!textOf(b).trim());
+    let next = slot.nextElementSibling;
+    let first: Element | undefined;
+    if (
+      next &&
+      slot.getAttribute("class")?.trim() &&
+      tag(next) === tag(slot) &&
+      next.getAttribute("class") === slot.getAttribute("class")
+    ) {
+      first = firstBlock(next);
+      if (first && !all(next, "p").some(prose)) first = undefined;
+    } else if (sectionBreak(slot, own)) {
+      // A heading set alone in a box between the text's boxes (with a rule, in a "separator"):
+      // past boxes with no text (an advert's slot), the next box that opens with a paragraph
+      // of prose takes it, whatever its kind, when a paragraph of prose comes before it too.
+      // Not a box with a heading of its own: that is the next section (after an empty one).
+      while (next && !textOf(next).trim()) next = next.nextElementSibling;
+      // Nor a box of one paragraph: Readability reads that box as the paragraph and keeps it
+      // beside the heading's box, but not once the heading is in it.
+      first =
+        next && !next.querySelector(HEADINGS) && all(next, "p").length >= 2
+          ? firstBlock(next)
+          : undefined;
+      if (first && (tag(first) !== "p" || !prose(first))) first = undefined;
+    }
+    if (!first?.parentElement) continue;
     first.parentElement.insertBefore(h, first);
     slot.remove();
     n++;
   }
   return n;
+}
+
+/**
+ * A section heading's box between boxes of the text: a heading of a few words (HEAD_WORDS at
+ * most, not a pitch) with a paragraph of prose in a box before its own, under the same parent.
+ */
+function sectionBreak(slot: Element, own: string): boolean {
+  if (own.split(/\s+/).length > HEAD_WORDS || BOX_PITCH.test(own)) return false;
+  for (let p = slot.previousElementSibling; p; p = p.previousElementSibling)
+    if ((tag(p) === "p" && prose(p)) || all(p, "p").some(prose)) return true;
+  return false;
 }
 
 /** Furniture words in a heading's class that only say where it sits. */
@@ -916,7 +999,13 @@ function unwrapHeadingWrappers(doc: Document): number {
     if (!others.length || all(box, "h1, h2, h3, h4, h5, h6").length !== 1) continue;
     if (
       [...box.childNodes].some((c) => c.nodeType === 3 && (c.nodeValue ?? "").trim()) ||
-      others.some((c) => textOf(c).trim() || !/^(A|SVG|BUTTON|SPAN)$/i.test(c.tagName))
+      others.some(
+        (c) =>
+          textOf(c).trim() ||
+          !/^(A|SVG|BUTTON|SPAN|DIV)$/i.test(c.tagName) ||
+          // A box left empty (a row of tabs whose buttons went), not one holding a picture.
+          (c.tagName === "DIV" && c.querySelector(WRAPPER_MEDIA)),
+      )
     )
       continue;
     box.replaceWith(h);
@@ -924,6 +1013,9 @@ function unwrapHeadingWrappers(doc: Document): number {
   }
   return n;
 }
+
+const HEADINGS = "h1, h2, h3, h4, h5, h6";
+const WRAPPER_MEDIA = "img, picture, video, audio, iframe, canvas, svg, object, embed, figure";
 
 /** A class, id or itemprop naming a recipe's ingredients ("recipe-ingredients", "ingredients-list"). */
 const INGREDIENTS = /(^|[\s_-])ingredients?([\s_-]|$)|recipeingredient/i;
@@ -1173,7 +1265,8 @@ export function dropEmptyBrackets(root: Element): void {
   };
   walk(root);
   // Only after a space: "map()" is a call, not a removed aside.
-  const EMPTY = /\s+[([]\s*(?:[,;:·]\s*)*[)\]]/g;
+  // Nor brackets set straight before a word: "a []T" is a type, not an emptied aside.
+  const EMPTY = /\s+[([]\s*(?:[,;:·]\s*)*[)\]](?![\p{L}\p{N}_])/gu;
   for (const t of texts) {
     if (!t.parentNode || t.parentElement?.closest("pre, code, kbd, samp")) continue;
     // Join with following text siblings so "(" and ")" split by a removed element meet.
@@ -1692,7 +1785,7 @@ export function keepTextBoxes(doc: Document): number {
       for (const e of all(c, SAMPLE)) e.remove();
       prosy = textOf(c);
     }
-    if (BOX_PITCH.test(prosy) || linkDensity(box) > 0.3) continue;
+    if (BOX_PITCH.test(prosy)) continue;
     const own = all(box, "p, li").filter((p) => !p.querySelector("p, li"));
     const count = (t: string) => t.split(/\s+/).filter(Boolean).length;
     let words = own.reduce((n, p) => n + count(textOf(p)), 0);
@@ -1700,7 +1793,15 @@ export function keepTextBoxes(doc: Document): number {
     if (!own.length)
       words =
         count(text) - all(box, "h1, h2, h3, h4, h5, h6").reduce((n, h) => n + count(textOf(h)), 0);
-    if (words < 20) continue;
+    // A note by its class or label ("Note", "Tip"): a sentence will do, as for linkedProseBox.
+    const note = NOTE_CLASS.test(`${classAndId(box)} ${box.getAttribute("aria-label") ?? ""}`);
+    // A margin note of a sentence or two in loose text that credits its source by a link: up
+    // to half links, with MIN_NOTE_WORDS words of its own.
+    const unlinked = count(text) - all(box, "a").reduce((n, a) => n + count(textOf(a)), 0);
+    const loose = !own.length && words >= MIN_BOX_WORDS && unlinked >= MIN_NOTE_WORDS;
+    const density = linkDensity(box);
+    if (density > 0.3 && !(loose && density < 0.5)) continue;
+    if (words < (note ? MIN_NOTE_WORDS : loose ? MIN_BOX_WORDS : 20)) continue;
     let slot: Element = box;
     while (
       slot.parentElement &&
@@ -1717,7 +1818,8 @@ export function keepTextBoxes(doc: Document): number {
       for (const c of [...around])
         if (tag(c) === "section" && c !== slot) around.push(...c.children);
     const paras = around.filter((c) => tag(c) === "p" && prose(c));
-    if (paras.length < 2) continue;
+    // A note needs fewer: one paragraph of prose beside it, or none in a list's step.
+    if (paras.length < (note ? (tag(container) === "li" ? 0 : 1) : 2)) continue;
     page ??= fourGrams(textOf(doc.body ?? doc.documentElement));
     const mine = fourGrams(text);
     let repeated = 0;

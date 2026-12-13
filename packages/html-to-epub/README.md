@@ -120,6 +120,24 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    count as one, the largest. A line in a box whose class names a bio ("minibios") is not put
    back as a standfirst or a paragraph Readability left out. A "Find this an interesting
    read? Share it" line is a pitch and goes.
+   Section headings that the clean-up or Readability took for furniture stay too. A link
+   target left open (`<a id="x">` with no `</a>`, before a heading) no longer holds the rest
+   of its section: an anchor with no address that holds a block gives its contents back to
+   its parent. A heading id of words joined by underscores (a wiki's `Parada_extra`) counts
+   as made from the heading's own words, as one joined by hyphens does; a heading whose id is
+   a word of its own choosing ("sharing" over "Share by communicating", "commentary") keeps it
+   when it is a few words (12 at most, not a pitch) followed at once by a paragraph of prose.
+   A box holding only a heading whose class reads as furniture only by "header" (a fold's
+   header box over its body) keeps its class out of the way when paragraphs follow it. A
+   heading alone in a box between the text's boxes (a separator with a rule), with a paragraph
+   of prose in a box before it, moves into the next box with text that opens with a paragraph
+   of prose, holds two paragraphs or more (Readability reads a box of one paragraph as that
+   paragraph) and no heading of its own, whatever that box's kind; a heading wrapper whose
+   other children are boxes left empty (a row of tabs whose buttons went; no picture) is
+   replaced by the heading. An aside labelled or classed as a note ("Note", "Tip") is kept with
+   6 words or more, beside one prose paragraph, or none when it sits in a list item (a step);
+   a margin note in loose text of 15 words or more may be up to half links when 6 of its words
+   are its own (a sentence crediting its source).
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -164,7 +182,12 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    paragraph, with its own heading. A note cited only from another note (a wiki's "[a]" inside
    a reference) is kept and linked like any other note.
    The clean-up after extraction keeps a space set alone in a span (`<span>&nbsp;</span>`
-   between a number and its unit) as text, where an empty span is dropped.
+   between a number and its unit) as text, where an empty span is dropped. Readability's
+   clean-up of short boxes leaves alone a box that is mostly code (its `<pre>` blocks hold 40
+   or more characters and half its text: a live sandbox's panes, whose class says
+   "overflow-hidden") and a box of the text kept before extraction that is under half links.
+   Empty brackets left by the clean-up go only when no word follows them at once: "a []T" is
+   a type.
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that
@@ -182,7 +205,19 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    figures with captions (a photo credit kept apart as `<span class="credit">`; with no
    element named as the caption, the figure's own text beside its pictures), sub/sup.
    Unknown elements are read as inline text, except a custom element (a web component: a
-   tag name with a hyphen) holding headings, paragraphs or lists, which is a container.
+   tag name with a hyphen) holding headings, paragraphs or lists, which is a container, and
+   so is a span, label or link with no address that holds a heading or another block of text
+   (a recipe card's title heading inside a span). A bold or italic tag is a container only
+   round a heading, list, table, code or quote: the paragraphs Readability makes from blank
+   lines inside bold text are still one run. A heading set straight in a list (an ingredients
+   list's "For the crust") closes the list and opens it again after it, and stays out of the
+   contents, unless it is wholly a link (a list of cards for other pages); so do headings in a fold's `<summary>`, set as headings,
+   not one run of text, its kicker over its heading ("Deep dive" over a question) a bold line.
+   A heading of three words or fewer set straight over a heading of a higher rank (a kicker) is
+   a bold line, not an empty section. A heading left last in the text with nothing under it
+   that is a sentence (4 or more words, ending in a full stop, question or exclamation mark: a
+   closing line set large) is a bold line rather than dropped as an empty section, when its rank
+   is no higher than the last section's heading (one above it is the site's tagline).
    In a list item, a box after a line of text starts a new line ("8g", then a box "low"),
    and a label set straight before its value (a `<label>`, or a class name ending in
    "label": "kcal" then "354") is followed by a space, as the page sets them apart with CSS

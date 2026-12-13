@@ -25,6 +25,8 @@ export interface Heading {
   level: number;
   text: string;
   id: string;
+  /** The heading of a part, not a section (a group of a list, a fold's label): not in the contents. */
+  minor?: boolean;
 }
 
 export interface Sanitised {
@@ -113,11 +115,43 @@ function cardTitle(h: Element): boolean {
     tag(blurb) === "p" && textOf(blurb).split(/\s+/).filter(Boolean).length <= CARD_BLURB_WORDS
   );
 }
+/**
+ * A kicker: a heading of a word or two (KICKER_WORDS at most) set straight over a heading of a
+ * higher rank in the same box ("Deep Dive" over the question it answers). It labels that
+ * heading's part, so it is a bold line, not a section of its own (which would be empty).
+ */
+function kicker(h: Element): boolean {
+  if (textOf(h).trim().split(/\s+/).length > KICKER_WORDS) return false;
+  const next = h.nextElementSibling;
+  const head = next && /^h[1-6]$/.test(tag(next)) ? next : next?.firstElementChild;
+  return !!head && /^h[1-6]$/.test(tag(head)) && Number(tag(head)[1]) < Number(tag(h)[1]);
+}
+/** A heading whose whole text is its links' text. */
+function linkTitle(h: Element): boolean {
+  const linked = Array.from(h.querySelectorAll("a[href]"))
+    .map((a) => textOf(a))
+    .join("")
+    .replace(/\s+/g, "");
+  return !!linked && linked === textOf(h).replace(/\s+/g, "");
+}
+
+/** Most words in a kicker (kicker). */
+const KICKER_WORDS = 3;
+
 /** Most words in a card's blurb (cardTitle). */
 const CARD_BLURB_WORDS = 40;
 
 /** Words (other than its number) a numbering heading may hold: "Step", "Schritt", "Stage". */
 const LABEL_WORDS = 1;
+
+/** Phrasing tags that sites also use as boxes (blockish). */
+const WRAPPERS = new Set(["span", "a", "label", "b", "strong", "em", "i", "small", "u"]);
+/** Blocks of text such a wrapper may hold. */
+const TEXT_BLOCKS = "h1, h2, h3, h4, h5, h6, p, ul, ol, dl, table, pre, blockquote";
+/** TEXT_BLOCKS without the paragraph (blockish, for emphasis tags). */
+const STRUCTURE_BLOCKS = "h1, h2, h3, h4, h5, h6, ul, ol, dl, table, pre, blockquote";
+/** Emphasis tags among WRAPPERS. */
+const EMPHASIS = new Set(["b", "strong", "em", "i", "small", "u"]);
 
 const BLOCK_TAGS = new Set([
   "p",
@@ -277,6 +311,10 @@ class Sanitiser {
   private noteOrder: string[] = [];
   private inLink = 0;
   private inNotes = false;
+  /** Inside a list's group heading or a fold's label: headings there are minor. */
+  private minor = 0;
+  /** A fold's kicker: a heading set over the fold's own heading ("Deep dive" over a question). */
+  private kickers = new Set<Element>();
 
   private article: Element;
   private opts: SanitiseOptions;
@@ -402,6 +440,12 @@ class Sanitiser {
     // lists is a container, not phrasing: flattening it would run them into one paragraph.
     if (t.includes("-") && Array.from(el.querySelectorAll("*")).some((d) => BLOCK_TAGS.has(tag(d))))
       return true;
+    // So too a phrasing wrapper with no address (a span round a card's title heading, a link
+    // target left open) that holds a heading or another block of text.
+    // An emphasis tag counts only round a heading, list, table or code: the paragraphs Readability
+    // makes from line breaks inside bold or italic text are still one run of emphasis.
+    if (WRAPPERS.has(t) && !(t === "a" && el.hasAttribute("href")))
+      return !!el.querySelector(EMPHASIS.has(t) ? STRUCTURE_BLOCKS : TEXT_BLOCKS);
     return false;
   }
 
@@ -439,13 +483,18 @@ class Sanitiser {
         }
         const inner = tidyInline(this.inlineChildren(el));
         if (!inner) return "";
-        if (numberedLabel(el) || cardTitle(el)) {
+        if (numberedLabel(el) || cardTitle(el) || this.kickers.has(el) || kicker(el)) {
           this.stats.paragraphs++;
           return `<p${idAttr}><strong>${inner}</strong></p>\n`;
         }
         const level = Math.min(6, Math.max(2, Number(t[1]) + this.headingShift));
         const hid = id ?? `h-${this.headings.length + 1}`;
-        this.headings.push({ level, text: textOf(el), id: hid });
+        this.headings.push({
+          level,
+          text: textOf(el),
+          id: hid,
+          ...(this.minor ? { minor: true } : {}),
+        });
         return `<h${level} id="${hid}">${inner}</h${level}>\n`;
       }
       case "ul":
@@ -471,14 +520,24 @@ class Sanitiser {
       case "hr":
         return "<hr/>\n";
       case "summary":
+        // A fold's label set as headings (a kicker over a question): the headings, kept out of
+        // the contents, not one run of text.
+        if (el.querySelector("h1, h2, h3, h4, h5, h6")) {
+          for (const h of all(el, "h1, h2, h3, h4, h5, h6").slice(0, -1)) this.kickers.add(h);
+          this.minor++;
+          const out = this.flow(el, true);
+          this.minor--;
+          return out;
+        }
+        return this.label(el, "summary", idAttr);
       case "legend":
       case "caption":
-      case "figcaption": {
-        const inner = tidyInline(this.inlineChildren(el));
-        return inner
-          ? `<p class="${t === "figcaption" || t === "caption" ? "caption" : "summary"}"${idAttr}>${inner}</p>\n`
-          : "";
-      }
+      case "figcaption":
+        return this.label(
+          el,
+          t === "figcaption" || t === "caption" ? "caption" : "summary",
+          idAttr,
+        );
       case "math":
         return `<p${idAttr}>${escapeText(mathText(el))}</p>\n`;
       default: {
@@ -499,6 +558,11 @@ class Sanitiser {
     }
   }
 
+  private label(el: Element, cls: string, idAttr: string): string {
+    const inner = tidyInline(this.inlineChildren(el));
+    return inner ? `<p class="${cls}"${idAttr}>${inner}</p>\n` : "";
+  }
+
   private threadBlock(el: Element, role: string, wrap: boolean): string {
     if (role === "meta" || role === "link") {
       const inner = tidyInline(this.inlineChildren(el));
@@ -516,6 +580,7 @@ class Sanitiser {
 
   private list(el: Element, idAttr: string): string {
     const items: string[] = [];
+    const groups: Array<{ items: string[]; head: string }> = [];
     let stray = "";
     for (const child of Array.from(el.childNodes)) {
       if (isElement(child) && tag(child) === "li") {
@@ -531,6 +596,18 @@ class Sanitiser {
           );
       } else if (child.nodeType === TEXT) stray += escapeText(collapse(child.textContent ?? ""));
       else if (isElement(child) && !this.skip(child)) {
+        if (/^h[1-6]$/.test(tag(child)) && textOf(child).trim() && !linkTitle(child)) {
+          // A group's heading set straight in the list ("For the sauce" among the
+          // ingredients): the list closes before it and opens again after, and the heading
+          // stays out of the contents. A heading that is wholly a link is a card's title in a
+          // list of cards for other pages: an item, as before.
+          if (stray.trim()) items.push(`<li>${tidyInline(stray)}</li>`);
+          stray = "";
+          this.minor++;
+          groups.push({ items: items.splice(0), head: this.block(child, true) });
+          this.minor--;
+          continue;
+        }
         if (BLOCK_TAGS.has(tag(child)) || this.blockish(child)) {
           const inner = this.flow(child, false).trim();
           if (inner) items.push(`<li>${inner}</li>`);
@@ -538,10 +615,24 @@ class Sanitiser {
       }
     }
     if (stray.trim()) items.push(`<li>${tidyInline(stray)}</li>`);
-    if (!items.length) return "";
     const t = tag(el) === "ol" ? "ol" : "ul";
     const start = el.getAttribute("start");
     const attrs = `${idAttr}${t === "ol" && start && /^-?\d+$/.test(start) ? ` start="${start}"` : ""}${t === "ol" && el.hasAttribute("reversed") ? ' reversed="reversed"' : ""}`;
+    if (groups.length) {
+      // Each run of items after its group's heading; the list's id and start on the first.
+      let out = "";
+      let at = attrs;
+      const runs = [...groups.map((g) => g.items), items];
+      for (const [k, run] of runs.entries()) {
+        if (run.length) {
+          out += `<${t}${at}>\n${run.join("\n")}\n</${t}>\n`;
+          at = "";
+        }
+        out += groups[k]?.head ?? "";
+      }
+      return out;
+    }
+    if (!items.length) return "";
     return `<${t}${attrs}>\n${items.join("\n")}\n</${t}>\n`;
   }
 

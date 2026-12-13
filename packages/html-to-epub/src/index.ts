@@ -3,7 +3,7 @@
 import { Readability } from "@mozilla/readability";
 import { FIT_TABLE_CSS, fitTablesXhtml, SIX_INCH_CHARS } from "@vermicell/epub-narrow/fit";
 import { cardCanDraw, titleCard } from "./cover/titlecard.ts";
-import { all, linkedLength, parseHtml, spacedText, tag, textOf } from "./dom.ts";
+import { all, linkDensity, linkedLength, parseHtml, spacedText, tag, textOf } from "./dom.ts";
 import { type EpubWriter, minimalWriter, type NavEntry, type Resource } from "./epub/writer.ts";
 import { findFootnotes } from "./footnotes.ts";
 import { type BookImage, prepareImage, processImages } from "./images/process.ts";
@@ -837,6 +837,12 @@ function reader(
         if (captionBox(node)) return false;
         // A chart with no more than a source link beside it (chartBox).
         if (chartBox(node)) return false;
+        // A code sample's box (a live sandbox's panes: files, code, a preview), whose class
+        // reads as furniture by a layout word ("overflow-hidden"): its code is the text.
+        if (codeBox(node)) return false;
+        // A box of the text (keepTextBoxes) of a sentence or two that credits its source by a
+        // link: judged the text's own already, short and up to half links.
+        if (node.hasAttribute("data-h2e-box") && linkDensity(node) < 0.5) return false;
         // A box of the text's prose whose class names read as furniture to Readability only
         // by a layout word ("scroll", "media": neutralProseBox) is weighed without that word.
         if (inside._getClassWeight(node) < 0 && neutralProseBox(node)) {
@@ -871,6 +877,22 @@ function reader(
   };
   return r;
 }
+
+/**
+ * A box that is mostly code: its `<pre>` blocks hold CODE_BOX_CHARS characters or more and at
+ * least CODE_BOX_SHARE of its text (the rest is tab names, buttons and a preview's few words).
+ */
+function codeBox(node: Element): boolean {
+  const pres = all(node, "pre").filter((p) => !p.parentElement?.closest("pre"));
+  if (!pres.length) return false;
+  const code = pres.reduce((n, p) => n + textOf(p).replace(/\s+/g, "").length, 0);
+  const text = textOf(node).replace(/\s+/g, "").length;
+  return code >= CODE_BOX_CHARS && code >= CODE_BOX_SHARE * text;
+}
+/** Fewest characters of code in a code sample's box (codeBox). */
+const CODE_BOX_CHARS = 40;
+/** Least share of a code sample's box its code holds (codeBox). */
+const CODE_BOX_SHARE = 0.5;
 
 /** A later page of a multi-page article: its text, cleaned as the first page's is. */
 async function laterPage(
@@ -1278,16 +1300,34 @@ async function fetchCover(
   }
 }
 
-/** Headings left with nothing under them (their link lists were removed) go too. */
+/**
+ * Headings left with nothing under them (their link lists were removed) go too. A heading at the
+ * very end that is a sentence (CLOSING_WORDS or more words, ending in a full stop, a question or
+ * an exclamation mark: a closing line set large) is no empty section: it stays as a line in bold.
+ */
 function dropEmptySections(html: string, headings: Heading[]): string {
-  const re = /<h([2-6]) id="([^"]+)">(?:(?!<\/h\1>)[\s\S])*<\/h\1>\n(?=<h([2-6])[ >]|\s*$)/g;
+  const re = /<h([2-6]) id="([^"]+)">((?:(?!<\/h\1>)[\s\S])*)<\/h\1>\n(?=<h([2-6])[ >]|\s*$)/g;
   for (;;) {
     let changed = false;
-    html = html.replace(re, (all, level: string, id: string, next?: string) => {
+    html = html.replace(re, (...m: unknown[]): string => {
+      const [all, level, id, inner] = m as string[] as [string, string, string, string];
+      const next = m[4] as string | undefined;
+      const at = m.find((x) => typeof x === "number") as number;
       if (next && Number(next) > Number(level)) return all;
       const i = headings.findIndex((h) => h.id === id);
       if (i >= 0) headings.splice(i, 1);
       changed = true;
+      const words = inner.replace(/<[^>]+>/g, " ").trim();
+      // A closing line sits inside the last section: of a rank no higher than that section's
+      // heading. One of a higher rank after it is the site's own line (a tagline in a sidebar).
+      const before = [...html.slice(0, at).matchAll(/<h([2-6])[ >]/g)].pop()?.[1];
+      if (
+        !next &&
+        (!before || Number(level) >= Number(before)) &&
+        words.split(/\s+/).length >= CLOSING_WORDS &&
+        /[.!?…]["'”’»)]*$/u.test(words)
+      )
+        return `<p class="closing"><strong>${inner}</strong></p>\n`;
       return "";
     });
     if (!changed) return html;
@@ -1324,10 +1364,14 @@ function titleBlock(m: ArticleMetadata, minutes: number): string {
   return lines.join("\n");
 }
 
+/** Fewest words in a closing line set as a heading (dropEmptySections). */
+const CLOSING_WORDS = 4;
+
 function toc(title: string, headings: Heading[]): NavEntry[] {
   const top: NavEntry[] = [{ label: title, href: "article.xhtml#title" }];
   let current: NavEntry | undefined;
-  for (const h of headings) {
+  // A list group's heading or a fold's label is part of a section, not one.
+  for (const h of headings.filter((x) => !x.minor)) {
     const entry: NavEntry = {
       label: h.text.slice(0, 120) || "Section",
       href: `article.xhtml#${h.id}`,
