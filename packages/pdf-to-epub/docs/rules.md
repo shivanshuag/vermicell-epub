@@ -252,6 +252,10 @@ cheap. *Why:* PDFs re-draw both whole lines and single characters to fake bold o
 text; we need to catch both. The fake-bold flag
 feeds W-59.
 
+*(Changed in WP-CK.)* A run of two characters or more also matches a copy of the same size up to
+`SHADOW_TOL` × size away (a drop shadow, W-1253), and part of a run drawn again over it goes too
+(W-1254). Both go to the drop ledger with the other overprints.
+
 **W-07 Character cleanup.**
 - Expand presentation-form ligatures (ﬁ, ﬂ, ﬀ, ﬃ, ﬄ, ﬅ, ﬆ, and the compatibility block) into
   letters.
@@ -3447,6 +3451,11 @@ column that only groups rows ("Conventional imaging" over X-ray, ultrasound, CT 
 one row per group. Rule pieces drawn end to end across the table (one under each column) are
 not cmidrules: a header word over one is not spread over the next column. Where the grid still
 cannot be read, the table stays a picture, drawn from the page turned upright (W-04).
+
+*(Changed in WP-CK.)* A table with no rules between its rows reads statistics laid out as
+estimates over their standard errors in brackets (W-1248), figures set as one text piece
+(W-1249), row labels of two lines (W-1250), a head over pairs of columns above their own heads
+(W-1251) and heads over an empty first column (W-1252).
 
 **W-131 Hints for later passes.** *(New in fix round; S16 and the writer.)* A float's picture,
 and a table read from text, carry hints for a pass that fits the book to a narrow screen:
@@ -7104,6 +7113,77 @@ matrices and big parentheses came out as boxes; once read as pieces, a stack of 
 W-705) in the middle of a formula. *How it could go wrong:* a sign whose top piece fell on
 another line than its text puts the opener before the line above; a closer whose bottom piece
 was lost is dropped; an opener drawn without its top (a bracket of only extensions) is lost.
+
+**W-1248 An estimate's standard error stays in its row.** *(New in WP-CK; S16 `gridOf`.)* A row
+starts at a label that begins with a capital, a digit or a signed figure ("-0.536*"). Where two
+row labels have only figures between them and all those figures are in brackets
+("(0.313)", "[2.1]", with stars), the row cut goes halfway between the lowest bracketed figure and
+the next label, not in the widest white stripe between them. *Origin:* new. *Why:* regression
+tables print each estimate over its standard error with even spacing, so the widest stripe was
+often between an estimate and its own error, and each error became the start of the next row.
+*How it could go wrong:* a table whose bracketed figures belong to the row below (a note under
+the next row's label) would give them to the row above.
+
+**W-1249 Columns under a spanning head, and figures set as one piece.** *(New in WP-CK; S16
+`splitFigures`, `gridOf`.)* With no column rules: (1) a text piece of two or more figures
+separated by spaces ("-0.214*** -0.903*** 0.123***") is split into a piece per figure, each as
+wide as its characters at the median width of the lone figures on the page, the spare width
+shared evenly between them; (2) a line that is one phrase on its own (a head over several
+columns, "Local projection horizon, h") does not veto the column gaps of the rows under it, as
+long as it starts right of the stub; (3) such a row of one short phrase (under `HEAD_MAX_WORDS`
+words) is a head cell spanning the columns it stands over instead of a reason to give up.
+*Origin:* new. *Why:* LaTeX tables exported through some tools draw a row's figures as one
+piece, and a centred head crossed every column gap, so a seven-column regression table came out
+as two columns of run-together numbers. *How it could go wrong:* figures of uneven width get
+pieces placed slightly off; a phrase row in a body that is a sentence still gives up (it has a
+column rule or too many words).
+
+**W-1250 A row label of two lines around its figures.** *(New in WP-CK; S16 `gridOf`.)* A stub
+line with no figures on its level, whose stub line above is within two sizes, also has no figures
+on its level, and has figures on a level between the two, is the lower half of one label (a
+fraction's numerator over its denominator, a label wrapped round its figures). It does not start
+a row, and joins the row of the label above. *Origin:* new. *Why:* a label set as a small
+fraction put its numerator and its denominator in two rows, each with half the figures or none.
+*How it could go wrong:* two one-line labels set very close round a lone row of figures would be
+joined.
+
+**W-1251 A head over pairs of columns over their own heads.** *(New in WP-CK; S16 `gridOf`.)* A
+first row with two levels, whose lower level has cells in two columns or more that cross no
+column gap, and whose upper level has a cell that crosses one, with no rule between the two, is
+two header rows: the upper cells span the columns they stand over ("Wealth" over "(1) (2)").
+*Origin:* new. *Why:* the group heads and the column numbers had been joined in each cell
+("Wealth (1)", "(2)"). *How it could go wrong:* a head written on two lines whose second line is
+split by the column gaps would become two rows.
+
+**W-1252 Heads over an empty first column.** *(New in WP-CK; S16 `tableGrid`, with W-1048.)*
+With no header found (or only a banner) in a table of three columns or more, up to three leading
+rows whose first cell is empty but which have text are the header, when at least 60% of the rows
+under them have a label in the first column and none of those leading rows is a sentence.
+*Origin:* new. *Why:* rule-less statistics tables put the column heads over an empty stub, and
+the narrow layout then had no header to repeat. *How it could go wrong:* a table whose first
+data rows have no label (continued figures) gets them as heads.
+
+**W-1253 A drop shadow's copy of the words.** *(New in WP-CK; S2 `removeOverprints`, with
+W-06.)* A run of two characters or more with an identical run of the same size (within
+`OVERPRINT_TOL`) up to `SHADOW_TOL` × size away in x and baseline is a shadow: the later run goes
+to the drop ledger as an overprint, and the kept run is not marked fake bold. *Origin:* new.
+*Why:* magazine heads and credits drawn with a shadow a fifth of an em off came out twice in the
+text ("Typesetting and graphics Typesetting and graphics"). *How it could go wrong:* the same
+short word set twice within a third of an em (a kerned demonstration of type) loses one copy;
+a single character (leader dots, a spaced figure) never matches.
+
+**W-1254 Part of a run drawn again over it.** *(New in WP-CK; S2 `withoutPartCopies`, after
+W-06.)* On one baseline (within `OVERPRINT_TOL`), a run that is the start of a longer run of the
+same size from the same left edge, or its end up to the same right edge, and lies within it,
+goes to the drop ledger. A run that starts inside the run before it with that run's last words
+(at least three characters, three of them letters, set within `OVERLAP_SHIFT_EM` of where those
+words stand in it) loses those words from its start. *Origin:* new. *Why:* a page set again
+after an edit kept the old pieces of a line under the new one ("Basic details of these re" under
+"Basic details of these research-based studies", "erage" over "coverage", "lication and
+development stages [20]" over "application and development stages"), so the EPUB printed them
+twice. *How it could go wrong:* a run that really does repeat the words just before it at that
+place (a stutter set on top of itself) is cut; an edited copy whose words differ ("education,
+and" over "education and") is not caught.
 
 ## 3. Constants
 

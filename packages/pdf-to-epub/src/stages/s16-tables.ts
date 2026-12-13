@@ -27,6 +27,11 @@ const MAX_EMPTY = 0.5;
 export const HEAD_MAX_WORDS = 6;
 /** Words of three letters or more: "2. Q. 3. Q." or "2° tr. 3° tr." (quarters) is a row of labels, not a sentence. */
 const words = (t: string) => t.match(/\p{L}{3,}/gu)?.length ?? 0;
+/**
+ * W-1248: a piece that is only figures in brackets ("(0.0705)", "(0.107) (0.146)", "[1.2, 3.4]"):
+ * the standard errors, t-values or intervals a statistics table sets under each estimate.
+ */
+const BRACKETED = /^(?:[([][^()[\]]*\d[^()[\]]*[)\]][*†‡]*\s*)+$/u;
 
 interface Atom {
   run: LineRun;
@@ -106,6 +111,7 @@ function gridOf(
       })),
   );
   if (atoms.length < 4) return undefined;
+  atoms = splitFigures(atoms);
   const inside = (p: Box) =>
     p.x < right(box) + 1 &&
     right(p) > box.x - 1 &&
@@ -261,7 +267,31 @@ function gridOf(
     // Without rules, the header may span columns: the gaps come from the rows under it.
     const firstBase = Math.min(...atoms.map((a) => a.run.baseline));
     const body = atoms.filter((a) => a.run.baseline > firstBase + 0.5 * B);
+    // W-1249 (new in WP-CK): nor do the gaps come from a line alone on its level under the
+    // first one (a head over several columns set under a banner, "Local projection horizon";
+    // a panel's title, "(b) h=5", between two blocks of rows): it is given the columns it
+    // spans. A lone line that starts in the first column (a group's label, "Marital status")
+    // still closes the gaps it crosses.
+    // Alone: the pieces on its level make one phrase (no white gap of a column's width).
+    const alone = (a: Atom) => {
+      const level = body
+        .filter((o) => Math.abs(o.run.baseline - a.run.baseline) <= 0.3 * a.run.size)
+        .sort((x, y) => x.box.x - y.box.x);
+      return level.every(
+        (o, i) => i === 0 || o.box.x - right((level[i - 1] as Atom).box) < COLUMN_GAP_EM * B,
+      );
+    };
+    const paired = body.filter((a) => !alone(a));
     seps = gapSeparators(body.length >= 4 ? body : atoms, box, B);
+    if (body.length >= 4 && paired.length >= 4 && paired.length < body.length) {
+      const stub = gapSeparators(paired, box, B)[0] ?? Infinity;
+      const kept = gapSeparators(
+        body.filter((a) => !alone(a) || a.line.box.x < stub),
+        box,
+        B,
+      );
+      if (kept.length > seps.length) seps = kept;
+    }
   }
   // W-984 (new in WP-AX): a framed table of one column, its rows ruled (a list of conditions
   // under shaded group heads), is a table of one column, not a picture of its words.
@@ -336,10 +366,37 @@ function gridOf(
     for (const o of level) {
       const c = colOf(o.box);
       const first = level.every((x) => colOf(x.box) !== c || x.box.x >= o.box.x);
-      if (first && /^[\p{Lu}\p{N}]/u.test(o.run.text.trim())) cols.add(c);
+      // W-1248 (new in WP-CK): a signed figure ("-0.214") starts a cell too.
+      if (first && /^[-−–+]?[\p{Lu}\p{N}]/u.test(o.run.text.trim())) cols.add(c);
     }
     return 2 * cols.size > seps.length + 1;
   };
+  // W-1250 (new in WP-CK): a row label of two lines set one over the other with the row's
+  // figures level with neither, between them (a ratio written as a fraction, a label centred on
+  // its figures) is one label: its lower line starts no row, nor do the figures between.
+  const figures = main0.filter((a) => colOf(a.box) > 0);
+  const onLevel = (o: Atom, y: number) => Math.abs(o.run.baseline - y) <= 0.3 * o.run.size;
+  const stubLines = main0
+    .filter((a) => colOf(a.box) === 0)
+    .sort((a, b) => a.run.baseline - b.run.baseline);
+  const heldLevels: number[] = [];
+  const lowerHalves = new Set<Atom>();
+  for (let i = 1; i < stubLines.length; i++) {
+    const d = stubLines[i] as Atom;
+    const p = stubLines
+      .slice(0, i)
+      .reverse()
+      .find((o) => d.run.baseline - o.run.baseline > 0.3 * d.run.size);
+    if (!p || d.run.baseline - p.run.baseline > 2 * Math.max(p.run.size, d.run.size)) continue;
+    if (figures.some((o) => onLevel(o, p.run.baseline) || onLevel(o, d.run.baseline))) continue;
+    const mid = figures.filter(
+      (o) => o.run.baseline > p.run.baseline && o.run.baseline < d.run.baseline,
+    );
+    if (!mid.length) continue;
+    for (const o of stubLines) if (onLevel(o, d.run.baseline)) lowerHalves.add(o);
+    heldLevels.push(...mid.map((o) => o.run.baseline), d.run.baseline);
+  }
+  const held = (a: Atom) => heldLevels.some((y) => onLevel(a, y));
   // Rows: bands between the rules, or one per baseline.
   let bandOf: (a: Atom) => number;
   let bands: number;
@@ -383,9 +440,10 @@ function gridOf(
         const lower = (t: string) => /^\p{Ll}/u.test(t);
         const carries =
           !!prev &&
-          (others.length
-            ? others.filter(lower).length >= others.length / 2
-            : lower(a.run.text.trim()) || /-$/u.test(prev.run.text.trim()));
+          (lowerHalves.has(a) ||
+            (others.length
+              ? others.filter(lower).length >= others.length / 2
+              : lower(a.run.text.trim()) || /-$/u.test(prev.run.text.trim())));
         if (last && (sameLine || carries)) last.push(a);
         else entries.push([a]);
       }
@@ -395,6 +453,20 @@ function gridOf(
         const size = Math.max(a.run.size, b.run.size);
         if (b.run.baseline - a.run.baseline <= 1.5 * size) {
           cuts.push((midY(a) + midY(b)) / 2);
+          continue;
+        }
+        // W-1248 (new in WP-CK): between two labels only figures in brackets (each estimate's
+        // standard error under it): they belong to the row above, and the row below starts
+        // just over its label (no white stripe crosses the columns there).
+        const between = figures.filter(
+          (o) =>
+            o.run.baseline > a.run.baseline + 0.3 * o.run.size &&
+            o.run.baseline < b.run.baseline - 0.3 * o.run.size &&
+            midY(o) > lo &&
+            midY(o) < hi,
+        );
+        if (between.length && between.every((o) => BRACKETED.test(o.run.text.trim()))) {
+          cuts.push((Math.max(...between.map((o) => bottom(o.box))) + b.box.y) / 2);
           continue;
         }
         const cut = stripe(atoms, bottom(a.box), b.box.y, 0.3 * size);
@@ -411,7 +483,7 @@ function gridOf(
     for (let i = 1; i < levels.length; i++) {
       const a = levels[i] as Atom;
       const p = levels[i - 1] as Atom;
-      if (!startsRow(a)) continue;
+      if (!startsRow(a) || held(a)) continue;
       const cut = (p.run.baseline + a.run.baseline) / 2 - 0.35 * a.run.size;
       if (!hRules.some((y) => y > p.run.baseline && y < a.run.baseline)) cuts.push(cut);
     }
@@ -431,10 +503,14 @@ function gridOf(
     };
     // A row whose first column is empty carries on the row above (a cell over two lines).
     const firstCol = new Set(
-      main.filter((a) => colOf(a.box) === 0).map((a) => near(a.line.baseline)),
+      main
+        .filter((a) => colOf(a.box) === 0 && !lowerHalves.has(a))
+        .map((a) => near(a.line.baseline)),
     );
     // W-130 (changed in WP-E): or most of the columns start a cell on it (startsRow).
-    const lineUp = new Set(main.filter(startsRow).map((a) => near(a.line.baseline)));
+    const lineUp = new Set(
+      main.filter((a) => startsRow(a) && !held(a)).map((a) => near(a.line.baseline)),
+    );
     const rowOf: number[] = [];
     let r = -1;
     for (let i = 0; i < bases.length; i++) {
@@ -521,13 +597,58 @@ function gridOf(
       cells.splice(0, 1);
     }
   }
+  // W-1251 (new in WP-CK): a first row of two levels, a head over several columns above heads
+  // one per column ("Wealth" over "(1)" and "(2)", with no rule between them), is two header
+  // rows: as one, a narrow screen wrote "Wealth (1) (2)" before the values of both columns.
+  const across1 = (a: Atom) => seps.some((x) => a.box.x < x - 1 && right(a.box) > x + 1);
+  if (cells.length >= 3) {
+    const r0 = (cells[0] as Atom[][]).flat().filter((a) => !a.run.script);
+    const lowLine = Math.max(...r0.map((a) => a.run.baseline));
+    const low = (a: Atom) => Math.abs(a.line.baseline - lowLine) <= 0.3 * a.run.size;
+    const lowCols = new Set(r0.filter(low).map((a) => colOf(a.box)));
+    const upper = r0.filter((a) => !low(a));
+    if (
+      upper.length &&
+      lowCols.size >= 2 &&
+      upper.some(across1) &&
+      !r0.filter(low).some(across1) &&
+      !hRules.some((y) => y > Math.max(...upper.map((a) => bottom(a.box))) && y < lowLine)
+    ) {
+      const top = (cells[0] as Atom[][]).map((c) => c.filter((a) => !low(a)));
+      const under = (cells[0] as Atom[][]).map((c) => c.filter(low));
+      cells.splice(0, 1, top, under);
+    }
+  }
   const rowIndex = new Map<Atom, number>();
   cells.forEach((row, r) => {
     for (const c of row) for (const a of c) rowIndex.set(a, r);
   });
   // A word across a column boundary under the header: the columns are not what we think.
   const crosses = (a: Atom) => seps.some((x) => a.box.x < x - 1 && right(a.box) > x + 1);
-  if (atoms.some((a) => crosses(a) && (rowIndex.get(a) ?? 0) > 0)) return undefined;
+  // W-1249 (new in WP-CK): unless it is its row's only phrase, short (fewer than
+  // HEAD_MAX_WORDS words), in a table whose columns come from its gaps (a head over several
+  // columns, a panel's title): it spans the columns it covers.
+  const titleRow = (r: number) => {
+    const all = ((cells[r] ?? []) as Atom[][])
+      .flat()
+      .filter((a) => !a.run.script)
+      .sort((x, y) => x.box.x - y.box.x);
+    const first = all[0];
+    return (
+      !vRules.length &&
+      !!first &&
+      words(all.map((a) => a.run.text).join(" ")) < HEAD_MAX_WORDS &&
+      all.every(
+        (a, i) =>
+          Math.abs(a.run.baseline - first.run.baseline) <= 0.3 * a.run.size &&
+          (i === 0 || a.box.x - right((all[i - 1] as Atom).box) < COLUMN_GAP_EM * B),
+      )
+    );
+  };
+  if (
+    atoms.some((a) => crosses(a) && (rowIndex.get(a) ?? 0) > 0 && !titleRow(rowIndex.get(a) ?? 0))
+  )
+    return undefined;
   // A header word across a boundary spans the columns it covers (or its rule covers).
   // (Changed in fix round) the header is every row above the first rule across the table
   // under the top one (a row of group headings and the column headings under it), up to 3.
@@ -572,8 +693,9 @@ function gridOf(
   if (cells.slice(0, head).some(sentence)) head = 0;
   const spans: number[][] = cells.map((row) => row.map(() => 1));
   for (const a of atoms) {
-    if (rowIndex.get(a) !== 0) continue;
-    const under = ruleUnder(a);
+    const r = rowIndex.get(a) ?? 0;
+    if (r !== 0 && !titleRow(r)) continue;
+    const under = r === 0 ? ruleUnder(a) : undefined;
     const x0 = under ? under.x : a.box.x;
     const x1 = under ? right(under) : right(a.box);
     let from = seps.filter((s) => s < x0 + 1).length;
@@ -590,9 +712,9 @@ function gridOf(
       }
     }
     if (to > from) {
-      const r0 = spans[0] as number[];
+      const r0 = spans[r] as number[];
       r0[from] = Math.max(r0[from] ?? 1, to - from + 1);
-      const c0 = cells[0] as Atom[][];
+      const c0 = cells[r] as Atom[][];
       for (let c = from + 1; c <= to; c++) {
         (c0[from] as Atom[]).push(...(c0[c] as Atom[]));
         c0[c] = [];
@@ -644,6 +766,23 @@ function gridOf(
     cells.shift();
     spans.shift();
     head--;
+  }
+  // W-1252 (new in WP-CK): a table with no rule under its heads (or only one over them, under
+  // a banner): the rows over the first one
+  // that has a label in the first column, their first cell empty (the corner over the labels),
+  // are its heads (the head over several columns and the columns' numbers under it), as long
+  // as most rows under them have a label.
+  if ((headEnd === undefined || banner) && !rtl && cols >= 3) {
+    let k = 0;
+    while (
+      k < Math.min(3, cells.length - 2) &&
+      !((cells[k] as Atom[][])[0] as Atom[]).length &&
+      (cells[k] as Atom[][]).some((c) => c.length)
+    )
+      k++;
+    const labelled = cells.slice(k).filter((r) => ((r as Atom[][])[0] as Atom[]).length).length;
+    if (k > head && labelled >= 0.6 * (cells.length - k) && !cells.slice(0, k).some(sentence))
+      head = k;
   }
   return {
     head,
@@ -702,6 +841,43 @@ function splitWords(a: Atom): Atom[] {
     out.push({ run, line: a.line, box: { ...a.box, x, width } });
   }
   return out;
+}
+
+/** A figure as a table sets it: "-0.214***", "(0.0705)", "63,600,525", "12.5%", "[1.2]". */
+const FIGURE = /^[-−–+]?[([]?[-−–+]?\d[\d.,]*%?[)\]]?[*†‡]*$/u;
+
+/**
+ * W-1249 (new in WP-CK): a run of several figures set apart by spaces ("-0.167*** -0.176***",
+ * one text piece over several columns) is one piece per figure. Each figure is as wide as its
+ * characters at the width the table's lone figures are set at (half the size when there are
+ * none); what is left of the run's width is shared among the spaces between them, so the
+ * white gaps between columns show.
+ */
+function splitFigures(atoms: Atom[]): Atom[] {
+  const many = (a: Atom) => {
+    const t = a.run.text.trim().split(/\s+/u);
+    return t.length >= 2 && t.every((w) => FIGURE.test(w));
+  };
+  const lone = atoms
+    .filter((a) => !many(a) && FIGURE.test(a.run.text.trim()) && a.run.size > 0)
+    .map((a) => a.box.width / [...a.run.text.trim()].length / a.run.size)
+    .sort((x, y) => x - y);
+  const perSize = lone.length ? (lone[lone.length >> 1] as number) : 0.5;
+  return atoms.flatMap((a) => {
+    if (a.line.dir === "rtl" || !many(a)) return [a];
+    const found = a.run.text.trim().split(/\s+/u);
+    const widths = found.map((w) => [...w].length * perSize * a.run.size);
+    const spare = a.run.width - widths.reduce((x, y) => x + y, 0);
+    if (spare <= 0) return splitWords(a);
+    const gap = spare / (found.length - 1);
+    let at = a.run.x;
+    return found.map((w, i) => {
+      const width = widths[i] as number;
+      const x = at;
+      at += width + gap;
+      return { run: { ...a.run, text: w, x, width }, line: a.line, box: { ...a.box, x, width } };
+    });
+  });
 }
 
 /** Where a script sits: on its line (a sub-subscript can hang below the row's rule). */

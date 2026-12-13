@@ -8,6 +8,9 @@ export const SCAN_IMAGE_AREA = 0.85;
 // S2, W-04…W-10
 export const ROTATION_TOL = 5; // degrees
 export const OVERPRINT_TOL = 0.1; // local em
+// W-1253 (new in WP-CK): a copy of a run of two characters or more set this close (a drop
+// shadow drawn as a second copy of the words, a little to the side) is a copy too.
+export const SHADOW_TOL = 0.3; // local em
 export const SPACE_MIN_EM = 0.15; // local em (smaller size)
 // W-08 (changed in X4 round): between letters of two different fonts (an italic symbol and the
 // upright word after it, "fr can", "Ls has") the word space is set narrower; this much is one.

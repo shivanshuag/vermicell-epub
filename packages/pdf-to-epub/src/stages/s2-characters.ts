@@ -7,6 +7,7 @@ import {
   OVERPRINT_TOL,
   ROTATION_TOL,
   SENTENCE_SPACE_MIN_EM,
+  SHADOW_TOL,
   SPACE_FILL_MAX_EM,
   SPACE_MIN_EM,
   SPACE_MIN_EM_FONT_CHANGE,
@@ -419,16 +420,27 @@ function removeOverprints(runs: Run[], dropped: Run[] = []): Run[] {
 
   for (const run of runs) {
     const tol = OVERPRINT_TOL * run.size;
+    // W-1253: a shadow's copy may lie further off; only for two characters or more (a row of
+    // leader dots is single dots a quarter em apart).
+    const reach = [...run.text.trim()].length >= 2 ? SHADOW_TOL * run.size : tol;
+    const span = Math.ceil(reach / cell);
     let duplicate: Run | undefined;
-    for (let dx = -1; dx <= 1 && !duplicate; dx++) {
-      for (let dy = -1; dy <= 1 && !duplicate; dy++) {
+    let shadow = false;
+    for (let dx = -span; dx <= span && !duplicate; dx++) {
+      for (let dy = -span; dy <= span && !duplicate; dy++) {
         const near = grid.get(key(run.x + dx * cell, run.baseline + dy * cell)) ?? [];
         duplicate = near.find(
           (r) =>
             r.text === run.text &&
-            Math.abs(r.x - run.x) <= tol &&
-            Math.abs(r.baseline - run.baseline) <= tol,
+            ((Math.abs(r.x - run.x) <= tol && Math.abs(r.baseline - run.baseline) <= tol) ||
+              (Math.abs(r.size - run.size) <= tol &&
+                Math.abs(r.x - run.x) <= reach &&
+                Math.abs(r.baseline - run.baseline) <= reach)),
         );
+        if (duplicate)
+          shadow =
+            Math.abs(duplicate.x - run.x) > tol ||
+            Math.abs(duplicate.baseline - run.baseline) > tol;
       }
     }
     if (!duplicate && last && [...run.text].length === 1 && last.text.endsWith(run.text)) {
@@ -444,8 +456,11 @@ function removeOverprints(runs: Run[], dropped: Run[] = []): Run[] {
     if (duplicate) {
       // W-150: the copy left out goes in the drop ledger.
       dropped.push(run);
-      duplicate.fakeBold = true;
-      duplicate.style = { ...duplicate.style, bold: true };
+      // A shadow is no fake bold: the words are drawn once more beside themselves.
+      if (!shadow) {
+        duplicate.fakeBold = true;
+        duplicate.style = { ...duplicate.style, bold: true };
+      }
       continue;
     }
     const k = key(run.x, run.baseline);
@@ -455,7 +470,84 @@ function removeOverprints(runs: Run[], dropped: Run[] = []): Run[] {
     kept.push(run);
     last = run;
   }
-  return kept;
+  return withoutPartCopies(kept, dropped);
+}
+
+/**
+ * W-1254 (new in WP-CK): a run that repeats the start of another run on its baseline from the
+ * same left edge ("Basic details of these re" under "Basic details of these research-based
+ * …"), or its end up to the same right edge ("erage" over "coverage"), lies within it, and is
+ * the same size, is part of the same words drawn twice (a line set again after an edit): the
+ * longer run is kept. A single character only as the other's last (its closing bracket drawn
+ * twice), as W-06 does for the run just before it.
+ */
+/** W-1254: how far (in its size) a run's repeated words may stand from where they are in the
+ * run before it: their place there is guessed in proportion to the letters. */
+const OVERLAP_SHIFT_EM = 1;
+
+function withoutPartCopies(runs: Run[], dropped: Run[]): Run[] {
+  const byLine = new Map<number, Run[]>();
+  for (const r of runs) {
+    if (r.dir !== "ltr" || !r.text.trim()) continue;
+    const k = Math.round(r.baseline);
+    const list = byLine.get(k);
+    if (list) list.push(r);
+    else byLine.set(k, [r]);
+  }
+  const gone = new Set<Run>();
+  for (const [k, list] of byLine) {
+    const all = [...(byLine.get(k - 1) ?? []), ...list, ...(byLine.get(k + 1) ?? [])];
+    for (const a of list) {
+      for (const b of all) {
+        if (a === b || gone.has(a) || gone.has(b)) continue;
+        const tol = OVERPRINT_TOL * Math.max(a.size, b.size);
+        const at = a.text.trim();
+        const bt = b.text.trim();
+        if (at.length >= bt.length || Math.abs(a.size - b.size) > tol) continue;
+        if (Math.abs(a.baseline - b.baseline) > tol) continue;
+        if (a.x < b.x - tol || a.x + a.width > b.x + b.width + tol) continue;
+        const sameStart = at.length >= 2 && Math.abs(a.x - b.x) <= tol && bt.startsWith(at);
+        const sameEnd = Math.abs(a.x + a.width - (b.x + b.width)) <= tol && bt.endsWith(at);
+        if (sameStart || sameEnd) gone.add(a);
+      }
+    }
+  }
+  // And a run that starts inside the one before it on its baseline with that run's last words
+  // ("lication and development stages [20]; …" over "… application and development stages",
+  // set where those words stand in it, within OVERLAP_SHIFT_EM): the repeated words are cut
+  // from its start.
+  const trimmed = new Map<Run, Run>();
+  for (const [k, list] of byLine) {
+    const all = [...(byLine.get(k - 1) ?? []), ...list, ...(byLine.get(k + 1) ?? [])];
+    for (const b of list) {
+      if (gone.has(b)) continue;
+      for (const a of all) {
+        if (a === b || gone.has(a) || trimmed.has(b)) continue;
+        const tol = OVERPRINT_TOL * Math.max(a.size, b.size);
+        if (Math.abs(a.size - b.size) > tol || Math.abs(a.baseline - b.baseline) > tol) continue;
+        const aEnd = a.x + a.width;
+        if (b.x <= a.x + tol || b.x >= aEnd - tol || b.x + b.width <= aEnd + tol) continue;
+        const at = [...a.text];
+        const bt = [...b.text];
+        let n = Math.min(at.length, bt.length - 1);
+        while (n >= 3 && at.slice(at.length - n).join("") !== bt.slice(0, n).join("")) n--;
+        const part = bt.slice(0, n).join("");
+        if (n < 3 || !/\p{L}.*\p{L}.*\p{L}/su.test(part)) continue;
+        const where = a.x + (a.width * (at.length - n)) / at.length;
+        if (Math.abs(where - b.x) > OVERLAP_SHIFT_EM * b.size) continue;
+        const rest = bt.slice(n).join("");
+        const lead = rest.length - rest.trimStart().length;
+        const perChar = b.width / bt.length;
+        // A space after the repeated words is a word space after the run before.
+        const x = Math.max(aEnd + (lead ? 0.25 * b.size : 0), b.x + perChar * (n + lead));
+        trimmed.set(b, { ...b, text: rest.trimStart(), x, width: b.x + b.width - x });
+        dropped.push({ ...b, text: part, width: perChar * n });
+      }
+    }
+  }
+  if (!gone.size && !trimmed.size) return runs;
+  dropped.push(...gone);
+  return runs.filter((r) => !gone.has(r)).map((r) => trimmed.get(r) ?? r);
 }
 
 /**
