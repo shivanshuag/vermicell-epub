@@ -15,6 +15,7 @@ import {
   textOf,
   unwrap,
 } from "./dom.ts";
+import { chartSvgs, SVG_MARK } from "./svg.ts";
 
 export interface Srcset {
   url: string;
@@ -244,6 +245,11 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
 
   for (const img of all(doc, "img")) {
     let src = img.getAttribute("src");
+    // A picture sent in the page as an SVG data URL (not a placeholder: those are small).
+    if (src && /^data:image\/svg\+xml/i.test(src) && !isPlaceholder(src)) {
+      img.setAttribute(SVG_MARK, "1");
+      continue;
+    }
     for (const k of LAZY_SRC) {
       const v = img.getAttribute(k);
       if (
@@ -269,6 +275,8 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
     if (best) img.setAttribute("src", best);
     else img.removeAttribute("src");
   }
+  // Charts and maps drawn in SVG become pictures before clean-up removes SVGs as icons.
+  chartSvgs(doc, base);
 }
 
 function imgFromHtml(doc: Document, html: string): Element | undefined {

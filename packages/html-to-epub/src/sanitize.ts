@@ -7,6 +7,7 @@
 
 import { all, classAndId, isElement, TEXT, tag, textOf } from "./dom.ts";
 import type { Note } from "./footnotes.ts";
+import { SVG_MARK } from "./svg.ts";
 
 export interface ImageRef {
   url: string;
@@ -593,6 +594,22 @@ class Sanitiser {
         textOf(c).trim() &&
         textOf(caption).trim() !== textOf(c).trim(),
     );
+    // A caption with a title heading over its text (a chart's name, then what it shows): the
+    // title in bold on a line of its own, not run into the first sentence.
+    const kids = Array.from(caption.children);
+    const head = kids[0];
+    if (
+      !credits.length &&
+      head &&
+      /^h[1-6]$/.test(tag(head)) &&
+      kids.length >= 2 &&
+      kids.every((k) => /^(h[1-6]|p|div)$/.test(tag(k))) &&
+      !Array.from(caption.childNodes).some((n) => n.nodeType === TEXT && n.textContent?.trim())
+    ) {
+      const parts = kids.map((k) => tidyInline(this.inlineChildren(k))).filter(Boolean);
+      const [first, ...more] = parts;
+      return `<strong>${first}</strong>${more.length ? `<br/>${more.join("<br/>")}` : ""}`;
+    }
     if (!credits.length) return tidyInline(this.inlineChildren(caption));
     credits.splice(
       0,
@@ -649,8 +666,30 @@ class Sanitiser {
       const cap = caption ? this.captionHtml(caption) : "";
       return `${inner}${cap ? `<p class="caption">${cap}</p>\n` : ""}`;
     }
+    // Panels: two or more pictures each set in its own box with a short label ("North America",
+    // "Europe" over two maps). The label goes over its picture, not after the figure. Charts
+    // drawn in the page only: a photo gallery's boxes hold its controls ("Slide", "1 of 5").
+    const panels = new Map<Element, Element>();
+    if (imgs.length >= 2 && imgs.every((i) => i.hasAttribute(SVG_MARK))) {
+      for (const img of imgs) {
+        let box: Element | undefined;
+        for (let p = img.parentElement; p && p !== el; p = p.parentElement) {
+          if (imgs.some((o) => o !== img && p?.contains(o))) break;
+          if (caption && (p.contains(caption) || caption.contains(p))) break;
+          box = p;
+        }
+        const label = box ? textOf(withoutPictures(box)).replace(/\s+/g, " ").trim() : "";
+        if (box && label && label.length <= 60) panels.set(img, box);
+      }
+    }
     const tokens = imgs
-      .map((img) => this.image(img, false))
+      .map((img) => {
+        const t = this.image(img, false);
+        const box = panels.get(img);
+        if (!t || !box) return t;
+        const label = escapeText(textOf(withoutPictures(box)).replace(/\s+/g, " ").trim());
+        return `<span class="panel">${label}</span>${t}`;
+      })
       .filter(Boolean)
       .join("");
     let cap = caption
@@ -675,7 +714,51 @@ class Sanitiser {
         cap = `${cap ? `${cap} ` : ""}<span class="credit">${parts.join(" ")}</span>`;
     }
     if (!tokens && !cap) return "";
-    return `<figure${idAttr}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n`;
+    return `<figure${idAttr}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n${this.figureRest(el, [...(caption ? [caption] : []), ...panels.values()])}`;
+  }
+
+  /**
+   * What a figure holds besides its pictures and caption, when that is a table, a list or
+   * code: a chart's data table (a chart with a "table" view). It follows the figure; read as a
+   * picture's figure only, it was lost. (Loose paragraphs are not taken: in a photo's figure
+   * they are its caption and credit again.)
+   */
+  private figureRest(el: Element, written: Element[]): string {
+    // The copy's elements are found by their places in the figure (taken before any removal).
+    const copyOf = (root: Element) => {
+      const path: number[] = [];
+      for (let c: Element | null = root; c && c !== el; c = c.parentElement) {
+        const parent: Element | null = c.parentElement;
+        if (!parent) return undefined;
+        path.unshift(Array.from(parent.children).indexOf(c));
+      }
+      return path;
+    };
+    const paths = written.map(copyOf);
+    const rest = el.cloneNode(true) as Element;
+    const copies = paths.map((path) => {
+      let copy: Element | undefined = rest;
+      for (const i of path ?? []) copy = copy?.children[i];
+      return path ? copy : undefined;
+    });
+    for (const c of copies) c?.remove();
+    for (const p of all(rest, "img, picture, svg, video, audio, canvas")) p.remove();
+    if (!all(rest, "table, ul, ol, dl, pre").some((b) => textOf(b).trim())) return "";
+    for (const f of all(rest, "figcaption")) f.remove();
+    for (const c of all(rest, "*"))
+      if (CREDIT.test(classAndId(c)) && !c.querySelector("table, ul, ol, p")) c.remove();
+    let out = "";
+    for (const child of Array.from(rest.childNodes)) {
+      if (isElement(child))
+        out += this.skip(child)
+          ? ""
+          : BLOCK_TAGS.has(tag(child)) || this.blockish(child)
+            ? this.block(child, true)
+            : wrapP(this.inline(child));
+      else if (child.nodeType === TEXT && child.textContent?.trim())
+        out += wrapP(escapeText(collapse(child.textContent)));
+    }
+    return out;
   }
 
   private table(el: Element, idAttr: string, wrap: boolean): string {
@@ -852,7 +935,8 @@ class Sanitiser {
 
   private image(img: Element, inLink: boolean): string {
     const src = img.getAttribute("src");
-    if (!src || !/^https?:/i.test(src)) return "";
+    // An SVG drawn in the page comes as a data URL (src/svg.ts).
+    if (!src || !(/^https?:/i.test(src) || /^data:image\/svg\+xml/i.test(src))) return "";
     const alt = (img.getAttribute("alt") ?? "").replace(/\s+/g, " ").trim();
     const cls = classAndId(img);
     // Emoji and maths images read better as their text.

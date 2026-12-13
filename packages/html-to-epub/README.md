@@ -204,7 +204,7 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    without a header row and header-only tables stay tables. Notes become EPUB pop-up footnotes (`noteref` →
    `footnote`). Avatars, empty sections and empty figures go.
 5. **Images.** The best `srcset` candidate up to 1600 px, fetched through `fetchImage`.
-   JPEG, PNG and GIF are kept, WebP is decoded and stored as JPEG (PNG with transparency);
+   JPEG, PNG, GIF and SVG are kept (SVG cleaned, see below), WebP is decoded and stored as JPEG (PNG with transparency);
    all are downscaled to 1600 px and re-encoded when too big (a GIF over
    1600 px or 2 MB keeps its first frame, as PNG or JPEG); a failed fetch is tried once more;
    a thumbnail under 100 px is kept only inside a figure (avatars and icons go); duplicates
@@ -225,8 +225,36 @@ WebP. AVIF is not decoded: such an image is **dropped and replaced by a link** t
 and the report says so (`"avif (not converted)"`). The `srcset` and `<picture>` choice prefers
 JPEG/PNG sources, `nodeImageFetcher` does not list WebP or AVIF in its `Accept` header, and
 known CDN addresses that name a format (`.jpg.webp`, Cloudinary `f_webp`/`f_avif`, imgix
-`fm=webp`) are rewritten to ask for JPEG. SVGs are dropped too (decoration when they have no
-alt text; a link otherwise).
+`fm=webp`) are rewritten to ask for JPEG.
+
+### Charts, maps and SVG
+
+SVG pictures are kept as SVG (`image/svg+xml`), since e-ink readers draw them (KOReader does,
+inline or as a file, but not a picture an SVG links by a relative address, nor the
+`paint-order` halo behind map labels). `src/svg.ts` has the rules:
+
+- **An SVG drawn in the page** is a chart when it is not decorative (not inside a link,
+  button, nav, header, footer or label, not under `aria-hidden`, not a formula renderer's), at
+  least 100 by 50 px, has three or more shapes or a picture, and is named (`role="img"`,
+  `aria-label`, `aria-labelledby`, a title), sits in a figure, or is at least 200 by 100 px.
+  It is written out as an SVG file: the page's own stylesheet rules that paint it (fill,
+  stroke, fonts, opacity, CSS variables, `currentColor`) are copied onto its parts as
+  attributes; a halo drawn under the letters with `paint-order: stroke` is left out; parts
+  the stylesheet hides go; scripts, `foreignObject`, animation, event handlers and outside
+  references go; `<use>` targets defined elsewhere in the page come along; pictures it links
+  are fetched and put inside it as data URLs. Its label becomes the picture's alt text. A chart
+  alone in a box (no figure, no line of text around it) becomes a figure, and a box holding a
+  chart and no more than a source line or a "data" link is not taken for a box of links.
+- **An SVG file** (`<img src="….svg">`, or an SVG data URL) is fetched and cleaned the same
+  way (no DOCTYPE, no scripts, its pictures put inside); one under 48 px or with no size is
+  dropped as an icon. SVGs are never the cover.
+- **A chart drawn with positioned boxes** (an element with `role="img"` and a description of
+  three or more words, holding five or more parts with text, and no paragraph of prose) gives
+  its description as a paragraph; its axis labels and ticks go.
+- **Around a chart picture** in a figure, a key of labels set apart by CSS only gets " · "
+  between them; when the figure holds two or more pictures, each picture's own label (a map's
+  region) is set over it; a data table, list or paragraph of prose in the figure follows it;
+  a caption made of a heading and lines is set as a bold title and lines.
 
 ## Gives up when
 

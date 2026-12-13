@@ -1,10 +1,14 @@
 // Fetches the article's images through the injected fetcher and makes them fit for e-readers:
 // JPEG, PNG and GIF are kept (downscaled to the longest side limit, re-encoded when too big);
 // WebP is decoded (pure TypeScript, @stacksjs/ts-webp) and stored as JPEG, or PNG when it has
-// transparency; AVIF and SVG are dropped and replaced by a link to the original (srcset/<picture>
-// choice and the Node fetcher's Accept header avoid them where the site offers an alternative). Tiny images and tracking pixels are skipped and
-// identical images are stored once.
+// transparency; AVIF is dropped and replaced by a link to the original (srcset/<picture>
+// choice and the Node fetcher's Accept header avoid it where the site offers an alternative).
+// SVG (picture files, and the page's own SVG charts sent as data URLs) is kept as SVG, cleaned,
+// with the pictures it holds put inside it (src/svg.ts). Tiny images and tracking pixels are
+// skipped and identical images are stored once.
 
+import { parseHtml } from "../dom.ts";
+import { base64, prepareSvgMarkup, svgFromDataUrl } from "../svg.ts";
 import type { FetchImage, ImageReport, Limits } from "../types.ts";
 import {
   decodeJpeg,
@@ -21,7 +25,7 @@ import { decodeWebp } from "./webp.ts";
 
 export interface BookImage {
   href: string;
-  mediaType: "image/jpeg" | "image/png" | "image/gif";
+  mediaType: "image/jpeg" | "image/png" | "image/gif" | "image/svg+xml";
   bytes: Uint8Array;
   width: number;
   height: number;
@@ -43,7 +47,7 @@ export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
   const { width: w, height: h } = info;
   if (info.type === "avif")
     return { ok: false, reason: "avif (not converted)", width: w, height: h };
-  if (info.type === "svg") return { ok: false, reason: "svg (not kept)" };
+  if (info.type === "svg") return { ok: false, reason: "svg (prepared apart)" };
   if (info.type !== "jpeg" && info.type !== "png" && info.type !== "gif" && info.type !== "webp")
     return { ok: false, reason: `format ${info.type}` };
   if (!w || !h) return { ok: false, reason: "unreadable" };
@@ -157,7 +161,49 @@ function hash(b: Uint8Array): string {
   return `${(h1 >>> 0).toString(16)}-${(h2 >>> 0).toString(16)}-${b.length}`;
 }
 
-const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif" } as const;
+const EXT = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/svg+xml": "svg",
+} as const;
+
+/** An SVG larger than this (with its pictures inside) is left out: e-readers draw it slowly. */
+const MAX_SVG_BYTES = 3_000_000;
+
+/**
+ * An SVG made fit for the book (see src/svg.ts); the pictures it holds are fetched and prepared
+ * as any other (downscaled, re-encoded) and put inside it.
+ */
+async function prepareSvg(
+  bytes: Uint8Array,
+  fetchImage: FetchImage | undefined,
+  maxSide: number,
+): Promise<Prepared> {
+  const text = new TextDecoder().decode(bytes);
+  const got = await prepareSvgMarkup(text, parseHtml, async (url) => {
+    if (!fetchImage || TRACKING.test(url)) return undefined;
+    try {
+      const raw = await fetchImage(url);
+      if (!raw?.length) return undefined;
+      const p = prepareImage(raw, maxSide);
+      if (!p.ok || p.image.mediaType === "image/svg+xml") return undefined;
+      return `data:${p.image.mediaType};base64,${base64(p.image.bytes)}`;
+    } catch {
+      return undefined;
+    }
+  });
+  if ("dropped" in got) return { ok: false, reason: got.dropped };
+  const out = new TextEncoder().encode(got.markup);
+  if (out.length > MAX_SVG_BYTES) return { ok: false, reason: "svg too large" };
+  return {
+    ok: true,
+    image: { mediaType: "image/svg+xml", bytes: out, width: got.width, height: got.height },
+  };
+}
+
+/** How a data URL is named in the report. */
+const reportUrl = (url: string) => (/^data:/i.test(url) ? `${url.slice(0, 40)}…` : url);
 
 export async function processImages(
   requests: ImageRequest[],
@@ -177,18 +223,18 @@ export async function processImages(
   const todo: ImageRequest[] = [];
   for (const r of unique) {
     if (
-      TRACKING.test(r.url) ||
+      (!/^data:/i.test(r.url) && TRACKING.test(r.url)) ||
       (r.w !== undefined && r.w <= 2) ||
       (r.h !== undefined && r.h <= 2)
     ) {
       byUrl.set(r.url, { dropped: "tracking" });
-      report.push({ url: r.url, status: "dropped", reason: "tracking" });
-    } else if (!fetchImage) {
+      report.push({ url: reportUrl(r.url), status: "dropped", reason: "tracking" });
+    } else if (!fetchImage && svgFromDataUrl(r.url) === undefined) {
       byUrl.set(r.url, { dropped: "no fetcher" });
-      report.push({ url: r.url, status: "dropped", reason: "no fetcher" });
+      report.push({ url: reportUrl(r.url), status: "dropped", reason: "no fetcher" });
     } else if (todo.length >= limits.maxImages) {
       byUrl.set(r.url, { dropped: "image limit" });
-      report.push({ url: r.url, status: "dropped", reason: "image limit" });
+      report.push({ url: reportUrl(r.url), status: "dropped", reason: "image limit" });
     } else todo.push(r);
   }
   // Fetch and prepare with bounded concurrency; results are used in document order.
@@ -198,7 +244,18 @@ export async function processImages(
     while (next < todo.length) {
       const i = next++;
       const r = todo[i];
-      if (!r || !fetchImage) continue;
+      if (!r) continue;
+      // The page's own SVG, sent as a data URL: nothing to fetch.
+      const inline = svgFromDataUrl(r.url);
+      if (inline !== undefined) {
+        prepared[i] = await prepareSvg(
+          new TextEncoder().encode(inline),
+          fetchImage,
+          limits.maxImageSide,
+        );
+        continue;
+      }
+      if (!fetchImage) continue;
       // One retry for a failed fetch.
       let bytes: Uint8Array | null = null;
       let reason = "fetch failed";
@@ -214,9 +271,11 @@ export async function processImages(
           }
         }
       }
-      prepared[i] = bytes?.length
-        ? prepareImage(bytes, limits.maxImageSide)
-        : { ok: false, reason };
+      prepared[i] = !bytes?.length
+        ? { ok: false, reason }
+        : sniff(bytes).type === "svg"
+          ? await prepareSvg(bytes, fetchImage, limits.maxImageSide)
+          : prepareImage(bytes, limits.maxImageSide);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, limits.concurrency) }, worker));
@@ -228,7 +287,7 @@ export async function processImages(
     if (!p.ok) {
       byUrl.set(r.url, { dropped: p.reason });
       report.push({
-        url: r.url,
+        url: reportUrl(r.url),
         status: "dropped",
         reason: p.reason,
         width: p.width,
@@ -241,7 +300,7 @@ export async function processImages(
     if (dup) {
       byUrl.set(r.url, dup);
       report.push({
-        url: r.url,
+        url: reportUrl(r.url),
         status: "duplicate",
         type: dup.mediaType,
         width: dup.width,
@@ -251,7 +310,7 @@ export async function processImages(
     }
     if (total + p.image.bytes.length > limits.maxImageBytes) {
       byUrl.set(r.url, { dropped: "size budget" });
-      report.push({ url: r.url, status: "dropped", reason: "size budget" });
+      report.push({ url: reportUrl(r.url), status: "dropped", reason: "size budget" });
       return;
     }
     total += p.image.bytes.length;
@@ -263,7 +322,7 @@ export async function processImages(
     byHash.set(key, image);
     byUrl.set(r.url, image);
     report.push({
-      url: r.url,
+      url: reportUrl(r.url),
       status: "kept",
       type: image.mediaType,
       width: image.width,

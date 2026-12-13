@@ -39,6 +39,7 @@ import {
   unwrapInline,
 } from "./preclean.ts";
 import { escapeAttr, escapeText, type Heading, sanitise } from "./sanitize.ts";
+import { chartBox } from "./svg.ts";
 import { DISCUSSION, findThread, type Thread, threadArticle, threadText } from "./thread.ts";
 import type {
   ArticleMetadata,
@@ -167,6 +168,7 @@ header.title-block + figure img { max-height: 18em; max-height: 45vh; }
 p.continues { margin-top: 2em; text-indent: 0; font-style: italic; }
 figcaption, p.caption { font-size: 0.85em; text-align: center; margin-top: 0.3em; }
 figcaption .credit, p.caption .credit { font-size: 0.85em; font-style: italic; }
+figure .panel { display: block; font-size: 0.85em; font-weight: bold; margin-top: 0.5em; }
 pre { white-space: pre-wrap; font-family: monospace; font-size: 0.85em; margin: 1em 0; padding: 0.4em; border-left: 2px solid #999; }
 code, kbd, samp { font-family: monospace; }
 table { border-collapse: collapse; margin: 1em 0; font-size: 0.9em; }
@@ -632,6 +634,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       // An SVG with no alt text is decoration (theme shapes, icons).
       if (/svg/.test(reason) && !ref.alt) return "";
       const label = `[Image${ref.alt ? `: ${escapeText(ref.alt)}` : ""}]`;
+      // A drawing from the page itself has no address to link to: its description stays.
+      if (/^data:/i.test(ref.url)) return ref.alt ? label : "";
       return ref.inLink ? label : `<a href="${escapeAttr(ref.url)}">${label}</a>`;
     });
   let body = dropEmptySections(fill(s.body), s.headings);
@@ -656,7 +660,13 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     const inBook =
       processed.byUrl.get(metadata.leadImage) ??
       (leadInfo.src ? processed.byUrl.get(leadInfo.src) : undefined);
-    if (inBook && "href" in inBook && inBook.mediaType !== "image/gif" && inBook.width >= 400) {
+    if (
+      inBook &&
+      "href" in inBook &&
+      inBook.mediaType !== "image/gif" &&
+      inBook.mediaType !== "image/svg+xml" &&
+      inBook.width >= 400
+    ) {
       const r = resources.find((x) => x.href === inBook.href);
       if (r) {
         r.properties = "cover-image";
@@ -685,7 +695,9 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   if (!coverDone) {
     const big = resources.find((_r, i) => {
       const img = processed.images[i];
-      return img && img.mediaType !== "image/gif" && img.width >= 600 && img.height >= 300;
+      return (
+        img && /^image\/(jpeg|png)$/.test(img.mediaType) && img.width >= 600 && img.height >= 300
+      );
     });
     if (big) {
       big.properties = "cover-image";
@@ -823,6 +835,8 @@ function reader(
         if (!filter) return true;
         // A picture's caption in a box of its own (captionBox), weighed down by its class.
         if (captionBox(node)) return false;
+        // A chart with no more than a source link beside it (chartBox).
+        if (chartBox(node)) return false;
         // A box of the text's prose whose class names read as furniture to Readability only
         // by a layout word ("scroll", "media": neutralProseBox) is weighed without that word.
         if (inside._getClassWeight(node) < 0 && neutralProseBox(node)) {

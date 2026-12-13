@@ -28,9 +28,17 @@ export function sniff(b: Uint8Array): ImageInfo {
   if (b.length >= 12 && ascii(b, 4, 4) === "ftyp" && /avi[fs]|mif1|heic/.test(ascii(b, 8, 4)))
     return { type: "avif" };
   if (b.length >= 2 && b[0] === 0x42 && b[1] === 0x4d) return { type: "bmp" };
-  const head = ascii(b, 0, Math.min(b.length, 512)).trimStart();
-  if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg\b/i.test(head))
-    return { type: "svg" };
+  // An SVG may open with an XML declaration, comments and a doctype with its own entity list
+  // (drawing programs write these) before the <svg> element.
+  const head = ascii(b, 0, Math.min(b.length, 4096))
+    .replace(/^﻿|^\xEF\xBB\xBF/, "")
+    .trimStart();
+  const prologue = head
+    .replace(/^<\?xml[^>]*>\s*/i, "")
+    .replace(/^(<!--[\s\S]*?-->\s*)*/, "")
+    .replace(/^<!DOCTYPE\s+svg[^[>]*(\[[\s\S]*?\])?\s*>\s*/i, "")
+    .replace(/^(<!--[\s\S]*?-->\s*)*/, "");
+  if (/^<svg\b/i.test(prologue)) return { type: "svg" };
   return { type: "unknown" };
 }
 
