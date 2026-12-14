@@ -109,6 +109,7 @@ export function unwrapInline(doc: Document): void {
   openAnchors(doc);
   linkCardTitles(doc);
   spaceBadges(doc);
+  spaceTimes(doc);
   editorCode(doc);
 }
 
@@ -161,6 +162,40 @@ export function spaceBadges(doc: Document): void {
     badge.after(doc.createTextNode(" "));
   }
 }
+
+/**
+ * A time stamp set in a box of its own and run into the words after it with no space
+ * (`<span><time>2 hours ago</time></span><span>Title</span>`, laid out apart by the page's
+ * styles): a separator goes after it, " · " when the time opens its line, a space otherwise.
+ */
+export function spaceTimes(doc: Document): void {
+  for (const time of all(doc, "time")) {
+    const own = textOf(time);
+    if (!own.trim() || /\s$/.test(own)) continue;
+    // The next node after the time inside its phrasing, climbing out of inline wrappers.
+    let at: Node = time;
+    while (!at.nextSibling && at.parentNode && !isBlockEl(at.parentNode)) at = at.parentNode;
+    let next = at.nextSibling;
+    while (next && next.nodeType === 1 && !isBlockEl(next) && !textOf(next as Element))
+      next = next.nextSibling;
+    if (!next || (next.nodeType === 1 && isBlockEl(next))) continue;
+    const after = next.nodeType === 3 ? (next.nodeValue ?? "") : textOf(next as Element);
+    if (!/^[\p{L}\p{N}]/u.test(after)) continue;
+    let line: Node | null = time.parentNode;
+    while (line?.parentNode && !isBlockEl(line)) line = line.parentNode;
+    const opens =
+      !!line &&
+      textOf(line as Element)
+        .trimStart()
+        .startsWith(own.trim());
+    at.parentNode?.insertBefore(doc.createTextNode(opens ? " · " : " "), at.nextSibling);
+  }
+}
+const isBlockEl = (n: Node) =>
+  n.nodeType === 1 &&
+  /^(address|article|aside|blockquote|body|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|li|main|nav|ol|p|section|table|td|th|tr|ul)$/.test(
+    tag(n as Element),
+  );
 
 /**
  * Cards whose link is an empty box laid over the card ("stretched link"), named by the card's
@@ -397,8 +432,12 @@ export function replaceEmbeds(doc: Document, base: string): number {
       continue;
     }
     if (t === "iframe" && !VIDEO_HOSTS.test(abs)) {
-      // Ads, trackers and widgets: only keep iframes that look like content.
-      if (!el.getAttribute("title") || /ad|track|pixel|widget|consent|newsletter/i.test(abs)) {
+      // Ads, trackers and widgets (a sponsor or follow button): only keep iframes that look
+      // like content.
+      if (
+        !el.getAttribute("title") ||
+        /ad|track|pixel|widget|consent|newsletter|sponsor|button/i.test(abs)
+      ) {
         remove(el);
         continue;
       }
@@ -1167,6 +1206,32 @@ export function shieldRecipes(doc: Document): number {
   return lists.length;
 }
 
+/**
+ * Class names inside preformatted code, set aside (`data-h2e-code-class`) until Readability is
+ * done: it drops elements whose class reads unlikely ("comment", "footer") unless they sit in a
+ * table or a `code` element, so a syntax colourer's comment spans in a bare `pre` (`span.
+ * ruby-comment`) went, and with them the code's comments. `restoreCodeClasses` puts them back
+ * (the sanitiser reads them: line numbers).
+ */
+export function shieldCodeClasses(doc: Document): number {
+  let n = 0;
+  for (const pre of all(doc, "pre"))
+    for (const el of all(pre, "[class]")) {
+      el.setAttribute("data-h2e-code-class", el.getAttribute("class") ?? "");
+      el.removeAttribute("class");
+      n++;
+    }
+  return n;
+}
+
+/** Class names inside code set aside by `shieldCodeClasses`, put back. */
+export function restoreCodeClasses(root: Element): void {
+  for (const el of all(root, "[data-h2e-code-class]")) {
+    el.setAttribute("class", el.getAttribute("data-h2e-code-class") ?? "");
+    el.removeAttribute("data-h2e-code-class");
+  }
+}
+
 /** Class names set aside before Readability (`shieldRecipes`, the bare retry) put back. */
 export function restoreClasses(root: Element): void {
   for (const el of all(root, "[data-h2e-class]")) {
@@ -1705,7 +1770,10 @@ export function captionBox(box: Element): boolean {
       .split(/[\s_-]+/)
       .some((p) => /^(thumb|image|img)?caption$/i.test(p));
   // Or the box round such a caption and its credit line: the caption holds most of its text.
-  if (!named(box)) {
+  // Or a box set as a caption by its place: inside a figure's caption, or the only text of a
+  // small box with pictures (a gallery item's text under its picture).
+  const captioned = captionedPicture(box);
+  if (!named(box) && !box.closest("figcaption") && !onlyText(box) && !captioned) {
     const cap = all(box, "[class]").find(named);
     if (!cap || textOf(cap).trim().length < CAPTION_SHARE * textOf(box).trim().length) return false;
   }
@@ -1718,8 +1786,21 @@ export function captionBox(box: Element): boolean {
     text.length <= CAPTION_MAX_CHARS &&
     /\p{L}{2}/u.test(text) &&
     !BOX_PITCH.test(text) &&
-    linkDensity(box) < (besidePicture(box, text) ? CAPTION_LINKS_PICTURED : 0.3)
+    linkDensity(box) < (captioned || besidePicture(box, text) ? CAPTION_LINKS_PICTURED : 0.3)
   );
+}
+
+/**
+ * The box holds one figure, a picture with its caption, and no text but that caption (a wiki's
+ * panorama frame round its figure): the caption names what is shown.
+ */
+function captionedPicture(box: Element): boolean {
+  const figs = box.tagName.toLowerCase() === "figure" ? [box] : all(box, "figure");
+  const fig = figs.length === 1 ? figs[0] : undefined;
+  const cap = fig?.querySelector("figcaption");
+  if (!fig || !cap || !fig.querySelector("img, picture, svg[role=img]")) return false;
+  const norm = (e: Element) => textOf(e).replace(/\s+/g, " ").trim();
+  return norm(cap) === norm(box);
 }
 
 /**
@@ -1731,6 +1812,26 @@ function besidePicture(box: Element, text: string): boolean {
   for (let i = 0; up && i < 3; i++, up = up.parentElement) {
     if (textOf(up).replace(/\s+/g, " ").trim().length > text.length + 60) return false;
     if (all(up, "img").some((img) => !box.contains(img))) return true;
+  }
+  return false;
+}
+/**
+ * The box is the only text of a box with pictures, up to 3 levels up (captionBox); not in the
+ * site's header, nav or footer, and the pictures are no logo (a masthead's "Got a tip?" line).
+ */
+function onlyText(box: Element): boolean {
+  const text = textOf(box).replace(/\s+/g, " ").trim();
+  if (!text || box.closest("header, nav, footer, [role=banner]")) return false;
+  const logo = (img: Element) =>
+    /logo/i.test(
+      ["class", "id", "alt", "src"].map((a) => img.getAttribute(a) ?? "").join(" ") +
+        (img.closest("a[href]")?.getAttribute("class") ?? ""),
+    );
+  let up = box.parentElement;
+  for (let i = 0; up && i < 3; i++, up = up.parentElement) {
+    if (textOf(up).replace(/\s+/g, " ").trim() !== text) return false;
+    const pics = all(up, "img, picture, svg[role=img]").filter((img) => !box.contains(img));
+    if (pics.length) return !pics.some(logo);
   }
   return false;
 }
@@ -1976,6 +2077,49 @@ export function dropIcons(doc: Document): number {
   return n;
 }
 const ICON_SIZE = 32;
+
+/**
+ * A picture set in a small table with its caption in a row of its own (a wiki's annotated
+ * diagram: one row holding the picture and its labels, the next the caption): Readability
+ * weighs the labels' links and drops the table, caption and all. A table of PICTURE_TABLE_ROWS
+ * rows or fewer, one cell each and no header cell, with one picture in one cell and words of
+ * no more than CAPTION_MAX_CHARS in the others, becomes a figure: the picture's cell, then the
+ * others as its caption.
+ */
+export function pictureTables(doc: Document): number {
+  let made = 0;
+  for (const table of all(doc, "table")) {
+    if (!table.isConnected || table.closest("figure") || table.querySelector("table, th, pre"))
+      continue;
+    const rows = all(table, "tr");
+    if (rows.length < 2 || rows.length > PICTURE_TABLE_ROWS) continue;
+    const cells = rows.map((tr) => [...tr.children].filter((c) => tag(c) === "td"));
+    if (cells.some((c) => c.length !== 1)) continue;
+    const tds = cells.map((c) => c[0] as Element);
+    const pictured = tds.filter((td) => td.querySelector("img, picture, [role=img]"));
+    if (pictured.length !== 1 || all(table, "img").length > 1) continue;
+    const pic = pictured[0] as Element;
+    const rest = tds.filter((td) => td !== pic);
+    const cap = rest
+      .map((td) => textOf(td).replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .join(" ");
+    if (!cap || cap.length > CAPTION_MAX_CHARS || !/\p{L}{2}/u.test(cap)) continue;
+    const figure = doc.createElement("figure");
+    for (const c of [...pic.childNodes]) figure.appendChild(c);
+    const fc = doc.createElement("figcaption");
+    for (const td of rest) {
+      if (fc.childNodes.length) fc.appendChild(doc.createTextNode(" "));
+      for (const c of [...td.childNodes]) fc.appendChild(c);
+    }
+    figure.appendChild(fc);
+    table.replaceWith(figure);
+    made++;
+  }
+  return made;
+}
+/** Most rows of a picture's table made a figure (pictureTables). */
+const PICTURE_TABLE_ROWS = 3;
 
 const CAPTION = 'figcaption, [itemprop="caption"], [class*="caption" i]';
 /** Most pictures in one frame made a figure under one caption (figuresFromCaptions). */

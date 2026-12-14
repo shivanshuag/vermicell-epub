@@ -25,7 +25,7 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    `<picture>`, `<noscript>`); `<font>` is unwrapped. Share bars, newsletter boxes, related
    lists, cookie banners, comments, tag lists and similar are removed by class and by text.
    Footnotes are found (MediaWiki `cite_note`, `footnote-anchor` links, `role=doc-noteref`, hand-written
-   `[n]` notes, and a lone numbered link whose whole text is a superscript). Videos, tweets and other embeds become links. A box set among the text's
+   `[n]` notes, and a lone numbered link whose whole text is a superscript). Videos, tweets and other embeds become links (not a frame of an ad, a tracker or a widget: a sponsor or follow button). A box set among the text's
    paragraphs (an `<aside>`: an essay's sidebar, a "how we did it" note, a fact box, a docs
    note) is the author's prose and is kept, set off as a box, though Readability deletes every
    aside and "sidebar" is a boilerplate class: its container has two or more prose paragraphs
@@ -149,6 +149,14 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    and goes into it. A short heading (6 words or fewer) that opens the box a standfirst or a
    closing box comes from ("In short" over a summary) is put back with it, out of the contents,
    when the text has no heading of those words.
+   A small table that sets a picture in one row and its caption in another (a wiki's annotated
+   diagram: up to 3 rows of one cell, no header cell, one picture, the other cells' words 600
+   characters at most) becomes a figure, the other cells its caption. A time stamp run into the
+   words after it with no space (`<span><time>2 hours ago</time></span><span>Title</span>`,
+   set apart by CSS only) is followed by " · " when it opens its line, else by a space. The
+   class names inside a `<pre>` are set aside until Readability is done: it drops an element
+   whose class reads unlikely ("comment") unless it sits in a table or a `<code>`, so a syntax
+   colourer's comment spans in a bare `<pre>` went with the code's comments.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -157,7 +165,9 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    as are label-only lines ("Image Article") and brackets left empty by the clean-up
    ("Tardigrades (),", once the pronunciation is gone). Readability drops the first heading
    whose words are mostly the title's; here only one that is the title both ways goes, so a
-   section heading such as "Try X" under the title "X does Y" stays. A figure of two or more
+   section heading such as "Try X" under the title "X does Y" stays, and one that is not the
+   title word for word stays once a paragraph of over 100 characters comes before it (the
+   text has begun: the heading opens a section). A figure of two or more
    figures, each a picture with its own caption (a recipe's step photos), is set as those
    figures, then the outer caption; read as one figure it kept only the first caption.
    Readability's clean-up drops a box with no weighty class name when a fifth of its text is
@@ -186,17 +196,32 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    of its text, no pitch, heading, form, frame, button or nav; a caption beside its pictures
    (the class part may be "thumbcaption" or "imagecaption", and a box up to three levels up
    holds a picture and little other text) may be up to 80% links, as its links name what is
-   shown. A summary set as a term's description under the headline (Date, Source, Summary; 20
-   or more words) is put back as the standfirst. A closing box of prose after the body (a
+   shown. A box is a caption by its place too: inside a figure's `<figcaption>` (a panorama's
+   description box), or the only text of a box up to three levels up that holds a picture
+   outside it (a gallery item's text under its picture; not in the site's header, nav or
+   footer, and not beside a logo); and a box holding one figure, a
+   picture with its caption, whose only text is that caption (a wiki's panorama frame) may be
+   up to 80% links. A summary set as a term's description
+   under the headline (Date, Source, Summary; 20 or more words) is put back as the standfirst;
+   a standfirst under 60 characters is put back when it is a sentence (6 words or more, ending
+   in a full stop, question or exclamation mark: a one-line dek). A closing box of prose after the body (a
    newsletter's last box: a div or section beside the body's box under the same parent, two
    or more prose paragraphs that make three fifths of its words) goes back after the last kept
-   paragraph, with its own heading. A note cited only from another note (a wiki's "[a]" inside
+   paragraph, with its own heading. The last kept paragraph is found by its text alone only
+   when no other paragraph of the page reads the same (two embeds' "Video (youtube.com)" lines). A note cited only from another note (a wiki's "[a]" inside
    a reference) is kept and linked like any other note.
    The clean-up after extraction keeps a space set alone in a span (`<span>&nbsp;</span>`
    between a number and its unit) as text, where an empty span is dropped. Readability's
    clean-up of short boxes leaves alone a box that is mostly code (its `<pre>` blocks hold 40
    or more characters and half its text: a live sandbox's panes, whose class says
-   "overflow-hidden") and a box of the text kept before extraction that is under half links.
+   "overflow-hidden") and a box of the text kept before extraction that is under half links;
+   nor a box of one embedded frame (a chart, a video: one embed, not a social post or page
+   plugin, at most one heading, no list or form, and some text beside the embed's link, 300
+   characters or fewer and no pitch: its heading, title, caption and source), nor the frame's
+   own box inside it, the heading out of the contents (a frame alone in its box is left to
+   Readability); nor a table of linked names
+   each described (every row names its subject by a link and holds a cell of 3 or more words
+   with no link; links under half its text), or a box holding only such a table.
    Empty brackets left by the clean-up go only when no word follows them at once: "a []T" is
    a type.
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
@@ -212,7 +237,8 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    - **authors**: the site's own name and generic bylines ("Contributors to Wikimedia
      projects", "Staff", "admin") are dropped.
 4. **Sanitising** to an allow-list that always gives valid XHTML: headings, paragraphs,
-   lists, quotes, code, data tables (layout tables are flattened; cladograms dropped),
+   lists, quotes, code, data tables (layout tables are flattened, a caption kept as a caption
+   line after the cells when the page sets it at the bottom, else before; cladograms dropped),
    figures with captions (a photo credit kept apart as `<span class="credit">`; with no
    element named as the caption, the figure's own text beside its pictures), sub/sup.
    Unknown elements are read as inline text, except a custom element (a web component: a

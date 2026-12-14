@@ -944,6 +944,17 @@ class Sanitiser {
     if (layout) {
       let out = "";
       for (const r of rows) for (const c of cellsOf(r.tr)) out += this.flow(c, wrap);
+      // A table laid out for pictures keeps its caption, as a caption line: after the cells
+      // when the page sets it at the bottom, before them otherwise.
+      const capEl = Array.from(el.children).find((c) => tag(c) === "caption");
+      const cap = capEl ? tidyInline(this.inlineChildren(capEl)) : "";
+      if (cap && out) {
+        const line = `<p class="caption">${cap}</p>\n`;
+        const bottom = /caption-side\s*:\s*bottom/i.test(
+          `${capEl?.getAttribute("style") ?? ""} ${el.getAttribute("style") ?? ""}`,
+        );
+        out = bottom ? out + line : line + out;
+      }
       return id2div(idAttr, out);
     }
     const sections: Record<string, string[]> = { thead: [], tbody: [], tfoot: [] };

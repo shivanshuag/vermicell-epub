@@ -30,10 +30,13 @@ import {
   linkedProseBox,
   NEUTRAL_CLASS_WORDS,
   neutralProseBox,
+  pictureTables,
   postClean,
   removeBoilerplate,
   replaceEmbeds,
   restoreClasses,
+  restoreCodeClasses,
+  shieldCodeClasses,
   shieldHeadingIds,
   shieldRecipes,
   unwrapInline,
@@ -312,6 +315,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const leadInfo = leadImageInfo(doc, candidates.leadImage[0]?.[0]);
   const { notes, heading: notesHeading } = findFootnotes(doc);
   report.embeds = replaceEmbeds(doc, pageUrl);
+  pictureTables(doc);
   figuresFromCaptions(doc);
   dropIcons(doc);
   keepTextBoxes(doc);
@@ -320,6 +324,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   joinSplitBody(doc);
   shieldHeadingIds(doc);
   shieldRecipes(doc);
+  shieldCodeClasses(doc);
   lap("clean");
 
   // Figures and paragraphs in page order, to find a hero figure Readability leaves out.
@@ -447,6 +452,9 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     restoreLead(article, blocks);
     restoreFigures(article, blocks);
     restoreProse(article, blocks);
+    // Code class names set aside before Readability (shieldCodeClasses), in the text it kept
+    // and in what was put back from the copies taken before it.
+    restoreCodeClasses(article);
     postClean(article, report.removed);
     dropAuthorBio(article, authorNames, report.removed);
     dropTrustBox(article, report.removed);
@@ -790,6 +798,8 @@ function neutralClassWeight(e: Element, inside: ReadabilityInside): number {
   return w;
 }
 
+/** A paragraph this long before a heading like the title makes it a section's (reader). */
+const TITLE_PROSE_CHARS = 100;
 /** The share of a linked prose box's text that links may hold (Readability's for weighty boxes). */
 const BOX_LINK_SHARE = 0.5;
 
@@ -824,8 +834,24 @@ function reader(
   const r = new Readability<Element>(doc, options);
   const inside = r as unknown as ReadabilityInside;
   const own = inside._headerDuplicatesTitle.bind(r);
+  // Nor a heading like the title, not the same words, that follows the text's prose: a
+  // paragraph of TITLE_PROSE_CHARS before it means the title is behind, and the heading opens
+  // a section.
+  const afterProse = (node: Element) =>
+    all(node.ownerDocument, "p").some(
+      (p) =>
+        (p.compareDocumentPosition(node) & 4) !== 0 &&
+        textOf(p).replace(/\s+/g, " ").trim().length > TITLE_PROSE_CHARS,
+    );
+  const bare = (s: string) =>
+    s
+      .replace(/[\s\p{P}]+/gu, " ")
+      .trim()
+      .toLowerCase();
   inside._headerDuplicatesTitle = (node) =>
-    own(node) && inside._textSimilarity(textOf(node), inside._articleTitle) > 0.75;
+    own(node) &&
+    inside._textSimilarity(textOf(node), inside._articleTitle) > 0.75 &&
+    (bare(textOf(node)) === bare(inside._articleTitle) || !afterProse(node));
   const clean = inside._cleanConditionally.bind(r);
   const removeNodes = inside._removeNodes;
   inside._cleanConditionally = (e, tagName) => {
@@ -841,6 +867,15 @@ function reader(
         // A code sample's box (a live sandbox's panes: files, code, a preview), whose class
         // reads as furniture by a layout word ("overflow-hidden"): its code is the text.
         if (codeBox(node)) return false;
+        // A table of names and what each is (a reference's linked names, each described).
+        if (describedTable(node)) return false;
+        // An embedded chart or video in a box of its own, with its heading and caption.
+        if (embedBox(node)) {
+          // Its heading titles the frame: kept out of the contents, as a box's heading is.
+          for (const h of all(node, "h1, h2, h3, h4, h5, h6"))
+            h.setAttribute("data-h2e-minor", "1");
+          return false;
+        }
         // A box of the text (keepTextBoxes) of a sentence or two that credits its source by a
         // link: judged the text's own already, short and up to half links.
         if (node.hasAttribute("data-h2e-box") && linkDensity(node) < 0.5) return false;
@@ -890,6 +925,63 @@ function codeBox(node: Element): boolean {
   const text = textOf(node).replace(/\s+/g, "").length;
   return code >= CODE_BOX_CHARS && code >= CODE_BOX_SHARE * text;
 }
+/**
+ * A box for one embedded frame (replaceEmbeds: a chart, a video) with its title and caption:
+ * Readability reads the frame's link as the box's text and drops the box, heading and caption
+ * with it. One embed, not a social post or page (a "follow us" page plugin), at most one
+ * heading, no list or form, and some text beside the embed's link, no more than
+ * EMBED_TEXT_CHARS and no pitch (its heading, title, caption and source). A frame alone in its
+ * box (a player, a sandbox's preview) is left to Readability, unless a box up to three levels
+ * up is such a box (the player's own box inside the box with its title).
+ */
+function embedBox(node: Element): boolean {
+  if (titledEmbed(node)) return true;
+  let up = node.parentElement;
+  for (let i = 0; up && i < 3; i++, up = up.parentElement) if (titledEmbed(up)) return true;
+  return false;
+}
+function titledEmbed(node: Element): boolean {
+  const embeds = all(node, "[data-h2e-embed]");
+  if (embeds.length !== 1 || /^Post\b/.test(textOf(embeds[0] as Element).trim())) return false;
+  if (all(node, "h1, h2, h3, h4, h5, h6").length > 1) return false;
+  if (node.querySelector("form, input, button, nav, li")) return false;
+  const copy = node.cloneNode(true) as Element;
+  for (const el of all(copy, "[data-h2e-embed]")) el.remove();
+  const text = textOf(copy).replace(/\s+/g, " ").trim();
+  return /[\p{L}\p{N}]/u.test(text) && text.length <= EMBED_TEXT_CHARS && !BOX_PITCH.test(text);
+}
+/**
+ * A table of linked names, each described in words of its own (a reference listing: a module
+ * and its licence, a class and what it does): Readability drops a small one as links. Each row
+ * holds a cell of DESCRIBED_WORDS or more words with no link, and links hold under half its
+ * text; each row names its subject by a link. The table, or a box holding only it.
+ */
+function describedTable(box: Element): boolean {
+  // The table, or a box holding only it.
+  const node =
+    tag(box) === "table"
+      ? box
+      : box.children.length === 1 && tag(box.children[0] as Element) === "table"
+        ? (box.children[0] as Element)
+        : undefined;
+  if (!node) return false;
+  const rows = all(node, "tr");
+  if (!rows.length || node.querySelector("table, form, input, button")) return false;
+  const described = (tr: Element) =>
+    [...tr.children].some(
+      (c) =>
+        /^t[dh]$/.test(tag(c)) &&
+        !c.querySelector("a[href]") &&
+        countWords(textOf(c)) >= DESCRIBED_WORDS,
+    );
+  const named = (tr: Element) => !!tr.querySelector("a[href]");
+  return rows.every((tr) => named(tr) && described(tr)) && linkDensity(node) < 0.5;
+}
+/** Fewest words of a row's description in a table of described names (describedTable). */
+const DESCRIBED_WORDS = 3;
+/** Most text beside the embed's link in an embedded frame's box (embedBox). */
+const EMBED_TEXT_CHARS = 300;
+
 /** Fewest characters of code in a code sample's box (codeBox). */
 const CODE_BOX_CHARS = 40;
 /** Least share of a code sample's box its code holds (codeBox). */
@@ -915,10 +1007,12 @@ async function laterPage(
   unwrapInline(doc);
   fixUrlsAndImages(doc, url);
   replaceEmbeds(doc, url);
+  pictureTables(doc);
   figuresFromCaptions(doc);
   removeBoilerplate(doc, removed);
   flattenRepeatedItems(doc);
   joinSplitBody(doc);
+  shieldCodeClasses(doc);
   const parsed = reader(doc, {
     keepClasses: true,
     charThreshold: 400,
@@ -926,6 +1020,7 @@ async function laterPage(
   }).parse();
   const article = parsed?.content;
   if (!parsed || !article) return "no article found";
+  restoreCodeClasses(article);
   postClean(article, removed);
   dropAuthorBio(article, authors, removed);
   dropTrustBox(article, removed);
@@ -963,6 +1058,8 @@ function dropLeadingJunk(article: Element, authors: string[]): void {
 
 /** Fewest words in a description under the headline read as its standfirst (restoreLead). */
 const LEDE_DD_WORDS = 20;
+/** Fewest words of a standfirst under 60 characters, when it is a sentence (restoreLead). */
+const LEDE_SENTENCE_WORDS = 6;
 
 interface Block {
   el: Element;
@@ -1035,8 +1132,13 @@ function restoreLead(article: Element, blocks: Block[]): void {
   // description of LEDE_DD_WORDS or more words counts as a standfirst.
   const ledeKind = (b: Block) =>
     b.kind === "p" || (b.kind === "dd" && countWords(b.text) >= LEDE_DD_WORDS);
+  // A short standfirst is still one when it is a sentence: LEDE_SENTENCE_WORDS or more words
+  // ending in a full stop (a one-line dek, "Some models fare better, but all fail.").
+  const sentence = (t: string) =>
+    countWords(t) >= LEDE_SENTENCE_WORDS && /[.!?。！？…]["'”’»)]*$/u.test(t);
   const isLede = (b: Block) => {
-    if (!h1 || b.i < h1.i || !ledeKind(b) || b.text.length < 60) return false;
+    if (!h1 || b.i < h1.i || !ledeKind(b)) return false;
+    if (b.text.length < 60 && !sentence(b.text)) return false;
     const links = all(b.clone, "a").reduce((n, a) => n + textOf(a).length, 0);
     return links / b.text.length < 0.3;
   };
@@ -1132,9 +1234,13 @@ function restoreProse(article: Element, blocks: Block[]): void {
   const norm = (s: string) => s.replace(/\s+/g, " ").trim();
   const inArticle = new Map(all(article, "p").map((p) => [norm(textOf(p)), p] as const));
   const back = new Map<Block, Element>();
+  const paras = blocks.filter((b) => b.kind === "p" && b.text && !b.el.closest("figure"));
   const nodeOf = (b: Block) =>
     article.contains(b.el) ? b.el : (back.get(b) ?? (b.text ? inArticle.get(b.text) : undefined));
-  const paras = blocks.filter((b) => b.kind === "p" && b.text && !b.el.closest("figure"));
+  // A paragraph the page repeats (two embeds' "Video (youtube.com)" lines) is not taken for the
+  // last kept one by its text: the kept one may be the other.
+  const seen = new Map<string, number>();
+  for (const b of paras) seen.set(b.text, (seen.get(b.text) ?? 0) + 1);
   const text = norm(textOf(article));
   const page = fourGrams(text);
   const stray = (b: Block) => {
@@ -1152,7 +1258,9 @@ function restoreProse(article: Element, blocks: Block[]): void {
   };
   // The last paragraph Readability kept, and a closing box right after its box (closingBox):
   // that box's paragraphs go back, whatever sits between them inside it (an embed's line).
-  const last = paras.findLastIndex((x) => nodeOf(x));
+  const last = paras.findLastIndex(
+    (x) => article.contains(x.el) || (seen.get(x.text) === 1 && nodeOf(x)),
+  );
   const closing = (k: number) => {
     const lastKept = paras[last];
     const b = paras[k];
