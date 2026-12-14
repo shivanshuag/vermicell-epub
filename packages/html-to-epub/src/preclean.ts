@@ -471,16 +471,34 @@ function headingSlug(el: Element): boolean {
 /**
  * A section heading whose id is a word of its own choosing ("sharing" over "Share by
  * communicating"): an h2 to h6 of a few words (HEAD_WORDS at most), not a pitch, followed at
- * once by a paragraph of prose. A box of share buttons or comments has no prose paragraph after
- * its heading.
+ * once by a paragraph of prose or a list of written items (proseList). A box of share buttons
+ * or comments has no prose paragraph after its heading.
  */
 function headsProse(el: Element): boolean {
   if (!/^h[2-6]$/.test(tag(el))) return false;
   const t = textOf(el).trim();
   if (!t || t.split(/\s+/).length > HEAD_WORDS || BOX_PITCH.test(t)) return false;
   const next = el.nextElementSibling;
-  return !!next && tag(next) === "p" && prose(next);
+  return !!next && ((tag(next) === "p" && prose(next)) || proseList(next));
 }
+/**
+ * A list of written items (a reference list: "Agency (2026) Title. Accessed …"): two or more
+ * items, half or more of them with PROSE_ITEM_WORDS words outside links. A box of share
+ * buttons or related links is links only.
+ */
+function proseList(el: Element): boolean {
+  if (!/^(ul|ol)$/.test(tag(el))) return false;
+  const items = [...el.children].filter((c) => tag(c) === "li");
+  if (items.length < 2) return false;
+  const own = (li: Element) => {
+    const c = li.cloneNode(true) as Element;
+    for (const a of all(c, "a")) a.remove();
+    return textOf(c).split(/\s+/).filter(Boolean).length;
+  };
+  return items.filter((li) => own(li) >= PROSE_ITEM_WORDS).length * 2 >= items.length;
+}
+/** Words outside links that make a list item written text (proseList). */
+const PROSE_ITEM_WORDS = 5;
 /** Most words in a section heading (headsProse). */
 const HEAD_WORDS = 12;
 
@@ -1294,10 +1312,15 @@ const LOOSE_SKIP =
  * paragraphs) gathered into paragraphs of their own, so flattening the item does not drop it.
  * A wrapper without blocks of its own (an image's frame, a slide counter, an ad slot) adds
  * nothing, as before, and neither does a run that is only links (a "Buy" button) or only
- * elements with no words of its own (a "Link copied" toast).
+ * elements with no words of its own (a "Link copied" toast). A wrapper holding a div of loose
+ * text deeper down (a code sandbox's console: its message under a title bar) is walked into
+ * when the item holds code.
  */
 function itemContent(doc: Document, item: Element): Node[] {
   const out: Node[] = [];
+  // Loose text deeper down is walked into only in an item holding code (a sandbox's code
+  // panes over its console); elsewhere (an author's card) it stays out, as before.
+  const blocks = !!item.querySelector("pre");
   const walk = (box: Element) => {
     let run: Node[] = [];
     const flush = () => {
@@ -1349,7 +1372,7 @@ function itemContent(doc: Document, item: Element): Node[] {
       } else if (
         e.querySelector(ITEM_BLOCKS) ||
         e.querySelector("figcaption") ||
-        (tag(e) === "div" && looseText(e))
+        (tag(e) === "div" && (looseText(e) || (blocks && all(e, "div").some(looseText))))
       ) {
         flush();
         walk(e);
@@ -1786,6 +1809,13 @@ export function keepTextBoxes(doc: Document): number {
       prosy = textOf(c);
     }
     if (BOX_PITCH.test(prosy)) continue;
+    // A picture set beside the text in a sidebar box, with its caption and credit.
+    if (pictureBox(box)) {
+      if (besideProse(box) < 2) continue;
+      box.replaceWith(pictureFigure(doc, box));
+      kept++;
+      continue;
+    }
     const own = all(box, "p, li").filter((p) => !p.querySelector("p, li"));
     const count = (t: string) => t.split(/\s+/).filter(Boolean).length;
     let words = own.reduce((n, p) => n + count(textOf(p)), 0);
@@ -1828,6 +1858,12 @@ export function keepTextBoxes(doc: Document): number {
     if (runs && repeated * 2 >= runs) continue;
     const div = doc.createElement("div");
     div.setAttribute("data-h2e-box", "1");
+    // The box's title set in a box of its own just before it (a heading and a line of dek).
+    const title = slot.previousElementSibling;
+    if (title && titleBox(title, box)) {
+      while (title.firstChild) div.appendChild(title.firstChild);
+      title.remove();
+    }
     while (box.firstChild) div.appendChild(box.firstChild);
     // A fact box folded shut by the page's script: its text is shown in the book.
     for (const e of all(div, "[aria-hidden], [hidden]"))
@@ -1840,6 +1876,79 @@ export function keepTextBoxes(doc: Document): number {
   }
   return kept;
 }
+
+/** Prose paragraphs beside a box (keepTextBoxes' test, past wrappers that hold only it). */
+function besideProse(box: Element): number {
+  let slot: Element = box;
+  while (
+    slot.parentElement &&
+    tag(slot.parentElement) !== "body" &&
+    textOf(slot.parentElement).trim().length === textOf(slot).trim().length
+  )
+    slot = slot.parentElement;
+  const container = slot.parentElement;
+  return container ? [...container.children].filter((c) => tag(c) === "p" && prose(c)).length : 0;
+}
+
+/**
+ * A sidebar box that is a picture beside the text: one picture, no heading, list or table, a
+ * caption and credit of PICTURE_BOX_WORDS words at most, few links.
+ */
+function pictureBox(box: Element): boolean {
+  if (all(box, "img").length !== 1 || box.querySelector("h1, h2, h3, h4, h5, h6, ul, ol, table"))
+    return false;
+  if (box.querySelector("figure")) return false;
+  const words = textOf(box).split(/\s+/).filter(Boolean).length;
+  return words <= PICTURE_BOX_WORDS && linkDensity(box) < 0.3;
+}
+/** Most words in a picture box's caption and credit (pictureBox). */
+const PICTURE_BOX_WORDS = 60;
+
+/** A picture box as a figure: the picture, then its text as the caption. */
+function pictureFigure(doc: Document, box: Element): Element {
+  const fig = doc.createElement("figure");
+  const img = box.querySelector("img") as Element;
+  const pic = img.closest("picture");
+  fig.appendChild(pic && box.contains(pic) ? pic : img);
+  const cap = doc.createElement("figcaption");
+  for (const n of [...box.childNodes]) {
+    if (!(n.textContent ?? "").trim()) continue;
+    if (cap.childNodes.length) cap.appendChild(doc.createTextNode(" "));
+    // Paragraphs inside become the caption's lines run on.
+    const el = n.nodeType === 1 ? (n as Element) : undefined;
+    if (el && all(el, "p").length)
+      for (const p of all(el, "p")) {
+        const span = doc.createElement("span");
+        while (p.firstChild) span.appendChild(p.firstChild);
+        p.replaceWith(span);
+      }
+    cap.appendChild(n);
+  }
+  if (cap.childNodes.length) fig.appendChild(cap);
+  return fig;
+}
+
+/**
+ * The title of a text box set in a box of its own right before it: the same tag and class,
+ * a heading and at most one short line (TITLE_BOX_WORDS words) besides, no picture, few links.
+ */
+function titleBox(el: Element, box: Element): boolean {
+  const cls = (e: Element) => (e.getAttribute("class") ?? "").trim().replace(/\s+/g, " ");
+  if (tag(el) !== tag(box) || !cls(el) || cls(el) !== cls(box)) return false;
+  const kids = [...el.children];
+  const head = kids[0];
+  if (!head || !/^h[2-6]$/.test(tag(head)) || kids.length > 2 || el.querySelector("img"))
+    return false;
+  const rest = kids[1];
+  if (
+    rest &&
+    (tag(rest) !== "p" || textOf(rest).split(/\s+/).filter(Boolean).length > TITLE_BOX_WORDS)
+  )
+    return false;
+  return linkDensity(el) < 0.3;
+}
+/** Most words in a title box's line (titleBox). */
+const TITLE_BOX_WORDS = 25;
 
 /**
  * Icons set in a line of text (a flag before a country's name, a file-type mark before a link):

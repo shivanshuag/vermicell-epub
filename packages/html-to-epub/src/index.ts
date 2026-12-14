@@ -336,6 +336,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     box: `${boxKind(el.parentElement)} ${boxKind(el.parentElement?.parentElement)}`,
     up: el.parentElement,
     up2: el.parentElement?.parentElement ?? null,
+    head: boxHeading(el),
   }));
   // Readability changes the page as it reads it; keep a copy for a second look (below).
   const spare = doc.cloneNode(true) as Document;
@@ -975,6 +976,39 @@ interface Block {
   /** Its parent and grandparent in the page, before Readability (which moves elements). */
   up: Element | null;
   up2: Element | null;
+  /** A copy of the heading that opens its box right before it (boxHeading). */
+  head?: Element;
+}
+
+/**
+ * The heading that opens a box of paragraphs, right before `el` (its parent's first element):
+ * a summary box's "In short", a note's title. Short (BOX_HEAD_WORDS at most), not a link, not
+ * a pitch. A copy, taken before Readability (which may drop the heading and keep the text).
+ */
+function boxHeading(el: Element): Element | undefined {
+  const h = el.previousElementSibling;
+  if (!h || !/^h[2-6]$/.test(tag(h)) || el.parentElement?.firstElementChild !== h) return undefined;
+  const t = textOf(h).replace(/\s+/g, " ").trim();
+  if (!t || countWords(t) > BOX_HEAD_WORDS || BOX_PITCH.test(t)) return undefined;
+  if (linkedLength(h) > 0.5 * t.length) return undefined;
+  return h.cloneNode(true) as Element;
+}
+/** Most words in a box's opening heading brought back with its text (boxHeading). */
+const BOX_HEAD_WORDS = 6;
+
+/**
+ * Puts back the heading of a box whose first paragraph `node` (a copy put back in the article)
+ * is, unless the article already holds a heading of that text. The heading is marked minor
+ * (`data-h2e-minor`): it labels the box, the contents list keeps to the text's own sections.
+ */
+function restoreBoxHeading(article: Element, b: Block, node: Element): void {
+  if (!b.head) return;
+  const key = (e: Element) => textOf(e).replace(/\s+/g, " ").trim();
+  const t = key(b.head);
+  if (all(article, "h1, h2, h3, h4, h5, h6").some((h) => key(h) === t)) return;
+  const h = article.ownerDocument.importNode(b.head, true) as Element;
+  h.setAttribute("data-h2e-minor", "1");
+  node.before(h);
 }
 
 function boxKind(e: Element | null | undefined): string {
@@ -1045,6 +1079,7 @@ function restoreLead(article: Element, blocks: Block[]): void {
     }
     if (b.kind === "p" || b.kind === "dd") node.setAttribute("class", "lede");
     at.insertBefore(node, anchor);
+    if (b.kind === "p") restoreBoxHeading(article, b, node);
   }
 }
 
@@ -1159,6 +1194,8 @@ function restoreProse(article: Element, blocks: Block[]): void {
       node.before(article.ownerDocument.importNode(head, true));
       headed.add(b.up as Element);
     }
+    // Else the heading that opens its box, right before it ("In short" over a summary).
+    restoreBoxHeading(article, b, node);
   }
 }
 

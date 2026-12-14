@@ -703,9 +703,66 @@ export function chartSvgs(doc: Document, base: string): number {
     n++;
   }
   for (const fig of all(body, "figure")) {
-    if (fig.querySelector(`img[${SVG_MARK}], p[data-h2e-chart]`)) spaceKeys(fig);
+    if (!fig.querySelector(`img[${SVG_MARK}], p[data-h2e-chart]`)) continue;
+    viewSwitches(fig);
+    spaceKeys(fig);
   }
   return n;
+}
+
+/** Most words in one option of a chart's view switch (viewSwitches). */
+const SWITCH_OPTION_WORDS = 3;
+
+/**
+ * A chart's view switches (a group of radio buttons: "Scale: Linear · Log", a choice of image)
+ * change the live chart; the book shows the view the page opens on, so a switch's options would
+ * only be stray words in the caption. A group of two or more options of a few words each becomes
+ * the setting shown ("Scale: Linear", from its legend and its checked option), or goes when it
+ * names none. An option carrying more (a size and a score beside a format's name) is data: its
+ * group is kept.
+ */
+function viewSwitches(fig: Element): void {
+  for (const group of all(fig, "fieldset, [role=radiogroup]")) {
+    if (!group.isConnected) continue;
+    const inputs = all(group, "input").filter((i) =>
+      /^(radio|checkbox)$/i.test(i.getAttribute("type") ?? ""),
+    );
+    if (inputs.length < 2) continue;
+    const option = (i: Element) => textOf(i.closest("label") ?? i.parentElement ?? i).trim();
+    const short = (t: string) => t !== "" && t.split(/\s+/).length <= SWITCH_OPTION_WORDS;
+    if (!inputs.every((i) => short(option(i)))) continue;
+    const legend = group.querySelector("legend");
+    const name = legend ? textOf(legend).trim() : "";
+    const on = inputs.filter((i) => i.hasAttribute("checked"));
+    if (name && on.length === 1) {
+      const span = fig.ownerDocument.createElement("span");
+      span.textContent = `${name}: ${option(on[0] as Element)}`;
+      group.replaceWith(span);
+    } else group.remove();
+  }
+  // A key whose entries are toggle buttons (aria-pressed): the series shown are the pressed
+  // ones, the others are not drawn. The names shown become one line of the caption (buttons go
+  // in clean-up; a list would be set again after the figure).
+  const keys = new Set<Element>();
+  for (const b of all(fig, "button[aria-pressed]")) {
+    const list = b.closest("ul, ol");
+    if (list && fig.contains(list)) keys.add(list);
+    else if (b.getAttribute("aria-pressed") === "false") b.remove();
+    else b.replaceWith(fig.ownerDocument.createTextNode(` ${textOf(b).trim()} `));
+  }
+  for (const list of keys) {
+    const items = all(list, "li");
+    const shown = (li: Element) =>
+      all(li, "button[aria-pressed]").every((b) => b.getAttribute("aria-pressed") !== "false");
+    if (!items.every((li) => li.querySelector("button[aria-pressed]"))) continue;
+    const span = fig.ownerDocument.createElement("span");
+    span.textContent = items
+      .filter(shown)
+      .map((li) => textOf(li).trim())
+      .filter(Boolean)
+      .join(" · ");
+    list.replaceWith(span);
+  }
 }
 
 /** Words a box around a chart may hold besides its caption: a source line or a "data" link. */

@@ -34,6 +34,21 @@ const BACK_CLASS =
 const BLOCK = /^(li|p|div|aside|dd|section|td|blockquote|footer)$/;
 const NOTES_HEADING =
   /^(notes?|foot ?notes?|end ?notes?|references?|sources?|citations?|notes and references)\b/i;
+/** Most words and characters in a heading set straight before the notes, in any language. */
+const NOTES_HEADING_WORDS = 2;
+const NOTES_HEADING_CHARS = 30;
+const NOTES_HEADING_BESIDE = 4;
+/** Letters beside heading `h` in its wrapper `box`, outside links. */
+function besideHeading(box: Element, h: Element): number {
+  if (box === h) return 0;
+  const copy = box.cloneNode(true) as Element;
+  for (const e of all(copy, "h1, h2, h3, h4, h5, h6, a")) e.remove();
+  return (textOf(copy).match(/\p{L}/gu) ?? []).length;
+}
+const shortHeading = (t: string) =>
+  !!t.trim() &&
+  t.trim().split(/\s+/).length <= NOTES_HEADING_WORDS &&
+  t.trim().length <= NOTES_HEADING_CHARS;
 
 /** The superscript a note link sits in, or the one that is its whole text (a > sup). */
 function supOf(a: Element): Element | null {
@@ -156,6 +171,8 @@ export function findFootnotes(doc: Document): Notes {
     }
   }
 
+  let named: string | undefined;
+  let namedEl: Element | undefined;
   // The container holding the notes, and its heading, are dropped from the article: the notes
   // are written again, cleaned, in a section of their own.
   const groups = new Map<Element, Element[]>();
@@ -179,8 +196,22 @@ export function findFootnotes(doc: Document): Notes {
     )
       container = container.parentElement;
     container.setAttribute("data-h2e-notes", "1");
-    let probe: Element | null = container;
     let got = false;
+    // The notes' section climbed into whole: its heading is inside, before the first note.
+    const inner = container.querySelector("h1, h2, h3, h4, h5, h6");
+    const firstNote = list[0];
+    if (
+      inner &&
+      firstNote &&
+      (order.get(inner) ?? 0) < (order.get(firstNote) ?? 0) &&
+      !inner.contains(firstNote) &&
+      shortHeading(textOf(inner))
+    ) {
+      // (an English name there is a part's, "Notes" beside "References": the heading over the
+      // section, found below, names them all)
+      if (!NOTES_HEADING.test(textOf(inner))) named ??= textOf(inner).trim();
+    }
+    let probe: Element | null = container;
     for (let up = 0; probe && up < 3 && !got; up++) {
       let prev = probe.previousElementSibling;
       for (let i = 0; prev && i < 3; i++, prev = prev.previousElementSibling) {
@@ -191,13 +222,35 @@ export function findFootnotes(doc: Document): Notes {
           prev.setAttribute("data-h2e-notes", "1");
           break;
         }
+        // In any language: the heading set straight before the notes, a word or a few, heads
+        // them ("出典", "הערות שוליים"); the page's own name for its notes, if no English one.
+        // Only when no English name is found (then the heading stays, as a heading of the text).
+        // (straight before the notes' own box: one before a box holding them and more is
+        // another section's, "Author information" over a box of affiliations and references)
+        if (
+          up === 0 &&
+          i === 0 &&
+          h &&
+          // (a wrapper of the heading alone, beside it only links: an edit link)
+          !prev.querySelector("ul, ol, dl, p, table, figure") &&
+          besideHeading(prev, h) <= NOTES_HEADING_BESIDE &&
+          shortHeading(textOf(h))
+        ) {
+          if (!named) {
+            named = textOf(h).trim();
+            namedEl = prev;
+          }
+          got = true;
+          break;
+        }
         if (textOf(prev).length > 80) break;
       }
       probe = probe.parentElement;
       if (probe && textOf(probe).length > notesText(list) * 1.5 + 300) break;
     }
   }
-  return { notes, heading };
+  if (!heading && namedEl) namedEl.setAttribute("data-h2e-notes", "1");
+  return { notes, heading: heading ?? named };
 }
 
 function notesText(list: Element[]): number {

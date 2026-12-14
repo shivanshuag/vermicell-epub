@@ -138,6 +138,17 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    6 words or more, beside one prose paragraph, or none when it sits in a list item (a step);
    a margin note in loose text of 15 words or more may be up to half links when 6 of its words
    are its own (a sentence crediting its source).
+   In a list of repeated items flattened into text, an item holding code reads a box of loose
+   text deeper inside its boxes too (a sandbox's console line under its panes).
+   A heading whose id reads as furniture ("sidebar-nav") also stays when a list of prose
+   items follows it (two or more, half of them 5 words or more outside links: a reading
+   list). Among the boxes of text the clean-up took for furniture (a side column), a box of
+   one picture and a short caption (60 words at most, under 0.3 links) beside the text is kept
+   as a figure, its other lines its caption; a box of just a heading and an optional line of
+   25 words or fewer, set straight before a kept box of the same class, is that box's title
+   and goes into it. A short heading (6 words or fewer) that opens the box a standfirst or a
+   closing box comes from ("In short" over a summary) is put back with it, out of the contents,
+   when the text has no heading of those words.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -218,6 +229,12 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    that is a sentence (4 or more words, ending in a full stop, question or exclamation mark: a
    closing line set large) is a bold line rather than dropped as an empty section, when its rank
    is no higher than the last section's heading (one above it is the site's tagline).
+   A heading followed by boxes (divs) that each open with a heading of its own rank (an "Examples
+   of …" heading over "Example 1 of 5", "Example 2 of 5") heads that group: the boxes'
+   headings are set one rank lower, so the group's heading is not dropped as an empty
+   section; a heading that links to another page (a numbered card's title over its card) is
+   not a group's, nor is a box opening with the heading's own title or one labelled by its
+   heading (`aria-labelledby`: a section of its own, a peer).
    In a list item, a box after a line of text starts a new line ("8g", then a box "low"),
    and a label set straight before its value (a `<label>`, or a class name ending in
    "label": "kcal" then "354") is followed by a space, as the page sets them apart with CSS
@@ -237,7 +254,9 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    images, links and note marks (each note mark and id appears once; repeated header markup is
    plain text). A row that is one cell across the table stays a block; narrow tables, tables
    without a header row and header-only tables stay tables. Notes become EPUB pop-up footnotes (`noteref` →
-   `footnote`). Avatars, empty sections and empty figures go.
+   `footnote`), under the notes list's own heading when it has a short one (2 words or fewer,
+   30 characters at most, with at most 4 letters beside it outside links and headings: a
+   wiki's "脚注" or "Quellen"), else "Notes". Avatars, empty sections and empty figures go.
 5. **Images.** The best `srcset` candidate up to 1600 px, fetched through `fetchImage`.
    JPEG, PNG, GIF and SVG are kept (SVG cleaned, see below), WebP is decoded and stored as JPEG (PNG with transparency);
    all are downscaled to 1600 px and re-encoded when too big (a GIF over
@@ -289,7 +308,12 @@ inline or as a file, but not a picture an SVG links by a relative address, nor t
 - **Around a chart picture** in a figure, a key of labels set apart by CSS only gets " · "
   between them; when the figure holds two or more pictures, each picture's own label (a map's
   region) is set over it; a data table, list or paragraph of prose in the figure follows it;
-  a caption made of a heading and lines is set as a bold title and lines.
+  a caption made of a heading and lines is set as a bold title and lines. A view switch in
+  the figure (a group of two or more radio buttons or check boxes of three words or fewer
+  each: "Scale: Linear · Log") becomes the setting the picture shows, its legend and its
+  checked option ("Scale: Linear"), or goes when it names none; an option carrying more (a
+  size and a score beside a name) is data and stays. A key of toggle buttons
+  (`aria-pressed`) becomes one line of the series shown, the pressed ones.
 
 ## Gives up when
 

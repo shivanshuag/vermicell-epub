@@ -126,6 +126,45 @@ function kicker(h: Element): boolean {
   const head = next && /^h[1-6]$/.test(tag(next)) ? next : next?.firstElementChild;
   return !!head && /^h[1-6]$/.test(tag(head)) && Number(tag(head)[1]) < Number(tag(h)[1]);
 }
+/**
+ * A group's heading: a heading followed at once by a box (a div) that opens with a
+ * heading of the same rank ("Examples of …" over a box of examples, each "Example 1 of 5: …").
+ * The page sets the group's title and its items' titles at one rank, so the group's would be
+ * an empty section; its items' headings belong under it. Returns those headings: the first
+ * heading of each box of the run of such boxes after it.
+ */
+function groupedHeadings(h: Element): Element[] {
+  const out: Element[] = [];
+  // A heading linking to another page names an item (a numbered card for it), not a group.
+  if (h.querySelector("a[href]")) return out;
+  const opening = (box: Element): Element | undefined => {
+    const boxes = [box];
+    let first = box.firstElementChild;
+    // Readability makes a box of one heading a paragraph around it.
+    while (first && /^(div|section|p)$/.test(tag(first))) {
+      boxes.push(first);
+      first = first.firstElementChild;
+    }
+    if (!first || tag(first) !== tag(h)) return undefined;
+    // A box labelled by its heading (aria-labelledby) is a section of its own, a peer (a page
+    // of sections, one left empty by a paywall).
+    const id = first.getAttribute("id");
+    if (id && boxes.some((b) => b.getAttribute("aria-labelledby") === id)) return undefined;
+    return first;
+  };
+  // Boxes are divs: a <section> that opens with a heading is a section of its own, a peer (a
+  // page of sections, one left empty by a paywall).
+  for (let n = h.nextElementSibling; n && tag(n) === "div"; n = n.nextElementSibling) {
+    const sub = opening(n);
+    if (!sub) break;
+    // A box under a heading of its own title (a card for the item the heading names) is the
+    // heading's item, not a group's member.
+    const own = textOf(sub).replace(/\s+/g, " ").trim().toLowerCase();
+    if (own && textOf(h).replace(/\s+/g, " ").toLowerCase().includes(own)) break;
+    out.push(sub);
+  }
+  return out;
+}
 /** A heading whose whole text is its links' text. */
 function linkTitle(h: Element): boolean {
   const linked = Array.from(h.querySelectorAll("a[href]"))
@@ -315,6 +354,8 @@ class Sanitiser {
   private minor = 0;
   /** A fold's kicker: a heading set over the fold's own heading ("Deep dive" over a question). */
   private kickers = new Set<Element>();
+  /** Headings under a group's heading of the same rank (groupedHeadings): set a rank lower. */
+  private grouped = new Set<Element>();
 
   private article: Element;
   private opts: SanitiseOptions;
@@ -487,13 +528,17 @@ class Sanitiser {
           this.stats.paragraphs++;
           return `<p${idAttr}><strong>${inner}</strong></p>\n`;
         }
-        const level = Math.min(6, Math.max(2, Number(t[1]) + this.headingShift));
+        // A group's heading over boxes that each open with a heading of its own rank ("Examples
+        // of …" over "Example 1 of 5: …"): those headings go one rank down, under it.
+        for (const sub of groupedHeadings(el)) this.grouped.add(sub);
+        const shift = this.headingShift + (this.grouped.has(el) ? 1 : 0);
+        const level = Math.min(6, Math.max(2, Number(t[1]) + shift));
         const hid = id ?? `h-${this.headings.length + 1}`;
         this.headings.push({
           level,
           text: textOf(el),
           id: hid,
-          ...(this.minor ? { minor: true } : {}),
+          ...(this.minor || el.hasAttribute("data-h2e-minor") ? { minor: true } : {}),
         });
         return `<h${level} id="${hid}">${inner}</h${level}>\n`;
       }
