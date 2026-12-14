@@ -837,7 +837,15 @@ function splitWords(a: Atom): Atom[] {
       a.line.dir === "rtl"
         ? a.run.x + a.run.width - (a.run.width * from) / total - width
         : a.run.x + (a.run.width * from) / total;
-    const run = { ...a.run, text: m[0], x, width };
+    // W-1255 (new in WP-CO): a word after the first was parted from the one before it by a
+    // space the PDF draws; it keeps that space when both words end up in one cell.
+    const run = {
+      ...a.run,
+      text: m[0],
+      x,
+      width,
+      ...(out.length ? { gapBefore: "space" as const } : {}),
+    };
     out.push({ run, line: a.line, box: { ...a.box, x, width } });
   }
   return out;
@@ -875,7 +883,10 @@ function splitFigures(atoms: Atom[]): Atom[] {
       const width = widths[i] as number;
       const x = at;
       at += width + gap;
-      return { run: { ...a.run, text: w, x, width }, line: a.line, box: { ...a.box, x, width } };
+      // W-1255: the guessed widths leave the space between two figures narrower than a word
+      // space ("4, 5" read "4,5" in one cell); it was drawn, so it stays.
+      const run = { ...a.run, text: w, x, width, ...(i ? { gapBefore: "space" as const } : {}) };
+      return { run, line: a.line, box: { ...a.box, x, width } };
     });
   });
 }

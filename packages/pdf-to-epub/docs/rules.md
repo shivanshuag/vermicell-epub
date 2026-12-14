@@ -3457,6 +3457,9 @@ estimates over their standard errors in brackets (W-1248), figures set as one te
 (W-1249), row labels of two lines (W-1250), a head over pairs of columns above their own heads
 (W-1251) and heads over an empty first column (W-1252).
 
+*(Changed in WP-CO.)* Words a cell's text piece was split into at its spaces keep those spaces
+when they stay in one cell (W-1255): a list of figures ("4, 5") no longer runs together.
+
 **W-131 Hints for later passes.** *(New in fix round; S16 and the writer.)* A float's picture,
 and a table read from text, carry hints for a pass that fits the book to a narrow screen:
 - `data-kind`: `equation`, `table` (an HTML table of real cells), `table-image` (a table kept
@@ -7184,6 +7187,17 @@ development stages [20]" over "application and development stages"), so the EPUB
 twice. *How it could go wrong:* a run that really does repeat the words just before it at that
 place (a stutter set on top of itself) is cut; an edited copy whose words differ ("education,
 and" over "education and") is not caught.
+
+**W-1255 A cell's words parted by a drawn space keep it.** *(New in WP-CO; S16 `splitFigures`,
+`splitWords`, read by `cellLines`.)* When a table's text piece is split at its spaces (W-1249's
+figures, or a head's words across a column gap), every word after the first is marked as
+following a word space. Words that land in one cell are then joined with that space, as the
+paragraph path joins them, whatever width the split guessed for them. *Origin:* new. *Why:*
+W-1249 places each figure by a guessed width, so in a tightly set piece ("4, 5" drawn 20 pt
+wide at 12 pt) the gap left between "4," and "5" was under `cellLines`' word-space test and
+every "a, b" cell of a table came out as "a,b"; body text on the same page, never split, kept its
+spaces. *How it could go wrong:* nothing is joined that was not split at a space, so figures
+such as "1,000" or "3.5" never gain one; the split's guessed positions still decide columns.
 
 ## 3. Constants
 
