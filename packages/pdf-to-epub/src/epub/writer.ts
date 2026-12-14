@@ -14,7 +14,7 @@ import {
   opfXml,
   type SpineItem,
 } from "./opf.ts";
-import { renderBlocks, xhtmlDocument } from "./xhtml.ts";
+import { HANG_MAX, HANG_MIN, renderBlocks, xhtmlDocument } from "./xhtml.ts";
 import { entry, writeZip, type ZipEntry } from "./zip.ts";
 
 export const OPF_PATH = "OEBPS/content.opf";
@@ -27,6 +27,31 @@ const encoder = new TextEncoder();
  * W-106: only the semantic classes are styled, in em or percent. Body text, paragraphs and
  * headings get no font, size, line height, indent, justification, margin or padding from us.
  */
+/**
+ * W-1258 (new in WP-CQ): a marked list hangs each item from its marker. The item is padded by
+ * the list's indent and its first line pulled back by as much; the marker (with its space) is a
+ * box that wide, so the text after it starts where the wrapped lines do. In a right-to-left
+ * book the padding is on the right. A reader without inline boxes still pulls the marker into
+ * the margin; only the first line's text starts a little early.
+ */
+const HANG_CSS = (() => {
+  let css =
+    ".hang { padding: 0; margin-left: 1em; margin-right: 0; }\n" +
+    ".hang .hang { margin-left: 0; margin-right: 0; }\n" +
+    '[dir="rtl"] .hang { margin-left: 0; margin-right: 1em; }\n' +
+    '[dir="rtl"] .hang .hang { margin-left: 0; margin-right: 0; }\n' +
+    ".hang > li { display: block; }\n" +
+    ".hang .lbl { display: inline-block; text-indent: 0; white-space: nowrap; }";
+  for (let n = HANG_MIN; n <= HANG_MAX; n++) {
+    const em = `${n / 2}em`;
+    css +=
+      `\n.hang-${n} > li { padding-left: ${em}; text-indent: -${em}; }` +
+      `\n.hang-${n} > li > .lbl { width: ${em}; }` +
+      `\n[dir="rtl"] .hang-${n} > li { padding-left: 0; padding-right: ${em}; }`;
+  }
+  return css;
+})();
+
 export function stylesheet(): string {
   // W-922 (WP-AU): headings are set ragged, never justified; before .center/.right so those win.
   // W-1124 (WP-BE): so are Thai, Lao, Khmer and Myanmar paragraphs (`.ragged`).
@@ -60,8 +85,8 @@ p.table-note { font-size: 0.85em; margin: 0.2em 0 0; }
 .equation img { vertical-align: middle; }
 .eqno { margin-left: 1em; white-space: nowrap; }
 aside[epub|type~="footnote"] { font-size: smaller; }
-.lbl { margin-right: 0.3em; }
 ol.marked, ul.marked { list-style: none; }
+${HANG_CSS}
 pre { white-space: pre-wrap; }
 .title-page { text-align: center; }
 p.title { font-size: 1.2em; font-weight: bold; margin: 1em 0 0.8em; }

@@ -7248,6 +7248,36 @@ scans and the second scale-down were the largest costs outside pdf.js, and W-450
 compressed every picture again. *How it could go wrong:* nothing in the output; conversions
 running at once share the pool's bytes (each still gets its own PNG).
 
+**W-1258 A list hangs from its markers.** *(New in WP-CQ; writer `renderList`, the stylesheet's
+`.hang` rules.)* A list keeps its printed markers as text (`.lbl`, the reader's own bullets
+off), and now every item hangs from its marker: the item is padded by the list's indent and its
+first line pulled back by as much, and the marker, with the space after it, is an inline box that
+wide, so the text after it starts where a wrapped line does. The indent is the list's widest
+marker, measured from its characters on the generous side (narrow letters and stops 0.3 em,
+brackets 0.35, small letters, digits and small bullets about 0.55, capitals 0.75, "m", "w", em
+dashes and other signs up to 1 em) plus a 0.45 em gap, rounded up to half an em, from 1 em
+("•") to 4.5 em. A nested list sits inside its item's padding, so its markers stand under the
+text of the item above; the outer list is 1 em in from the text. A right-to-left book pads on
+the right. *Origin:* new. *Why:* the marker was written as text before the item's words with no
+indent, so a wrapped item's second line started under the marker, not under the text; a list
+read as a paragraph with a symbol in front. *How it could go wrong:* a reader font far wider
+than the estimate lets a marker run past its box into the first word (the box is a fixed
+width); a reader without inline boxes still hangs the marker, but the first line's text then
+starts a space after it rather than at the indent; markers of very different widths in one
+list ("1." and "100.") share the widest one's indent.
+
+**W-1259 Heavy discs and large squares as body-size bullets.** *(New in WP-CQ; writer
+`bodyBullet`.)* A list marker that is a heavy geometric disc or a large square ("●", "⬤", "⚫",
+"⏺", "○", "◯", "■", "□" and the like) is written as the bullet of the same shape set at text
+size ("•", "◦", "▪", "▫"). Other markers are written as printed: a dash stays a dash, a check
+mark a check mark, numbers and letters as they are. *Origin:* new. *Why:* office producers set
+their bullets as U+25CF at a reduced size, but most reader fonts lack the geometric shapes, so
+the reader's fallback font drew the disc at full size, as tall as a capital, beside every item;
+"•" (U+2022) is in nearly every text font. Sizing the character down in CSS instead would sink
+it below the middle of the line and leave it to each reader's fallback font. *How it could go
+wrong:* a book whose large and small discs meant two different levels writes both as small
+ones (their nesting still tells them apart); the text of the marker changes from the PDF's.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

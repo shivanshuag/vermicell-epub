@@ -274,16 +274,76 @@ function renderContents(block: ContentsBlock, id: string, ctx: RenderContext): s
   return `<div${id} class="contents"><${h}>${title}</${h}>\n${list(root)}</div>`;
 }
 
+/**
+ * W-1259 (new in WP-CQ): a heavy disc or a large square printed as a list marker, as the
+ * bullet of the same shape that reads at body size. Most reader fonts lack the geometric
+ * shapes, so the fallback font drew "●" as tall as a capital; "•", "◦" and "▪" are in nearly
+ * every text font (or small in the fallback). The shape is kept: a disc stays a disc, a
+ * square a square.
+ */
+const BODY_BULLET: Record<string, string> = {
+  "●": "•",
+  "⬤": "•",
+  "⚫": "•",
+  "⏺": "•",
+  "○": "◦",
+  "◯": "◦",
+  "⚪": "◦",
+  "■": "▪",
+  "⬛": "▪",
+  "□": "▫",
+  "⬜": "▫",
+};
+
+export const bodyBullet = (marker: string): string => BODY_BULLET[marker] ?? marker;
+
+/** Small bullets and marks about half an em wide; any other sign counts as wide. */
+const NARROW_SIGN = /[•◦▪▫‣∙⁃\-*–·]/u;
+
+/**
+ * W-1258 (new in WP-CQ): how wide a marker is set, in em, from its characters, on the generous
+ * side (reader fonts differ): narrow letters and stops 0.3, brackets 0.35, small letters,
+ * digits and small bullets about 0.55, capitals 0.75, m, w, dashes and other signs 0.9–1.
+ */
+export function markerEm(marker: string): number {
+  let w = 0;
+  for (const ch of marker) {
+    if (/[ijlIf.,:;'!|]/u.test(ch)) w += 0.3;
+    else if (/[()[\]]/u.test(ch)) w += 0.35;
+    else if (/[mwMW—]/u.test(ch)) w += 1;
+    else if (/\p{Lu}/u.test(ch)) w += 0.75;
+    else if (/[\p{Ll}\p{Nd}]/u.test(ch)) w += 0.55;
+    else if (NARROW_SIGN.test(ch)) w += 0.5;
+    else w += 0.9;
+  }
+  return w;
+}
+
+/** W-1258: the hanging indents the stylesheet has, in half ems (1 em to 4.5 em). */
+export const HANG_MIN = 2;
+export const HANG_MAX = 9;
+
+/** W-1258: the list's hanging indent in half ems: its widest marker and a gap after it. */
+export function hangOf(markers: string[]): number {
+  const widest = Math.max(0, ...markers.map(markerEm));
+  return Math.min(HANG_MAX, Math.max(HANG_MIN, Math.ceil((widest + 0.45) * 2)));
+}
+
 function renderList(list: ListBlock, id: string, ctx: RenderContext): string {
   const tag = list.ordered ? "ol" : "ul";
+  const markers = list.items.map((item) => bodyBullet(item.marker));
   const items = list.items
-    .map((item) => {
+    .map((item, i) => {
       const nested = item.children ? renderList(item.children, "", ctx) : "";
-      return `<li><span class="lbl">${escapeXml(item.marker)}</span> ${renderInlines(item.content, ctx)}${nested}</li>`;
+      // W-1258: the space after the marker sits inside its box, so the text still reads
+      // "1. Text" to search and speech while the box sets where the text starts.
+      return `<li><span class="lbl">${escapeXml(markers[i] as string)} </span>${renderInlines(item.content, ctx)}${nested}</li>`;
     })
     .join("");
   // The printed marker is in the text (.lbl), so the reader's own bullets are switched off.
-  return `<${tag}${id} class="marked">${items}</${tag}>`;
+  // W-1258 (new in WP-CQ): every item hangs from its marker, so a wrapped line starts under
+  // the text, not under the marker; the indent is the list's widest marker.
+  return `<${tag}${id} class="marked hang hang-${hangOf(markers)}">${items}</${tag}>`;
 }
 
 export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
