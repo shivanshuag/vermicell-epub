@@ -116,6 +116,38 @@ function unfilter(f: number, line: Uint8Array, prev: Uint8Array, bpp: number): v
   }
 }
 
+/**
+ * One row through PNG filter `f` into `out`; returns the sum of absolute values, or a sum at
+ * least `stop` as soon as it gets there (the rest of `out` is then unset).
+ */
+function filterRow(
+  f: number,
+  line: Uint8Array,
+  prev: Uint8Array,
+  bpp: number,
+  out: Uint8Array,
+  stop: number,
+): number {
+  let sum = 0;
+  const n = line.length;
+  for (let i = 0; i < n; i++) {
+    const x = line[i] as number;
+    let v: number;
+    if (f === 0) v = x;
+    else if (f === 2) v = (x - (prev[i] as number)) & 255;
+    else {
+      const a = i >= bpp ? (line[i - bpp] as number) : 0;
+      if (f === 1) v = (x - a) & 255;
+      else if (f === 3) v = (x - ((a + (prev[i] as number)) >> 1)) & 255;
+      else v = (x - paeth(a, prev[i] as number, i >= bpp ? (prev[i - bpp] as number) : 0)) & 255;
+    }
+    out[i] = v;
+    sum += v < 128 ? v : 256 - v;
+    if (sum >= stop) return sum;
+  }
+  return sum;
+}
+
 function paeth(a: number, b: number, c: number): number {
   const p = a + b - c;
   const pa = Math.abs(p - a);
@@ -209,8 +241,12 @@ function crc32(bytes: Uint8Array, start: number, end: number): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** Encodes RGBA as an 8-bit PNG: RGB when fully opaque, greyscale when also grey. */
-export function encodePng(img: Rgba): Uint8Array {
+/**
+ * Encodes RGBA as an 8-bit PNG: RGB when fully opaque, greyscale when also grey. `level` is
+ * the deflate effort: 9 (smallest) by default; 6 is about three times faster for a few per cent
+ * more bytes, which pays on large drawn pictures.
+ */
+export function encodePng(img: Rgba, level: 6 | 9 = 9): Uint8Array {
   const { width, height, data } = img;
   let opaque = true;
   let grey = true;
@@ -240,41 +276,21 @@ export function encodePng(img: Rgba): Uint8Array {
         if (!opaque) line[d + 3] = data[s + 3] ?? 0;
       }
     }
-    // Pick the filter with the smallest sum of absolute values (the usual heuristic).
-    let best = 0;
+    // Pick the filter with the smallest sum of absolute values (the usual heuristic; the first
+    // on a tie). A filter stops once its sum reaches the best so far: it cannot win.
     let bestSum = Number.POSITIVE_INFINITY;
     const row = y * (stride + 1);
     for (let f = 0; f < 5; f++) {
-      let sum = 0;
-      for (let i = 0; i < stride; i++) {
-        const a = i >= channels ? (line[i - channels] ?? 0) : 0;
-        const b = prev[i] ?? 0;
-        const c = i >= channels ? (prev[i - channels] ?? 0) : 0;
-        const x = line[i] ?? 0;
-        const v =
-          (f === 0
-            ? x
-            : f === 1
-              ? x - a
-              : f === 2
-                ? x - b
-                : f === 3
-                  ? x - ((a + b) >> 1)
-                  : x - paeth(a, b, c)) & 255;
-        cand[i] = v;
-        sum += v < 128 ? v : 256 - v;
-      }
+      const sum = filterRow(f, line, prev, channels, cand, bestSum);
       if (sum < bestSum) {
         bestSum = sum;
-        best = f;
         raw[row] = f;
         raw.set(cand, row + 1);
       }
     }
-    void best;
     prev = line.slice();
   }
-  const idat = zlibSync(raw, { level: 9 });
+  const idat = zlibSync(raw, { level });
   const chunks: Array<[string, Uint8Array]> = [];
   const ihdr = new Uint8Array(13);
   const dv = new DataView(ihdr.buffer);

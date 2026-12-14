@@ -3,13 +3,14 @@
 // WebP is decoded (pure TypeScript, @stacksjs/ts-webp) and stored as JPEG, or PNG when it has
 // transparency; AVIF is dropped and replaced by a link to the original (srcset/<picture>
 // choice and the Node fetcher's Accept header avoid it where the site offers an alternative).
-// SVG (picture files, and the page's own SVG charts sent as data URLs) is kept as SVG, cleaned,
-// with the pictures it holds put inside it (src/svg.ts). Tiny images and tracking pixels are
-// skipped and identical images are stored once.
+// SVG (picture files, and the page's own SVG charts sent as data URLs) is cleaned, with the
+// pictures it holds put inside it (src/svg.ts), then drawn as a PNG (src/images/rasterize.ts)
+// and stored like any other picture; with no renderer it stays SVG. Tiny images and tracking
+// pixels are skipped and identical images are stored once.
 
 import { parseHtml } from "../dom.ts";
 import { base64, prepareSvgMarkup, svgFromDataUrl } from "../svg.ts";
-import type { FetchImage, ImageReport, Limits } from "../types.ts";
+import type { FetchImage, ImageReport, Limits, RenderSvg } from "../types.ts";
 import {
   decodeJpeg,
   decodePng,
@@ -20,6 +21,14 @@ import {
   resize,
 } from "./codec.ts";
 import { decodeGifFirstFrame } from "./gif.ts";
+import {
+  blank,
+  dataUrlBytes,
+  drawSize,
+  onWhite,
+  sizedMarkup,
+  wrappedPicture,
+} from "./rasterize.ts";
 import { sniff } from "./sniff.ts";
 import { decodeWebp } from "./webp.ts";
 
@@ -29,6 +38,8 @@ export interface BookImage {
   bytes: Uint8Array;
   width: number;
   height: number;
+  /** Made from an SVG (drawn, or the one picture it wrapped): a chart or map, never the cover. */
+  fromSvg?: boolean;
 }
 
 export type Prepared =
@@ -117,8 +128,17 @@ export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
       converted: note,
     };
   }
+  return encodePixels(out, note, s === 1 && !gifFrame && info.type === "png" ? bytes : undefined);
+}
+
+/**
+ * Pixels stored as PNG, or as JPEG when they are opaque and a large PNG would be more than twice
+ * the JPEG. `original` (a PNG of the same pixels) is kept when the new PNG is no smaller.
+ * `level` is the PNG deflate effort (see encodePng).
+ */
+function encodePixels(out: Rgba, note: string, original?: Uint8Array, level: 6 | 9 = 9): Prepared {
   const opaque = isOpaque(out);
-  let png = encodePng(out);
+  let png = encodePng(out, level);
   if (opaque && png.length > 600_000) {
     const jpg = encodeJpeg(out);
     if (jpg.length < png.length / 2)
@@ -128,7 +148,7 @@ export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
         converted: `${note}, PNG → JPEG`,
       };
   }
-  if (png.length > bytes.length && s === 1 && !gifFrame && info.type === "png") png = bytes;
+  if (original && png.length > original.length) png = original;
   return {
     ok: true,
     image: { mediaType: "image/png", bytes: png, width: out.width, height: out.height },
@@ -148,6 +168,8 @@ export interface ProcessedImages {
   images: BookImage[];
   report: ImageReport[];
   bytes: number;
+  /** Why SVG pictures stayed SVG, when some did. */
+  warnings: string[];
 }
 
 function hash(b: Uint8Array): string {
@@ -171,14 +193,23 @@ const EXT = {
 /** An SVG larger than this (with its pictures inside) is left out: e-readers draw it slowly. */
 const MAX_SVG_BYTES = 3_000_000;
 
+/** How SVG pictures are drawn, and where the ones kept as SVG are told. */
+export interface SvgDrawing {
+  render?: RenderSvg;
+  /** Called with why an SVG picture stays SVG (no renderer, or it failed). */
+  kept: (why: string) => void;
+}
+
 /**
  * An SVG made fit for the book (see src/svg.ts); the pictures it holds are fetched and prepared
- * as any other (downscaled, re-encoded) and put inside it.
+ * as any other (downscaled, re-encoded) and put inside it. Then drawn as pixels and stored as any
+ * other picture (src/images/rasterize.ts); one that only wraps a picture gives that picture.
  */
-async function prepareSvg(
+export async function prepareSvg(
   bytes: Uint8Array,
   fetchImage: FetchImage | undefined,
   maxSide: number,
+  drawing: SvgDrawing,
 ): Promise<Prepared> {
   const text = new TextDecoder().decode(bytes);
   const got = await prepareSvgMarkup(text, parseHtml, async (url) => {
@@ -194,12 +225,65 @@ async function prepareSvg(
     }
   });
   if ("dropped" in got) return { ok: false, reason: got.dropped };
+  const wrapped = wrappedPicture(got.markup, got.width, got.height);
+  if (wrapped) {
+    const p = prepareImage(dataUrlBytes(wrapped), maxSide);
+    if (p.ok)
+      return {
+        ...p,
+        image: { ...p.image, fromSvg: true },
+        converted: "SVG of one picture → the picture",
+      };
+  }
+  const drawn = await drawSvg(got.markup, got.width, got.height, maxSide, drawing);
+  if (drawn?.ok) return { ...drawn, image: { ...drawn.image, fromSvg: true } };
   const out = new TextEncoder().encode(got.markup);
   if (out.length > MAX_SVG_BYTES) return { ok: false, reason: "svg too large" };
   return {
     ok: true,
     image: { mediaType: "image/svg+xml", bytes: out, width: got.width, height: got.height },
   };
+}
+
+/**
+ * The SVG drawn on white at twice its size (the longest side at most `maxSide`) and encoded as
+ * any other picture; undefined (told to `drawing.kept`) when there is no renderer or it fails.
+ */
+async function drawSvg(
+  markup: string,
+  w: number,
+  h: number,
+  maxSide: number,
+  drawing: SvgDrawing,
+): Promise<Prepared | undefined> {
+  if (!drawing.render) {
+    drawing.kept("no SVG renderer");
+    return undefined;
+  }
+  const size = drawSize(w, h, maxSide);
+  try {
+    const px = await drawing.render(
+      sizedMarkup(markup, w, h, size.width, size.height),
+      size.width,
+      size.height,
+    );
+    if (!px) {
+      drawing.kept("the SVG renderer could not draw it");
+      return undefined;
+    }
+    if (px.width !== size.width || px.height !== size.height)
+      throw new Error(`drawn ${px.width}x${px.height}, not ${size.width}x${size.height}`);
+    const rgba = onWhite(px);
+    if (blank(rgba)) {
+      drawing.kept("the SVG renderer drew nothing");
+      return undefined;
+    }
+    // Drawings are large and flat: a faster deflate costs a few per cent of bytes, not seconds.
+    return encodePixels(rgba, `SVG → ${size.width}x${size.height}`, undefined, 6);
+  } catch (e) {
+    drawing.kept(`the SVG renderer failed (${e instanceof Error ? e.message : String(e)})`);
+    return undefined;
+  }
 }
 
 /** How a data URL is named in the report. */
@@ -209,7 +293,13 @@ export async function processImages(
   requests: ImageRequest[],
   fetchImage: FetchImage | undefined,
   limits: Limits,
+  renderSvg?: RenderSvg,
 ): Promise<ProcessedImages> {
+  const kept = new Map<string, number>();
+  const drawing: SvgDrawing = {
+    render: renderSvg,
+    kept: (why) => kept.set(why, (kept.get(why) ?? 0) + 1),
+  };
   const byUrl = new Map<string, BookImage | { dropped: string }>();
   const report: ImageReport[] = [];
   const images: BookImage[] = [];
@@ -252,6 +342,7 @@ export async function processImages(
           new TextEncoder().encode(inline),
           fetchImage,
           limits.maxImageSide,
+          drawing,
         );
         continue;
       }
@@ -274,7 +365,7 @@ export async function processImages(
       prepared[i] = !bytes?.length
         ? { ok: false, reason }
         : sniff(bytes).type === "svg"
-          ? await prepareSvg(bytes, fetchImage, limits.maxImageSide)
+          ? await prepareSvg(bytes, fetchImage, limits.maxImageSide, drawing)
           : prepareImage(bytes, limits.maxImageSide);
     }
   };
@@ -331,5 +422,12 @@ export async function processImages(
       converted: p.converted,
     });
   });
-  return { byUrl, images, report, bytes: total };
+  const svgKept = images.filter((i) => i.mediaType === "image/svg+xml").length;
+  const warnings =
+    svgKept > 0
+      ? [
+          `${svgKept} SVG picture${svgKept === 1 ? "" : "s"} kept as SVG: ${[...kept.keys()].join("; ")}`,
+        ]
+      : [];
+  return { byUrl, images, report, bytes: total, warnings };
 }

@@ -17,6 +17,23 @@ export interface MetadataOverride {
 /** Fetches one image. Returns null (or throws) when it can't; the image is then left out. */
 export type FetchImage = (url: string) => Promise<Uint8Array | null>;
 
+/** Pixels an SVG renderer gives: RGBA, 8 bits per channel, row by row. */
+export interface SvgPixels {
+  width: number;
+  height: number;
+  data: Uint8Array | Uint8ClampedArray;
+}
+
+/**
+ * Draws an SVG picture: `markup` (a whole SVG document, its root sized `width` × `height`) as
+ * `width` × `height` pixels. Null (or a throw) when it can't; the picture is then kept as SVG.
+ */
+export type RenderSvg = (
+  markup: string,
+  width: number,
+  height: number,
+) => Promise<SvgPixels | null>;
+
 export interface ConvertOptions {
   /** The page's HTML, as served or as captured from the live DOM. */
   html: string;
@@ -27,6 +44,12 @@ export interface ConvertOptions {
   metadata?: MetadataOverride;
   /** The modification time written into the book; defaults to the current time. */
   now?: Date;
+  /**
+   * Draws the book's SVG pictures (charts, maps), which go into it as PNG. Defaults to the
+   * browser's own renderer where there is one; in Node pass one (`nodeSvgRenderer()` from the
+   * `/node` entry). `null`, or no renderer at all, keeps them as SVG, with a warning.
+   */
+  renderSvg?: RenderSvg | null;
   /** Limits (defaults in `DEFAULT_LIMITS`). */
   limits?: Partial<Limits>;
   /**

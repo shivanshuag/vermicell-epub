@@ -7,6 +7,7 @@ import { all, linkDensity, linkedLength, parseHtml, spacedText, tag, textOf } fr
 import { type EpubWriter, minimalWriter, type NavEntry, type Resource } from "./epub/writer.ts";
 import { findFootnotes } from "./footnotes.ts";
 import { type BookImage, prepareImage, processImages } from "./images/process.ts";
+import { browserSvgRenderer } from "./images/rasterize.ts";
 import {
   accessSignals,
   collectCandidates,
@@ -50,8 +51,16 @@ import type {
   ConvertResult,
   GiveUp,
   Limits,
+  RenderSvg,
   Report,
 } from "./types.ts";
+
+export { browserSvgRenderer } from "./images/rasterize.ts";
+
+/** The renderer SVG pictures are drawn with: the caller's, else the browser's; none for null. */
+export function svgRenderer(given: RenderSvg | null | undefined): RenderSvg | undefined {
+  return given === null ? undefined : (given ?? browserSvgRenderer());
+}
 
 export {
   convertDocument,
@@ -618,7 +627,9 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   report.embeds = s.stats.embeds;
 
   // Images, then the cover.
-  const processed = await processImages(s.images, options.fetchImage, limits);
+  const renderSvg = svgRenderer(options.renderSvg);
+  const processed = await processImages(s.images, options.fetchImage, limits, renderSvg);
+  report.warnings.push(...processed.warnings);
   report.images = processed.report;
   report.imageBytes = processed.bytes;
   const resources: Resource[] = processed.images.map((img, i) => ({
@@ -674,6 +685,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       "href" in inBook &&
       inBook.mediaType !== "image/gif" &&
       inBook.mediaType !== "image/svg+xml" &&
+      !inBook.fromSvg &&
       inBook.width >= 400
     ) {
       const r = resources.find((x) => x.href === inBook.href);
@@ -705,7 +717,11 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     const big = resources.find((_r, i) => {
       const img = processed.images[i];
       return (
-        img && /^image\/(jpeg|png)$/.test(img.mediaType) && img.width >= 600 && img.height >= 300
+        img &&
+        /^image\/(jpeg|png)$/.test(img.mediaType) &&
+        !img.fromSvg &&
+        img.width >= 600 &&
+        img.height >= 300
       );
     });
     if (big) {
@@ -1436,6 +1452,7 @@ async function fetchCover(
   try {
     const bytes = await fetchImage(url);
     if (!bytes?.length) return undefined;
+    // An SVG (prepareImage refuses it) is never the cover, drawn or not.
     const p = prepareImage(bytes, maxSide);
     if (!p.ok || p.image.mediaType === "image/gif" || p.image.width < 400 || p.image.height < 200)
       return undefined;

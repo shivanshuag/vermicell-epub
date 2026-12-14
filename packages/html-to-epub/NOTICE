@@ -9,6 +9,16 @@ src/cover/font-data.ts
   Roboto Bold, Copyright 2011 Google Inc., Apache License 2.0, taken from the roboto-fontface
   npm package 0.10.0. Used only to draw article title cards.
 
+fonts/Arimo-Regular.woff2, fonts/Arimo-Bold.woff2
+  Arimo, Copyright 2026 The Arimo Project Authors (https://github.com/googlefonts/Arimo),
+  SIL Open Font License 1.1 (fonts/OFL.txt), unmodified, from that repository at commit
+  22e482e. Used only by nodeSvgRenderer (./node) to set the text of SVG pictures.
+
+nodeSvgRenderer loads @napi-rs/canvas (MIT; an optional dependency, installed separately). Its
+prebuilt binaries are Skia compiled with Rust crates under their own licences, among them
+cssparser, cssparser-macros, selectors and dtoa-short under the Mozilla Public License 2.0, and
+FreeType under the FreeType License.
+
 It finds the article in a page with Readability (@mozilla/readability, Copyright (c) 2010
 Arc90 Inc, Apache License 2.0). Readability and the other dependencies (linkedom, ISC; fflate,
 MIT; jpeg-js, BSD-3-Clause; opentype.js, MIT; @stacksjs/ts-webp, MIT) are installed separately

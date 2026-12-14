@@ -14,6 +14,7 @@ import {
   cachedFetcher,
   IMAGE_CAPS,
   nodeImageFetcher,
+  nodeSvgRenderer,
 } from "../../packages/html-to-epub/src/node.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -129,6 +130,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const result = await convertHtml({
         ...input,
         fetchImage: imageFetcher(p.id, offline),
+        renderSvg: nodeSvgRenderer(),
         now: new Date("2026-11-19T00:00:00Z"),
       });
       writeFileSync(

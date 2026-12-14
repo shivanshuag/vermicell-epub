@@ -6,9 +6,9 @@ no networking itself: images come through a `fetchImage` function the caller pas
 
 ```ts
 import { convertHtml } from "@vermicell/html-to-epub";
-import { nodeImageFetcher } from "@vermicell/html-to-epub/node"; // Node only
+import { nodeImageFetcher, nodeSvgRenderer } from "@vermicell/html-to-epub/node"; // Node only
 
-const r = await convertHtml({ html, url, fetchImage: nodeImageFetcher() });
+const r = await convertHtml({ html, url, fetchImage: nodeImageFetcher(), renderSvg: nodeSvgRenderer() });
 if (r.gaveUp) console.log(r.gaveUp.code, r.gaveUp.message); // no-article | too-short | mostly-links | paywalled | blocked | bad-input
 else writeFileSync("article.epub", r.epub);
 console.log(r.report); // metadata (+ where each field came from), words, reading time, images, notes, timings
@@ -17,7 +17,8 @@ console.log(r.report); // metadata (+ where each field came from), words, readin
 Options: `metadata` (override any field), `now` (a fixed clock for `dcterms:modified`; the
 output is otherwise deterministic), `limits` (images: 100, 20 MB in total, 1600 px longest side,
 4 fetches at a time), `pages` (the later pages of a multi-page article, `[{ html, url }]`,
-merged into one book). The second argument can swap the EPUB writer (`EpubWriter`).
+merged into one book), `renderSvg` (draws SVG pictures as PNG; see "Charts, maps and SVG").
+The second argument can swap the EPUB writer (`EpubWriter`).
 
 ## What it does
 
@@ -284,7 +285,7 @@ merged into one book). The second argument can swap the EPUB writer (`EpubWriter
    30 characters at most, with at most 4 letters beside it outside links and headings: a
    wiki's "脚注" or "Quellen"), else "Notes". Avatars, empty sections and empty figures go.
 5. **Images.** The best `srcset` candidate up to 1600 px, fetched through `fetchImage`.
-   JPEG, PNG, GIF and SVG are kept (SVG cleaned, see below), WebP is decoded and stored as JPEG (PNG with transparency);
+   JPEG, PNG and GIF are kept, SVG is cleaned and drawn as PNG (see below), WebP is decoded and stored as JPEG (PNG with transparency);
    all are downscaled to 1600 px and re-encoded when too big (a GIF over
    1600 px or 2 MB keeps its first frame, as PNG or JPEG); a failed fetch is tried once more;
    a thumbnail under 100 px is kept only inside a figure (avatars and icons go); duplicates
@@ -309,15 +310,45 @@ known CDN addresses that name a format (`.jpg.webp`, Cloudinary `f_webp`/`f_avif
 
 ### Charts, maps and SVG
 
-SVG pictures are kept as SVG (`image/svg+xml`), since e-ink readers draw them (KOReader does,
-inline or as a file, but not a picture an SVG links by a relative address, nor the
-`paint-order` halo behind map labels). `src/svg.ts` has the rules:
+SVG pictures go into the book as PNG. Readers draw SVG unevenly: some refuse a book that holds
+any, small firmwares may not draw it at all, and each sets SVG text and CSS its own way. So a
+book has no `image/svg+xml` items, no `svg` manifest property and no `<svg>` in its pages, and
+every reader shows the same picture. `src/svg.ts` cleans each SVG first (the rules below), then
+`src/images/rasterize.ts` draws it:
+
+- at twice its own size, the longest side at most `limits.maxImageSide` (1600 px), on white
+  with no transparency; then stored like any other picture (PNG, or JPEG when that is less
+  than half the size of a large PNG of an opaque picture);
+- an SVG that only wraps one embedded picture (nothing else drawn, the picture filling it,
+  no crop, transform or effect) gives back that picture, undrawn; a map with labels over its
+  base picture is drawn;
+- the drawing is done by `options.renderSvg(markup, width, height)`, which gets the cleaned
+  SVG with its root sized `width` × `height` and returns RGBA pixels. In a browser the default
+  is the browser's own renderer (`browserSvgRenderer`: an `<img>` of the SVG, or an image
+  bitmap in a worker, drawn on a canvas). In Node there is no default: pass one, such as
+  `nodeSvgRenderer()` from `@vermicell/html-to-epub/node`, which draws with `@napi-rs/canvas`
+  (Skia; an optional dependency, see NOTICE for the licences in its binaries) and sets the
+  SVG's text in the bundled Arimo (SIL OFL 1.1, `fonts/`) whenever Arimo holds every letter
+  it draws (Latin, Greek, Cyrillic, Hebrew), so text draws the same on any machine, even one
+  with no fonts; other text (CJK) is left to the machine's fonts. Skia's SVG module reads
+  little CSS (a unitless `stroke-width: 2` in a style sheet is ignored) and draws no markers,
+  so before drawing, `plainSvg` (`src/images/flatten.ts`) writes the SVG's own style sheet and
+  style attributes as presentation attributes in cascade order (specificity, then order; the
+  style attribute last; `:hover` and the like and `@media` blocks skipped) and draws each
+  marker (arrowheads, dots) as a group of plain shapes at the vertices it marks: the ends of a
+  line, polyline, polygon or path and its middle vertices, turned along the line (`orient`
+  auto, auto-start-reverse or an angle), scaled by the stroke width unless
+  `markerUnits="userSpaceOnUse"`, and by its viewBox.
+- With no renderer (or `renderSvg: null`), or when it fails or draws nothing, the SVG is kept
+  as SVG, as before, and `report.warnings` says how many and why.
+
+The cleaning rules:
 
 - **An SVG drawn in the page** is a chart when it is not decorative (not inside a link,
   button, nav, header, footer or label, not under `aria-hidden`, not a formula renderer's), at
   least 100 by 50 px, has three or more shapes or a picture, and is named (`role="img"`,
   `aria-label`, `aria-labelledby`, a title), sits in a figure, or is at least 200 by 100 px.
-  It is written out as an SVG file: the page's own stylesheet rules that paint it (fill,
+  It is written out as an SVG document: the page's own stylesheet rules that paint it (fill,
   stroke, fonts, opacity, CSS variables, `currentColor`) are copied onto its parts as
   attributes; a halo drawn under the letters with `paint-order: stroke` is left out; parts
   the stylesheet hides go; scripts, `foreignObject`, animation, event handlers and outside
@@ -327,7 +358,7 @@ inline or as a file, but not a picture an SVG links by a relative address, nor t
   chart and no more than a source line or a "data" link is not taken for a box of links.
 - **An SVG file** (`<img src="….svg">`, or an SVG data URL) is fetched and cleaned the same
   way (no DOCTYPE, no scripts, its pictures put inside); one under 48 px or with no size is
-  dropped as an icon. SVGs are never the cover.
+  dropped as an icon. SVGs are never the cover, drawn or not (a chart is no cover).
 - **A chart drawn with positioned boxes** (an element with `role="img"` and a description of
   three or more words, holding five or more parts with text, and no paragraph of prose) gives
   its description as a paragraph; its axis labels and ticks go.

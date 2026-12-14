@@ -10,7 +10,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { convertHtml } from "../src/index.ts";
-import { cachedFetcher, fetchPage, nodeImageFetcher } from "../src/node.ts";
+import { cachedFetcher, fetchPage, nodeImageFetcher, nodeSvgRenderer } from "../src/node.ts";
 
 const args = process.argv.slice(2);
 const opt = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -46,7 +46,7 @@ const fetchImage = args.includes("--no-images")
   : cacheDir
     ? cachedFetcher(cacheDir, fetcher)
     : fetcher;
-const result = await convertHtml({ html, url, fetchImage });
+const result = await convertHtml({ html, url, fetchImage, renderSvg: nodeSvgRenderer() });
 const out =
   opt("--out") ??
   `${

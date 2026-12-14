@@ -1,6 +1,6 @@
 // Fails when any production dependency (direct or transitive, optional ones included when
 // installed), or any third-party file compiled into the source, has a licence other than MIT,
-// Apache-2.0, BSD or ISC.
+// Apache-2.0, BSD or ISC (fonts in fonts/ may be SIL OFL 1.1).
 //
 //   node packages/html-to-epub/scripts/check-licences.mts
 
@@ -17,6 +17,26 @@ const ALLOWED = new Set(["MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clau
 export const EMBEDDED: Array<{ file: string; from: string }> = [
   { file: "src/cover/font-data.ts", from: "roboto-fontface" },
 ];
+
+/**
+ * Font files shipped as they are in fonts/, each beside its licence. Fonts may also be under
+ * the SIL Open Font License, which allows bundling a font with software.
+ */
+export const FONTS: Array<{ file: string; name: string; version: string; licence: string }> = [
+  {
+    file: "fonts/Arimo-Regular.woff2",
+    name: "Arimo Regular",
+    version: "googlefonts-22e482e",
+    licence: "OFL-1.1",
+  },
+  {
+    file: "fonts/Arimo-Bold.woff2",
+    name: "Arimo Bold",
+    version: "googlefonts-22e482e",
+    licence: "OFL-1.1",
+  },
+];
+const FONT_LICENCES = new Set(["OFL-1.1"]);
 
 export interface LicenceEntry {
   name: string;
@@ -79,6 +99,16 @@ export function checkLicences(root: string): LicenceEntry[] {
       licence,
       ok: allowed(licence),
       embedded: e.file,
+    });
+  }
+  for (const f of FONTS) {
+    const there = existsSync(join(root, f.file)) && existsSync(join(root, "fonts/OFL.txt"));
+    seen.set(`${f.name}@${f.version}#${f.file}`, {
+      name: f.name,
+      version: f.version,
+      licence: f.licence,
+      ok: there && (allowed(f.licence) || FONT_LICENCES.has(f.licence)),
+      embedded: f.file,
     });
   }
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));

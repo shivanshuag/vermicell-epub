@@ -1,13 +1,18 @@
-// Node helpers: fetching a page and its images with size and time caps. The converter itself
-// never touches the network; callers pass `nodeImageFetcher()` as `fetchImage`.
+// Node helpers: fetching a page and its images with size and time caps, and drawing SVG
+// pictures. The converter itself never touches the network; callers pass `nodeImageFetcher()`
+// as `fetchImage` and `nodeSvgRenderer()` as `renderSvg`.
 //
 // No SSRF protection here: a server that fetches URLs given by users must resolve and check
 // addresses itself before calling these.
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
-import type { FetchImage } from "./types.ts";
+import { DOMParser } from "linkedom";
+import { flattenSvg } from "./images/flatten.ts";
+import { inFace } from "./images/rasterize.ts";
+import type { FetchImage, RenderSvg } from "./types.ts";
 
 export interface FetchCaps {
   /** Per request, in milliseconds. */
@@ -124,5 +129,83 @@ export function cachedFetcher(dir: string, inner: FetchImage): FetchImage {
     if (bytes) writeFileSync(file, bytes);
     else misses.set(u, (misses.get(u) ?? 0) + 1);
     return bytes;
+  };
+}
+
+/** The parts of @napi-rs/canvas the SVG renderer uses. */
+interface NapiCanvas {
+  GlobalFonts: { register(font: Buffer, family: string): unknown };
+  Image: new () => { width: number; height: number; src: Buffer };
+  createCanvas(
+    width: number,
+    height: number,
+  ): {
+    getContext(kind: "2d"): {
+      fillStyle: string;
+      fillRect(x: number, y: number, w: number, h: number): void;
+      drawImage(img: unknown, x: number, y: number, w: number, h: number): void;
+      getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
+    };
+  };
+}
+
+/** The face SVG text is set in (Arimo, SIL OFL 1.1, in fonts/), registered under this name. */
+export const SVG_FACE = "H2E Arimo";
+let canvas: NapiCanvas | null | undefined;
+
+function loadCanvas(): NapiCanvas | null {
+  if (canvas !== undefined) return canvas;
+  try {
+    const napi = createRequire(import.meta.url)("@napi-rs/canvas") as NapiCanvas;
+    for (const file of ["Arimo-Regular.woff2", "Arimo-Bold.woff2"])
+      napi.GlobalFonts.register(
+        readFileSync(new URL(`../fonts/${file}`, import.meta.url)),
+        SVG_FACE,
+      );
+    canvas = napi;
+  } catch {
+    canvas = null;
+  }
+  return canvas;
+}
+
+/**
+ * The SVG with its styles as attributes and its markers as shapes (images/flatten.ts), which
+ * Skia's SVG module needs: it reads few CSS lengths and draws no markers. As it was when it
+ * does not parse as XML.
+ */
+export function plainSvg(markup: string): string {
+  try {
+    const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+    const svg = doc.documentElement as unknown as Element | null;
+    if (svg?.localName !== "svg") return markup;
+    flattenSvg(svg);
+    return svg.toString();
+  } catch {
+    return markup;
+  }
+}
+
+/**
+ * A `renderSvg` for Node, on @napi-rs/canvas (Skia; an optional dependency): the SVG loaded as
+ * a picture of the size asked and drawn on white. Its text is set in the bundled Arimo when
+ * Arimo holds every letter (so it draws the same with no fonts installed), else in the
+ * machine's fonts. Undefined when @napi-rs/canvas is not installed: the converter then keeps
+ * SVG as SVG and says so.
+ */
+export function nodeSvgRenderer(): RenderSvg | undefined {
+  const napi = loadCanvas();
+  if (!napi) return undefined;
+  return async (markup, width, height) => {
+    const img = new napi.Image();
+    img.width = width;
+    img.height = height;
+    img.src = Buffer.from(inFace(plainSvg(markup), SVG_FACE));
+    const c = napi.createCanvas(width, height).getContext("2d");
+    c.fillStyle = "#fff";
+    c.fillRect(0, 0, width, height);
+    c.drawImage(img, 0, 0, width, height);
+    const { data } = c.getImageData(0, 0, width, height);
+    return { width, height, data };
   };
 }

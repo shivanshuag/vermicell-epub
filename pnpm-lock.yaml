@@ -222,6 +222,10 @@ importers:
       roboto-fontface:
         specifier: 0.10.0
         version: 0.10.0
+    optionalDependencies:
+      '@napi-rs/canvas':
+        specifier: ^1.1.0
+        version: 1.2.1
 
   packages/pdf-to-epub:
     dependencies:

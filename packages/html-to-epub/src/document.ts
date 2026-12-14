@@ -20,9 +20,9 @@ import {
 } from "./epub/writer.ts";
 import { findFootnotes } from "./footnotes.ts";
 import { processImages } from "./images/process.ts";
-import { STYLESHEET } from "./index.ts";
+import { STYLESHEET, svgRenderer } from "./index.ts";
 import { escapeAttr, escapeText, type Heading, sanitise } from "./sanitize.ts";
-import type { Limits } from "./types.ts";
+import type { Limits, RenderSvg } from "./types.ts";
 
 export interface DocumentOptions {
   /**
@@ -47,6 +47,8 @@ export interface DocumentOptions {
   /** dcterms:modified; defaults to the current time. */
   now?: Date;
   limits?: Partial<Limits>;
+  /** Draws SVG pictures as PNG, as `ConvertOptions.renderSvg` does. */
+  renderSvg?: RenderSvg | null;
 }
 
 export interface DocumentReport {
@@ -61,6 +63,8 @@ export interface DocumentReport {
   /** XHTML files in the book. */
   documents: number;
   epubBytes: number;
+  /** Why SVG pictures stayed SVG, when some did. */
+  warnings: string[];
 }
 
 export interface DocumentResult {
@@ -132,6 +136,7 @@ export async function convertDocument(
     s.images,
     async (url) => bytesByUrl.get(url) ?? null,
     limits,
+    svgRenderer(options.renderSvg),
   );
   const resources: Resource[] = processed.images.map((img, i) => ({
     id: `img${i + 1}`,
@@ -210,6 +215,7 @@ export async function convertDocument(
       imagesDropped: dropped,
       documents: documents.length,
       epubBytes: epub.length,
+      warnings: processed.warnings,
     },
   };
 }

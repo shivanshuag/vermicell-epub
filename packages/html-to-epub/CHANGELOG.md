@@ -40,3 +40,11 @@
   longer dropped as a "related" box.
 - Node helpers in `./node` (`fetchPage`, `nodeImageFetcher`, `cachedFetcher`, `decodeHtml`) and
   the `html-to-epub` command.
+- SVG pictures (charts and maps drawn in the page, SVG files) are drawn as PNG after cleaning,
+  at twice their size on white, so a book holds no SVG; an SVG wrapping one picture gives back
+  that picture. The drawing comes from `options.renderSvg`: the browser's own renderer by
+  default, `nodeSvgRenderer()` in `./node` (@napi-rs/canvas, optional, with Arimo bundled for
+  the text; style sheets are written as attributes and markers as shapes first, which Skia
+  needs); with none, the SVG is kept and `report.warnings` says so. Drawn pictures are
+  compressed at deflate level 6 (three times faster than 9 for a few per cent more bytes), and
+  the PNG encoder's filter choice is faster, with the same bytes.

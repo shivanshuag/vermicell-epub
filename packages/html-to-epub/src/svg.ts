@@ -1,10 +1,11 @@
 // Charts and maps drawn as SVG: kept as pictures. An SVG in the page (`<svg role="img">`, one in
-// a figure, or a large drawing) is cleaned, given the page's styles for its shapes and text,
-// and stored as an SVG file; an SVG picture file is cleaned the same way. Pictures an SVG holds
-// (a map's base image) are fetched and put inside it as data URLs, as e-readers do not follow an
-// SVG's own links. A chart drawn with positioned boxes (`role="img"` on a div) cannot be kept as
-// a picture: its description takes its place, so its axis labels and dots do not come out as a
-// run of loose numbers.
+// a figure, or a large drawing) is cleaned and given the page's styles for its shapes and text;
+// an SVG picture file is cleaned the same way. Pictures an SVG holds (a map's base image) are
+// fetched and put inside it as data URLs, so the SVG is whole on its own. The cleaned SVG is
+// then drawn as a PNG for the book (src/images/rasterize.ts), as readers draw SVG unevenly or
+// not at all; it is stored as an SVG file only when no renderer is at hand. A chart drawn with
+// positioned boxes (`role="img"` on a div) cannot be kept as a picture: its description takes
+// its place, so its axis labels and dots do not come out as a run of loose numbers.
 
 import { all, isElement, TEXT, tag, textOf } from "./dom.ts";
 
