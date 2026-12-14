@@ -1146,6 +1146,12 @@ export interface ConvertOptions {
   extractor?: Extractor;
   onProgress?: (event: ProgressEvent) => void;
   signal?: AbortSignal;
+  /**
+   * Bytes the conversion may keep to avoid drawing, decoding or compressing the same thing
+   * twice (W-1256, W-1257): more is faster on books with many pictures, never different.
+   * Defaults to `CACHE_BYTES` (64 MiB), small enough for a phone; 0 keeps nothing.
+   */
+  cacheBytes?: number;
 }
 
 export type ConvertResult =

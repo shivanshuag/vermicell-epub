@@ -242,6 +242,11 @@ export const PICTURED_PAGES_MAX_FRACTION = 0.5;
 export const MAX_SECONDS_PER_PAGE = 1; // CPU seconds per page (all threads count)
 export const MIN_BUDGET_PAGES = 20; // a short document still gets this many pages' budget
 export const WALL_CAP_FACTOR = 4; // the wall-clock cap, × the CPU budget
+// W-1256, W-1257 (WP-CM): bytes a conversion keeps to avoid making a drawing, a picture or a
+// PNG twice (the default of `cacheBytes`; a phone runs it too), and the PNGs' share of them
+// (drawings and pictures share the rest).
+export const CACHE_BYTES = 64 * 1024 * 1024;
+export const CACHE_PNGS_SHARE = 0.25;
 
 // S16 and S19 book-level extras (W-97…W-113).
 export const ISBN_SCAN_FRONT_PAGES = 8;

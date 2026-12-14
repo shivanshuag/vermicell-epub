@@ -122,10 +122,13 @@ export function encodeImage(
     if (!bytes.rgba) return size ? { ...bytes.encoded, ...size } : undefined;
   }
   if (!bytes.rgba) return undefined;
-  const scaled = downscaleRgba(bytes.rgba.data, bytes.rgba.width, bytes.rgba.height, maxSide);
+  return encodeScaled(downscaleRgba(bytes.rgba.data, bytes.rgba.width, bytes.rgba.height, maxSide));
+}
+
+function encodeScaled(scaled: { data: Uint8ClampedArray; width: number; height: number }) {
   return {
     bytes: encodePng(scaled.data, scaled.width, scaled.height),
-    mediaType: "image/png",
+    mediaType: "image/png" as const,
     width: scaled.width,
     height: scaled.height,
   };
@@ -140,10 +143,16 @@ export async function encodePicture(
   bytes: ImageBytes,
   jpeg?: (rgba: NonNullable<ImageBytes["rgba"]>) => Promise<Uint8Array | undefined>,
 ): Promise<ReturnType<typeof encodeImage>> {
-  const png = encodeImage(bytes);
+  // W-1257: pixels are scaled down once, for the PNG and the JPEG alike.
+  const size = bytes.encoded ? imageSize(bytes.encoded.bytes) : undefined;
+  const kept = bytes.encoded && size && Math.max(size.width, size.height) <= MAX_IMAGE_PX;
+  const down = (rgba: NonNullable<ImageBytes["rgba"]>) =>
+    downscaleRgba(rgba.data, rgba.width, rgba.height, MAX_IMAGE_PX);
+  let scaled = bytes.rgba && !kept ? down(bytes.rgba) : undefined;
+  const png = scaled ? encodeScaled(scaled) : encodeImage(bytes);
   if (png?.mediaType !== "image/png" || !bytes.rgba || !jpeg) return png;
   if (png.bytes.length <= PHOTO_PNG_BYTES_PER_PX * png.width * png.height) return png;
-  const scaled = downscaleRgba(bytes.rgba.data, bytes.rgba.width, bytes.rgba.height, MAX_IMAGE_PX);
+  scaled ??= down(bytes.rgba);
   for (let i = 3; i < scaled.data.length; i += 4) if (scaled.data[i] !== 255) return png;
   const out = await jpeg({ data: scaled.data, width: scaled.width, height: scaled.height }).catch(
     () => undefined,
@@ -244,7 +253,11 @@ export function orientRgba(
       const col = Math.min(img.width - 1, Math.max(0, Math.floor(u * img.width)));
       const row = Math.min(img.height - 1, Math.max(0, Math.floor((1 - v) * img.height)));
       const s = (row * img.width + col) * 4;
-      data.set(img.data.subarray(s, s + 4), (y * width + x) * 4);
+      const t = (y * width + x) * 4;
+      data[t] = img.data[s] ?? 0;
+      data[t + 1] = img.data[s + 1] ?? 0;
+      data[t + 2] = img.data[s + 2] ?? 0;
+      data[t + 3] = img.data[s + 3] ?? 0;
     }
   }
   return { data, width, height };
@@ -296,7 +309,7 @@ function greyGrid(
 } {
   const out = new Float64Array(gw * gh);
   const chroma = new Float64Array(gw * gh);
-  const hist = new Uint32Array(FLAT_LEVELS ** 3);
+  const hist = freshHist();
   let counted = 0;
   const w = rect.x1 - rect.x0;
   const h = rect.y1 - rect.y0;
@@ -313,11 +326,22 @@ function greyGrid(
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           const s = (y * img.width + x) * 4;
-          const a = (d[s + 3] ?? 255) / 255;
-          // Transparent parts count as white paper.
-          const r = (d[s] ?? 0) * a + 255 * (1 - a);
-          const g = (d[s + 1] ?? 0) * a + 255 * (1 - a);
-          const b = (d[s + 2] ?? 0) * a + 255 * (1 - a);
+          const alpha = d[s + 3];
+          let r: number;
+          let g: number;
+          let b: number;
+          // W-1257: an opaque pixel is its own colour (the sums below are the same numbers).
+          if (alpha === 255 || alpha === undefined) {
+            r = d[s] ?? 0;
+            g = d[s + 1] ?? 0;
+            b = d[s + 2] ?? 0;
+          } else {
+            const a = alpha / 255;
+            // Transparent parts count as white paper.
+            r = (d[s] ?? 0) * a + 255 * (1 - a);
+            g = (d[s + 1] ?? 0) * a + 255 * (1 - a);
+            b = (d[s + 2] ?? 0) * a + 255 * (1 - a);
+          }
           const grey = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
           sum += grey;
           colour += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
@@ -349,10 +373,30 @@ type Colour = [number, number, number];
 const LEVEL_BITS = Math.log2(FLAT_LEVELS);
 const LEVEL_SHIFT = 8 - LEVEL_BITS;
 
+// W-1257 (new in WP-CM): one histogram serves every count, and the bins a count touched are
+// listed, so emptying it and reading its mode visit those bins rather than all FLAT_LEVELS³.
+// (Every count runs to its modeOf without awaiting, so no two use it at once.)
+const BINS = new Uint32Array(FLAT_LEVELS ** 3);
+const TOUCHED = new Uint32Array(FLAT_LEVELS ** 3);
+let touched = 0;
+
+function freshHist(): Uint32Array {
+  for (let t = 0; t < touched; t++) BINS[TOUCHED[t] as number] = 0;
+  touched = 0;
+  return BINS;
+}
+
+function countLevel(hist: Uint32Array, k: number): void {
+  const c = (hist[k] ?? 0) + 1;
+  hist[k] = c;
+  if (c === 1) TOUCHED[touched++] = k;
+}
+
 function count(hist: Uint32Array, r: number, g: number, b: number): void {
-  const k =
-    ((((r >> LEVEL_SHIFT) << LEVEL_BITS) | (g >> LEVEL_SHIFT)) << LEVEL_BITS) | (b >> LEVEL_SHIFT);
-  hist[k] = (hist[k] ?? 0) + 1;
+  countLevel(
+    hist,
+    ((((r >> LEVEL_SHIFT) << LEVEL_BITS) | (g >> LEVEL_SHIFT)) << LEVEL_BITS) | (b >> LEVEL_SHIFT),
+  );
 }
 
 const colourOf = (i: number): Colour => [
@@ -368,11 +412,21 @@ const near = (a: Colour, b: Colour) =>
 
 /** The most common colour of a histogram's pixels, and the share of them not near it. */
 function modeOf(hist: Uint32Array, counted: number): { mode: Colour; off: number } {
+  // The lowest bin of the highest count, as a scan of every bin finds it.
   let top = 0;
-  for (let i = 1; i < hist.length; i++) if ((hist[i] ?? 0) > (hist[top] ?? 0)) top = i;
+  let most = hist[0] ?? 0;
+  for (let t = 0; t < touched; t++) {
+    const i = TOUCHED[t] as number;
+    const c = hist[i] ?? 0;
+    if (c > most || (c === most && i < top)) {
+      top = i;
+      most = c;
+    }
+  }
   const mode = colourOf(top);
   let marked = 0;
-  for (let i = 0; i < hist.length; i++) {
+  for (let t = 0; t < touched; t++) {
+    const i = TOUCHED[t] as number;
     const c = hist[i] ?? 0;
     if (c && !near(colourOf(i), mode)) marked += c;
   }
@@ -387,7 +441,7 @@ export function offColour(img: { data: Uint8ClampedArray; width: number; height:
   off: number;
   mode: Colour;
 } {
-  const hist = new Uint32Array(FLAT_LEVELS ** 3);
+  const hist = freshHist();
   const d = img.data;
   const n = img.width * img.height;
   for (let s = 0; s < n * 4; s += 4) {
@@ -459,7 +513,7 @@ export function inkBesideText(
       y1: Math.ceil((l.box.y + l.box.height) * sy) + 1,
     }));
   if (!masks.length) return undefined;
-  const hist = new Uint32Array(FLAT_LEVELS ** 3);
+  const hist = freshHist();
   const d = drawn.data;
   const colour = (x: number, y: number): Colour => {
     const s = (y * drawn.width + x) * 4;
@@ -473,8 +527,7 @@ export function inkBesideText(
   for (let y = y0; y < y1; y++)
     for (let x = x0; x < x1; x++) {
       const [r, g, b] = colour(x, y);
-      const k = (((r << LEVEL_BITS) | g) << LEVEL_BITS) | b;
-      hist[k] = (hist[k] ?? 0) + 1;
+      countLevel(hist, (((r << LEVEL_BITS) | g) << LEVEL_BITS) | b);
     }
   const { mode } = modeOf(hist, (x1 - x0) * (y1 - y0));
   let marked = 0;
@@ -494,7 +547,7 @@ function paperAround(
   img: { data: Uint8ClampedArray; width: number; height: number },
   rect: { x0: number; y0: number; x1: number; y1: number },
 ): Colour {
-  const hist = new Uint32Array(FLAT_LEVELS ** 3);
+  const hist = freshHist();
   let counted = 0;
   const d = img.data;
   for (

@@ -22,7 +22,11 @@ const sample = () => {
 };
 const timer = setInterval(sample, 50);
 const started = performance.now();
-const result = await convertPdf(new Uint8Array(await readFile(input)), { extractor });
+// W-1256: on a desktop, more kept is faster (the default suits a phone).
+const result = await convertPdf(new Uint8Array(await readFile(input)), {
+  extractor,
+  cacheBytes: 256 * 1024 * 1024,
+});
 const ms = Math.round(performance.now() - started);
 sample();
 clearInterval(timer);

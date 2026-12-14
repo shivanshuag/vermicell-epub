@@ -1,6 +1,8 @@
 // pdf-to-epub: turns a PDF into a reflowable EPUB 3. See README.md and docs/rules.md.
 
 import {
+  CACHE_BYTES,
+  CACHE_PNGS_SHARE,
   COVER_PHOTO_SHARE,
   ISBN_SCAN_BACK_PAGES,
   ISBN_SCAN_FRONT_PAGES,
@@ -11,6 +13,8 @@ import {
   PICTURED_PAGES_MAX_FRACTION,
   WALL_CAP_FACTOR,
 } from "./constants.ts";
+import { keepPngs } from "./epub/png.ts";
+import { SourceCache } from "./extract/cache.ts";
 import { pdfjsExtractor } from "./extract/pdfjs.ts";
 import { turnedRenderer, turnVerticalPage } from "./script/vertical.ts";
 import { imageType, resolveMetadata, sha256 } from "./stages/metadata.ts";
@@ -201,6 +205,8 @@ interface Pass {
   picturePages?: PagePicture[];
   /** Set by the first pass: the pages its book read out of order (W-84), for a second pass. */
   rerun?: PagePicture[];
+  /** W-1256: the drawings and pictures both passes share. */
+  cache?: SourceCache;
 }
 
 /**
@@ -216,13 +222,28 @@ export async function convertPdf(
   bytes: Uint8Array,
   options: ConvertOptions = {},
 ): Promise<ConvertResult> {
+  // W-1256, W-1257: what the conversion may keep to avoid making things twice.
+  const cacheBytes = Math.max(0, options.cacheBytes ?? CACHE_BYTES);
+  const pngs = keepPngs(Math.floor(cacheBytes * CACHE_PNGS_SHARE));
+  try {
+    return await convertTwice(bytes, options, new SourceCache(cacheBytes));
+  } finally {
+    pngs.done();
+  }
+}
+
+async function convertTwice(
+  bytes: Uint8Array,
+  options: ConvertOptions,
+  cache: SourceCache,
+): Promise<ConvertResult> {
   const inspect = (options as InspectOptions).inspect;
   // The first pass's look-ins are held back until it is known which pass's result is returned.
   const held: Array<[keyof Inspected, unknown]> = [];
   const replay = () => {
     for (const [k, v] of held) inspect?.(k, v as never);
   };
-  const first: Pass = {};
+  const first: Pass = { cache };
   const result = await convertOnce(
     bytes,
     inspect
@@ -239,7 +260,7 @@ export async function convertPdf(
     replay();
     return result;
   }
-  const second = await convertOnce(bytes, options, { picturePages: first.rerun });
+  const second = await convertOnce(bytes, options, { picturePages: first.rerun, cache });
   if (second.gaveUp && (second.gaveUp.code === "timeout" || second.gaveUp.code === "error")) {
     replay();
     return result;
@@ -305,6 +326,7 @@ async function convertOnce(
     let t0 = performance.now();
     try {
       session = await extractor.open(bytes, signal);
+      if (pass.cache) session = pass.cache.wrap(session);
     } catch (err) {
       if (signal?.aborted) throw err;
       const name = (err as Error).name;
@@ -1096,10 +1118,16 @@ async function convertOnce(
       session.render &&
       quality.scrambledPages.length &&
       quality.scrambledPages.length + picturedPages.size <
-        PICTURED_PAGES_MAX_FRACTION * pages.filter((p) => p.triage.chars > 0).length &&
-      !overTime()
-    )
-      pass.rerun = quality.scrambledPages.map((pageIndex) => ({ pageIndex, rule: "W-84" }));
+        PICTURED_PAGES_MAX_FRACTION * pages.filter((p) => p.triage.chars > 0).length
+    ) {
+      if (!overTime())
+        pass.rerun = quality.scrambledPages.map((pageIndex) => ({ pageIndex, rule: "W-84" }));
+      // W-94 (changed in WP-CM): the book says when the budget kept those pages as text.
+      else
+        warnings.push(
+          `page-picture-skipped: ${quality.scrambledPages.length} pages read out of order were kept as text; the time budget was spent (W-94)`,
+        );
+    }
     if (quality.giveUp) return giveUp(quality.giveUp);
     // W-190 (new in WP-R): a book that is its pictures, with a title over them.
     const pictured = textInPictures(blocks, pages);

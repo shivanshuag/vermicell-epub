@@ -6268,6 +6268,12 @@ clock is capped at `WALL_CAP_FACTOR` (4) × the budget against runaway input. Al
 the dev-set run were 5–13 s of wall time on a loaded machine for files that convert in seconds.
 `MAX_SECONDS_PER_PAGE` is 1 (was 0.5): CPU time counts every thread (the collector too), so it
 can run ahead of the wall clock.
+*(Changed in WP-CM.)* When W-450 would picture pages read out of order but the first pass has
+spent its budget, the book says so: a `page-picture-skipped` warning in the report (not in the
+EPUB) counts the pages left as text, so budget hits that cost quality can be counted. Over the
+open sets, the books that took longest spent their time in pdf.js (drawing regions, decoding and
+colour-converting pictures, also during extraction, where the pixels are not used), not in
+repeated or quadratic work of the converter's own; W-1256 and W-1257 remove what was repeated.
 
 **W-95 Explain the decision.** Record, per book, which sources were used (tags, outline,
 geometry), how many pages fell into each kind, how many rules fired, and any give-up reason.
@@ -7198,6 +7204,49 @@ wide at 12 pt) the gap left between "4," and "5" was under `cellLines`' word-spa
 every "a, b" cell of a table came out as "a,b"; body text on the same page, never split, kept its
 spaces. *How it could go wrong:* nothing is joined that was not split at a space, so figures
 such as "1,000" or "3.5" never gain one; the split's guessed positions still decide columns.
+
+**W-1256 Drawings and pictures asked for twice are made once.** *(New in WP-CM; `SourceCache` in
+`src/extract/cache.ts`, `convertPdf`, the `cacheBytes` option.)* Drawings of page regions (S16's
+renders) and the pictures' pixels the extractor hands over are kept, as copies, for the whole
+conversion, in one store under `cacheBytes` less the PNGs' share (`CACHE_PNGS_SHARE`, W-1257).
+`cacheBytes` defaults to `CACHE_BYTES` (64 MiB), small enough for a phone; a caller with memory
+to spare may pass more (the command line passes 256 MiB), and 0 keeps nothing. Each answer is timed
+as it is made; when the store is full, answers that saved less time for their bytes make room
+for one that saves more, and one that would not is not kept. A drawing is known by its page,
+region, scale, format and whether it is raw; a picture by its page and its place in the page's
+drawing order (the extractor's ids are its own per session). A second ask, in the same pass or
+in W-450's second pass, gets a fresh copy, so a caller that writes into the pixels (a mask, a
+trim) never changes what the next one gets. *Origin:* new. *Why:* W-450's second pass opened the
+PDF again and drew and decoded everything a second time: a 100-page magazine with one page read
+out of order took 82 s and then 87 s, half of it drawing and decoding what the first pass had
+already made; and a page whose figures share one box asked for the same region at the same
+scale several times, at 10–20 s a drawing of dense vector art under 1 MB, so keeping what
+cost most per byte saves most of the time in a small store. At the default, the slowest books
+of the open sets took 15–25% less CPU time (a dense vector book 227 to 170 s, a magazine 217 to
+185 s) for -12 to +110 MB of peak memory on 0.4–2.4 GB; 512 MiB saved only a little more CPU
+time for 250–500 MB more. The answers are the extractor's
+own, so the EPUB is the same, byte for byte, whatever is kept. *How it could go wrong:* memory
+grows by up to `cacheBytes` (and the copies handed out); which answers are kept depends on the
+time they took, so how long a conversion takes can vary a little more from run to run (never
+its output); an extractor whose drawings change between asks (none does) would be answered with
+the first.
+
+**W-1257 Exact work done once.** *(New in WP-CM; `encodePng` and `keepPngs` in
+`src/epub/png.ts`, `greyGrid`, `modeOf`, `encodePicture`, `orientRgba` in S16.)* Speed-ups that
+give the same numbers: equal pixels are compressed to PNG once (the first PNGs made are kept
+with their pixels, matched byte for byte, not by a hash alone); a picture is scaled down once
+for its PNG and its JPEG (W-581); W-132's colour histogram is one array for every count, which
+lists the bins it touched, so emptying it and finding its most common colour (the lowest bin of
+the highest count, as a scan of every bin finds it) visit those bins and not all 262,144; an
+opaque pixel's colour is read as it is rather than blended over white. The PNG memory is one
+pool for the process, since the encoder is called from deep in the stages and the extractor:
+each running conversion asks for its share of `cacheBytes` (`CACHE_PNGS_SHARE`, 16 MiB by
+default), the pool holds at most the largest share asked for, however many conversions run at
+once, and it is emptied when the last one ends; with no conversion running it keeps nothing.
+*Origin:* new. *Why:* in the slowest books of the open sets, PNG compression, the histogram
+scans and the second scale-down were the largest costs outside pdf.js, and W-450's second pass
+compressed every picture again. *How it could go wrong:* nothing in the output; conversions
+running at once share the pool's bytes (each still gets its own PNG).
 
 ## 3. Constants
 

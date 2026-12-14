@@ -4,8 +4,79 @@
 import { zlibSync } from "fflate";
 import { crc32 } from "./zip.ts";
 
+/**
+ * W-1257 (new in WP-CM): the same pixels are compressed once. A conversion's second pass (W-450)
+ * writes most of its pictures again, in the first pass's order, so the first PNGs made are kept
+ * with the pixels they came from while the two stay under the cap; pixels equal, byte for byte,
+ * to kept ones get a copy of that PNG. Compression is deterministic, so the bytes are the same
+ * either way. The memory is one pool for the process: each running conversion asks for its
+ * share of `cacheBytes` (`keepPngs`), the pool's cap is the largest share asked for, so two
+ * conversions at once never hold more than one share, and it is emptied when the last one ends.
+ */
+const memo = new Map<string, { data: Uint8Array; png: Uint8Array }[]>();
+let memoBytes = 0;
+const asked: number[] = [];
+let memoCap = 0;
+
+/** Bytes of pixels and PNGs the memory holds now (for tests). */
+export function keptPngBytes(): number {
+  return memoBytes;
+}
+
+/** A conversion starts: its share of the PNG memory. Call `done` when it ends. */
+export function keepPngs(bytes: number): { done: () => void } {
+  asked.push(bytes);
+  memoCap = Math.max(...asked);
+  let ended = false;
+  return {
+    done() {
+      if (ended) return;
+      ended = true;
+      asked.splice(asked.indexOf(bytes), 1);
+      memoCap = asked.length ? Math.max(...asked) : 0;
+      if (!asked.length || memoBytes > memoCap) {
+        memo.clear();
+        memoBytes = 0;
+      }
+    },
+  };
+}
+
+function hashPixels(data: Uint8ClampedArray | Uint8Array): number {
+  let h = 2166136261;
+  const n = data.length;
+  for (let i = 0; i < n; i++) h = Math.imul(h ^ (data[i] ?? 0), 16777619);
+  return h >>> 0;
+}
+
+function samePixels(a: Uint8Array, b: Uint8ClampedArray | Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 /** Encodes 8-bit RGBA pixels as a PNG. Fully opaque images are written as RGB (smaller). */
-export function encodePng(data: Uint8ClampedArray | Uint8Array, width: number, height: number) {
+export function encodePng(
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  if (memoCap <= 0) return compressPng(data, width, height);
+  const key = `${width}x${height}:${data.length}:${hashPixels(data)}`;
+  const hit = memo.get(key)?.find((m) => samePixels(m.data, data));
+  if (hit) return hit.png.slice();
+  const png = compressPng(data, width, height);
+  const bytes = data.length + png.length;
+  if (memoBytes + bytes <= memoCap) {
+    const kept = memo.get(key) ?? [];
+    kept.push({ data: new Uint8Array(data), png: png.slice() });
+    memo.set(key, kept);
+    memoBytes += bytes;
+  }
+  return png;
+}
+
+function compressPng(data: Uint8ClampedArray | Uint8Array, width: number, height: number) {
   let opaque = true;
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] !== 255) {
