@@ -1510,6 +1510,16 @@ function applyOutline(
         return similarity(b, c.title) >= OUTLINE_TITLE_MATCH;
       });
 
+  // W-1267 (new in WP-CR): an entry that names a float's caption (its lines are S16's caption
+  // lines) by its title alone, without "Table 3" or "Figure 2" ("2. Mean values of …" in a
+  // list of tables), is a float entry too: as a heading it cut the caption off its table.
+  const namesCaption = (title: string, page: number) =>
+    (byPage.get(page) ?? []).some((i) => {
+      const b = blocks[i] as Block;
+      if (b.kind !== "paragraph" && b.kind !== "heading") return false;
+      if (!b.lines?.length || !b.lines.every((l) => l.caption)) return false;
+      return similarity(b, title) >= OUTLINE_TITLE_MATCH;
+    });
   const walk = (entries: OutlineEntry[], depth: number, matchedAbove: number) => {
     for (const entry of entries) {
       const level = Math.min(matchedAbove + 1, 6);
@@ -1518,7 +1528,7 @@ function applyOutline(
       const title = numbered
         ? pageNumberFree(cleanNavLabel(entry.title), target?.pageIndex)
         : cleanNavLabel(entry.title);
-      if (target && FLOAT_ENTRY.test(title)) {
+      if (target && (FLOAT_ENTRY.test(title) || namesCaption(title, target.pageIndex))) {
         // W-54 (changed in WP-H3): an entry naming a figure or a table ("Figure 3 …", "Tab1")
         // is no section: no heading, no contents entry (it landed on the text beside the
         // float, or promoted a caption).

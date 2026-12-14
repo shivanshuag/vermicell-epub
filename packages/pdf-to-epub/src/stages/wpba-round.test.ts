@@ -303,7 +303,8 @@ describe("W-1045 rows over a frame that starts under them", () => {
   it("leaves a caption across the columns a note (should not fire)", () => {
     const g = grid(true);
     expect(cellText(g)?.[0]).toEqual(["Name", "Before", "After"]);
-    expect(g?.notes?.map((l) => l.text).join(" ")).toContain("Table 1");
+    // W-1266 (WP-CR): a line over the frame is written above the table.
+    expect(g?.lead?.map((l) => l.text).join(" ")).toContain("Table 1");
   });
 });
 
@@ -344,7 +345,8 @@ describe("W-1047 the frame alone when the rows over it leave no grid", () => {
   it("keeps the framed table, the row over it a note (should fire)", () => {
     const g = grid();
     expect(g).toBeDefined();
-    expect(g?.notes?.map((l) => l.text).join(" ")).toContain("Part");
+    // W-1266 (WP-CR): a line over the frame is written above the table.
+    expect(g?.lead?.map((l) => l.text).join(" ")).toContain("Part");
   });
 });
 

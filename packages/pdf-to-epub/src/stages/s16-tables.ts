@@ -140,6 +140,9 @@ function gridOf(
     .filter((r) => r.cover >= 0.6 * box.width)
     .map((r) => r.at);
   const notes: Atom[] = [];
+  // W-1266 (new in WP-CR): the part of those notes drawn above the frame (a units line under
+  // the caption), written above the table.
+  const over: Atom[] = [];
   if (across.length >= 2) {
     // W-983 (new in WP-AX): the frame's top rule may sit a little above the box, which ends at
     // its first row's text (a shaded header cell's padding): it still closes the frame, or the
@@ -244,8 +247,9 @@ function gridOf(
         up.took = true;
       }
     }
-    notes.push(...atoms.filter((a) => mid(a) < lo || mid(a) > hi));
-    atoms = atoms.filter((a) => !notes.includes(a));
+    over.push(...atoms.filter((a) => mid(a) < lo));
+    notes.push(...atoms.filter((a) => mid(a) > hi));
+    atoms = atoms.filter((a) => !notes.includes(a) && !over.includes(a));
     if (atoms.length < 4) return undefined;
   }
   const top = Math.min(...atoms.map((a) => a.box.y));
@@ -787,7 +791,7 @@ function gridOf(
   return {
     head,
     ...(notes.length ? { notes: cellLines(notes) } : {}),
-    ...(lead.length ? { lead: cellLines(lead) } : {}),
+    ...(lead.length || over.length ? { lead: cellLines([...over, ...lead]) } : {}),
     rows: cells.map((row, r) => {
       const out = row.flatMap((cell, c) => {
         const span = (spans[r] as number[])[c] as number;

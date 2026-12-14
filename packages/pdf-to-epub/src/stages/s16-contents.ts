@@ -449,6 +449,8 @@ export interface HeadingRef {
    * whole title, and it becomes a heading (`promoted`).
    */
   candidate?: "heading-like" | "plain";
+  /** W-1267: the paragraph is a float's caption (S16's caption lines): never made a heading. */
+  caption?: boolean;
 }
 
 export interface LinkContentsOptions {
@@ -613,7 +615,8 @@ export function linkContents(
     // A plain paragraph must sit under the heading found above it, and a caption ("Tab.: 8 …",
     // a list of tables' entry) is never a heading.
     const least = h.candidate === "plain" ? 1 : 0;
-    const caption = CAPTION_OPENS.test(h.text) || CAPTION_OPENS.test(inlinesText(e.content));
+    const caption =
+      h.caption || CAPTION_OPENS.test(h.text) || CAPTION_OPENS.test(inlinesText(e.content));
     let level: number | undefined;
     for (let j = i - 1; j >= 0 && level === undefined; j--) {
       const above = entries[j] as ContentsEntry;
@@ -1047,6 +1050,8 @@ export function candidateRef(b: Block): HeadingRef[] {
       text,
       box: b.box,
       candidate: b.className === "heading-like" ? "heading-like" : "plain",
+      // W-1267 (new in WP-CR): a float's caption a list of tables names by its title alone.
+      ...(b.lines?.length && b.lines.every((l) => l.caption) ? { caption: true } : {}),
     },
   ];
 }

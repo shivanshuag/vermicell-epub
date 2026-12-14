@@ -194,7 +194,8 @@ describe("W-983 the frame's top rule a little above the first row", () => {
     expect(g?.head).toBe(1);
   });
   it("leaves a rule further up alone (should not fire)", () => {
-    expect(grid(70)?.notes?.length).toBeGreaterThan(0);
+    // W-1266 (WP-CR): the row over the frame is written above the table.
+    expect(grid(70)?.lead?.length).toBeGreaterThan(0);
   });
 });
 

@@ -76,6 +76,26 @@ describe("S14 headings from the outline (W-54, W-55, W-101)", () => {
     });
   });
 
+  it("leaves a caption an entry names by its title alone a caption (W-1267, WP-CR)", () => {
+    const cap = (caption?: string) =>
+      para([
+        { ...line("Mean values of the samples taken", 50, 100, { page: 6 }), caption },
+        { ...line("in the dry season.", 50, 112, { page: 6 }), caption },
+      ]);
+    const asCaption = cap("t1");
+    const r = run(
+      [body(5), asCaption, body(6, 300)],
+      [entry("2. Mean values of the samples taken in the dry season", 6, 90)],
+    );
+    expect(headings(r.blocks)).toHaveLength(0);
+    const plain = cap();
+    const r2 = run(
+      [body(5), plain, body(6, 300)],
+      [entry("2. Mean values of the samples taken in the dry season", 6, 90)],
+    );
+    expect(headings(r2.blocks).map((h) => h.id)).toEqual([plain.id]);
+  });
+
   it("anchors an entry with no matching heading at its target y", () => {
     const a = body(4, 60);
     const b = body(4, 300);

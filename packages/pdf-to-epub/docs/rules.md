@@ -3225,6 +3225,8 @@ table. *Why:* in a three-column magazine page a pull quote cut each column's lin
 few rows; those rows passed as cells, the table took them out of all three columns, and the
 columns read across that stretch.
 
+*(Changed in WP-CR.)* The caption step stops at rows that read as prose in two side-by-side columns (W-1265).
+
 **W-240 Tables of wrapped cells, found by how their rows start.** *(New in WP-G2; S16, step
 3c of W-114, after W-139; `wrappedTables`.)* A table with no rules and no caption whose cells
 hold a few lines of text each (an options table in an impact assessment, a question bank)
@@ -4058,6 +4060,8 @@ cells or more and stays. *Why:* as a column head, a narrow screen wrote the bann
 value of the columns under it ("Dependent variable:: 0.123"), on every row of a regression
 table.
 
+*(Changed in WP-CR.)* The lines the frame leaves out over its top join the lines above the table (W-1266).
+
 **W-1060 Every reference list in a book, not only the last.** *(New in WP-BB; S16,
 `markReferences`, `referenceRanges`; with W-115.)* Besides W-115's own list (the last
 "References" heading and what follows it), every heading, or heading-like line, that names a
@@ -4361,6 +4365,9 @@ only the chapters left a book's sections as paragraphs. Their printed contents e
 those paragraphs (nav-on-heading misses), or stayed unlinked, and the contents menu had no
 sections. A new heading set after entries that belong under it put the nav out of book order
 (contents-order).
+
+*(Changed in WP-CR.)* A block made only of a float's caption lines is never promoted, and the
+entry that takes it is left unlinked (W-1267).
 
 **W-1147 The printed page numbers read through the entries the title finds.** *(New in WP-BF;
 S16 `entryPages`; changes W-102 (b) and W-1144.)* Each numbered entry whose whole title matches
@@ -7277,6 +7284,45 @@ the reader's fallback font drew the disc at full size, as tall as a capital, bes
 it below the middle of the line and leave it to each reader's fallback font. *How it could go
 wrong:* a book whose large and small discs meant two different levels writes both as small
 ones (their nesting still tells them apart); the text of the marker changes from the PDF's.
+
+**W-1265 A table set across two columns stops where the columns resume.** *(New in WP-CR; S16
+`cellTable`, with `frames(…, tabs)`.)* Going down from a table's caption, the caption step
+stops at a row whose two or more pieces each lie in one of two side-by-side column frames and
+read as prose there (W-139's prose test) and, once rows have been taken, are set in another
+size than those rows (more than 0.6 pt apart, as the W-R test for the text beside a table). The frames are built for this test from body-size
+lines after a tab gap too: two columns whose baselines line up are joined into one S3 row, and
+every right-column line then starts after a tab, so the frames without those lines had no
+right column. A single line of small print (at least 0.8 pt under body size) right under the
+caption, before any cell row, is the table's head note however long it is (a units line in
+brackets): it no longer ends the walk as prose. *Origin:* new. *Why:* in reports set in two
+columns with a table across the page above them, every row of the two columns under the table
+counted as a row of two cells, so the table took both columns' text; W-140 grew it further,
+and the columns' lines were written after the table as one centred note, the two columns'
+lines woven together. A long units note under the caption ended the walk before the table, so
+the caption went to whatever text-like rows lay nearer. *How it could go wrong:* a table whose
+cells are prose in body type set in the columns' places goes on, as before, so text in body
+type that resumes under a table set in body type is still taken; a table whose later rows of prose
+cells change size from its first rows ends where they start; a long
+note in body type under a caption still ends the walk.
+
+**W-1266 A line drawn over a table's frame is written above it.** *(New in WP-CR; S16
+`tableGrid`.)* Of the lines the frame leaves out (W-983, W-1045, W-1047), those over the
+frame's top go with the lines W-1048 writes above the table, in their order; those under its
+foot stay notes, written after it. *Origin:* new. *Why:* a units or source line set under the
+caption and over the frame was written after the table, away from the caption it belongs to.
+*How it could go wrong:* a line over the frame that is the end of the text before it (not the
+table's) is written above the table, which is where it stands on the page anyway.
+
+**W-1267 A contents entry that names a float by its caption is a float entry.** *(New in WP-CR;
+S14 outline walk, S16 `candidateRef`.)* An outline entry whose title matches a block made only
+of S16 caption lines on its target page (W-54's title match) is treated as a float entry, like
+one that starts "Table 3" or "Figure 2": it does not make the caption a heading or point the
+contents at it. A printed contents entry that takes a caption by its title (W-1146) does
+not make it a heading and is left unlinked, as one that starts "Table 3" is. *Origin:*
+new. *Why:* lists of tables and figures that name each by its title alone ("2. Mean values of …")
+made the caption a heading, which cut it off its table and set it in the contents among the
+chapters. *How it could go wrong:* a heading set in a caption's style and taken by S16 as a
+caption stays out of the contents when the outline names it.
 
 ## 3. Constants
 

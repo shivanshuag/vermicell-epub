@@ -596,3 +596,66 @@ describe("W-361 vector charts among gridlines", () => {
     expect(chartLines(p, gridBox, rules, metrics(p))).toBe(0);
   });
 });
+
+describe("W-1265 a table set across two columns (new in WP-CR)", () => {
+  // Two columns of prose on shared baselines: S3 joins each pair into one row, the right
+  // column's line after a tab gap.
+  const columns = (from: number, y: number, n: number): Line[] =>
+    Array.from({ length: n }, (_, k) => [
+      line(bodyText(0, from + k, 48).padEnd(48, "x"), 50, y + 12 * k, { row: 1000 + y + k }),
+      {
+        ...line(bodyText(0, from + 50 + k, 48).padEnd(48, "x"), 310, y + 12 * k, {
+          row: 1000 + y + k,
+        }),
+        tabBefore: true,
+      },
+    ]).flat();
+  const cells = (y: number) =>
+    [0, 1, 2, 3, 4].flatMap((r) => [
+      line(`Measure ${r}`, 60, y + 12 * r, { size: 9 }),
+      line(`${r + 1}.5`, 300, y + 12 * r, { size: 9 }),
+      line(`${r + 2}`, 500, y + 12 * r, { size: 9 }),
+    ]);
+  const taken = (p: PageLines, ls: Line[]) =>
+    ls.filter((l) => p.lines.find((x) => x.text === l.text)?.furniture === "float");
+
+  it("stops the table under its caption at the columns under it", () => {
+    const caption = line("Table 1. Things measured in the survey.", 50, 70);
+    const note = line("[m, meter; s, second]", 50, 86, { size: 8 });
+    const below = columns(0, 160, 12);
+    const rows = cells(104);
+    const p = page(0, [caption, note, ...rows, ...below], { width: 612, height: 792 });
+    const floats = detectPageFloats(p, metrics(p));
+    const table = floats.find((f) => f.kind === "table");
+    expect(table?.caption?.[0]?.text).toMatch(/^Table 1/);
+    expect(taken(p, rows)).toHaveLength(rows.length);
+    expect(taken(p, [note])).toHaveLength(1);
+    expect(taken(p, below)).toHaveLength(0);
+  });
+
+  it("goes on through a table whose cells are prose in the columns' type (should not fire)", () => {
+    const caption = line("Table 1. Things measured in the survey.", 50, 70);
+    // Short cells over cells of running text in body type, in the columns' places.
+    const head = [line("Source", 50, 90), line("Findings", 310, 90)];
+    const rows = [...head, ...columns(0, 102, 8)];
+    const p = page(0, [caption, ...rows], { width: 612, height: 792 });
+    detectPageFloats(p, metrics(p));
+    expect(taken(p, rows).length).toBeGreaterThan(head.length);
+  });
+
+  it("takes a long small-print note under the caption, not the columns over it", () => {
+    const above = columns(0, 60, 4);
+    const caption = line("Table 2. Things measured in the survey.", 50, 120);
+    const note = line("[m, meter; m2, square meter; m3, cubic meter; s, second; d, day]", 50, 136, {
+      size: 8,
+    });
+    const rows = cells(154);
+    const below = columns(20, 230, 12);
+    const p = page(0, [...above, caption, note, ...rows, ...below], { width: 612, height: 792 });
+    const floats = detectPageFloats(p, metrics(p));
+    const table = floats.find((f) => f.kind === "table");
+    expect(table?.caption?.[0]?.text).toMatch(/^Table 2/);
+    expect(taken(p, rows)).toHaveLength(rows.length);
+    expect(taken(p, [...above, ...below])).toHaveLength(0);
+  });
+});

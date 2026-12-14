@@ -332,9 +332,12 @@ export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false)
 }
 
 /** Column frames from the page's prose lines (long, body-size): [left, right] intervals. */
-export function frames(lines: Line[], m: FloatMetrics): Box[] {
+export function frames(lines: Line[], m: FloatMetrics, tabs = false): Box[] {
+  // W-1265: `tabs` counts lines after a tab gap too (a column whose baselines S3 joined to
+  // the column beside it starts every line after a tab).
   const prose = lines.filter(
-    (l) => Math.abs(l.size - m.bodySize) < 1 && l.box.width >= 12 * m.bodySize && !l.tabBefore,
+    (l) =>
+      Math.abs(l.size - m.bodySize) < 1 && l.box.width >= 12 * m.bodySize && (tabs || !l.tabBefore),
   );
   const out: Array<{ box: Box; n: number }> = [];
   for (const l of prose) {
@@ -3756,7 +3759,25 @@ function cellTable(
   const rowsOf = new Map<number, Line[]>();
   // W-139 (changed in WP-R): the next column's text on the table's rows is not a cell.
   const free = lines.filter((l) => !captionLines.has(l));
-  const beside = columnTextBeside(free, frames(free, m), m).lines;
+  const fs = frames(free, m);
+  const beside = columnTextBeside(free, fs, m).lines;
+  // W-1265 (new in WP-CR): a row whose two or more pieces each read as prose in their own
+  // column, side by side columns, is the text resuming under a table set across them.
+  const tabbed = frames(free, m, true);
+  const cols = tabbed.filter((f) => tabbed.some((g) => g !== f && xOverlap(f, g) <= 0));
+  // Once rows are taken, the columns are in another size than they are (as W-R's text beside a
+  // table): a table whose cells are prose in body type, set in the columns' places, goes on.
+  const sizeOf = (ls: Line[]) =>
+    ls.map((l) => l.size).sort((a, b) => a - b)[ls.length >> 1] ?? m.bodySize;
+  const columnProse = (r: Line[], got: Array<{ lines: Line[] }>) =>
+    cols.length >= 2 &&
+    r.length >= 2 &&
+    (!got.length || Math.abs(sizeOf(r) - sizeOf(got.flatMap((g) => g.lines))) > 0.6) &&
+    r.every(
+      (l) =>
+        cols.some((f) => l.box.x >= f.x - m.bodySize && right(l.box) <= right(f) + m.bodySize) &&
+        proseInFrame(l, cols, free, m),
+    );
   for (const l of lines) {
     if (captionLines.has(l) || beside.has(l)) continue;
     const g = rowsOf.get(l.row) ?? [];
@@ -3782,8 +3803,17 @@ function cellTable(
       const cells = r.lines.length >= 2;
       const short = r.lines.every((l) => words(l.text) <= 6) && r.box.width < 0.8 * cap.box.width;
       const prose = r.lines.length === 1 && words(r.lines[0]?.text ?? "") >= FLOAT_PROSE_MIN_WORDS;
-      if (prose || CAPTION_START.test(r.lines[0]?.text.trim() ?? "")) break;
-      if (!cells && !short) break;
+      // W-1265: a line of small print right by the caption (a units or source note) is the
+      // table's head note, however long; prose is body type.
+      const note =
+        !got.length && r.lines.length === 1 && (r.lines[0]?.size ?? m.bodySize) <= m.bodySize - 0.8;
+      if (
+        (prose && !note) ||
+        columnProse(r.lines, got) ||
+        CAPTION_START.test(r.lines[0]?.text.trim() ?? "")
+      )
+        break;
+      if (!cells && !short && !note) break;
       got.push(r);
       if (r.lines.length >= 2) over = union([over, r.box]);
       edge = down ? bottom(r.box) : r.box.y;
