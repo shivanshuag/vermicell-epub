@@ -18,6 +18,7 @@ import {
 import {
   BOX_PITCH,
   captionBox,
+  declaresRecipe,
   dropAuthorBio,
   dropBylineEcho,
   dropIcons,
@@ -317,6 +318,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const pagePrompt = PAYWALL.test(textOf(doc.body));
   lap("parse");
   const candidates = collectCandidates(doc, pageUrl);
+  // Read before the clean-up, which drops the JSON-LD scripts that declare it.
+  const recipe = declaresRecipe(doc);
   unwrapInline(doc);
   fixUrlsAndImages(doc, pageUrl);
   // The lead image's alt and caption, read before clean-up and Readability (which often drop
@@ -332,13 +335,13 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   flattenRepeatedItems(doc);
   joinSplitBody(doc);
   shieldHeadingIds(doc);
-  shieldRecipes(doc);
+  shieldRecipes(doc, recipe);
   shieldCodeClasses(doc);
   lap("clean");
 
   // Figures and paragraphs in page order, to find a hero figure Readability leaves out.
   const order = new Map<Element, number>();
-  for (const [i, el] of all(doc, "figure, p, h1, dd, [data-h2e-recipe-box]").entries())
+  for (const [i, el] of all(doc, "figure, p, h1, h2, dd, [data-h2e-recipe-box]").entries())
     order.set(el, i);
   const blocks: Block[] = [...order].map(([el, i]) => ({
     el,
@@ -352,6 +355,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     up2: el.parentElement?.parentElement ?? null,
     head: boxHeading(el),
   }));
+  const lists = textLists(doc);
   // Readability changes the page as it reads it; keep a copy for a second look (below).
   const spare = doc.cloneNode(true) as Document;
   // Readability throws on shapes it does not expect: that is no article found, not a crash.
@@ -461,6 +465,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     restoreLead(article, blocks);
     restoreFigures(article, blocks);
     restoreProse(article, blocks);
+    restoreLists(article, lists);
     // Code class names set aside before Readability (shieldCodeClasses), in the text it kept
     // and in what was put back from the copies taken before it.
     restoreCodeClasses(article);
@@ -1137,21 +1142,25 @@ function restoreLead(article: Element, blocks: Block[]): void {
   const long = (b: Block) => b.kind === "p" && b.text.length > 100;
   // Readability may re-parse the page on a retry, so match by text as well as by node.
   const inArticle = new Set(
-    all(article, "p, h1").map((e) => textOf(e).replace(/\s+/g, " ").trim()),
+    all(article, "p, h1, h2").map((e) => textOf(e).replace(/\s+/g, " ").trim()),
   );
   const kept = (b: Block) => article.contains(b.el) || (b.text !== "" && inArticle.has(b.text));
   const first = blocks.find((b) => long(b) && kept(b));
   if (!first) return;
   const before = blocks.filter((b) => b.i < first.i && !kept(b));
   const h1 = before.findLast((b) => b.kind === "h1");
-  // A summary set as a term's description under the headline (Date, Source, Summary): a
-  // description of LEDE_DD_WORDS or more words counts as a standfirst.
-  const ledeKind = (b: Block) =>
-    b.kind === "p" || (b.kind === "dd" && countWords(b.text) >= LEDE_DD_WORDS);
   // A short standfirst is still one when it is a sentence: LEDE_SENTENCE_WORDS or more words
   // ending in a full stop (a one-line dek, "Some models fare better, but all fail.").
   const sentence = (t: string) =>
     countWords(t) >= LEDE_SENTENCE_WORDS && /[.!?。！？…]["'”’»)]*$/u.test(t);
+  // A summary set as a term's description under the headline (Date, Source, Summary): a
+  // description of LEDE_DD_WORDS or more words counts as a standfirst.
+  // A standfirst set as a heading right under the headline (its "alternative headline"),
+  // when it is a sentence.
+  const ledeKind = (b: Block) =>
+    b.kind === "p" ||
+    (b.kind === "dd" && countWords(b.text) >= LEDE_DD_WORDS) ||
+    (b.kind === "h2" && !!h1 && blocks[blocks.indexOf(h1) + 1] === b && sentence(b.text));
   const isLede = (b: Block) => {
     if (!h1 || b.i < h1.i || !ledeKind(b)) return false;
     if (b.text.length < 60 && !sentence(b.text)) return false;
@@ -1190,12 +1199,12 @@ function restoreLead(article: Element, blocks: Block[]): void {
   const anchor = at.firstChild;
   for (const b of add) {
     let node = article.ownerDocument.importNode(b.clone, true) as Element;
-    if (b.kind === "dd") {
+    if (b.kind === "dd" || b.kind === "h2") {
       const p = article.ownerDocument.createElement("p");
       while (node.firstChild) p.appendChild(node.firstChild);
       node = p;
     }
-    if (b.kind === "p" || b.kind === "dd") node.setAttribute("class", "lede");
+    if (b.kind !== "figure") node.setAttribute("class", "lede");
     at.insertBefore(node, anchor);
     if (b.kind === "p") restoreBoxHeading(article, b, node);
   }
@@ -1320,6 +1329,90 @@ function restoreProse(article: Element, blocks: Block[]): void {
     }
     // Else the heading that opens its box, right before it ("In short" over a summary).
     restoreBoxHeading(article, b, node);
+  }
+}
+
+interface TextList {
+  el: Element;
+  clone: Element;
+  /** The paragraphs right before and after it in the page, and their text. */
+  prev: Element;
+  next: Element;
+  prevText: string;
+  nextText: string;
+}
+
+/** Fewest words in a list of the text's prose put back by restoreLists. */
+const TEXT_LIST_WORDS = 30;
+
+/**
+ * Lists set between two paragraphs of the text, as the page has them before Readability: a
+ * list of points written as prose (TEXT_LIST_WORDS or more words, under 30% links), not
+ * inside another list, a recipe or the page's furniture.
+ */
+function textLists(doc: Document): TextList[] {
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const out: TextList[] = [];
+  for (const el of all(doc, "ul, ol")) {
+    if (
+      el.parentElement?.closest(
+        "ul, ol, nav, header, footer, aside, form, table, [data-h2e-recipe-box]",
+      )
+    )
+      continue;
+    if (el.hasAttribute("data-h2e-recipe")) continue;
+    const prev = el.previousElementSibling;
+    const next = el.nextElementSibling;
+    if (!prev || !next || tag(prev) !== "p" || tag(next) !== "p") continue;
+    const text = norm(textOf(el));
+    if (countWords(text) < TEXT_LIST_WORDS || linkDensity(el) >= 0.3) continue;
+    const prevText = norm(textOf(prev));
+    const nextText = norm(textOf(next));
+    if (!prevText || !nextText) continue;
+    out.push({ el, clone: el.cloneNode(true) as Element, prev, next, prevText, nextText });
+  }
+  return out;
+}
+
+/**
+ * A list of the text's prose that Readability left out while it kept the paragraphs on both
+ * sides of it (it scores the paragraphs one by one and takes a list beside them only on a
+ * score of its own): it goes back between them. Only when none of its items is in the article
+ * already, and the two paragraphs are still next to each other there.
+ */
+function restoreLists(article: Element, lists: TextList[]): void {
+  if (!lists.length) return;
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const paras = new Map(all(article, "p").map((p) => [norm(textOf(p)), p] as const));
+  const text = norm(textOf(article));
+  for (const l of lists) {
+    if (article.contains(l.el)) continue;
+    const items = all(l.clone, "li")
+      .map((li) => norm(textOf(li)))
+      .filter(Boolean);
+    if (!items.length || items.some((t) => text.includes(t))) continue;
+    // Readability splits a paragraph at its double line breaks: the one before the list is
+    // then the last of those, the one after it the first.
+    const prev =
+      (article.contains(l.prev) ? l.prev : undefined) ??
+      paras.get(l.prevText) ??
+      [...paras].find(([t]) => t.length >= 20 && l.prevText.endsWith(t))?.[1];
+    const next =
+      (article.contains(l.next) ? l.next : undefined) ??
+      paras.get(l.nextText) ??
+      [...paras].find(([t]) => t.length >= 20 && l.nextText.startsWith(t))?.[1];
+    if (!prev || !next) continue;
+    // Next to each other, or the last and first of two wrappers Readability made, one after
+    // the other.
+    let after: Element = prev;
+    if (prev.nextElementSibling !== next) {
+      const a = prev.parentElement;
+      const b = next.parentElement;
+      if (!a || !b || a === b || a.nextElementSibling !== b) continue;
+      if (a.lastElementChild !== prev || b.firstElementChild !== next) continue;
+      after = a;
+    }
+    after.after(article.ownerDocument.importNode(l.clone, true));
   }
 }
 

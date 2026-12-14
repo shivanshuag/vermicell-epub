@@ -461,8 +461,24 @@ export function replaceEmbeds(doc: Document, base: string): number {
 
 // Boilerplate. Matched against class and id words; only removed when the element is small or
 // mostly links, so an article body that happens to carry such a class survives.
+/** Class words naming how an element behaves (it opens a pop-up), which JUNK also matches. */
+const POPUP = /(^|[\s_-])(modal|popup)(?=[\s_-]|$)/i;
+
+/**
+ * An element set inside a line of text: its paragraph, list item or cell holds other words
+ * (letters or digits) outside it ("2 teaspoons" before an ingredient's linked name).
+ */
+function inLine(el: Element): boolean {
+  const line = el.parentElement?.closest("p, li, td, dd, dt");
+  if (!line) return false;
+  const own = textOf(el).trim();
+  if (!own) return false;
+  const rest = textOf(line).replace(own, " ");
+  return /[\p{L}\p{N}]/u.test(rest);
+}
+
 const JUNK =
-  /(^|[\s_-])(share|sharing|sharebar|share-tools|social|socials|extras|social-share|newsletter|subscribe|subscription|signup|sign-up|optin|opt-in|related|recommended|recommendations|more-stories|read-next|readnext|promo|promoted|cta|donate|donation|adblock|ad-block|buybox|buy-box|post-actions|entry-actions|article-actions|story-actions|action-bar|actions-bar|sponsor|sponsored|advert|advertisement|ad-slot|ad-container|adslot|ads|dfp|cookie|cookies|consent|gdpr|cmp|paywall|piano|modal|popup|toolbar|breadcrumbs?|comments?|disqus|author-bio|author-box|tags|tag-list|topics|follow|print-only|skip-link|screen-reader-text|sr-only|visually-?hidden[a-z]*|(?<!overflow-)hidden|jump-link|edit-link|post-navigation|pagination|nav-links|subscribe-widget|button-wrapper|subscription-widget|post-footer|footer|masthead|site-header|header-nav|menu|navbar|mw-editsection|navbox|vertical-navbox|metadata|ambox|sistersitebox|noprint|mw-jump-link|shortdescription|hatnote|infobox|sidebar|toc|mw-toc|catlinks|printfooter|reflist-talk|portal|mw-empty-elt|key-events|liveblog-key-events|no-print|print-button|jump-to-recipe)([\s_-]|$)/i;
+  /(^|[\s_-])(share|sharing|sharebar|share-tools|social|socials|extras|social-share|newsletter|subscribe|subscription|signup|sign-up|optin|opt-in|related|recommended|recommendations|more-stories|read-next|readnext|promo|promoted|cta|donate|donation|adblock|ad-block|buybox|buy-box|post-actions|entry-actions|article-actions|story-actions|action-bar|actions-bar|sponsor|sponsored|advert|advertisement|ad-slot|ad-container|adslot|ads|dfp|cookie|cookies|consent|gdpr|cmp(?!-(?:text|title|image)(?:[\s_-]|$))|paywall|piano|modal|popup|toolbar|breadcrumbs?|comments?|disqus|author-bio|author-box|tags|tag-list|topics|follow|print-only|skip-link|screen-reader-text|sr-only|visually-?hidden[a-z]*|(?<!overflow-|label-)hidden|jump-link|edit-link|post-navigation|pagination|nav-links|subscribe-widget|button-wrapper|subscription-widget|post-footer|footer|masthead|site-header|header-nav|menu|navbar|mw-editsection|navbox|vertical-navbox|metadata|ambox|sistersitebox|noprint|mw-jump-link|shortdescription|hatnote|infobox|sidebar|toc|mw-toc|catlinks|printfooter|reflist-talk|portal|mw-empty-elt|key-events|liveblog-key-events|no-print|print-button|jump-to-recipe)([\s_-]|$)/i;
 // Never removed by the rule above (footnotes and figures often carry "hidden"-ish helper classes).
 const KEEP =
   /(footnote|reference|cite_note|endnote|caption|figure|article-body|post-content|entry-content|story-body)/i;
@@ -662,7 +678,22 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
     const heading = el.closest("h1, h2, h3, h4, h5, h6");
     const headingText =
       !!heading && heading !== el && textOf(el).length >= textOf(heading).length * 0.5;
-    if (ci.trim() && JUNK.test(ci) && !KEEP.test(ci) && !captionMeta && !ctaEmbed && !headingText) {
+    // A link or word that opens a pop-up ("product-modal" on an ingredient's name) inside a line
+    // of text: how it behaves, not what it is; the words stay.
+    const opensPopup =
+      /^(a|span|em|strong|b|i|abbr|button)$/.test(t) &&
+      POPUP.test(ci) &&
+      !JUNK.test(ci.replace(new RegExp(POPUP.source, "gi"), " ")) &&
+      inLine(el);
+    if (
+      ci.trim() &&
+      JUNK.test(ci) &&
+      !KEEP.test(ci) &&
+      !captionMeta &&
+      !ctaEmbed &&
+      !headingText &&
+      !opensPopup
+    ) {
       const text = textOf(el).length;
       if (el.querySelector("[data-h2e-note], [data-h2e-noteref]")) continue;
       if (ownHeader(el)) {
@@ -774,12 +805,29 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
       }
     }
   }
-  // A heading's permalink ("¶", "#", "§", "🔗" or nothing, linking to the heading itself).
+  // A heading's permalink ("¶", "#", "§", "🔗" or nothing, linking to the heading itself), or
+  // a link to the heading itself that opens it, whose few words are a label for screen readers
+  // ("Link to this heading" beside an icon, hidden by the page's style sheet), before the
+  // heading's own words.
   for (const a of all(
     body,
     "h1 a[href^='#'], h2 a[href^='#'], h3 a[href^='#'], h4 a[href^='#'], h5 a[href^='#'], h6 a[href^='#']",
   )) {
-    if (live(a) && !a.querySelector("img") && /^[\s¶#§🔗]*$/u.test(textOf(a))) remove(a);
+    if (!live(a) || a.querySelector("img")) continue;
+    if (/^[\s¶#§🔗]*$/u.test(textOf(a))) {
+      remove(a);
+      continue;
+    }
+    const h = a.closest("h1, h2, h3, h4, h5, h6");
+    const target = (a.getAttribute("href") ?? "").slice(1);
+    const own = textOf(a).trim();
+    if (!h || !target || own.split(/\s+/).length > 5) continue;
+    if (target !== a.getAttribute("id") && target !== h.getAttribute("id")) continue;
+    // It opens the heading: no words before it there, and the heading's words after it.
+    const text = textOf(h);
+    const at = text.indexOf(textOf(a));
+    if (at < 0 || /[\p{L}\p{N}]/u.test(text.slice(0, at))) continue;
+    if (/[\p{L}\p{N}]/u.test(text.slice(at + textOf(a).length))) remove(a);
   }
   // A menu of four or more links with no blocks inside ("Key events" on a live blog).
   for (const el of all(body, "div, span, p, details")) {
@@ -1045,14 +1093,26 @@ const LAYOUT_FURNITURE_G = /header|scroll/gi;
  * A box that only wraps a section heading and its anchor link or copy button (a heading
  * component: the heading, then a "#" link holding an icon): Readability weighs it as a box of
  * no text and drops it, heading and all. The heading takes the box's place; the textless
- * links and buttons go with the box.
+ * links and buttons go with the box. So too when the heading sits in a box of its own inside
+ * that box (a "title" box beside a "button" box).
  */
 function unwrapHeadingWrappers(doc: Document): number {
   let n = 0;
   for (const h of all(doc, "h1, h2, h3, h4, h5, h6")) {
-    const box = h.parentElement;
+    // The heading may sit in a box of its own first ("title" box, beside the "button" box).
+    let inner: Element = h;
+    while (
+      inner.parentElement?.tagName === "DIV" &&
+      inner.parentElement.childElementCount === 1 &&
+      inner.parentElement.parentElement?.tagName === "DIV" &&
+      ![...inner.parentElement.childNodes].some(
+        (c) => c.nodeType === 3 && (c.nodeValue ?? "").trim(),
+      )
+    )
+      inner = inner.parentElement;
+    const box = inner.parentElement;
     if (box?.tagName !== "DIV" || !box.parentElement) continue;
-    const others = [...box.children].filter((c) => c !== h);
+    const others = [...box.children].filter((c) => c !== inner);
     if (!others.length || all(box, "h1, h2, h3, h4, h5, h6").length !== 1) continue;
     if (
       [...box.childNodes].some((c) => c.nodeType === 3 && (c.nodeValue ?? "").trim()) ||
@@ -1090,7 +1150,7 @@ const RECIPE_FOLLOWERS = 12;
 const namesOf = (el: Element) => `${classAndId(el)} ${el.getAttribute("itemprop") ?? ""}`;
 
 /** A page that declares a recipe (schema.org Recipe, as JSON-LD or microdata). */
-function declaresRecipe(doc: Document): boolean {
+export function declaresRecipe(doc: Document): boolean {
   if (
     all(doc, "[itemtype]").some((e) =>
       /schema\.org\/Recipe\b/i.test(e.getAttribute("itemtype") ?? ""),
@@ -1119,13 +1179,13 @@ function declaresRecipe(doc: Document): boolean {
  *   (`data-h2e-class`, `data-h2e-id`) until Readability is done, as the bare retry does;
  *   without a card, the outermost box named for ingredients is marked instead.
  *
- * Boilerplate inside a card (print and pin buttons, ratings) was taken out before, by class.
+ * Boilerplate inside a card (print and pin buttons, ratings) was taken out before, by class, and
+ * with it the JSON-LD scripts: `declared` is read from the page before that (`declaresRecipe`).
  * `restoreRecipes` (index.ts) puts back a marked box Readability left out.
  */
-export function shieldRecipes(doc: Document): number {
+export function shieldRecipes(doc: Document, declared = declaresRecipe(doc)): number {
   const body = doc.body;
   if (!body) return 0;
-  const declared = declaresRecipe(doc);
   const named = (list: Element, re: RegExp) => {
     if (re.test(namesOf(list)) || [...list.children].some((li) => re.test(namesOf(li))))
       return true;
@@ -1888,6 +1948,24 @@ const BOX_TEXT_LEVELS = 3;
  */
 const SIDE_BOX = 'aside, div[class*="sidebar" i], section[class*="sidebar" i]';
 
+/**
+ * The text a reader sees in `root`: no script, style, template or noscript contents. A
+ * script-rendered page carries its whole text again as data in a script (a framework's
+ * payload), which would make every box read as a quote of the page.
+ */
+function shownText(root: Element): string {
+  const parts: string[] = [];
+  const walk = (n: Node) => {
+    for (let c = n.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 3) parts.push(c.nodeValue ?? "");
+      else if (c.nodeType === 1 && !/^(script|style|template|noscript)$/.test(tag(c as Element)))
+        walk(c);
+    }
+  };
+  walk(root);
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
 export function keepTextBoxes(doc: Document): number {
   let kept = 0;
   let page: Map<string, number> | undefined;
@@ -1951,7 +2029,7 @@ export function keepTextBoxes(doc: Document): number {
     const paras = around.filter((c) => tag(c) === "p" && prose(c));
     // A note needs fewer: one paragraph of prose beside it, or none in a list's step.
     if (paras.length < (note ? (tag(container) === "li" ? 0 : 1) : 2)) continue;
-    page ??= fourGrams(textOf(doc.body ?? doc.documentElement));
+    page ??= fourGrams(shownText(doc.body ?? doc.documentElement));
     const mine = fourGrams(text);
     let repeated = 0;
     for (const [g, n] of mine) if ((page.get(g) ?? 0) > n) repeated += n;

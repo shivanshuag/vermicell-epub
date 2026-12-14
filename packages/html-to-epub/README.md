@@ -158,6 +158,17 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    class names inside a `<pre>` are set aside until Readability is done: it drops an element
    whose class reads unlikely ("comment") unless it sits in a table or a `<code>`, so a syntax
    colourer's comment spans in a bare `<pre>` went with the code's comments.
+   A link or inline word whose class says it opens a pop-up ("modal", "popup": a glossary
+   term that opens its definition) is kept when it sits in a line of text with other words
+   and its class has no other boilerplate word. A field whose class says only that its label
+   is hidden (`field--label-hidden`) is not hidden, and a component box named `cmp-text`,
+   `cmp-title` or `cmp-image` (a page built of components) is not a consent box ("cmp"). A
+   box of text is weighed for repeating the page (a pull quote) against the page's shown text,
+   without its scripts, so a page that also carries its whole text as data in a script keeps
+   its note and callout boxes. Whether a page declares a schema.org Recipe is read before the
+   clean-up drops the script that declares it. A heading in a box of its own inside a heading
+   component (a "title" box beside a box of buttons) is unwrapped like a heading set straight
+   in it.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -205,7 +216,14 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    up to 80% links. A summary set as a term's description
    under the headline (Date, Source, Summary; 20 or more words) is put back as the standfirst;
    a standfirst under 60 characters is put back when it is a sentence (6 words or more, ending
-   in a full stop, question or exclamation mark: a one-line dek). A closing box of prose after the body (a
+   in a full stop, question or exclamation mark: a one-line dek). A standfirst set as an h2
+   straight after the headline (an "alternative headline") is put back the same way, as a
+   paragraph, when it is such a sentence. A list of points written as prose (30 or more words,
+   under 30% links; not in another list, a recipe, nav, header, footer, aside, form or table)
+   that stood between two paragraphs Readability kept, and that it left out, goes back between
+   them when none of its items is in the article already and the two paragraphs (or the parts
+   Readability split them into at double line breaks) are still next to each other, or the
+   last and first of two boxes one after the other. A closing box of prose after the body (a
    newsletter's last box: a div or section beside the body's box under the same parent, two
    or more prose paragraphs that make three fifths of its words) goes back after the last kept
    paragraph, with its own heading. The last kept paragraph is found by its text alone only
@@ -424,7 +442,10 @@ a warning.
   150 words and does not contain the page's description (`og:description`, `description`), the
   first pass is used instead if it does.
 - A heading's permalink (`¶`, `#`, `§`, 🔗) is removed, and a heading's text inside a link with a
-  contents-like class (Sphinx `toc-backref`) is kept.
+  contents-like class (Sphinx `toc-backref`) is kept. A link to the heading itself (or to its
+  own id) that opens the heading with five words or fewer, the heading's words after it, is
+  removed too: a label for screen readers ("Link to this heading" beside an icon) that the
+  page's style sheet hides.
 - A list of links that the text introduces (the paragraph before ends with a colon) is kept,
   not removed as a link menu.
 - Outside links have a bare `%` and white space encoded, so the address is valid in the EPUB.
