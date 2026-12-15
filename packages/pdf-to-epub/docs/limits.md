@@ -272,7 +272,7 @@ Inline line numbers can be off by a few lines; the function name is the stable k
 | ~~MAX_REGIONS_PER_PAGE~~ | 6 | constants.ts | regions per page before a layout failure | count | round | W-93 | initial | DEAD: not referenced |  | 1: s4-book-triage(synth) |  |
 | MAX_SECONDS_PER_PAGE | 1 | constants.ts | CPU seconds per page budget | time | round | W-94 | initial: 0.5→1 | changed 0.5→1 in round A (dev-set timeouts) |  | 1: round-a(real) |  |
 | MIN_BUDGET_PAGES | 20 | constants.ts | minimum pages of budget | count | round | W-94 | round A | round A |  | 1: round-a(real) |  |
-| WALL_CAP_FACTOR | 4 | constants.ts | wall cap / CPU budget | ratio of doc measures | round | W-94 | round A | round A |  | 1: round-a(real) |  |
+| WALL_CAP_FACTOR | 4 | constants.ts | wall cap / CPU budget; the whole budget where no CPU time is reported (W-1280) | ratio of doc measures | round | W-94, W-1280 | round A | round A; WP-CU: also the budget where only wall time is known |  | 1: round-a(real) |  |
 | ISBN_SCAN_FRONT_PAGES | 8 | constants.ts | front pages scanned for ISBN | count | round | W-99 | initial |  |  | 2: s15-s19-books(real), s16-front-matter(synth) | F16 |
 | ISBN_SCAN_BACK_PAGES | 3 | constants.ts | back pages scanned for ISBN | count | round | W-99 | initial |  |  | 2: s15-s19-books(real), s16-front-matter(synth) |  |
 | ISBN_LIST_PAGE_MIN | 3 | constants.ts | ISBNs that make a page a list | count | round | W-99 | initial |  |  | 2: s15-s19-books(real), s16-front-matter(synth) |  |

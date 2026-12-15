@@ -338,7 +338,7 @@ async function convertOnce(
     }
     const { info } = session;
     report.timings.extract = performance.now() - t0;
-    deadline = MAX_SECONDS_PER_PAGE * 1000 * Math.max(info.pageCount, MIN_BUDGET_PAGES);
+    deadline = timeBudgetMs(info.pageCount, cpuStart !== undefined);
 
     // Pass A, per page as it streams in: S1–S3. Raw items are dropped after S3 (rules §1.2).
     let pages: PageLines[] = [];
@@ -1229,7 +1229,7 @@ async function convertOnce(
     return { epub: out.epub, report };
   } catch (err) {
     if (signal?.aborted) throw signal.reason ?? err;
-    warnings.push(String((err as Error)?.stack ?? err));
+    warnings.push(errorText(err));
     return giveUp({
       code: "error",
       rule: "W-94",
@@ -1267,6 +1267,29 @@ function cpuMs(): number | undefined {
   if (typeof proc?.cpuUsage !== "function") return undefined;
   const u = proc.cpuUsage();
   return (u.user + u.system) / 1000;
+}
+
+/**
+ * W-1281: an exception as the report's warning: its name and message, then its stack. V8's stack
+ * starts with them; SpiderMonkey's and JavaScriptCore's hold the frames alone, so a failure
+ * there (an out-of-memory error among them) said nothing of what it was.
+ */
+export function errorText(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const head = `${err.name}: ${err.message}`;
+  const stack = err.stack ?? "";
+  return stack.startsWith(head) ? stack : stack ? `${head}\n${stack}` : head;
+}
+
+/**
+ * W-94's budget in ms for a book of `pages` pages. W-1280: where the runtime reports CPU time it
+ * is `MAX_SECONDS_PER_PAGE` per page of CPU; where it does not (a browser), wall time is all
+ * there is, and it also counts the time the tab or the machine was slowed down by things
+ * outside the conversion, so the budget is the wall-clock cap itself (`WALL_CAP_FACTOR` × that).
+ */
+export function timeBudgetMs(pages: number, cpuClock: boolean): number {
+  const cpu = MAX_SECONDS_PER_PAGE * 1000 * Math.max(pages, MIN_BUDGET_PAGES);
+  return cpuClock ? cpu : WALL_CAP_FACTOR * cpu;
 }
 
 /**
