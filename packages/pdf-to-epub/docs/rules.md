@@ -6283,7 +6283,8 @@ colour-converting pictures, also during extraction, where the pixels are not use
 repeated or quadratic work of the converter's own; W-1256 and W-1257 remove what was repeated.
 *(Changed in WP-CU.)* Where no CPU time is reported (a browser), the budget is the wall-clock
 cap itself, `WALL_CAP_FACTOR` × the CPU budget (W-1280); an exception's warning in the report
-starts with its name and message (W-1281).
+starts with its name and message (W-1281). *(Changed in WP-CW.)* There it is no longer a budget
+per page but one long cap, an hour of wall time by default (W-1280).
 
 **W-95 Explain the decision.** Record, per book, which sources were used (tags, outline,
 geometry), how many pages fell into each kind, how many rules fired, and any give-up reason.
@@ -7327,21 +7328,26 @@ made the caption a heading, which cut it off its table and set it in the content
 chapters. *How it could go wrong:* a heading set in a caption's style and taken by S16 as a
 caption stays out of the contents when the outline names it.
 
-**W-1280 Where only wall time is known, the budget is the wall-clock cap.** *(New in WP-CU;
-`timeBudgetMs` in `src/index.ts`.)* A runtime that reports CPU time (`process.cpuUsage`) keeps
-W-94's budget of `MAX_SECONDS_PER_PAGE` CPU seconds a page. One that does not (a browser, where
-the converter runs in a Web Worker) gets `WALL_CAP_FACTOR` × that much wall time, the same
-hard cap the CPU budget has. *Origin:* new. *Why:* in a browser, wall time also counts the time
+**W-1280 Where only wall time is known, there is one long cap.** *(New in WP-CU; changed in
+WP-CW; `timeBudgetMs` in `src/index.ts`.)* A runtime that reports CPU time (`process.cpuUsage`)
+keeps W-94's budget of `MAX_SECONDS_PER_PAGE` CPU seconds a page and its wall-clock cap. One that
+does not (a browser, where the converter runs in a Web Worker) has no budget per page: the
+conversion gives up after `wallCapMs` of wall time, by default `BROWSER_WALL_CAP_MS` (an hour),
+whatever the page count. *Origin:* new. *Why:* in a browser, wall time also counts the time
 the conversion was not running: a tab left in the background, a laptop on battery or in an
 energy-saving mode, other tabs and programs, and a slower engine or machine than the one the
 budget was set on. A text book takes 0.1 to 0.2 s a page in a desktop browser, but an
 illustrated one, whose time goes to drawing and decoding pictures, took 0.6 s a page in Chromium
 on a fast machine: 60% of its budget with nothing else running, so a slower computer or a tab in
 the background stopped a book that would have finished, where the person could not see why,
-while the CPU budget on the command line let the same book through. Runaway input is
-still stopped at the cap, as it is everywhere. *How it could go wrong:* a document that never
-finishes runs four times as long before it gives up (the caller can still cancel it); a caller
-that wants a shorter limit in a browser has to stop the conversion itself.
+while the CPU budget on the command line let the same book through. *(Changed in WP-CW.)* WP-CU
+made the browser's budget four times the CPU budget; that is still a limit per page, which a
+slow machine or a background tab can reach on a book that would finish. The work runs on the
+person's own computer, which spends nothing of anyone else's, and they can cancel it, so the
+only limit left is one against runaway input, long enough that a book which is getting
+somewhere finishes. *How it could go wrong:* a document that never finishes runs for an hour
+before it gives up (the caller can still cancel it, or pass a shorter `wallCapMs`); the cap is
+checked where W-94 checks it, so a stage that runs long between checks can overrun it.
 
 **W-1281 An exception's warning says what it was.** *(New in WP-CU; `errorText` in
 `src/index.ts`.)* When a conversion gives up on an exception (W-94, code `error`), the warning

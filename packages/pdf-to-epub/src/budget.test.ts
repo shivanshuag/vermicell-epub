@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SECONDS_PER_PAGE, MIN_BUDGET_PAGES, WALL_CAP_FACTOR } from "./constants.ts";
+import {
+  BROWSER_WALL_CAP_MS,
+  MAX_SECONDS_PER_PAGE,
+  MIN_BUDGET_PAGES,
+  WALL_CAP_FACTOR,
+} from "./constants.ts";
 import { errorText, timeBudgetMs, timeBudgetSpent } from "./index.ts";
 
 describe("W-1280 the time budget where only wall time is known", () => {
@@ -8,13 +13,26 @@ describe("W-1280 the time budget where only wall time is known", () => {
     expect(timeBudgetMs(3, true)).toBe(MIN_BUDGET_PAGES * MAX_SECONDS_PER_PAGE * 1000);
   });
 
-  it("is the wall-clock cap where it does not (should fire)", () => {
+  it("keeps the wall-clock cap beside the CPU budget (unchanged)", () => {
+    const cpu = timeBudgetMs(372, true);
+    expect(timeBudgetSpent(WALL_CAP_FACTOR * cpu + 1, 0, 0, cpu)).toBe(true);
+    expect(timeBudgetSpent(WALL_CAP_FACTOR * cpu - 1, 0, 0, cpu)).toBe(false);
+  });
+
+  it("is one hour of wall time where it does not, whatever the page count (should fire)", () => {
+    expect(BROWSER_WALL_CAP_MS).toBe(60 * 60 * 1000);
+    for (const pages of [3, 372, 5000])
+      expect(timeBudgetMs(pages, false)).toBe(BROWSER_WALL_CAP_MS);
     const wall = timeBudgetMs(372, false);
-    expect(wall).toBe(WALL_CAP_FACTOR * 372 * MAX_SECONDS_PER_PAGE * 1000);
-    // A book slowed past one second a page in a background tab carries on...
-    expect(timeBudgetSpent(400_000, undefined, undefined, wall)).toBe(false);
-    // ...and runaway work still stops at the cap.
-    expect(timeBudgetSpent(wall + 1, undefined, undefined, wall)).toBe(true);
+    // A short book slowed far past four seconds a page in a background tab carries on...
+    expect(timeBudgetSpent(30 * 60 * 1000, undefined, undefined, wall)).toBe(false);
+    // ...and runaway work still stops at the hour.
+    expect(timeBudgetSpent(BROWSER_WALL_CAP_MS + 1, undefined, undefined, wall)).toBe(true);
+  });
+
+  it("takes the caller's cap where there is no CPU clock, and ignores it where there is", () => {
+    expect(timeBudgetMs(372, false, 10_000)).toBe(10_000);
+    expect(timeBudgetMs(372, true, 10_000)).toBe(372 * MAX_SECONDS_PER_PAGE * 1000);
   });
 });
 

@@ -1,6 +1,7 @@
 // pdf-to-epub: turns a PDF into a reflowable EPUB 3. See README.md and docs/rules.md.
 
 import {
+  BROWSER_WALL_CAP_MS,
   CACHE_BYTES,
   CACHE_PNGS_SHARE,
   COVER_PHOTO_SHARE,
@@ -338,7 +339,7 @@ async function convertOnce(
     }
     const { info } = session;
     report.timings.extract = performance.now() - t0;
-    deadline = timeBudgetMs(info.pageCount, cpuStart !== undefined);
+    deadline = timeBudgetMs(info.pageCount, cpuStart !== undefined, options.wallCapMs);
 
     // Pass A, per page as it streams in: S1–S3. Raw items are dropped after S3 (rules §1.2).
     let pages: PageLines[] = [];
@@ -1285,11 +1286,16 @@ export function errorText(err: unknown): string {
  * W-94's budget in ms for a book of `pages` pages. W-1280: where the runtime reports CPU time it
  * is `MAX_SECONDS_PER_PAGE` per page of CPU; where it does not (a browser), wall time is all
  * there is, and it also counts the time the tab or the machine was slowed down by things
- * outside the conversion, so the budget is the wall-clock cap itself (`WALL_CAP_FACTOR` × that).
+ * outside the conversion, so the budget is one long wall-clock cap whatever the page count
+ * (changed in WP-CW): `wallCapMs`, by default `BROWSER_WALL_CAP_MS` (an hour).
  */
-export function timeBudgetMs(pages: number, cpuClock: boolean): number {
-  const cpu = MAX_SECONDS_PER_PAGE * 1000 * Math.max(pages, MIN_BUDGET_PAGES);
-  return cpuClock ? cpu : WALL_CAP_FACTOR * cpu;
+export function timeBudgetMs(
+  pages: number,
+  cpuClock: boolean,
+  wallCapMs: number = BROWSER_WALL_CAP_MS,
+): number {
+  if (!cpuClock) return wallCapMs;
+  return MAX_SECONDS_PER_PAGE * 1000 * Math.max(pages, MIN_BUDGET_PAGES);
 }
 
 /**

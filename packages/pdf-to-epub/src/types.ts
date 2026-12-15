@@ -1152,6 +1152,13 @@ export interface ConvertOptions {
    * Defaults to `CACHE_BYTES` (64 MiB), small enough for a phone; 0 keeps nothing.
    */
   cacheBytes?: number;
+  /**
+   * Where the runtime reports no CPU time (a browser), the conversion gives up after this many
+   * ms of wall time, whatever the page count (W-1280). Defaults to `BROWSER_WALL_CAP_MS` (an
+   * hour): the person's own computer does the work and can cancel it. Where CPU time is
+   * reported (Node), W-94's budget of CPU time per page applies and this is not used.
+   */
+  wallCapMs?: number;
 }
 
 export type ConvertResult =
