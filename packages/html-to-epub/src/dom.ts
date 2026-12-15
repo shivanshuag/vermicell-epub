@@ -149,6 +149,30 @@ export function textOf(n: Node | null | undefined): string {
   return (n?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** Whether `n` holds any text but white space (as textOf, stopping at the first word). */
+export function hasText(n: Node): boolean {
+  for (let c = n.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType === 3 || c.nodeType === 4) {
+      if ((c.nodeValue ?? "").trim()) return true;
+    } else if (c.nodeType === 1 && hasText(c)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether `up` holds text outside its child `inner`: textOf(up) differs from textOf(inner)
+ * just when it does, found without reading the whole of `up`'s text.
+ */
+export function textBeside(up: Element, inner: Element): boolean {
+  for (let c = up.firstChild; c; c = c.nextSibling) {
+    if (c === inner) continue;
+    if (c.nodeType === 3 || c.nodeType === 4) {
+      if ((c.nodeValue ?? "").trim()) return true;
+    } else if (c.nodeType === 1 && hasText(c)) return true;
+  }
+  return false;
+}
+
 const BLOCK_EDGE =
   /^(address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|ol|p|section|table|td|th|tr|ul)$/;
 

@@ -169,6 +169,22 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    clean-up drops the script that declares it. A heading in a box of its own inside a heading
    component (a "title" box beside a box of buttons) is unwrapped like a heading set straight
    in it.
+   A label set in a box of its own just before a heading, the two alone in their box, joins
+   the heading as its opening words ("Section 1 of 4:" before "Preparing"): a div or span of
+   loose text, no links or blocks, 6 words at most, ending in a colon or dash and holding a
+   number. A heading in a box whose class reads as furniture only by a layout word ("header",
+   "scroll") beside its buttons and links ("Download PDF", a share icon), with no other text
+   but the heading's number set before it ("9", which joins the heading), steps out before
+   the box when a paragraph or list follows the box; Readability then drops the box with its
+   buttons, not the heading. A numbered heading whose id spells its number its own way
+   ("six-scroll-driven-…" on "6. Scroll-driven …") is known by the words after the number,
+   two or more, so a furniture word in them ("scroll") no longer drops it. A note box in the
+   text that holds a live code sample is weighed like any other: a textarea beside a `<pre>`
+   in its box (the sample's editor) and a frame with no address (its preview, filled by the
+   page's script) are no form or frame. A link's label for screen readers set in an element
+   of its own inside the link ("(opens in new tab)", "external link", "link is external") is
+   removed when the link has words of its own: drawn as text it ran into them. A figure's
+   block style ("is-style-sidebar": drawn beside the text) is its look, not a sidebar box.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back, as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
@@ -223,7 +239,15 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    that stood between two paragraphs Readability kept, and that it left out, goes back between
    them when none of its items is in the article already and the two paragraphs (or the parts
    Readability split them into at double line breaks) are still next to each other, or the
-   last and first of two boxes one after the other. A closing box of prose after the body (a
+   last and first of two boxes one after the other. A summary of the story in points between
+   the headline and the text (often folded in a `details` box), which Readability leaves out,
+   goes back at the top as a list: the items of one list, one paragraph to an item and every
+   item, two or more of 6 or more words each, 30 or more in all, under 30% links, not in the
+   page's navigation, footer, a sidebar, a form or a figure. A picture between the text's
+   boxes is weighed against the text's paragraphs only, not a sidebar's set between them (a
+   newsletter box's line before a full-width picture); a closing picture after the last kept
+   paragraph, in the same kind of box as that paragraph (read before extraction), goes back
+   after it, while a teaser for the next story, in a box of its own kind, stays out. A closing box of prose after the body (a
    newsletter's last box: a div or section beside the body's box under the same parent, two
    or more prose paragraphs that make three fifths of its words) goes back after the last kept
    paragraph, with its own heading. The last kept paragraph is found by its text alone only
@@ -446,6 +470,14 @@ a warning.
   own id) that opens the heading with five words or fewer, the heading's words after it, is
   removed too: a label for screen readers ("Link to this heading" beside an icon) that the
   page's style sheet hides.
+- Emoji in headings and the title are left out ("🚀 Getting started" is "Getting started" in
+  the text, the contents, the title page and the book's metadata): e-ink readers' fonts have
+  none and draw a box for each, large in a heading. A pictograph drawn as a colour emoji goes
+  with its skin-tone, variation and joined parts and flags; keycaps keep their digit, and
+  symbols drawn as text (©, ™, ★, →) stay. Words always stay, and a heading or title that is
+  only emoji is kept as it is. Emoji in the body are left alone.
+- A link with nothing to show but a space is dropped and the space kept, so the words on
+  either side stay apart ("is<a> </a><strong>Jane</strong>" read "isJane").
 - A list of links that the text introduces (the paragraph before ends with a colon) is kept,
   not removed as a link menu.
 - Outside links have a bare `%` and white space encoded, so the address is valid in the EPUB.

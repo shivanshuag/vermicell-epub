@@ -412,7 +412,7 @@ class Sanitiser {
   }
 
   private isTitle(h: Element): boolean {
-    return norm(textOf(h)) === norm(this.opts.title);
+    return norm(withoutEmoji(textOf(h))) === norm(withoutEmoji(this.opts.title));
   }
 
   private idFor(el: Element): string | undefined {
@@ -522,7 +522,7 @@ class Sanitiser {
           this.titleDropped = true;
           return "";
         }
-        const inner = tidyInline(this.inlineChildren(el));
+        const inner = tidyInline(headingWithoutEmoji(this.inlineChildren(el)));
         if (!inner) return "";
         if (numberedLabel(el) || cardTitle(el) || this.kickers.has(el) || kicker(el)) {
           this.stats.paragraphs++;
@@ -536,7 +536,7 @@ class Sanitiser {
         const hid = id ?? `h-${this.headings.length + 1}`;
         this.headings.push({
           level,
-          text: textOf(el),
+          text: withoutEmoji(textOf(el)),
           id: hid,
           ...(this.minor || el.hasAttribute("data-h2e-minor") ? { minor: true } : {}),
         });
@@ -1066,7 +1066,11 @@ class Sanitiser {
     this.inLink++;
     const inner = this.inlineChildren(a);
     this.inLink--;
-    if (!inner.trim()) return id ? `<span id="${id}"></span>` : "";
+    // A link with nothing to show goes, but a space it held stays: it parts the words beside it.
+    if (!inner.trim()) {
+      const space = /\s/.test(inner) ? " " : "";
+      return id ? `<span id="${id}"></span>${space}` : space;
+    }
     return `<a href="${escapeAttr(target)}"${id ? ` id="${id}"` : ""}>${inner}</a>`;
   }
 
@@ -1139,6 +1143,35 @@ function withoutPictures(el: Element): Element {
   const copy = el.cloneNode(true) as Element;
   for (const p of all(copy, "img, picture, svg, video, audio, canvas")) p.remove();
   return copy;
+}
+
+/**
+ * A pictograph drawn as a colour emoji ("🚀", "✨", "⚠️", a flag, "👋🏽", a joined family),
+ * with its modifiers and joins, and the variation and keycap marks left over ("1️⃣" keeps its
+ * "1"). Symbols drawn as text ("©", "™", "★", "→") are not.
+ */
+const EMOJI =
+  /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}️)(?:[\u{1F3FB}-\u{1F3FF}️⃣]|[\u{E0020}-\u{E007F}]|‍(?:\p{Emoji_Presentation}|\p{Extended_Pictographic})️?)*|[️⃣]/gu;
+
+/**
+ * A heading's or title's text without its emoji. E-ink readers' fonts have no emoji, so they
+ * draw a box for each, large in a heading, on the title page and in the contents. Words stay; a
+ * text that is only emoji is kept as it is. Emoji in the body are left alone.
+ */
+export function withoutEmoji(s: string): string {
+  if (!EMOJI.test(s)) return s;
+  EMOJI.lastIndex = 0;
+  const out = s
+    .replace(EMOJI, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+  return /[\p{L}\p{N}]/u.test(out) ? out : s;
+}
+
+/** withoutEmoji on the text between the tags of a heading's markup. */
+function headingWithoutEmoji(html: string): string {
+  const out = html.replace(/(^|>)([^<]*)/g, (_m, a: string, t: string) => a + t.replace(EMOJI, ""));
+  return /[\p{L}\p{N}]/u.test(out.replace(/<[^>]*>/g, "")) ? out.replace(/ {2,}/g, " ") : html;
 }
 
 function tidyInline(s: string): string {

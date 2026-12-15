@@ -5,6 +5,7 @@
 import {
   all,
   classAndId,
+  hasText,
   isElement,
   linkDensity,
   pageKey,
@@ -12,6 +13,7 @@ import {
   resolveUrl,
   spacedText,
   tag,
+  textBeside,
   textOf,
   unwrap,
 } from "./dom.ts";
@@ -520,7 +522,12 @@ function headingSlug(el: Element): boolean {
   const own = slug(textOf(el));
   // An entity's name can leak into a generated id ("h-4-nbsp-its-…" for "4.&nbsp;It's …").
   const idSlug = slug(id).replace(/(^|-)(nbsp|amp|quot)(?=-|$)/g, "");
-  return /^(h[1-6]|dt)$/.test(tag(el)) && own.includes("-") && idSlug.endsWith(own);
+  if (!/^(h[1-6]|dt)$/.test(tag(el))) return false;
+  if (own.includes("-") && idSlug.endsWith(own)) return true;
+  // A numbered heading whose id spells its number its own way ("six-scroll-triggered-…" on
+  // "6. Scroll-triggered …"): the words after the number, two or more, end the id.
+  const words = own.replace(/^(\p{N}+-)+/u, "");
+  return words !== own && words.includes("-") && (idSlug === words || idSlug.endsWith(`-${words}`));
 }
 
 /**
@@ -651,8 +658,11 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
     const inHeader = headers.some((h) => h.contains(el));
     // So does a section heading's own id over a paragraph of prose (headsProse).
     const named = headingSlug(el) || headsProse(el);
+    // A figure's block style ("is-style-sidebar": drawn beside the text) is its look, not a
+    // sidebar box.
     const ci = (named ? (el.getAttribute("class") ?? "") : classAndId(el))
       .replace(/(^|[\s_])(with|has|beside|next-to|above|below)-[\w-]+/gi, "$1")
+      .replace(t === "figure" ? /(^|\s)is-style-[\w-]+/gi : /$^/, "$1")
       .replace(inHeader ? /masthead/gi : /$^/, " ");
     const style = el.getAttribute("style") ?? "";
     if (
@@ -962,7 +972,7 @@ function titlesCards(h: Element): boolean {
 }
 
 export function shieldHeadingIds(doc: Document): number {
-  let n = 0;
+  let n = foldHeadingLabels(doc);
   for (const el of all(doc, "[id]")) {
     const id = el.getAttribute("id") ?? "";
     if (!READER_FURNITURE.test(id) || READER_ARTICLE.test(id)) continue;
@@ -992,14 +1002,19 @@ export function shieldHeadingIds(doc: Document): number {
     if (!LAYOUT_FURNITURE.test(cls) || READER_FURNITURE.test(cls.replace(LAYOUT_FURNITURE_G, "")))
       continue;
     const h = el.firstElementChild;
-    if (!h || el.childElementCount !== 1 || !/^h[2-6]$/.test(tag(h))) continue;
-    const t = textOf(h).trim();
-    if (!t || textOf(el).trim() !== t || titlesCards(el)) continue;
-    const next = el.nextElementSibling;
-    if (!next || !(tag(next) === "p" || next.querySelector("p"))) continue;
-    el.setAttribute("data-h2e-class", cls);
-    el.removeAttribute("class");
-    n++;
+    if (h && el.childElementCount === 1 && /^h[2-6]$/.test(tag(h))) {
+      const t = textOf(h).trim();
+      if (!t || textOf(el).trim() !== t || titlesCards(el)) continue;
+      const next = el.nextElementSibling;
+      if (!next || !(tag(next) === "p" || next.querySelector("p"))) continue;
+      el.setAttribute("data-h2e-class", cls);
+      el.removeAttribute("class");
+      n++;
+      continue;
+    }
+    // A heading in such a box beside its buttons and links ("Download PDF", a share icon):
+    // the heading steps out before the box, which Readability then drops with its buttons.
+    if (moveHeadingOut(el)) n++;
   }
   // So too a table of data whose class names its header cells ("plainrowheaders",
   // "sticky-header"): Readability drops the whole table, rows and all. A data table has two or
@@ -1036,7 +1051,7 @@ function headingsIntoBoxes(doc: Document): number {
     while (
       slot.parentElement &&
       !/^(body|main|article)$/.test(tag(slot.parentElement)) &&
-      textOf(slot.parentElement).trim() === own
+      !textBeside(slot.parentElement, slot)
     )
       slot = slot.parentElement;
     if (slot === h) continue;
@@ -1085,6 +1100,39 @@ function sectionBreak(slot: Element, own: string): boolean {
   return false;
 }
 
+/**
+ * A box (classed as furniture by a layout word) holding one section heading, h2 to h6, and
+ * otherwise only links, buttons and parts with no text of their own, followed by the text (a
+ * paragraph, or a box or list holding one): the heading moves out before the box. Not a box of
+ * cards (titlesCards) nor a heading that is itself a link.
+ */
+function moveHeadingOut(box: Element): boolean {
+  const hs = all(box, HEADINGS);
+  const h = hs[0];
+  if (!h || hs.length !== 1 || !/^h[2-6]$/.test(tag(h))) return false;
+  if (!textOf(h).trim() || h.closest("a") || h.querySelector("a[href]:not([href^='#'])"))
+    return false;
+  if (titlesCards(box) || box.querySelector("p, ul, ol, table, figure, pre, blockquote"))
+    return false;
+  const rest = box.cloneNode(true) as Element;
+  for (const e of all(rest, `${HEADINGS}, a, button`)) e.remove();
+  // Beside the heading, at most its number ("9"), set before it: that joins the heading.
+  const num = textOf(rest).replace(/\s+/g, " ").trim();
+  if (num && !(/^\p{N}{1,3}\.?$/u.test(num) && headingNumberFirst(box, h, num))) return false;
+  const next = box.nextElementSibling;
+  if (!next || !(/^(p|ol|ul)$/.test(tag(next)) || next.querySelector("p, ol, ul"))) return false;
+  if (num) h.insertBefore(box.ownerDocument.createTextNode(`${num} `), h.firstChild);
+  box.before(h);
+  return true;
+}
+
+/** Whether the number beside a heading in its box (moveHeadingOut) comes before the heading. */
+function headingNumberFirst(box: Element, h: Element, num: string): boolean {
+  const t = textOf(box).replace(/\s+/g, " ");
+  const i = t.indexOf(num);
+  return i >= 0 && i < t.indexOf(textOf(h).replace(/\s+/g, " ").trim());
+}
+
 /** Furniture words in a heading's class that only say where it sits. */
 const LAYOUT_FURNITURE = /header|scroll/i;
 const LAYOUT_FURNITURE_G = /header|scroll/gi;
@@ -1113,16 +1161,17 @@ function unwrapHeadingWrappers(doc: Document): number {
     const box = inner.parentElement;
     if (box?.tagName !== "DIV" || !box.parentElement) continue;
     const others = [...box.children].filter((c) => c !== inner);
-    if (!others.length || all(box, "h1, h2, h3, h4, h5, h6").length !== 1) continue;
+    if (!others.length) continue;
     if (
       [...box.childNodes].some((c) => c.nodeType === 3 && (c.nodeValue ?? "").trim()) ||
       others.some(
         (c) =>
-          textOf(c).trim() ||
+          hasText(c) ||
           !/^(A|SVG|BUTTON|SPAN|DIV)$/i.test(c.tagName) ||
           // A box left empty (a row of tabs whose buttons went), not one holding a picture.
           (c.tagName === "DIV" && c.querySelector(WRAPPER_MEDIA)),
-      )
+      ) ||
+      all(box, "h1, h2, h3, h4, h5, h6").length !== 1
     )
       continue;
     box.replaceWith(h);
@@ -1130,6 +1179,54 @@ function unwrapHeadingWrappers(doc: Document): number {
   }
   return n;
 }
+
+/**
+ * A label set in a box of its own just before a heading, the two alone in their box ("Section
+ * 1 of 4:", "Part 2 –"): it numbers the heading, so it joins it, and the box is the heading's
+ * (which the rules for heading boxes after it then unwrap).
+ */
+function foldHeadingLabels(doc: Document): number {
+  let n = 0;
+  for (const h of all(doc, HEADINGS)) {
+    const label = h.previousElementSibling;
+    if (
+      !label ||
+      h.parentElement?.tagName !== "DIV" ||
+      h.parentElement.childElementCount !== 2 ||
+      !headingLabel(label)
+    )
+      continue;
+    h.insertBefore(
+      doc.createTextNode(`${textOf(label).replace(/\s+/g, " ").trim()} `),
+      h.firstChild,
+    );
+    label.remove();
+    n++;
+  }
+  return n;
+}
+
+/**
+ * A heading's label box (foldHeadingLabels): a div or span of loose text, no links or
+ * blocks, of LABEL_WORDS words at most, that ends in a colon or a dash and holds a number
+ * ("Section 1 of 4:", "Part II –").
+ */
+function headingLabel(el: Element): boolean {
+  if (
+    !/^(DIV|SPAN)$/.test(el.tagName) ||
+    el.querySelector("a, img, p, div, h1, h2, h3, h4, h5, h6")
+  )
+    return false;
+  const t = textOf(el).replace(/\s+/g, " ").trim();
+  return (
+    !!t &&
+    t.split(" ").length <= LABEL_WORDS &&
+    /[:：–—-]$/.test(t) &&
+    /(\p{N}|\b[IVXLC]+\b)/u.test(t)
+  );
+}
+/** Most words in a heading's label box ("Section 1 of 4:"). */
+const LABEL_WORDS = 6;
 
 const HEADINGS = "h1, h2, h3, h4, h5, h6";
 const WRAPPER_MEDIA = "img, picture, video, audio, iframe, canvas, svg, object, embed, figure";
@@ -1825,6 +1922,9 @@ export function neutralProseBox(box: Element): boolean {
  * no card for another page.
  */
 export function captionBox(box: Element): boolean {
+  // First the test of size, which most boxes fail, before the walks up and down the page.
+  const text = textOf(box).replace(/\s+/g, " ").trim();
+  if (!text || text.length > CAPTION_MAX_CHARS) return false;
   const named = (e: Element) =>
     (e.getAttribute("class") ?? "")
       .split(/[\s_-]+/)
@@ -1840,10 +1940,7 @@ export function captionBox(box: Element): boolean {
   if (box.querySelector("h1, h2, h3, h4, h5, h6, form, input, iframe, button, nav")) return false;
   if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
     return false;
-  const text = textOf(box).replace(/\s+/g, " ").trim();
   return (
-    text.length > 0 &&
-    text.length <= CAPTION_MAX_CHARS &&
     /\p{L}{2}/u.test(text) &&
     !BOX_PITCH.test(text) &&
     linkDensity(box) < (captioned || besidePicture(box, text) ? CAPTION_LINKS_PICTURED : 0.3)
@@ -1887,9 +1984,10 @@ function onlyText(box: Element): boolean {
       ["class", "id", "alt", "src"].map((a) => img.getAttribute(a) ?? "").join(" ") +
         (img.closest("a[href]")?.getAttribute("class") ?? ""),
     );
+  let inner = box;
   let up = box.parentElement;
-  for (let i = 0; up && i < 3; i++, up = up.parentElement) {
-    if (textOf(up).replace(/\s+/g, " ").trim() !== text) return false;
+  for (let i = 0; up && i < 3; i++, inner = up, up = up.parentElement) {
+    if (textBeside(up, inner)) return false;
     const pics = all(up, "img, picture, svg[role=img]").filter((img) => !box.contains(img));
     if (pics.length) return !pics.some(logo);
   }
@@ -1966,6 +2064,22 @@ function shownText(root: Element): string {
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * A form, field, frame, nav or nested aside in a box (keepTextBoxes). A live code sample is
+ * not one: its editor is a textarea over the sample's own code (beside a `pre` in its box), and
+ * its preview an empty frame (no src, or a blank one) that the page's script fills.
+ */
+function formOrFrame(box: Element): boolean {
+  return all(box, "form, input, iframe, select, textarea, nav, aside").some((e) => {
+    if (tag(e) === "textarea") return !e.parentElement?.querySelector("pre");
+    if (tag(e) === "iframe")
+      return !!(
+        e.getAttribute("srcdoc") || !/^(about:blank)?$/.test((e.getAttribute("src") ?? "").trim())
+      );
+    return true;
+  });
+}
+
 export function keepTextBoxes(doc: Document): number {
   let kept = 0;
   let page: Map<string, number> | undefined;
@@ -1973,7 +2087,7 @@ export function keepTextBoxes(doc: Document): number {
     if (!box.isConnected || box.parentElement?.closest("aside, [data-h2e-box]")) continue;
     // A div classed as a sidebar box of the text (a timeline set beside it), not the page's.
     if (tag(box) !== "aside" && (box.closest("aside") || box.querySelector(SIDE_BOX))) continue;
-    if (box.querySelector("form, input, iframe, select, textarea, nav, aside")) continue;
+    if (formOrFrame(box)) continue;
     if ([box, ...all(box, "[class]")].some((e) => BOX_NOT_TEXT.test(e.getAttribute("class") ?? "")))
       continue;
     if (cardHeadings(box)) continue;
@@ -2136,9 +2250,22 @@ const TITLE_BOX_WORDS = 25;
  * (sanitise drops small pictures), and Readability counts them as pictures, so a list of prose
  * items each led by a flag reads to it as a gallery and goes. Emoji and maths images are words
  * and stay.
+ *
+ * A link's screen-reader label set in an element of its own inside it ("(opens in new tab)",
+ * "external link"): a book has no tabs, and drawn as text it runs into the link's words. Only a
+ * label that is the element's whole text goes, and only beside the link's own words.
  */
 export function dropIcons(doc: Document): number {
   let n = 0;
+  for (const el of all(doc, "a[href] *")) {
+    const label = textOf(el);
+    if (!el.isConnected || !LINK_LABEL.test(label)) continue;
+    // Not the link's only words.
+    const a = el.closest("a[href]");
+    if (!a || !/[\p{L}\p{N}]/u.test(textOf(a).replace(label, ""))) continue;
+    el.remove();
+    n++;
+  }
   for (const img of all(doc, "img[width][height]")) {
     const w = Number.parseInt(img.getAttribute("width") ?? "", 10);
     const h = Number.parseInt(img.getAttribute("height") ?? "", 10);
@@ -2155,6 +2282,9 @@ export function dropIcons(doc: Document): number {
   return n;
 }
 const ICON_SIZE = 32;
+/** A link's label for screen readers (dropIcons). */
+const LINK_LABEL =
+  /^[([]?\s*(?:(?:opens?|opening)\s+in\s+(?:a\s+)?new\s+(?:tab|window)|external\s+link|(?:this\s+)?link\s+is\s+external)\s*[.)\]]?$/i;
 
 /**
  * A picture set in a small table with its caption in a row of its own (a wiki's annotated

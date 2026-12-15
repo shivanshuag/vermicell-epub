@@ -43,7 +43,7 @@ import {
   shieldRecipes,
   unwrapInline,
 } from "./preclean.ts";
-import { escapeAttr, escapeText, type Heading, sanitise } from "./sanitize.ts";
+import { escapeAttr, escapeText, type Heading, sanitise, withoutEmoji } from "./sanitize.ts";
 import { chartBox } from "./svg.ts";
 import { DISCUSSION, findThread, type Thread, threadArticle, threadText } from "./thread.ts";
 import type {
@@ -354,6 +354,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     up: el.parentElement,
     up2: el.parentElement?.parentElement ?? null,
     head: boxHeading(el),
+    item: listItem(el),
+    side: !!el.closest("aside, nav, footer, form"),
   }));
   const lists = textLists(doc);
   // Readability changes the page as it reads it; keep a copy for a second look (below).
@@ -597,6 +599,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     }
     report.thread = { comments: thread.comments.length, link: !!thread.link };
   }
+  // The title is drawn on the title page, the cover card and in the contents: no emoji boxes.
+  metadata.title = withoutEmoji(metadata.title);
 
   const s = sanitise(article, {
     title: metadata.title,
@@ -852,6 +856,8 @@ function reader(
   doc: Document,
   options: { keepClasses: boolean; charThreshold: number; serializer: (el: Node) => Element },
 ): Readability<Element> {
+  // Embeds come only from replaceEmbeds, before Readability: none in the page, none to weigh.
+  const embeds = !!doc.querySelector("[data-h2e-embed]");
   const r = new Readability<Element>(doc, options);
   const inside = r as unknown as ReadabilityInside;
   const own = inside._headerDuplicatesTitle.bind(r);
@@ -891,7 +897,7 @@ function reader(
         // A table of names and what each is (a reference's linked names, each described).
         if (describedTable(node)) return false;
         // An embedded chart or video in a box of its own, with its heading and caption.
-        if (embedBox(node)) {
+        if (embeds && embedBox(node)) {
           // Its heading titles the frame: kept out of the contents, as a box's heading is.
           for (const h of all(node, "h1, h2, h3, h4, h5, h6"))
             h.setAttribute("data-h2e-minor", "1");
@@ -1091,6 +1097,14 @@ interface Block {
   src: string;
   /** The kind (tag and first class) of its parent and grandparent in the page, before Readability. */
   box: string;
+  /**
+   * The list item it is in, with the list and its item count, as the page has them before
+   * Readability; `out` when the list is in the page's navigation, footer, a sidebar, a form or
+   * a figure.
+   */
+  item?: { li: Element; list: Element; items: number; out: boolean };
+  /** In a sidebar, the page's navigation or footer or a form, before Readability. */
+  side: boolean;
   /** Its parent and grandparent in the page, before Readability (which moves elements). */
   up: Element | null;
   up2: Element | null;
@@ -1132,6 +1146,54 @@ function restoreBoxHeading(article: Element, b: Block, node: Element): void {
 function boxKind(e: Element | null | undefined): string {
   return e ? `${tag(e)}.${(e.getAttribute("class") ?? "").trim().split(/\s+/)[0]}` : "";
 }
+
+/**
+ * A summary of the story in points, set between the headline and the text (often folded in a
+ * `details` box): the paragraphs `before` (those under the headline that Readability left out)
+ * that are the items of one list, one paragraph to an item, every item of it, one after the
+ * other. Two or more items of SUMMARY_ITEM_WORDS words or more, TEXT_LIST_WORDS in all, under
+ * 30% links, not in the page's navigation, footer, a sidebar, a form or a figure.
+ */
+function leadSummary(before: Block[]): Block[] {
+  for (const [k, b] of before.entries()) {
+    const item = b.kind === "p" ? b.item : undefined;
+    if (!item || item.out || item.items < 2) continue;
+    const run = before.slice(k, k + item.items);
+    const lis = new Set(run.map((r) => r.item?.li));
+    if (
+      run.length !== item.items ||
+      lis.size !== item.items ||
+      !run.every(
+        (r, j) =>
+          r.kind === "p" &&
+          r.item?.list === item.list &&
+          (j === 0 || r.i === (run[j - 1]?.i ?? -2) + 1),
+      )
+    )
+      continue;
+    const text = run.map((r) => r.text).join(" ");
+    if (run.some((r) => countWords(r.text) < SUMMARY_ITEM_WORDS)) continue;
+    if (countWords(text) < TEXT_LIST_WORDS) continue;
+    const links = run.reduce((n, r) => n + linkedLength(r.clone), 0);
+    if (links < 0.3 * text.length) return run;
+  }
+  return [];
+}
+
+/** The list item a paragraph is in, before Readability (Block.item). */
+function listItem(el: Element): Block["item"] {
+  const li = el.closest("li");
+  const list = li?.parentElement;
+  if (!li || !list || !/^(ul|ol)$/.test(tag(list))) return undefined;
+  return {
+    li,
+    list,
+    items: list.childElementCount,
+    out: !!list.closest("nav, footer, aside, form, figure"),
+  };
+}
+/** Fewest words in each point of a lead summary (leadSummary). */
+const SUMMARY_ITEM_WORDS = 6;
 
 /**
  * What sits between the page's headline and the article's container, which Readability leaves
@@ -1190,7 +1252,8 @@ function restoreLead(article: Element, blocks: Block[]): void {
       !srcs.has(b.src) &&
       !GENERIC_IMAGE.test(b.src),
   );
-  const add = [...ledes, ...(hero ? [hero] : [])].sort((a, b) => a.i - b.i);
+  const summary = h1 ? leadSummary(before.filter((b) => b.i > h1.i)) : [];
+  const add = [...ledes, ...(hero ? [hero] : []), ...summary.slice(0, 1)].sort((a, b) => a.i - b.i);
   if (!add.length) return;
   const at =
     article.childElementCount === 1 && article.firstElementChild?.firstElementChild
@@ -1198,6 +1261,18 @@ function restoreLead(article: Element, blocks: Block[]): void {
       : article;
   const anchor = at.firstChild;
   for (const b of add) {
+    if (b === summary[0]) {
+      // The summary's points, as the list they were.
+      const doc = article.ownerDocument;
+      const list = doc.createElement(b.item ? tag(b.item.list) : "ul");
+      for (const s of summary) {
+        const li = doc.createElement("li");
+        li.appendChild(doc.importNode(s.clone, true));
+        list.appendChild(li);
+      }
+      at.insertBefore(list, anchor);
+      continue;
+    }
     let node = article.ownerDocument.importNode(b.clone, true) as Element;
     if (b.kind === "dd" || b.kind === "h2") {
       const p = article.ownerDocument.createElement("p");
@@ -1224,8 +1299,13 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     article.contains(b.el) ? b.el : b.text ? inArticle.get(b.text) : undefined;
   const srcs = new Set(all(article, "img").map((i) => i.getAttribute("src")));
   const text = norm(textOf(article));
-  // The page's paragraphs, not a caption's.
-  const paras = blocks.filter((b) => b.kind === "p" && b.text && !b.el.closest("figure"));
+  // The page's paragraphs, not a caption's, nor a sidebar's set between the text's boxes (a
+  // newsletter box's line before a full-width picture).
+  const paras = blocks.filter(
+    (b) => b.kind === "p" && b.text && !b.side && !b.el.closest("figure"),
+  );
+  // The closing pictures put back after the last kept paragraph, the latest one last.
+  const closing = new Map<Block, Element>();
   for (const f of blocks) {
     if (f.kind !== "figure" || !f.src || f.el.parentElement?.closest("figure")) continue;
     if (article.contains(f.el) || srcs.has(f.src) || GENERIC_IMAGE.test(f.src)) continue;
@@ -1235,10 +1315,20 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     if (f.text && (linkedLength(f.clone) > 0.5 * f.text.length || text.includes(f.text))) continue;
     const prev = paras.findLast((p) => p.i < f.i);
     const next = paras.find((p) => p.i > f.i);
-    if (!prev || !next || !nodeOf(prev)) continue;
-    const anchor = nodeOf(next);
-    if (!anchor?.parentNode) continue;
-    anchor.parentNode.insertBefore(article.ownerDocument.importNode(f.clone, true), anchor);
+    const after = prev && nodeOf(prev);
+    if (!prev || !after) continue;
+    const anchor = next && nodeOf(next);
+    if (anchor?.parentNode) {
+      anchor.parentNode.insertBefore(article.ownerDocument.importNode(f.clone, true), anchor);
+      srcs.add(f.src);
+      continue;
+    }
+    // A closing picture: after the last kept paragraph, in the same kind of box as it (a
+    // teaser for the next story sits in a box of its own kind and stays out).
+    if (paras.some((p) => p.i > prev.i && nodeOf(p)) || f.box !== prev.box) continue;
+    const node = article.ownerDocument.importNode(f.clone, true) as Element;
+    (closing.get(prev) ?? after).after(node);
+    closing.set(prev, node);
     srcs.add(f.src);
   }
 }
