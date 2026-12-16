@@ -71,11 +71,7 @@ jobs:
       - run: bash bench/pdf/papers/fetch.sh
       - run: bash bench/pdf/langs/build-langs.sh
       - run: node bench/articles/run.mts --offline
-      - run: node bench/pdf/scoreboard.mts --convert --quick --jobs 2
-      - name: Keep the check findings when the scoreboard fails
+      - run: node bench/pdf/scoreboard.mts --convert --quick --jobs 2 --json bench/.work/pdf/scoreboard-run.json
+      - name: Show the findings behind what got worse
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: scoreboard-findings
-          path: bench/.work/pdf/checks/
-          retention-days: 14
+        run: node bench/pdf/print-worse.mjs bench/.work/pdf/scoreboard-run.json
