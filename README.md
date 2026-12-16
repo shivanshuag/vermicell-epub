@@ -56,7 +56,28 @@ converter prints helps too. A PDF that breaks the converter is more useful than 
 
 ## Install
 
-Node 24 or later. The packages are not on npm yet; until they are, build them from source:
+Node 24 or later.
+
+```sh
+npm install @vermicell/pdf-to-epub     # PDF to EPUB
+npm install @vermicell/html-to-epub    # web pages and HTML to EPUB
+npm install @vermicell/epub-narrow     # reflow an EPUB for small screens
+```
+
+## Command line
+
+```sh
+npx @vermicell/pdf-to-epub book.pdf book.epub [report.json]
+npx @vermicell/html-to-epub https://example.org/some/article --out article.epub
+npx @vermicell/html-to-epub saved-page.html --url https://example.org/some/article --out article.epub
+npx @vermicell/epub-narrow book.epub book.narrow.epub [--size palma|move] [--json]
+```
+
+`pdf-to-epub` prints (or writes) a JSON report and exits with code 2 when it gives up, with
+the reason on stderr. `html-to-epub` fetches the page and its images with size and time caps,
+writes the EPUB and `<out>.report.json`, and exits with code 1 when it gives up.
+
+To work on the converters themselves, build from source:
 
 ```sh
 git clone https://github.com/shivanshuag/vermicell-epub
@@ -65,24 +86,6 @@ corepack enable
 pnpm install
 pnpm build
 ```
-
-## Command line
-
-After `pnpm build`, from the repository:
-
-```sh
-node packages/pdf-to-epub/dist/cli.js book.pdf book.epub [report.json]
-node packages/html-to-epub/dist/cli.js https://example.org/some/article --out article.epub
-node packages/html-to-epub/dist/cli.js saved-page.html --url https://example.org/some/article --out article.epub
-node packages/epub-narrow/dist/cli.js book.epub book.narrow.epub [--size palma|move] [--json]
-```
-
-`pdf-to-epub` prints (or writes) a JSON report and exits with code 2 when it gives up, with
-the reason on stderr. `html-to-epub` fetches the page and its images with size and time caps,
-writes the EPUB and `<out>.report.json`, and exits with code 1 when it gives up.
-
-Once the packages are on npm, the same commands will be `npx @vermicell/pdf-to-epub`,
-`npx @vermicell/html-to-epub` and `npx @vermicell/epub-narrow`.
 
 ## Node API
 
