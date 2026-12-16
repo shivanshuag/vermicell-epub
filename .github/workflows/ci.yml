@@ -72,3 +72,10 @@ jobs:
       - run: bash bench/pdf/langs/build-langs.sh
       - run: node bench/articles/run.mts --offline
       - run: node bench/pdf/scoreboard.mts --convert --quick --jobs 2
+      - name: Keep the check findings when the scoreboard fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scoreboard-findings
+          path: bench/.work/pdf/checks/
+          retention-days: 14
