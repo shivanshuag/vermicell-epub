@@ -4,18 +4,21 @@
 // as pictures. Answers are kept, as copies, in one store for drawings and pictures, under the
 // conversion's `cacheBytes` less the PNGs' share (W-1257); when it is full, the answers that
 // took longest to make for their size are the ones kept, so a costly drawing is not crowded out
-// by large pictures that decode quickly. A later ask gets a fresh copy, so a caller that writes
-// into the pixels (a mask, a trim) never changes what the next one gets. The answers are the
+// by large pictures that decode quickly. A drawing asked for as pixels (`raw`) is kept and handed
+// out as a copy, so a caller that writes into it (a mask) never changes what the next one gets.
+// W-1292 (new in WP-DB): pictures and encoded drawings are kept and handed out as they are, with
+// no copy: nothing writes into them, and a page-sized picture (70 MB of pixels at 4961 × 3508)
+// copied on the way in and again on each ask doubled what keeping it cost. The answers are the
 // extractor's own, so the book is the same, byte for byte, whatever is kept; only the time
 // changes.
 
 import { CACHE_PNGS_SHARE } from "../constants.ts";
 import type { ExtractorSession, ImageBytes, RenderOptions } from "../types.ts";
 
-const copy = (b: ImageBytes): ImageBytes => ({
-  ...(b.encoded ? { encoded: { ...b.encoded, bytes: b.encoded.bytes.slice() } } : {}),
-  ...(b.rgba ? { rgba: { ...b.rgba, data: b.rgba.data.slice() } } : {}),
-});
+/** W-1292: what is kept and what a later ask gets: a raw drawing's pixels copied (a caller may
+ * write into them), anything else as it is. */
+const handOut = (b: ImageBytes, writable: boolean): ImageBytes =>
+  writable && b.rgba ? { ...b, rgba: { ...b.rgba, data: b.rgba.data.slice() } } : b;
 const size = (b: ImageBytes) => (b.encoded?.bytes.length ?? 0) + (b.rgba?.data.length ?? 0);
 
 interface Entry {
@@ -37,17 +40,18 @@ class Kept {
     this.now = now;
   }
 
-  async ask(key: string, make: () => Promise<ImageBytes | undefined>) {
+  /** `writable`: the caller may write into the pixels it gets (W-1292). */
+  async ask(key: string, make: () => Promise<ImageBytes | undefined>, writable = false) {
     if (this.max <= 0) return make();
     const hit = this.kept.get(key);
-    if (hit) return copy(hit.value);
+    if (hit) return handOut(hit.value, writable);
     const started = this.now();
     const made = await make();
     const bytes = made ? size(made) : 0;
     if (made && bytes > 0 && bytes <= this.max) {
       const worth = (this.now() - started) / bytes;
       if (this.makeRoom(bytes, worth)) {
-        this.kept.set(key, { value: copy(made), bytes, worth });
+        this.kept.set(key, { value: handOut(made, writable), bytes, worth });
         this.bytes += bytes;
       }
     }
@@ -110,8 +114,10 @@ export class SourceCache {
       },
       render: render
         ? (pageIndex: number, options: RenderOptions) =>
-            this.kept.ask(`drawing ${pageIndex}|${renderKey(options)}`, () =>
-              render(pageIndex, options),
+            this.kept.ask(
+              `drawing ${pageIndex}|${renderKey(options)}`,
+              () => render(pageIndex, options),
+              options.raw === true,
             )
         : undefined,
       jpeg: session.jpeg,

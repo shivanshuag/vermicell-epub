@@ -7244,6 +7244,8 @@ grows by up to `cacheBytes` (and the copies handed out); which answers are kept 
 time they took, so how long a conversion takes can vary a little more from run to run (never
 its output); an extractor whose drawings change between asks (none does) would be answered with
 the first.
+*(Changed in WP-DB, W-1292.)* Only raw drawings, which callers write into, are copied; pictures
+and encoded drawings are kept and handed out as they are.
 
 **W-1257 Exact work done once.** *(New in WP-CM; `encodePng` and `keepPngs` in
 `src/epub/png.ts`, `greyGrid`, `modeOf`, `encodePicture`, `orientRgba` in S16.)* Speed-ups that
@@ -7504,6 +7506,58 @@ of pdf.js's own drawing (a saved canvas state, a path and transform matrices for
 page's paths), which the browser collects only when its heap limit is reached, about a gigabyte
 on a desktop. *How it could go wrong:* a page drawn many times costs more CPU; like W-1290 it
 uses a pdf.js field outside its API (checked by a test).
+
+**W-1292 Pictures kept for a second ask are not copied.** *(New in WP-DB; `SourceCache` in
+`src/extract/cache.ts`; changes W-1256.)* The store of W-1256 copied every answer twice, once
+when keeping it and once for each ask, so that a caller writing into the pixels could not change
+what the next one got. Now only raw drawings (`raw: true`, the ones S16 masks and trims) are
+copied; pictures and encoded drawings (PNG, JPEG) are kept and handed out as they are. *Origin:*
+new. *Why:* no caller writes into a picture's pixels or an encoded drawing (S16 makes a new
+array for any picture it crops, turns, masks or scales), and the copies were the largest
+transient allocations of a book of big pictures: a 4961 × 3508 picture is 70 MB of pixels, and
+the store made a copy of it when keeping it and another for each ask. *How it could go wrong:* a
+future caller that writes into a picture's pixels would change what a later ask gets; a test
+checks that a raw drawing is handed out as a copy and a picture as kept.
+
+**W-1293 Pixels are moved, not walked, where they can be.** *(New in WP-DB; `toRgba` and
+`imageDataOf` in `src/extract/pdfjs.ts`.)* A picture pdf.js hands over as three bytes a pixel
+is widened to four by writing each pixel as one 32-bit word (on a little-endian machine, which
+every browser and Node platform is; the byte loop stays for any other); a JPEG is written by
+giving the canvas an `ImageData` over the pixels themselves, where the platform has one,
+instead of making an empty one and copying the pixels into it. *Origin:* new. *Why:* in Node
+pdf.js hands pictures over as three bytes a pixel, and widening a picture of tens of megapixels
+byte by byte was a noticeable share of reading it; the empty `ImageData` was a second full-size
+copy of every photo written as JPEG. *How it could go wrong:* nothing in the output (the same
+bytes in the same order; a test of the extractor's pictures covers it).
+
+**W-1294 A part of a page is drawn with the operators that reach it.** *(New in WP-DB;
+`renderPage` and `reaching` in `src/extract/pdfjs.ts`, `PARTIAL_DRAW_MARGIN`.)* The first
+drawing of a whole page (S16's check drawing, W-132, or the cover) asks pdf.js to record where
+each operator draws (`recordOperations`): a box per operator, in 256ths of the page rounded
+outwards, and for an operator that only sets state (a save, a transform, a clip, a colour) the
+union of the boxes of every drawing that uses it. A later drawing of a part of that page (a
+figure's crop, a float, a table) passes pdf.js a filter (`operationsFilter`) that skips every
+operator whose box lies wholly outside the part, padded by `PARTIAL_DRAW_MARGIN` (2%) of the
+page on each side, and operators that draw nothing; a page not yet drawn whole is drawn in full,
+as before. A record is kept only from a whole drawing that finished and covers every operator of
+the page (`keepWholeRecord`): pdf.js also keeps the record of a drawing that failed part way
+(in a browser worker, a page whose drawing needs the document's DOM fails), with every operator
+it never reached marked as drawing nothing, and a crop filtered by it lost nearly everything. pdf.js's own viewer draws its zoomed detail views this way. *Origin:* new. *Why:*
+pdf.js runs every operator of a page whatever part of it the canvas shows, so a crop of a page
+of dense vector art cost as much as the whole page: in a 176-page illustrated catalogue, one
+page of 1.4 million operators was drawn four times at 11–16 s each, and its three crops now run
+164,000 to 716,000 of its operators and take 1.3 to 9 s. A skipped operator draws nothing in the
+part, and a state operator is skipped only with all the drawings that need it, so the crops are
+the same, byte for byte (checked on that page's crops, the open sets and the scoreboard: the
+same EPUBs in Node). In Chromium, one book of six (the catalogue) had two crops of that page
+differ by at most 10 of 255 in a few hundred pixels of a million (anti-aliasing; the same crop
+drawn alone in Chromium, filtered or not, is identical), and the other five gave the same
+EPUBs. *How it could go wrong:* an operator whose recorded box leaves out some of what it
+paints (pdf.js leaves out a mitred line's sharp corner past half the line's width) would be
+missing from a crop it reaches only by that corner, past the 2% margin; recording costs a
+little time and memory on the whole drawing (about 4 bytes an operator, kept with the page
+until it is let go); the option is pdf.js's, whose API may change (a test checks the pinned
+version).
 
 ## 3. Constants
 

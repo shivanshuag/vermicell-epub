@@ -281,6 +281,10 @@ async function openSession(
 const OBJECT_CAP_MS = 120_000;
 /** Largest canvas we draw, in pixels, whatever the scale asked for. */
 const MAX_CANVAS_PIXELS = 4096 * 4096;
+/** W-1294: operators within this share of the page's width (height) of a part drawn are drawn
+ * with it, past the record's own outward rounding (1/256): room for what pdf.js's boxes may
+ * leave out (a sharp mitred corner of a thick line). */
+const PARTIAL_DRAW_MARGIN = 0.02;
 
 interface PixelObject {
   width: number;
@@ -350,6 +354,8 @@ function pageObject(
   });
 }
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 /** pdf.js image objects → RGBA. Browsers may hand over an ImageBitmap instead of bytes. */
 function toRgba(pdfjs: Pdfjs, img: PixelObject | undefined): ImageBytes | undefined {
   if (!img || !(img.width > 0) || !(img.height > 0)) return undefined;
@@ -371,7 +377,17 @@ function toRgba(pdfjs: Pdfjs, img: PixelObject | undefined): ImageBytes | undefi
   const out = new Uint8ClampedArray(width * height * 4);
   const K = pdfjs.ImageKind;
   if (img.kind === K.RGBA_32BPP) out.set(src.subarray(0, out.length));
-  else if (img.kind === K.RGB_24BPP) {
+  else if (img.kind === K.RGB_24BPP && LITTLE_ENDIAN && src.length >= width * height * 3) {
+    // W-1293: one 32-bit write a pixel (alpha in the top byte on a little-endian machine).
+    const words = new Uint32Array(out.buffer, out.byteOffset, width * height);
+    for (let i = 0, j = 0; j < words.length; i += 3, j++)
+      words[j] =
+        (0xff000000 |
+          ((src[i + 2] as number) << 16) |
+          ((src[i + 1] as number) << 8) |
+          (src[i] as number)) >>>
+        0;
+  } else if (img.kind === K.RGB_24BPP) {
     for (let i = 0, j = 0; j < out.length; i += 3, j += 4) {
       out[j] = src[i] ?? 0;
       out[j + 1] = src[i + 1] ?? 0;
@@ -415,6 +431,27 @@ function createCanvas(doc: PDFDocumentProxy, width: number, height: number) {
   return made;
 }
 
+/** W-1293 (new in WP-DB): pixels as the canvas's ImageData without a copy where the platform
+ * can wrap them (browsers: `new ImageData(data, w, h)` takes the buffer as it is); elsewhere
+ * (Node's canvas) copied into one the canvas makes. The canvas gets the same pixels either way. */
+function imageDataOf(
+  ctx: { createImageData(w: number, h: number): { data: Uint8ClampedArray } },
+  rgba: { data: Uint8ClampedArray; width: number; height: number },
+): unknown {
+  const { data, width, height } = rgba;
+  const n = width * height * 4;
+  if (typeof ImageData !== "undefined" && data.length === n) {
+    try {
+      return new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height);
+    } catch {
+      // a buffer ImageData cannot take (shared memory): copied below
+    }
+  }
+  const image = ctx.createImageData(width, height);
+  image.data.set(data.subarray(0, n));
+  return image;
+}
+
 /** W-581: pixels as a JPEG, on the platform's canvas; undefined where it has no JPEG encoder. */
 async function encodeJpeg(
   doc: PDFDocumentProxy,
@@ -431,9 +468,7 @@ async function encodeJpeg(
         }
       | undefined;
     if (!target || !ctx) return undefined;
-    const image = ctx.createImageData(width, height);
-    image.data.set(rgba.data.subarray(0, width * height * 4));
-    ctx.putImageData(image, 0, 0);
+    ctx.putImageData(imageDataOf(ctx, rgba), 0, 0);
     const { canvas } = target;
     let bytes: Uint8Array | undefined;
     if (canvas.convertToBlob)
@@ -478,15 +513,29 @@ async function renderPage(
     const ctx = target.context as {
       getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
     };
+    const boxes = recordedBoxes(page);
+    const recording = !options.box && !boxes;
     const task = page.render({
       canvas: target.canvas as unknown as Params["canvas"],
       canvasContext: ctx as unknown as Params["canvasContext"],
       viewport: page.getViewport({ scale, rotation }),
       transform: [1, 0, 0, 1, -box.x * scale, -box.y * scale],
       annotationMode: 0,
-    });
+      // W-1294: the whole page drawn records where each operator draws; a part of it then
+      // runs only the operators that reach it.
+      ...(recording ? { recordOperations: true } : {}),
+      ...(options.box && boxes
+        ? { operationsFilter: reaching(boxes, box, full.width, full.height) }
+        : {}),
+    } as Params);
     keepNoPaths(page);
-    await task.promise;
+    try {
+      await task.promise;
+    } catch (err) {
+      if (recording) forgetRecord(page);
+      throw err;
+    }
+    if (recording) keepWholeRecord(page);
     if (options.raw) {
       const data = ctx.getImageData(0, 0, width, height).data;
       return { rgba: { data, width, height } };
@@ -510,6 +559,68 @@ async function renderPage(
   } finally {
     release(target?.canvas);
   }
+}
+
+/** pdf.js's record of where each operator of a page draws (`recordOperations`): per operator,
+ * an empty mark or a box in 256ths of the drawing it was recorded on, rounded outwards; the
+ * box of a state operator (save, transform, clip, colour) covers every drawing that uses it. */
+interface OperatorBoxes {
+  length: number;
+  isEmpty(i: number): boolean;
+  minX(i: number): number;
+  maxX(i: number): number;
+  minY(i: number): number;
+  maxY(i: number): number;
+}
+const recordedBoxes = (page: PDFPageProxy) =>
+  (page as unknown as { recordedBBoxes?: OperatorBoxes | null }).recordedBBoxes ?? undefined;
+
+/**
+ * W-1294: a record is kept only from a drawing that finished, and only when it covers every
+ * operator of the page. pdf.js keeps the record of a drawing that failed or was cancelled part
+ * way, sized to the whole page with the operators it never reached marked as drawing nothing;
+ * filtering by that would drop them.
+ */
+export function keepWholeRecord(page: PDFPageProxy): void {
+  const boxes = recordedBoxes(page);
+  if (!boxes) return;
+  const drawn = [...(intentStates(page)?.values() ?? [])].some((state) => {
+    const list = (state as { operatorList?: { fnArray: unknown[]; lastChunk?: boolean } })
+      .operatorList;
+    return !!list?.lastChunk && list.fnArray.length === boxes.length;
+  });
+  if (!drawn) forgetRecord(page);
+}
+const forgetRecord = (page: PDFPageProxy) => {
+  (page as unknown as { recordedBBoxes: OperatorBoxes | null }).recordedBBoxes = null;
+};
+
+/**
+ * W-1294 (new in WP-DB): a part of a page is drawn with only the operators whose recorded box
+ * reaches it, padded by PARTIAL_DRAW_MARGIN of the page on each side. pdf.js draws every operator
+ * of a page whatever the canvas shows, and its time is spent per operator (a page of dense
+ * vector art takes 10-20 s a drawing whatever the crop's size); the record comes free with the
+ * first drawing of the whole page (S16's check drawing, W-132), and a state operator is skipped
+ * only with every drawing that uses it, so the operators kept draw exactly as before.
+ */
+function reaching(
+  boxes: OperatorBoxes,
+  box: { x: number; y: number; width: number; height: number },
+  pageWidth: number,
+  pageHeight: number,
+): (i: number) => boolean {
+  const x0 = box.x / pageWidth - PARTIAL_DRAW_MARGIN;
+  const x1 = (box.x + box.width) / pageWidth + PARTIAL_DRAW_MARGIN;
+  const y0 = box.y / pageHeight - PARTIAL_DRAW_MARGIN;
+  const y1 = (box.y + box.height) / pageHeight + PARTIAL_DRAW_MARGIN;
+  return (i) =>
+    // An operator past the record (none should be) is drawn.
+    i >= boxes.length ||
+    (!boxes.isEmpty(i) &&
+      boxes.minX(i) <= x1 &&
+      boxes.maxX(i) >= x0 &&
+      boxes.minY(i) <= y1 &&
+      boxes.maxY(i) >= y0);
 }
 
 /** A page's per-intent state in pdf.js (internal; pinned version, see the engine test). */

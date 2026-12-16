@@ -1,4 +1,5 @@
-// W-1256: drawings and pictures asked for twice are made once, and each ask gets its own copy.
+// W-1256: drawings and pictures asked for twice are made once; each ask for a raw drawing gets
+// its own copy (W-1292).
 
 import { describe, expect, it } from "vitest";
 import type { ExtractorSession, ImageBytes, PageInput, RenderOptions } from "../types.ts";
@@ -84,6 +85,21 @@ describe("W-1256 drawings and pictures kept for a second ask", () => {
     await a.render?.(0, { scale: 3, raw: true });
     await a.render?.(0, { scale: 1, raw: true });
     expect(calls).toEqual(["render 0 1 raw", "render 0 3 raw", "render 0 2 raw", "render 0 1 raw"]);
+  });
+
+  it("W-1292: hands out pictures and encoded drawings as kept, raw drawings as copies", async () => {
+    const cache = new SourceCache(1 << 20);
+    const { s } = session();
+    const a = cache.wrap(s);
+    for await (const _ of a.pages());
+    const picture = await a.image(0, "img1");
+    expect(await a.image(0, "img1")).toBe(picture);
+    const png = await a.render?.(0, { scale: 2, format: "png" });
+    expect(await a.render?.(0, { scale: 2, format: "png" })).toBe(png);
+    const raw = await a.render?.(0, { scale: 2, raw: true });
+    const again = await a.render?.(0, { scale: 2, raw: true });
+    expect(again?.rgba?.data).not.toBe(raw?.rgba?.data);
+    expect([...(again?.rgba?.data ?? [])]).toEqual([...(raw?.rgba?.data ?? [])]);
   });
 
   it("keeps nothing at 0 bytes", async () => {
