@@ -12,7 +12,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { convertHtml } from "./index.ts";
-import { cachedFetcher, fetchPage, nodeImageFetcher, nodeSvgRenderer } from "./node.ts";
+import {
+  cachedFetcher,
+  fetchPage,
+  nodeImageFetcher,
+  nodePageFetcher,
+  nodeSvgRenderer,
+} from "./node.ts";
 
 const USAGE =
   "usage: html-to-epub <url | page.html> [--out book.epub] [--url URL] [--no-images] [--image-cache DIR]";
@@ -51,7 +57,13 @@ async function main(args: string[]): Promise<number> {
     : cacheDir
       ? cachedFetcher(cacheDir, fetcher)
       : fetcher;
-  const result = await convertHtml({ html, url, fetchImage, renderSvg: nodeSvgRenderer() });
+  const result = await convertHtml({
+    html,
+    url,
+    fetchImage,
+    fetchPage: fetchImage ? nodePageFetcher() : undefined,
+    renderSvg: nodeSvgRenderer(),
+  });
   const out =
     opt("--out") ??
     `${

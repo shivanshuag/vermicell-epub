@@ -711,6 +711,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     limits,
     renderSvg,
     imageDecoder(options.decodeImage),
+    options.fetchPage,
   );
   report.warnings.push(...processed.warnings);
   report.images = processed.report;

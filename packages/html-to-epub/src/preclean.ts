@@ -8,7 +8,9 @@ import {
   GALLERY_MARK,
   hasText,
   isElement,
+  LARGER_MARK,
   linkDensity,
+  PICTURE_PAGE_MARK,
   pageKey,
   remove,
   resolveUrl,
@@ -360,9 +362,121 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
     // kept already from an earlier pass when there is no srcset now.
     const smaller = order.slice(1);
     if (smaller.length) img.setAttribute(SMALLER_MARK, smallerValue(smaller));
+    if (best) largerCopies(img, best, base);
   }
   // Charts and maps drawn in SVG become pictures before clean-up removes SVGs as icons.
   chartSvgs(doc, base);
+}
+
+/**
+ * Larger copies of a picture the page offers besides the one it shows (a thumbnail that opens
+ * its picture larger when clicked), marked on the img for processImages, which tries them only
+ * when the picture turns out narrower than a thumbnail (THUMB_WIDTH) and keeps one only when it
+ * is the same picture:
+ *   - the link round it, or the one link beside it in its item (a gallery's caption link), to a
+ *     picture file, on any host (LARGER_MARK);
+ *   - a data attribute naming a large, full-size or zoomed copy (LARGE_ATTR: WordPress's
+ *     `data-large-file`, `data-orig-file`; a zoom script's `data-zoom-image`);
+ *   - that link to a page of the same site that is the picture's own page (picturePage: a
+ *     picture folder, a page named like the picture's file, a blog's attachment page), whose
+ *     picture is fetched in a second request (PICTURE_PAGE_MARK).
+ * A wiki's file page ("…/File:Name.jpg") ends like a picture file but is a page.
+ */
+function largerCopies(img: Element, src: string, base: string): void {
+  const files: string[] = [];
+  let page: string | undefined;
+  const link = img.closest("a[href]") ?? besideLink(img);
+  const href = link && resolveUrl(link.getAttribute("href") ?? "", base);
+  if (href && /^https?:/i.test(href)) {
+    let to: URL | undefined;
+    try {
+      to = new URL(href);
+    } catch {}
+    const name = decodeSafe(to?.pathname.split("/").pop() ?? "");
+    const filePage = WIKI_FILE_PAGE.test(name);
+    if (to && PICTURE_FILE.test(to.pathname) && !filePage) files.push(href);
+    else if (to && to.host === hostOf(base) && pageKey(href) !== pageKey(base)) {
+      // Not a page merely named like the picture (a story card's link and its picture share
+      // the story's id): a fetch is spent only on a page that says it shows a picture.
+      if (filePage || picturePage(href, img, base, false)) page = href;
+    }
+  }
+  // A large copy before a full-size original (fewer bytes for the same screen).
+  const attrs = Array.from(img.attributes)
+    .filter((at) => LARGE_ATTR.test(at.name))
+    .sort((a, b) => Number(/orig|full/i.test(a.name)) - Number(/orig|full/i.test(b.name)));
+  for (const at of attrs) {
+    const v = (at.value ?? "").trim();
+    const url = v && !/^data:/i.test(v) ? resolveUrl(v.split(/\s+/)[0] ?? "", base) : undefined;
+    if (url && /^https?:/i.test(url)) files.push(url);
+  }
+  const resized = unsized(src);
+  if (resized) files.push(resized);
+  const larger = [...new Set(files.map(plainImageUrl))].filter((u) => u !== src);
+  if (larger.length) img.setAttribute(LARGER_MARK, smallerValue(larger));
+  if (page) img.setAttribute(PICTURE_PAGE_MARK, smallerValue([page]));
+}
+/**
+ * The picture's address without the size a resizing service or a blog's upload folder put in it
+ * (`photo-300x200.jpg`, `photo.jpg?resize=206,206`, `?w=250`): the full picture, or undefined
+ * when the address names no size.
+ */
+export function unsized(src: string): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(src);
+  } catch {
+    return undefined;
+  }
+  let changed = false;
+  const path = u.pathname.replace(/-\d{2,4}x\d{2,4}(\.(?:jpe?g|png|gif|webp))$/i, "$1");
+  if (path !== u.pathname) {
+    u.pathname = path;
+    changed = true;
+  }
+  for (const k of [...u.searchParams.keys()]) {
+    if (/^(resize|fit|w|width|h|height)$/i.test(k)) {
+      u.searchParams.delete(k);
+      changed = true;
+    }
+  }
+  return changed ? u.href : undefined;
+}
+/** A wiki's page for a picture file: "File:Name.jpg" (any namespace word, any language). */
+const WIKI_FILE_PAGE = /^[^:/.]+:.+\.(gif|jpe?g|png|webp|svg|tiff?)$/i;
+/** Data attributes that name a larger copy of an img's picture (largerCopies). */
+const LARGE_ATTR =
+  /^data-(large|large-file|orig|orig-file|original-[a-z]+|full|full-url|full-src|fullsize|zoom|zoom-src|zoom-image|large-src|hires|hi-res|big|big-src|lightbox|lightbox-src)$/i;
+
+/**
+ * The one link beside a picture in its item: its parent or grandparent holds exactly this
+ * picture and one link, the picture not inside it (`<li><img><a>Caption</a></li>`).
+ */
+function besideLink(img: Element): Element | undefined {
+  let box = img.parentElement;
+  for (let i = 0; box && i < 2; box = box.parentElement, i++) {
+    if (/^(body|main|article|section|ul|ol|table|tbody)$/.test(tag(box))) return undefined;
+    const links = all(box, "a[href]");
+    if (links.length > 1 || all(box, "img").length !== 1) return undefined;
+    if (links.length === 1) return links[0];
+  }
+  return undefined;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+function decodeSafe(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 const PICTURE_FILE = /\.(gif|jpe?g|png|webp|avif)$/i;
@@ -2681,7 +2795,7 @@ const GALLERY_STEM = 4;
 const PICTURE_FOLDER =
   /^(photos?|images?|imagepages?|pictures?|pics?|gallery|galleries|fotos?|bilder?|media)$/i;
 
-function picturePage(href: string, img: Element, pageUrl: string): boolean {
+function picturePage(href: string, img: Element, pageUrl: string, byStem = true): boolean {
   let path: string;
   try {
     path = new URL(href, pageUrl).pathname;
@@ -2710,6 +2824,7 @@ function picturePage(href: string, img: Element, pageUrl: string): boolean {
     return false;
   }
   if (
+    byStem &&
     page.length >= GALLERY_STEM &&
     file.length >= GALLERY_STEM &&
     (file.startsWith(page) || page.startsWith(file))

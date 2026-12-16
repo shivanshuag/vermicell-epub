@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { DOMParser } from "linkedom";
 import { flattenSvg } from "./images/flatten.ts";
 import { inFace } from "./images/rasterize.ts";
-import type { DecodeImage, FetchImage, RenderSvg } from "./types.ts";
+import type { DecodeImage, FetchImage, FetchPage, RenderSvg } from "./types.ts";
 
 export interface FetchCaps {
   /** Per request, in milliseconds. */
@@ -87,6 +87,20 @@ export async function fetchPage(
   if (r.type && !/html|xml|text\/plain/i.test(r.type))
     throw new FetchError(`not HTML (${r.type}): ${url}`);
   return { html: decodeHtml(r.bytes, r.type), url: r.url };
+}
+
+/**
+ * The converter's `fetchPage` (a picture's own page, for its larger copy): the page's HTML,
+ * or null when it cannot be fetched or is not a page.
+ */
+export function nodePageFetcher(caps: FetchCaps = PAGE_CAPS): FetchPage {
+  return async (url) => {
+    try {
+      return (await fetchPage(url, caps)).html;
+    } catch {
+      return null;
+    }
+  };
 }
 
 export function decodeHtml(bytes: Uint8Array, contentType = ""): string {

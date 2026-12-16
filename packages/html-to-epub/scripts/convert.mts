@@ -15,6 +15,7 @@ import {
   fetchPage,
   nodeImageDecoder,
   nodeImageFetcher,
+  nodePageFetcher,
   nodeSvgRenderer,
 } from "../src/node.ts";
 
@@ -56,6 +57,7 @@ const result = await convertHtml({
   html,
   url,
   fetchImage,
+  fetchPage: fetchImage ? nodePageFetcher() : undefined,
   renderSvg: nodeSvgRenderer(),
   decodeImage: nodeImageDecoder(),
 });

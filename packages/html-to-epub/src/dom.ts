@@ -7,6 +7,13 @@ export const ELEMENT = 1;
 export const TEXT = 3;
 /** On an `<img>`: the smaller copies of its picture from the page's srcset, widest first. */
 export const SMALLER_MARK = "data-h2e-smaller";
+/**
+ * On an `<img>`: larger copies of its picture the page links to (a picture file round it or
+ * named in a data attribute), tried when the picture itself turns out a thumbnail.
+ */
+export const LARGER_MARK = "data-h2e-larger";
+/** On an `<img>`: the page of the site that shows its picture larger (its picture page). */
+export const PICTURE_PAGE_MARK = "data-h2e-picture-page";
 /** Marks a tree's lists (treeTables), shielded from Readability and set as a tree after. */
 export const TREE_MARK = "data-h2e-tree";
 /** Marks the figures made from a gallery of thumbnails, and their list (pictureGalleries). */

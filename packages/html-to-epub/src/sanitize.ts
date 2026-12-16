@@ -10,6 +10,8 @@ import {
   classAndId,
   GALLERY_MARK,
   isElement,
+  LARGER_MARK,
+  PICTURE_PAGE_MARK,
   SMALLER_MARK,
   smallerOf,
   TEXT,
@@ -35,6 +37,10 @@ export interface ImageRef {
   standIn?: boolean;
   /** Smaller copies from the page's srcset, widest first, tried when `url` cannot be fetched. */
   smaller?: string[];
+  /** Larger copies the page links to, tried when `url` turns out a thumbnail. */
+  larger?: string[];
+  /** The picture's own page on the site, whose picture is the larger copy. */
+  picturePage?: string;
 }
 
 export interface Heading {
@@ -1204,6 +1210,10 @@ class Sanitiser {
     if (img.hasAttribute("data-h2e-lead")) ref.lead = true;
     const smaller = smallerOf(img.getAttribute(SMALLER_MARK));
     if (smaller.length) ref.smaller = smaller;
+    const larger = smallerOf(img.getAttribute(LARGER_MARK));
+    if (larger.length) ref.larger = larger;
+    const page = smallerOf(img.getAttribute(PICTURE_PAGE_MARK))[0];
+    if (page) ref.picturePage = page;
     this.images.push(ref);
     return `\u0001${this.images.length - 1}\u0001`;
   }

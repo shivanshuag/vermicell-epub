@@ -56,3 +56,8 @@
 - A preview card for a picture file that shows the picture as a box's background becomes a
   figure of that picture; a picture-only link to an offer (a campaign or discount code in its
   address) is removed.
+- A picture that comes out under 300 px wide is replaced by the larger copy its page offers
+  (a linked picture file, a large-file data attribute, the address without its size, or the
+  picture's own page on the article's site through the new `options.fetchPage`, with
+  `nodePageFetcher()` in `./node`), when that copy is the same picture, at least 1.5 times as
+  wide, and not a picture the book has already.

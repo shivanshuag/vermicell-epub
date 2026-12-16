@@ -407,6 +407,25 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    sides are at least 40 px (avatars and icons go; a portrait in a list of office holders
    stays), or inside a tree's lists when its longer side is at least 40 px; duplicates
    are stored once; tracking pixels, spacers and tiny icons are dropped; alt text is kept.
+   **Thumbnails get their larger copy**: a picture that comes out under 300 px wide (a
+   gallery's thumbnail, a figure that opens larger when clicked) is unreadable on a 480 px
+   screen. When the page offers a larger copy, it replaces the thumbnail: the picture file the
+   thumbnail links to (round it, or the one link beside it in its item); a data attribute
+   naming the large or original file (`data-large-file`, `data-orig-file`, `data-zoom-src`, …);
+   the address without the size a resizing service or a blog's upload folder put in it
+   (`photo-200x133.jpg`, `?resize=206,206`, `?w=250`); or, with the `fetchPage` option, the
+   picture's own page on the article's site (an encyclopedia's image page, a wiki's file
+   page, an attachment page), whose picture of the same file name, `og:image` or main picture
+   is tried (two at most). The larger copy must be at least 1.5 times as wide and the same
+   picture: both shrunk to a grid of 16 grey levels across, they correlate at least 0.9 and
+   differ by at most 24 levels on average (0.6 and 32 when the two files share a name, as
+   `1090t.jpg` and `1090.jpg`: a thumbnail drawn without the labels), compared whole, as the
+   larger picture's centre cut to the thumbnail's shape, as the whole picture squeezed into the
+   thumbnail's box (shapes within a factor of 1.5) or fitted inside it on a margin. A
+   different picture never replaces a thumbnail, and neither does a picture the book has
+   already (a gallery strip under the figures it repeats keeps its thumbnails). Picture pages are fetched only on the
+   article's own host, at most 8 a book; a page that fails or shows no larger copy costs
+   nothing else.
 6. **Cover**: the lead image (unless it is a site-wide logo or share card), else a large
    picture from the text, else a generated title card (PNG, Roboto, drawn with opentype.js).
 7. **EPUB 3**: one article document with a title block (title, byline, site, date, reading
@@ -620,7 +639,8 @@ screen high (45% right after the title block, so the lead picture shares page 1 
 
 ## Node helpers (`html-to-epub/node`)
 
-`fetchPage(url)` (10 s, 5 MB, charset detection), `nodeImageFetcher()` (10 s and 8 MB per
+`fetchPage(url)` (10 s, 5 MB, charset detection), `nodePageFetcher()` (the `fetchPage`
+option: a page's HTML or null), `nodeImageFetcher()` (10 s and 8 MB per
 image), `cachedFetcher(dir, inner)`, `nodeSvgRenderer()` and `nodeImageDecoder()` (both on the
 optional @napi-rs/canvas). There is no SSRF protection: a server that fetches
 user-given URLs must check addresses itself.

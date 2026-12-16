@@ -12,7 +12,14 @@
 
 import { parseHtml } from "../dom.ts";
 import { base64, prepareSvgMarkup, svgFromDataUrl } from "../svg.ts";
-import type { DecodeImage, FetchImage, ImageReport, Limits, RenderSvg } from "../types.ts";
+import type {
+  DecodeImage,
+  FetchImage,
+  FetchPage,
+  ImageReport,
+  Limits,
+  RenderSvg,
+} from "../types.ts";
 import {
   decodeJpeg,
   decodePng,
@@ -23,6 +30,15 @@ import {
   resize,
 } from "./codec.ts";
 import { decodeGifFirstFrame } from "./gif.ts";
+import {
+  LARGER_FACTOR,
+  MAX_PICTURE_PAGES,
+  pagePictures,
+  pixelsOf,
+  samePicture,
+  sameStem,
+  THUMB_WIDTH,
+} from "./larger.ts";
 import {
   blank,
   dataUrlBytes,
@@ -228,6 +244,10 @@ export interface ImageRequest {
   h?: number;
   /** Smaller copies (the page's srcset), widest first: tried in turn when `url` fails. */
   smaller?: string[];
+  /** Larger copies the page links to: tried when `url` gives a thumbnail (images/larger.ts). */
+  larger?: string[];
+  /** The picture's own page on the site, whose picture may be the larger copy. */
+  picturePage?: string;
 }
 
 export interface ProcessedImages {
@@ -363,7 +383,9 @@ export async function processImages(
   limits: Limits,
   renderSvg?: RenderSvg,
   decodeImage?: DecodeImage,
+  fetchPage?: FetchPage,
 ): Promise<ProcessedImages> {
+  let pagesLeft = MAX_PICTURE_PAGES;
   const kept = new Map<string, number>();
   const drawing: SvgDrawing = {
     render: renderSvg,
@@ -398,6 +420,8 @@ export async function processImages(
   }
   // Fetch and prepare with bounded concurrency; results are used in document order.
   const prepared = new Array<Prepared | undefined>(todo.length);
+  // The thumbnail each larger copy replaced (by index), kept in case the copy repeats a picture.
+  const thumbs = new Map<number, Prepared>();
   let next = 0;
   const worker = async () => {
     while (next < todo.length) {
@@ -449,11 +473,63 @@ export async function processImages(
         if (q.ok)
           p = { ...q, converted: [`smaller copy ${url}`, q.converted].filter(Boolean).join(", ") };
       }
+      // A thumbnail: the larger copy the page offers, when it is the same picture.
+      if (
+        p.ok &&
+        p.image.width < THUMB_WIDTH &&
+        !p.image.fromSvg &&
+        p.image.mediaType !== "image/svg+xml" &&
+        (r.larger?.length || (r.picturePage && fetchPage))
+      ) {
+        const thumb = pixelsOf(p.image.bytes);
+        const tryCopy = async (url: string, via: string): Promise<Prepared | undefined> => {
+          if (!thumb) return undefined;
+          const q = await fetchOne(url);
+          if (!q.ok || q.image.width < thumb.width * LARGER_FACTOR) return undefined;
+          const big = pixelsOf(q.image.bytes);
+          if (!big || !samePicture(thumb, big, sameStem(r.url, url))) return undefined;
+          return { ...q, converted: [`${via} ${url}`, q.converted].filter(Boolean).join(", ") };
+        };
+        let up: Prepared | undefined;
+        for (const url of r.larger ?? []) {
+          up = await tryCopy(url, "larger copy");
+          if (up) break;
+        }
+        if (!up && thumb && r.picturePage && fetchPage && pagesLeft > 0) {
+          pagesLeft--;
+          let html: string | null = null;
+          try {
+            html = await fetchPage(r.picturePage);
+          } catch {}
+          for (const url of html ? await pagePictures(html, r.picturePage, r.url) : []) {
+            up = await tryCopy(url, `larger copy from ${r.picturePage}:`);
+            if (up) break;
+          }
+        }
+        if (up) {
+          thumbs.set(i, p);
+          p = up;
+        }
+      }
       prepared[i] = p;
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, limits.concurrency) }, worker));
 
+  // A larger copy that is a picture the book has already (a gallery's thumbnail of the figure
+  // above it, a recipe card's square of the lead photo) would show that picture twice: the
+  // thumbnail stays instead.
+  const own = new Set<string>();
+  prepared.forEach((p, i) => {
+    if (p?.ok && !thumbs.has(i)) own.add(hash(p.image.bytes));
+  });
+  for (const [i, thumb] of [...thumbs].sort((a, b) => a[0] - b[0])) {
+    const p = prepared[i];
+    if (!p?.ok) continue;
+    const key = hash(p.image.bytes);
+    if (own.has(key)) prepared[i] = thumb;
+    else own.add(key);
+  }
   const byHash = new Map<string, BookImage>();
   let total = 0;
   todo.forEach((r, i) => {

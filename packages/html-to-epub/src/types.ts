@@ -17,6 +17,12 @@ export interface MetadataOverride {
 /** Fetches one image. Returns null (or throws) when it can't; the image is then left out. */
 export type FetchImage = (url: string) => Promise<Uint8Array | null>;
 
+/**
+ * Fetches a page of the article's own site (a picture's page, for its larger copy): its HTML,
+ * or null (or a throw) when it can't. The converter asks for few (MAX_PICTURE_PAGES a book).
+ */
+export type FetchPage = (url: string) => Promise<string | null>;
+
 /** Pixels an SVG renderer gives: RGBA, 8 bits per channel, row by row. */
 export interface SvgPixels {
   width: number;
@@ -48,6 +54,13 @@ export interface ConvertOptions {
   url: string;
   /** Downloads images. Without it the book has no images (a title card is the cover). */
   fetchImage?: FetchImage;
+  /**
+   * Fetches a page of the article's site: a thumbnail that links to its picture's own page
+   * (an encyclopedia's image page, a blog's attachment page) is replaced by the picture shown
+   * there, when it is the same picture larger. Without it thumbnails stay as they are, unless
+   * the page links to the larger picture file itself.
+   */
+  fetchPage?: FetchPage;
   metadata?: MetadataOverride;
   /** The modification time written into the book; defaults to the current time. */
   now?: Date;
