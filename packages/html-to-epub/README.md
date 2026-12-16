@@ -37,7 +37,12 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    word, no pitch in its prose (subscribe, sign up, donate; a "login" in its table or code
    sample does not count), is not a card for another
    page (a linked headline) and does not repeat the page's text (a pull quote: half or more of
-   its four-word runs stand elsewhere on the page). A box folded shut by the page's script
+   its four-word runs stand elsewhere on the page). An aside is weighed against the page's
+   text outside its asides and against the asides right beside it, not against asides
+   further off: two margin notes worded alike beside two charts ("The chart starts in 2020 …
+   back to 1999", "… back to 2010") are both kept, while two versions of one note set side by
+   side (one shown as the reader's browser allows) and the same aside twice (one for each
+   screen size) still count as copies. A box folded shut by the page's script
    (`aria-hidden` on its text) is shown open. The page's own sidebars sit beside the article,
    not among its paragraphs, and still go. A heading, list or short paragraph marked
    "paywall" like the prose paragraphs next to it is the article sent whole, not a pitch, and
@@ -229,7 +234,10 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    title word for word stays once a paragraph of over 100 characters comes before it (the
    text has begun: the heading opens a section). A figure of two or more
    figures, each a picture with its own caption (a recipe's step photos), is set as those
-   figures, then the outer caption; read as one figure it kept only the first caption.
+   figures, then the outer caption; read as one figure it kept only the first caption. A
+   figure's own caption wins over the caption of a figure nested in it (a before-and-after
+   slider repeats its pictures in a screen-reader figure captioned "Before and after
+   images"), which was taken first and lost the figure's caption.
    Readability's clean-up drops a box with no weighty class name when a fifth of its text is
    links; a note or callout of a few sentences that link as they go (a docs page's "Note", a
    recipe's "Serving suggestions") gets the leeway a weighty box gets, links up to half its
@@ -368,7 +376,12 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    picture was placed by its blogging platform as an attachment (an `attachment-…` class; a
    story's card thumbnail also carries `wp-post-image`, and is not one). A short heading
    that opens the gallery's box (a slideshow's title) comes back with it, as a minor heading
-   outside the contents. The gallery's list is written without list marks.
+   outside the contents, found past boxes of no words between them (a slider's arrows) and
+   inside a header box whose only words are that heading. A **slider of thumbnails that
+   open in a lightbox** counts as such a gallery too: each item's one picture inside a button
+   of no words that says it opens a dialog (`aria-haspopup`, or an attribute naming a modal,
+   lightbox, dialog or gallery), no link in the item; a row of icon buttons stays out. The
+   gallery's list is written without list marks.
    A **numbered list lettered or in roman numerals** by its `type` or its own
    `list-style-type` (lower-alpha, upper-roman, …) keeps those marks through a class the
    stylesheet sets, so a text that answers "A) 70–100" matches the list above it.

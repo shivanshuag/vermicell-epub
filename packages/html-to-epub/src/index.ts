@@ -1204,17 +1204,25 @@ interface Block {
  * a summary box's "In short", a note's title. Short (BOX_HEAD_WORDS at most), not a link, not
  * a pitch. A copy, taken before Readability (which may drop the heading and keep the text).
  */
-function boxHeading(el: Element): Element | undefined {
-  const h = el.previousElementSibling;
-  if (!h || !/^h[2-6]$/.test(tag(h)) || el.parentElement?.firstElementChild !== h) return undefined;
-  const t = textOf(h).replace(/\s+/g, " ").trim();
+function boxHeading(el: Element, h = el.previousElementSibling): Element | undefined {
+  if (!h || el.parentElement?.firstElementChild !== h) return undefined;
+  // A header box whose only words are its heading (the heading beside a slider's arrows).
+  if (!/^h[2-6]$/.test(tag(h))) {
+    const heads = all(h, "h2, h3, h4, h5, h6");
+    if (heads.length !== 1 || h.querySelector("img") || spoken(heads[0]) !== spoken(h))
+      return undefined;
+    h = heads[0] as Element;
+  }
+  const t = spoken(h);
   if (!t || countWords(t) > BOX_HEAD_WORDS || BOX_PITCH.test(t)) return undefined;
   if (linkedLength(h) > 0.5 * t.length) return undefined;
   return h.cloneNode(true) as Element;
 }
+const spoken = (e: Element | undefined) => (e ? textOf(e).replace(/\s+/g, " ").trim() : "");
 /**
  * The heading of a gallery (pictureGalleries), for its first figure: the short heading that
- * opens the gallery's box (a slideshow's title above its pictures).
+ * opens the gallery's box (a slideshow's title above its pictures), past boxes of no words or
+ * pictures between them (a slider's emptied arrow buttons).
  */
 function galleryHeading(el: Element): Element | undefined {
   if (!el.hasAttribute(GALLERY_MARK)) return undefined;
@@ -1222,7 +1230,10 @@ function galleryHeading(el: Element): Element | undefined {
   const list = li?.parentElement;
   if (!li || !list || li.firstElementChild !== el || list.firstElementChild !== li)
     return undefined;
-  return boxHeading(list);
+  let h = list.previousElementSibling;
+  while (h && !/[\p{L}\p{N}]/u.test(textOf(h)) && !h.querySelector("img"))
+    h = h.previousElementSibling;
+  return boxHeading(list, h);
 }
 /** Most words in a box's opening heading brought back with its text (boxHeading). */
 const BOX_HEAD_WORDS = 6;

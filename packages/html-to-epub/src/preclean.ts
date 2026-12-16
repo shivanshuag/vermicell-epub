@@ -2251,6 +2251,10 @@ function formOrFrame(box: Element): boolean {
 export function keepTextBoxes(doc: Document): number {
   let kept = 0;
   let page: Map<string, number> | undefined;
+  // The page's text outside its asides and kept boxes, and each aside's text (as the box is
+  // read below), for the test of a quote.
+  let outside: Map<string, number> | undefined;
+  const asides = all(doc, "aside").map((a) => textOf(a).replace(/\s+/g, " ").trim());
   for (const box of all(doc, SIDE_BOX)) {
     if (!box.isConnected || box.parentElement?.closest("aside, [data-h2e-box]")) continue;
     // A div classed as a sidebar box of the text (a timeline set beside it), not the page's.
@@ -2311,10 +2315,31 @@ export function keepTextBoxes(doc: Document): number {
     const paras = around.filter((c) => tag(c) === "p" && prose(c));
     // A note needs fewer: one paragraph of prose beside it, or none in a list's step.
     if (paras.length < (note ? (tag(container) === "li" ? 0 : 1) : 2)) continue;
-    page ??= fourGrams(shownText(doc.body ?? doc.documentElement));
     const mine = fourGrams(text);
     let repeated = 0;
-    for (const [g, n] of mine) if ((page.get(g) ?? 0) > n) repeated += n;
+    if (tag(box) === "aside") {
+      // An aside quotes the text, not another aside far from it: two margin notes worded
+      // alike ("The chart starts in 2020 …" beside two charts) are both the author's. The same
+      // aside twice (one for each screen size), or two versions of one note side by side (one
+      // shown as the reader's browser allows), are still copies.
+      if (asides.filter((t) => t === text).length > 1) continue;
+      outside ??= (() => {
+        const c = (doc.body ?? doc.documentElement).cloneNode(true) as Element;
+        for (const e of all(c, "aside, [data-h2e-box]")) e.remove();
+        return fourGrams(shownText(c));
+      })();
+      const near = [wordedSibling(slot, -1), wordedSibling(slot, 1)]
+        .filter(
+          (e): e is Element =>
+            !!e &&
+            (e.matches("aside, [data-h2e-box]") || !!e.querySelector("aside, [data-h2e-box]")),
+        )
+        .map((e) => fourGrams(textOf(e)));
+      for (const [g, n] of mine) if (outside.has(g) || near.some((m) => m.has(g))) repeated += n;
+    } else {
+      page ??= fourGrams(shownText(doc.body ?? doc.documentElement));
+      for (const [g, n] of mine) if ((page.get(g) ?? 0) > n) repeated += n;
+    }
     const runs = [...mine.values()].reduce((a, b) => a + b, 0);
     if (runs && repeated * 2 >= runs) continue;
     const div = doc.createElement("div");
@@ -2336,6 +2361,25 @@ export function keepTextBoxes(doc: Document): number {
     kept++;
   }
   return kept;
+}
+
+/**
+ * A button that opens a dialog or a lightbox: `aria-haspopup`, or an attribute or class naming
+ * a modal, lightbox, dialog or gallery ("data-toggle=modal").
+ */
+function opensLarger(button: Element): boolean {
+  if (button.hasAttribute("aria-haspopup")) return true;
+  return [...button.attributes].some(
+    (a) => a.name !== "aria-label" && /modal|lightbox|dialog|gallery/i.test(a.value),
+  );
+}
+
+/** The nearest element before (-1) or after (1) `el` that holds words, if any. */
+function wordedSibling(el: Element, dir: -1 | 1): Element | undefined {
+  let e = dir < 0 ? el.previousElementSibling : el.nextElementSibling;
+  while (e && !/[\p{L}\p{N}]/u.test(textOf(e)))
+    e = dir < 0 ? e.previousElementSibling : e.nextElementSibling;
+  return e ?? undefined;
 }
 
 /** Prose paragraphs beside a box (keepTextBoxes' test, past wrappers that hold only it). */
@@ -2576,10 +2620,26 @@ export function pictureGalleries(doc: Document, pageUrl: string): number {
     if (items.length < 2 || items.some((li) => tag(li) !== "li")) continue;
     const pictures = items.map((li) => all(li, "img"));
     if (pictures.some((p) => p.length !== 1)) continue;
+    // Each picture in a button of no words that opens it larger (a slider of thumbnails, the
+    // full size shown in a lightbox: the button says it opens a dialog), with no link: the
+    // gallery's pictures, not a row of icon buttons.
+    const opens = items.every((li, k) => {
+      const buttons = all(li, "button");
+      const button = buttons[0];
+      const img = pictures[k]?.[0] as Element;
+      return (
+        buttons.length === 1 &&
+        !!button?.contains(img) &&
+        !/[\p{L}\p{N}]/u.test(textOf(button)) &&
+        opensLarger(button) &&
+        !li.querySelector("a[href]")
+      );
+    });
     const short = items.every(
       (li) =>
-        !li.querySelector("h1, h2, h3, h4, h5, h6, p, ul, ol, time, button, form") &&
-        words(textOf(li)).length <= GALLERY_CAPTION_WORDS,
+        !li.querySelector(
+          `h1, h2, h3, h4, h5, h6, p, ul, ol, time, form${opens ? "" : ", button"}`,
+        ) && words(textOf(li)).length <= GALLERY_CAPTION_WORDS,
     );
     if (!short) continue;
     let linked = 0;
@@ -2593,7 +2653,7 @@ export function pictureGalleries(doc: Document, pageUrl: string): number {
       if (links.some((a) => host(a.getAttribute("href") ?? "") !== host(pageUrl))) away = true;
       if (links.every((a) => picturePage(a.getAttribute("href") ?? "", img, pageUrl))) toPicture++;
     }
-    if (away || !linked || toPicture * 2 <= linked) continue;
+    if (!opens && (away || !linked || toPicture * 2 <= linked)) continue;
     // The list stays (an item a figure): a box of figures alone reads to Readability as a
     // paragraph of pictures, which it drops.
     list.setAttribute(GALLERY_MARK, "1");
