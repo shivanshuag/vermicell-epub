@@ -4,10 +4,11 @@ import { Readability } from "@mozilla/readability";
 import { FIT_TABLE_CSS, fitTablesXhtml, SIX_INCH_CHARS } from "@vermicell/epub-narrow/fit";
 import { cardCanDraw, titleCard } from "./cover/titlecard.ts";
 import { all, linkDensity, linkedLength, parseHtml, spacedText, tag, textOf } from "./dom.ts";
+import { emojiAsText } from "./emoji.ts";
 import { type EpubWriter, minimalWriter, type NavEntry, type Resource } from "./epub/writer.ts";
 import { findFootnotes } from "./footnotes.ts";
 import { type BookImage, prepareImage, processImages } from "./images/process.ts";
-import { browserSvgRenderer } from "./images/rasterize.ts";
+import { browserImageDecoder, browserSvgRenderer } from "./images/rasterize.ts";
 import {
   accessSignals,
   collectCandidates,
@@ -57,17 +58,23 @@ import type {
   ArticleMetadata,
   ConvertOptions,
   ConvertResult,
+  DecodeImage,
   GiveUp,
   Limits,
   RenderSvg,
   Report,
 } from "./types.ts";
 
-export { browserSvgRenderer } from "./images/rasterize.ts";
+export { browserImageDecoder, browserSvgRenderer } from "./images/rasterize.ts";
 
 /** The renderer SVG pictures are drawn with: the caller's, else the browser's; none for null. */
 export function svgRenderer(given: RenderSvg | null | undefined): RenderSvg | undefined {
   return given === null ? undefined : (given ?? browserSvgRenderer());
+}
+
+/** The decoder AVIF pictures are read with: the caller's, else the browser's; none for null. */
+export function imageDecoder(given: DecodeImage | null | undefined): DecodeImage | undefined {
+  return given === null ? undefined : (given ?? browserImageDecoder());
 }
 
 export {
@@ -668,7 +675,13 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
 
   // Images, then the cover.
   const renderSvg = svgRenderer(options.renderSvg);
-  const processed = await processImages(s.images, options.fetchImage, limits, renderSvg);
+  const processed = await processImages(
+    s.images,
+    options.fetchImage,
+    limits,
+    renderSvg,
+    imageDecoder(options.decodeImage),
+  );
   report.warnings.push(...processed.warnings);
   report.images = processed.report;
   report.imageBytes = processed.bytes;
@@ -699,7 +712,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       if (/tracking|tiny|spacer/.test(reason)) return "";
       // An SVG with no alt text is decoration (theme shapes, icons).
       if (/svg/.test(reason) && !ref.alt) return "";
-      const label = `[Image${ref.alt ? `: ${escapeText(ref.alt)}` : ""}]`;
+      // (Its alt text is shown, so its emoji are treated as the body's are.)
+      const label = emojiAsText(`[Image${ref.alt ? `: ${escapeText(ref.alt)}` : ""}]`);
       // A drawing from the page itself has no address to link to: its description stays.
       if (/^data:/i.test(ref.url)) return ref.alt ? label : "";
       return ref.inLink ? label : `<a href="${escapeAttr(ref.url)}">${label}</a>`;

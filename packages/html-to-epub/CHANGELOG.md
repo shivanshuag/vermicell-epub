@@ -48,3 +48,11 @@
   needs); with none, the SVG is kept and `report.warnings` says so. Drawn pictures are
   compressed at deflate level 6 (three times faster than 9 for a few per cent more bytes), and
   the PNG encoder's filter choice is faster, with the same bytes.
+- Emoji in the body that e-reader fonts lack (those outside the Basic Multilingual Plane) are
+  written as text: dropped where they decorate, named where they stand for a word
+  ("[red circle]"), and named in code and when alone in a block. Before, each showed as "?".
+- AVIF pictures are decoded (`options.decodeImage`: the browser's own decoder by default,
+  `nodeImageDecoder()` in `./node`) and stored as JPEG or PNG; before, they were dropped.
+- A preview card for a picture file that shows the picture as a box's background becomes a
+  figure of that picture; a picture-only link to an offer (a campaign or discount code in its
+  address) is removed.

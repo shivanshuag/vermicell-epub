@@ -34,6 +34,13 @@ export type RenderSvg = (
   height: number,
 ) => Promise<SvgPixels | null>;
 
+/**
+ * Decodes a picture in a format the converter has no decoder of its own for (`type` is the
+ * sniffed format: "avif") to RGBA pixels. Null (or a throw) when it can't; the picture is then
+ * dropped, with a link to it in the text.
+ */
+export type DecodeImage = (bytes: Uint8Array, type: string) => Promise<SvgPixels | null>;
+
 export interface ConvertOptions {
   /** The page's HTML, as served or as captured from the live DOM. */
   html: string;
@@ -50,6 +57,12 @@ export interface ConvertOptions {
    * `/node` entry). `null`, or no renderer at all, keeps them as SVG, with a warning.
    */
   renderSvg?: RenderSvg | null;
+  /**
+   * Decodes AVIF pictures, which go into the book as JPEG or PNG. Defaults to the browser's own
+   * decoder where there is one; in Node pass one (`nodeImageDecoder()` from the `/node` entry).
+   * `null`, or no decoder at all, drops them (a link to each stays in the text).
+   */
+  decodeImage?: DecodeImage | null;
   /** Limits (defaults in `DEFAULT_LIMITS`). */
   limits?: Partial<Limits>;
   /**

@@ -131,7 +131,7 @@ describe("emoji in headings and the title", () => {
     expect(x).toMatch(/<h2[^>]*>Getting started<\/h2>/);
     expect(x).toMatch(/<h2[^>]*>Why it matters<\/h2>/);
     expect(x).toMatch(/<h1[^>]*>Blog while you nap<\/h1>/);
-    expect(x).toContain("shipped it 🎉 today");
+    expect(x).toContain("shipped it [party popper] today");
     expect(nav(r.epub as Uint8Array)).not.toMatch(/🚀|💡|😴/);
     expect(opf(r.epub as Uint8Array)).toContain("<dc:title>Blog while you nap</dc:title>");
   });

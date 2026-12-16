@@ -194,6 +194,14 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    of its own inside the link ("(opens in new tab)", "external link", "link is external") is
    removed when the link has words of its own: drawn as text it ran into them. A figure's
    block style ("is-style-sidebar": drawn beside the text) is its look, not a sidebar box.
+   A preview card for a picture file (a link to a `.gif`, `.jpg`, `.png`, `.webp` or `.avif`
+   holding an empty box that shows the picture as its inline-style background, beside the
+   picture's title and the host's name) becomes a figure of that picture, its first line of
+   text the alt text; other boxes' backgrounds (a header's photo, a pattern, an avatar) stay
+   unread as decoration. After extraction, a banner for an offer is removed: a link holding
+   only pictures, not a captioned figure, whose address names a campaign or a discount or
+   promotion code (`utm_campaign=`, `discountCode=`, `promo_code=`). A bare `coupon=` is not
+   one: a roundup of deals links its pictures with the readers' coupon.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back (with no such
    figure, the picture nearest the headline, a figure or a plain picture in a box, after it
@@ -368,7 +376,10 @@ The second argument can swap the EPUB writer (`EpubWriter`).
 WebP (lossy, lossless, with alpha; an animation's first frame) is decoded with the pure
 TypeScript `@stacksjs/ts-webp` (MIT, no WebAssembly, the same in the browser and Node) and
 stored as JPEG, or PNG when it has transparency, since older Kobo/Kindle readers cannot show
-WebP. AVIF is not decoded: such an image is **dropped and replaced by a link** to the original,
+WebP. AVIF has no pure TypeScript decoder: it is decoded by the `decodeImage` option, the
+browser's own decoder by default (an image bitmap drawn on an offscreen canvas) and
+`nodeImageDecoder()` (@napi-rs/canvas) in Node, then stored as JPEG, or PNG when it has
+transparency. With no decoder the image is **dropped and replaced by a link** to the original,
 and the report says so (`"avif (not converted)"`). The `srcset` and `<picture>` choice prefers
 JPEG/PNG sources, `nodeImageFetcher` does not list WebP or AVIF in its `Accept` header, and
 known CDN addresses that name a format (`.jpg.webp`, Cloudinary `f_webp`/`f_avif`, imgix
@@ -500,7 +511,21 @@ a warning.
   none and draw a box for each, large in a heading. A pictograph drawn as a colour emoji goes
   with its skin-tone, variation and joined parts and flags; keycaps keep their digit, and
   symbols drawn as text (©, ™, ★, →) stay. Words always stay, and a heading or title that is
-  only emoji is kept as it is. Emoji in the body are left alone.
+  only emoji is kept as it is.
+- Emoji in the body (`src/emoji.ts`): the ones outside the Basic Multilingual Plane (faces,
+  hands, objects, coloured circles, flags) are in no e-reader text font and come out as "?" or a
+  box, so they are written as text. One that decorates is dropped: it opens or closes its block
+  or line ("🔵 Terms.", "Stay gold. 💛"), sits by a sentence's end ("thinking?? 😂 Anyway",
+  "this 😅."), or is one of a run ("🙏😎💥"). One standing for a word between words becomes its
+  short name in brackets ("Cabernet 🔴 – too tannic" is "Cabernet [red circle] – too tannic",
+  "a balloon (🎈)" is "a balloon (balloon)"); so does one alone in a block (a table cell's
+  "🟢") and every one in code, which must not lose characters. Names are Unicode's CLDR short
+  names (from `unicode-emoji-json`, MIT), without skin tone; a joined emoji not listed takes its
+  first part's name, an unlisted flag its two letters. Symbols inside the plane (✅, ❌, ⚠️, ❤️,
+  ✨, →, keycaps) stay: text fonts draw them. A picture's alt text shown in its place is treated
+  the same way. A text treatment rather than an embedded emoji font: it reads on every reader
+  (some ignore a book's fonts), keeps meaning a one-colour font would lose (🔴 and 🟢 alike),
+  and costs no bytes.
 - A link with nothing to show but a space is dropped and the space kept, so the words on
   either side stay apart ("is<a> </a><strong>Jane</strong>" read "isJane").
 - A list of links that the text introduces (the paragraph before ends with a colon) is kept,
@@ -545,7 +570,8 @@ screen high (45% right after the title block, so the lead picture shares page 1 
 ## Node helpers (`html-to-epub/node`)
 
 `fetchPage(url)` (10 s, 5 MB, charset detection), `nodeImageFetcher()` (10 s and 8 MB per
-image), `cachedFetcher(dir, inner)`. There is no SSRF protection: a server that fetches
+image), `cachedFetcher(dir, inner)`, `nodeSvgRenderer()` and `nodeImageDecoder()` (both on the
+optional @napi-rs/canvas). There is no SSRF protection: a server that fetches
 user-given URLs must check addresses itself.
 
 ```

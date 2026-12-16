@@ -16,6 +16,7 @@ const ALLOWED = new Set(["MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clau
  */
 export const EMBEDDED: Array<{ file: string; from: string }> = [
   { file: "src/cover/font-data.ts", from: "roboto-fontface" },
+  { file: "src/emoji-names.ts", from: "unicode-emoji-json" },
 ];
 
 /**

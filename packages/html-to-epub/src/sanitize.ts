@@ -6,6 +6,7 @@
 // the final <img> (or a placeholder) in once the image has been fetched.
 
 import { all, classAndId, isElement, SMALLER_MARK, smallerOf, TEXT, tag, textOf } from "./dom.ts";
+import { emojiAsText } from "./emoji.ts";
 import type { Note } from "./footnotes.ts";
 import { SVG_MARK } from "./svg.ts";
 
@@ -410,8 +411,9 @@ class Sanitiser {
       s.replace(/<a href="#([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g, (m, id: string, _a, inner: string) =>
         ids.has(id) ? m : inner,
       );
-    body = fix(body);
-    notes = fix(notes);
+    // Emoji no e-reader font draws: decoration dropped, the others named (src/emoji.ts).
+    body = emojiAsText(fix(body));
+    notes = emojiAsText(fix(notes));
     return { body, notes, images: this.images, headings: this.headings, stats: this.stats };
   }
 
@@ -1168,7 +1170,7 @@ const EMOJI =
 /**
  * A heading's or title's text without its emoji. E-ink readers' fonts have no emoji, so they
  * draw a box for each, large in a heading, on the title page and in the contents. Words stay; a
- * text that is only emoji is kept as it is. Emoji in the body are left alone.
+ * text that is only emoji is kept as it is. Emoji in the body: src/emoji.ts.
  */
 export function withoutEmoji(s: string): string {
   if (!EMOJI.test(s)) return s;

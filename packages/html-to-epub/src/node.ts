@@ -1,6 +1,7 @@
 // Node helpers: fetching a page and its images with size and time caps, and drawing SVG
 // pictures. The converter itself never touches the network; callers pass `nodeImageFetcher()`
-// as `fetchImage` and `nodeSvgRenderer()` as `renderSvg`.
+// as `fetchImage`, `nodeSvgRenderer()` as `renderSvg` and `nodeImageDecoder()` as
+// `decodeImage`.
 //
 // No SSRF protection here: a server that fetches URLs given by users must resolve and check
 // addresses itself before calling these.
@@ -12,7 +13,7 @@ import { join } from "node:path";
 import { DOMParser } from "linkedom";
 import { flattenSvg } from "./images/flatten.ts";
 import { inFace } from "./images/rasterize.ts";
-import type { FetchImage, RenderSvg } from "./types.ts";
+import type { DecodeImage, FetchImage, RenderSvg } from "./types.ts";
 
 export interface FetchCaps {
   /** Per request, in milliseconds. */
@@ -136,6 +137,7 @@ export function cachedFetcher(dir: string, inner: FetchImage): FetchImage {
 interface NapiCanvas {
   GlobalFonts: { register(font: Buffer, family: string): unknown };
   Image: new () => { width: number; height: number; src: Buffer };
+  loadImage(source: Buffer): Promise<{ width: number; height: number }>;
   createCanvas(
     width: number,
     height: number,
@@ -184,6 +186,26 @@ export function plainSvg(markup: string): string {
   } catch {
     return markup;
   }
+}
+
+/**
+ * A `decodeImage` for Node, on @napi-rs/canvas (Skia; an optional dependency): AVIF pictures
+ * read to RGBA pixels. Undefined when @napi-rs/canvas is not installed: the converter then
+ * drops them, with a link to each.
+ */
+export function nodeImageDecoder(): DecodeImage | undefined {
+  const napi = loadCanvas();
+  if (!napi) return undefined;
+  return async (bytes) => {
+    // The asynchronous loader: an AVIF given to `new Image()` decodes to nothing.
+    const img = await napi.loadImage(Buffer.from(bytes));
+    const { width, height } = img;
+    if (!width || !height) return null;
+    const c = napi.createCanvas(width, height).getContext("2d");
+    c.drawImage(img, 0, 0, width, height);
+    const { data } = c.getImageData(0, 0, width, height);
+    return { width, height, data };
+  };
 }
 
 /**

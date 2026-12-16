@@ -11,6 +11,7 @@
 import { fitTablesXhtml, SIX_INCH_CHARS } from "@vermicell/epub-narrow/fit";
 import { cardCanDraw, titleCard } from "./cover/titlecard.ts";
 import { all, parseHtml } from "./dom.ts";
+import { emojiAsText } from "./emoji.ts";
 import {
   type ContentDocument,
   type EpubWriter,
@@ -20,9 +21,9 @@ import {
 } from "./epub/writer.ts";
 import { findFootnotes } from "./footnotes.ts";
 import { processImages } from "./images/process.ts";
-import { STYLESHEET, svgRenderer } from "./index.ts";
+import { imageDecoder, STYLESHEET, svgRenderer } from "./index.ts";
 import { escapeAttr, escapeText, type Heading, sanitise } from "./sanitize.ts";
-import type { Limits, RenderSvg } from "./types.ts";
+import type { DecodeImage, Limits, RenderSvg } from "./types.ts";
 
 export interface DocumentOptions {
   /**
@@ -49,6 +50,8 @@ export interface DocumentOptions {
   limits?: Partial<Limits>;
   /** Draws SVG pictures as PNG, as `ConvertOptions.renderSvg` does. */
   renderSvg?: RenderSvg | null;
+  /** Decodes AVIF pictures, as `ConvertOptions.decodeImage` does. */
+  decodeImage?: DecodeImage | null;
 }
 
 export interface DocumentReport {
@@ -137,6 +140,7 @@ export async function convertDocument(
     async (url) => bytesByUrl.get(url) ?? null,
     limits,
     svgRenderer(options.renderSvg),
+    imageDecoder(options.decodeImage),
   );
   const resources: Resource[] = processed.images.map((img, i) => ({
     id: `img${i + 1}`,
@@ -156,7 +160,7 @@ export async function convertDocument(
       dropped.push({ src: `image ${k}`, reason });
       // Spacers and tracking-sized pictures are decoration; anything else is said in words.
       if (/tracking|tiny|spacer/.test(reason)) return "";
-      return escapeText(`[Image${ref.alt ? `: ${ref.alt}` : ""}]`);
+      return emojiAsText(escapeText(`[Image${ref.alt ? `: ${ref.alt}` : ""}]`));
     });
   const bodyHtml = fitTablesXhtml(fill(s.body), SIX_INCH_CHARS);
   const notesHtml = fill(s.notes);

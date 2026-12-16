@@ -317,6 +317,8 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
     pic.replaceWith(img, ...rest);
   }
 
+  pictureCards(doc, base);
+
   for (const img of all(doc, "img")) {
     let src = img.getAttribute("src");
     // A picture sent in the page as an SVG data URL (not a placeholder: those are small).
@@ -357,6 +359,47 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
   }
   // Charts and maps drawn in SVG become pictures before clean-up removes SVGs as icons.
   chartSvgs(doc, base);
+}
+
+const PICTURE_FILE = /\.(gif|jpe?g|png|webp|avif)$/i;
+const BACKGROUND_URL = /background(?:-image)?\s*:[^;]*url\(\s*(['"]?)([^'")]+)\1\s*\)/i;
+
+/**
+ * A preview card for a picture: a link to a picture file (a GIF, a photo) that shows it as the
+ * background of an empty box, beside the picture's title and the host's name. A reader sees the
+ * picture; the converter, which reads no styles, saw an empty box and a link-dense card. The card
+ * becomes a figure of that picture, its first line of text the alt text. A box's background
+ * elsewhere (a header's photo, a pattern, an avatar) is decoration and stays unread.
+ */
+function pictureCards(doc: Document, base: string): void {
+  for (const a of all(doc, "a[href]")) {
+    if (a.querySelector("img")) continue;
+    let path = "";
+    try {
+      path = new URL(a.getAttribute("href") ?? "", base).pathname;
+    } catch {
+      continue;
+    }
+    if (!PICTURE_FILE.test(path)) continue;
+    const box = all(a, "[style]").find(
+      (e) =>
+        !e.children.length &&
+        !textOf(e).trim() &&
+        BACKGROUND_URL.test(e.getAttribute("style") ?? ""),
+    );
+    const url =
+      box && resolveUrl(BACKGROUND_URL.exec(box.getAttribute("style") ?? "")?.[2] ?? "", base);
+    if (!url) continue;
+    const img = doc.createElement("img");
+    img.setAttribute("src", url);
+    const line = all(a, "p, div, span, h2, h3, h4")
+      .map((e) => (e.children.length ? "" : textOf(e).replace(/\s+/g, " ").trim()))
+      .find(Boolean);
+    img.setAttribute("alt", line ?? "");
+    const fig = doc.createElement("figure");
+    fig.append(img);
+    a.replaceWith(fig);
+  }
 }
 
 function imgFromHtml(doc: Document, html: string): Element | undefined {
@@ -1452,12 +1495,27 @@ export function restoreClasses(root: Element): void {
   }
 }
 
+/**
+ * A link's query naming a marketing campaign or a discount or promotion code. Not a bare
+ * coupon: a roundup of deals links its pictures with the readers' coupon.
+ */
+const OFFER_LINK = /[?&](utm_campaign|discount_?code|promo_?code)=/i;
+
 export function postClean(article: Element, removed: string[]): void {
   for (const el of all(article, "[data-h2e-id]")) {
     if (!el.hasAttribute("id")) el.setAttribute("id", el.getAttribute("data-h2e-id") ?? "");
     el.removeAttribute("data-h2e-id");
   }
   removeBoilerplate(article, removed);
+  // A banner for an offer: a link holding only pictures whose address carries a campaign or a
+  // discount code. The site's own promotion, drawn as a picture, never the article's.
+  for (const a of all(article, "a[href]")) {
+    if (!article.contains(a) || textOf(a).trim() || !a.querySelector("img, picture")) continue;
+    if (a.closest("figure")?.querySelector("figcaption")) continue;
+    if (!OFFER_LINK.test(a.getAttribute("href") ?? "")) continue;
+    remove(a);
+    removed.push("offer banner");
+  }
   for (const el of all(article, "*")) {
     if (!article.contains(el)) continue;
     if (

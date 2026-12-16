@@ -1,8 +1,10 @@
 // Fetches the article's images through the injected fetcher and makes them fit for e-readers:
 // JPEG, PNG and GIF are kept (downscaled to the longest side limit, re-encoded when too big);
 // WebP is decoded (pure TypeScript, @stacksjs/ts-webp) and stored as JPEG, or PNG when it has
-// transparency; AVIF is dropped and replaced by a link to the original (srcset/<picture>
-// choice and the Node fetcher's Accept header avoid it where the site offers an alternative).
+// transparency; AVIF is decoded by the caller's decoder (`decodeImage`: the browser's own, or
+// `nodeImageDecoder()` in Node) and stored the same way, or, with no decoder, dropped and
+// replaced by a link to the original (srcset/<picture> choice and the Node fetcher's Accept
+// header avoid it where the site offers an alternative).
 // SVG (picture files, and the page's own SVG charts sent as data URLs) is cleaned, with the
 // pictures it holds put inside it (src/svg.ts), then drawn as a PNG (src/images/rasterize.ts)
 // and stored like any other picture; with no renderer it stays SVG. Tiny images and tracking
@@ -10,7 +12,7 @@
 
 import { parseHtml } from "../dom.ts";
 import { base64, prepareSvgMarkup, svgFromDataUrl } from "../svg.ts";
-import type { FetchImage, ImageReport, Limits, RenderSvg } from "../types.ts";
+import type { DecodeImage, FetchImage, ImageReport, Limits, RenderSvg } from "../types.ts";
 import {
   decodeJpeg,
   decodePng,
@@ -133,6 +135,64 @@ export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
     };
   }
   return encodePixels(out, note, s === 1 && !gifFrame && info.type === "png" ? bytes : undefined);
+}
+
+/**
+ * A picture in a format the converter has no decoder of its own for (AVIF), decoded by the
+ * caller's `decodeImage` (the browser's, or @napi-rs/canvas in Node), then stored as a WebP is:
+ * JPEG when opaque, else PNG, downscaled to `maxSide`. Without a decoder it is dropped, as before.
+ */
+export async function prepareDecoded(
+  bytes: Uint8Array,
+  maxSide: number,
+  decodeImage: DecodeImage | undefined,
+): Promise<Prepared> {
+  const info = sniff(bytes);
+  const { width: w, height: h } = info;
+  const label = info.type.toUpperCase();
+  if (!decodeImage)
+    return { ok: false, reason: `${info.type} (not converted)`, width: w, height: h };
+  if (w && h && w * h > MAX_DECODE_PIXELS)
+    return { ok: false, reason: "too many pixels", width: w, height: h };
+  let px: Awaited<ReturnType<DecodeImage>>;
+  try {
+    px = await decodeImage(bytes, info.type);
+  } catch (e) {
+    return { ok: false, reason: `decode failed (${(e as Error).message})`, width: w, height: h };
+  }
+  if (!px?.width || !px.height || px.data.length < px.width * px.height * 4)
+    return { ok: false, reason: "decode failed", width: w, height: h };
+  const rgba: Rgba = {
+    width: px.width,
+    height: px.height,
+    data: new Uint8Array(px.data.buffer, px.data.byteOffset, px.width * px.height * 4),
+  };
+  if (rgba.width <= 2 || rgba.height <= 2)
+    return { ok: false, reason: "tracking pixel", width: rgba.width, height: rgba.height };
+  if (rgba.width < 48 && rgba.height < 48)
+    return { ok: false, reason: "tiny", width: rgba.width, height: rgba.height };
+  const s = Math.min(1, maxSide / Math.max(rgba.width, rgba.height));
+  const out =
+    s < 1
+      ? resize(
+          rgba,
+          Math.max(1, Math.round(rgba.width * s)),
+          Math.max(1, Math.round(rgba.height * s)),
+        )
+      : rgba;
+  const note = `${label} → ${s < 1 ? `${rgba.width}x${rgba.height} → ${out.width}x${out.height}` : "re-encoded"}`;
+  if (isOpaque(out))
+    return {
+      ok: true,
+      image: {
+        mediaType: "image/jpeg",
+        bytes: encodeJpeg(out),
+        width: out.width,
+        height: out.height,
+      },
+      converted: note,
+    };
+  return encodePixels(out, note);
 }
 
 /**
@@ -302,6 +362,7 @@ export async function processImages(
   fetchImage: FetchImage | undefined,
   limits: Limits,
   renderSvg?: RenderSvg,
+  decodeImage?: DecodeImage,
 ): Promise<ProcessedImages> {
   const kept = new Map<string, number>();
   const drawing: SvgDrawing = {
@@ -375,7 +436,9 @@ export async function processImages(
           ? { ok: false, reason }
           : sniff(bytes).type === "svg"
             ? await prepareSvg(bytes, fetchImage, limits.maxImageSide, drawing)
-            : prepareImage(bytes, limits.maxImageSide);
+            : sniff(bytes).type === "avif"
+              ? await prepareDecoded(bytes, limits.maxImageSide, decodeImage)
+              : prepareImage(bytes, limits.maxImageSide);
       };
       let p = await fetchOne(r.url);
       // A copy that failed or was too large to fetch (a full-size original over the

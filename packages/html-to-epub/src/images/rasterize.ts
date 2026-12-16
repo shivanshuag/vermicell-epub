@@ -6,7 +6,7 @@
 // (an <img> or an image bitmap, drawn on a canvas). An SVG that only wraps one embedded picture
 // gives that picture back without drawing it.
 
-import type { RenderSvg, SvgPixels } from "../types.ts";
+import type { DecodeImage, RenderSvg, SvgPixels } from "../types.ts";
 import type { Rgba } from "./png.ts";
 
 /** How much larger than its own size an SVG is drawn, before the longest-side limit. */
@@ -247,6 +247,36 @@ export function browserSvgRenderer(): RenderSvg | undefined {
       return { width, height, data: px.data };
     } finally {
       done();
+    }
+  };
+}
+
+/**
+ * The browser's own picture decoder, for the formats the converter has none of its own for
+ * (AVIF): the bytes as an image bitmap, drawn on an offscreen canvas and read back as RGBA.
+ * Undefined where there is no image bitmap or offscreen canvas (Node: pass a decoder in the
+ * options).
+ */
+export function browserImageDecoder(): DecodeImage | undefined {
+  const g = globalThis as {
+    OffscreenCanvas?: typeof OffscreenCanvas;
+    createImageBitmap?: typeof createImageBitmap;
+  };
+  if (typeof g.createImageBitmap !== "function" || typeof g.OffscreenCanvas !== "function")
+    return undefined;
+  return async (bytes, type) => {
+    const blob = new Blob([bytes as BlobPart], { type: `image/${type}` });
+    const bitmap = await (g.createImageBitmap as typeof createImageBitmap)(blob);
+    try {
+      const { width, height } = bitmap;
+      if (!width || !height) return null;
+      const canvas = new (g.OffscreenCanvas as typeof OffscreenCanvas)(width, height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(bitmap, 0, 0);
+      return { width, height, data: ctx.getImageData(0, 0, width, height).data };
+    } finally {
+      bitmap.close();
     }
   };
 }
