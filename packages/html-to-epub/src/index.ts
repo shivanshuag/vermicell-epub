@@ -62,6 +62,7 @@ import {
   escapeText,
   type Heading,
   type ImageRef,
+  markPictureParagraphs,
   sanitise,
   withoutEmoji,
 } from "./sanitize.ts";
@@ -204,6 +205,8 @@ header.title-block .source { font-size: 0.8em; }
 figure { margin: 1em 0; text-align: center; }
 figure img, p img { max-width: 100%; }
 img { max-width: 100%; height: auto; max-height: 24em; max-height: 60vh; }
+p.picture { text-indent: 0; text-align: center; margin: 0.5em 0; }
+p.picture-first { text-indent: 0; }
 header.title-block + figure img { max-height: 18em; max-height: 45vh; }
 p.continues { margin-top: 2em; text-indent: 0; font-style: italic; }
 figcaption, p.caption { font-size: 0.85em; text-align: center; margin-top: 0.3em; }
@@ -745,8 +748,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       if (/^data:/i.test(ref.url)) return ref.alt ? label : "";
       return ref.inLink ? label : `<a href="${escapeAttr(ref.url)}">${label}</a>`;
     });
-  let body = dropEmptySections(fill(s.body), s.headings);
-  const notesHtml = fill(s.notes);
+  let body = markPictureParagraphs(dropEmptySections(fill(s.body), s.headings));
+  const notesHtml = markPictureParagraphs(fill(s.notes));
   body = body.replace(
     /<figure( class="lead")?>\s*(<figcaption>[^<]*<\/figcaption>)?\s*<\/figure>\n?/g,
     "",

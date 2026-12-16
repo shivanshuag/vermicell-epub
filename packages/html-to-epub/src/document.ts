@@ -22,7 +22,13 @@ import {
 import { findFootnotes } from "./footnotes.ts";
 import { processImages } from "./images/process.ts";
 import { imageDecoder, STYLESHEET, svgRenderer } from "./index.ts";
-import { escapeAttr, escapeText, type Heading, sanitise } from "./sanitize.ts";
+import {
+  escapeAttr,
+  escapeText,
+  type Heading,
+  markPictureParagraphs,
+  sanitise,
+} from "./sanitize.ts";
 import type { DecodeImage, Limits, RenderSvg } from "./types.ts";
 
 export interface DocumentOptions {
@@ -162,8 +168,8 @@ export async function convertDocument(
       if (/tracking|tiny|spacer/.test(reason)) return "";
       return emojiAsText(escapeText(`[Image${ref.alt ? `: ${ref.alt}` : ""}]`));
     });
-  const bodyHtml = fitTablesXhtml(fill(s.body), SIX_INCH_CHARS);
-  const notesHtml = fill(s.notes);
+  const bodyHtml = fitTablesXhtml(markPictureParagraphs(fill(s.body)), SIX_INCH_CHARS);
+  const notesHtml = markPictureParagraphs(fill(s.notes));
 
   // The cover: a title card, when its font can draw the title.
   let cover: DocumentResult["cover"];

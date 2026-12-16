@@ -353,6 +353,33 @@ export function escapeAttr(s: string): string {
   return escapeText(s).replace(/"/g, "&quot;");
 }
 
+/** Inline wrappers a picture may sit in at the start of a paragraph. */
+const PICTURE_WRAP = "(?:a|b|strong|i|em|span|small|big|u|s|mark|cite|q|sub|sup)";
+const PARAGRAPH = /<p(\s[^>]*)?>([\s\S]*?)<\/p>/g;
+const LEADS_WITH_PICTURE = new RegExp(`^(?:\\s|<${PICTURE_WRAP}\\b[^>]*>)*<img\\b`);
+const NOT_PICTURE = new RegExp(`<img\\b[^>]*>|</?${PICTURE_WRAP}\\b[^>]*>|<br\\s*/?>|\\s+`, "g");
+
+/**
+ * Marks the paragraphs that open with a picture, once pictures are in the XHTML. Readers indent
+ * a paragraph's first line (KOReader's default stylesheet: 1.2em), and a picture opening it
+ * starts after the indent, so one as wide as the text runs off the screen's edge and is cut
+ * off. `picture` marks a paragraph of pictures only (laid out like a figure: no indent,
+ * centred), `picture-first` one whose text follows the picture (no indent). Other paragraphs
+ * are left exactly as they are.
+ */
+export function markPictureParagraphs(html: string): string {
+  return html.replace(PARAGRAPH, (whole, attrs: string | undefined, inner: string) => {
+    if (!LEADS_WITH_PICTURE.test(inner)) return whole;
+    const only = inner.replace(NOT_PICTURE, "") === "";
+    const cls = only ? "picture" : "picture-first";
+    const a = attrs ?? "";
+    const withClass = /\sclass="/.test(a)
+      ? a.replace(/\sclass="([^"]*)"/, (_, c: string) => ` class="${c} ${cls}"`)
+      : `${a} class="${cls}"`;
+    return `<p${withClass}>${inner}</p>`;
+  });
+}
+
 export interface SanitiseOptions {
   title: string;
   notes: Map<string, Note>;

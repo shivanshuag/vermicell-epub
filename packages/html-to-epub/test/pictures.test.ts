@@ -1,9 +1,11 @@
 // Pictures in articles: lightbox boxes, WebP-only sources, and pictures sized for e-readers.
 
+import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { encodeJpeg, encodePng, type Rgba } from "../src/images/codec.ts";
 import { prepareImage } from "../src/images/process.ts";
 import { convertHtml } from "../src/index.ts";
+import { markPictureParagraphs } from "../src/sanitize.ts";
 import { article, picture } from "./helpers.ts";
 
 const NOW = new Date("2026-01-01T00:00:00Z");
@@ -121,5 +123,46 @@ describe("pictures sized for e-readers", () => {
     const b = prepareImage(png, 1600);
     if (!a.ok || !b.ok) throw new Error("not prepared");
     expect(Buffer.from(a.image.bytes).equals(Buffer.from(b.image.bytes))).toBe(true);
+  });
+});
+
+describe("pictures that fit a narrow screen", () => {
+  it("marks a paragraph of pictures only, so the reader's first-line indent does not push it off", async () => {
+    const { text } = await convert(
+      `${para(2)}<p><strong><img src="https://cdn.example/c.jpg" alt="C"></strong><br><img src="https://cdn.example/d.jpg" alt="D"></p>${para(2)}`,
+    );
+    expect(text).toContain(
+      '<p class="picture"><strong><img src="images/img-001.jpg" alt="C"/></strong><br/><img',
+    );
+    expect(
+      markPictureParagraphs('<p><a href="https://x.example/"><img src="a.jpg" alt=""/></a></p>'),
+    ).toBe('<p class="picture"><a href="https://x.example/"><img src="a.jpg" alt=""/></a></p>');
+  });
+
+  it("marks a paragraph that opens with a picture and leaves the others as they are", async () => {
+    const { text } = await convert(
+      `${para(2)}<p><img src="https://cdn.example/a.jpg" alt="A"> A picture, then words that run on in the same paragraph.</p><p>Words come first, then <img src="https://cdn.example/b.jpg" alt="B"> a picture inside the sentence.</p>${para(2)}`,
+    );
+    expect(text).toContain(
+      '<p class="picture-first"><img src="images/img-001.jpg" alt="A"/> A picture',
+    );
+    expect(text).toContain("<p>Words come first, then <img");
+    expect(text).toContain("<p>Paragraph 1 of the article");
+  });
+
+  it("adds the mark to a paragraph's own class and leaves text paragraphs alone", () => {
+    expect(
+      markPictureParagraphs('<p class="caption"><img src="a.jpg" alt=""/> The harbour.</p>'),
+    ).toBe('<p class="caption picture-first"><img src="a.jpg" alt=""/> The harbour.</p>');
+    const text =
+      '<p>Words.</p>\n<p class="caption">A <em>caption</em>.</p>\n<p>More <img src="b.jpg" alt=""/></p>';
+    expect(markPictureParagraphs(text)).toBe(text);
+  });
+
+  it("styles them so they start at the text's edge", async () => {
+    const { r } = await convert(`${para(3)}`);
+    const css = new TextDecoder().decode(unzipSync(r.epub as Uint8Array)["OEBPS/style.css"]);
+    expect(css).toContain("p.picture { text-indent: 0;");
+    expect(css).toContain("p.picture-first { text-indent: 0; }");
   });
 });

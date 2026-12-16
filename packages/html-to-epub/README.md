@@ -400,6 +400,14 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    time, source link), nav with headings and landmarks, minimal CSS, `dc:source`, `dc:date`,
    publisher = site. A small writer zipped with fflate. 0 EPUBCheck 5.4 messages on the
    test pages.
+   **Pictures fit the screen**: every picture is at most the text's width (`max-width: 100%`,
+   `height: auto`) and at most 60% of the screen's height, and no width, height, float or
+   style from the page reaches the EPUB. A paragraph that opens with a picture is marked
+   (`p.picture` when it holds pictures only, laid out like a figure: no indent, centred;
+   `p.picture-first` when words follow, no indent): readers indent a paragraph's first line
+   (KOReader by 1.2em), so a picture as wide as the text that opened a paragraph started
+   after the indent and ran off the screen's right edge, cut off. Other paragraphs are left
+   exactly as they were.
 
 ### WebP, AVIF and SVG
 
