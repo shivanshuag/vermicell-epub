@@ -11,6 +11,8 @@ import {
   pageKey,
   remove,
   resolveUrl,
+  SMALLER_MARK,
+  smallerValue,
   spacedText,
   tag,
   textBeside,
@@ -65,15 +67,28 @@ const SIGNED = /\/s--[\w-]{8}--\/|[?&]s=[0-9a-f]{32}(&|$)/i;
 
 /** The best candidate: the widest up to `maxSide` px (or the highest density), avoiding WebP/AVIF. */
 export function bestCandidate(list: Srcset[], maxSide = 1600): string | undefined {
-  if (!list.length) return undefined;
+  return candidateOrder(list, maxSide)[0];
+}
+
+/**
+ * The candidates in the order to try them: first the smallest at least `maxSide` px wide (the
+ * size pictures are scaled to for the book; a larger one only costs bytes), else the widest;
+ * then each smaller one, widest first, for when a fetch fails or the file is over the
+ * fetcher's size cap (a full-size original of several MB). WebP and AVIF only when nothing
+ * else is offered.
+ */
+export function candidateOrder(list: Srcset[], maxSide = 1600): string[] {
+  if (!list.length) return [];
   list = list.map((c) => ({ ...c, url: plainImageUrl(c.url) }));
   const plain = list.filter((c) => !WEBP.test(c.url) && !AVIF.test(c.url));
-  const pool = plain.length ? plain : list;
-  const score = (c: Srcset) => {
-    const w = c.w ?? (c.x ?? 1) * 800;
-    return w <= maxSide ? w : maxSide - (w - maxSide) / 100; // prefer the closest above the cap
-  };
-  return [...pool].sort((a, b) => score(b) - score(a))[0]?.url;
+  const pool = (plain.length ? plain : list).map((c) => ({
+    url: c.url,
+    w: c.w ?? (c.x ?? 1) * 800,
+  }));
+  const big = pool.filter((c) => c.w >= maxSide).sort((a, b) => a.w - b.w)[0];
+  const rest = pool.filter((c) => c !== big && (!big || c.w < big.w)).sort((a, b) => b.w - a.w);
+  const urls = [...(big ? [big.url] : []), ...rest.map((c) => c.url)];
+  return urls.filter((u, i) => urls.indexOf(u) === i);
 }
 
 export function isWebpUrl(url: string): boolean {
@@ -327,12 +342,18 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
     ].filter((s): s is string => !!s);
     const candidates = sets.flatMap((s) => parseSrcset(s, base));
     const abs = src && !/^data:/i.test(src) ? resolveUrl(src, base) : undefined;
-    if (abs) candidates.push({ url: abs, x: 1 });
-    const best = bestCandidate(candidates) ?? abs;
+    // (The plain src counts once: as the srcset's own width when it is one of its candidates.)
+    if (abs && !candidates.some((c) => c.url === abs)) candidates.push({ url: abs, x: 1 });
+    const order = candidateOrder(candidates);
+    const best = order[0] ?? abs;
     for (const k of [...LAZY_SRC, ...LAZY_SRCSET, "srcset", "data-h2e-srcset", "sizes", "loading"])
       img.removeAttribute(k);
     if (best) img.setAttribute("src", best);
     else img.removeAttribute("src");
+    // The smaller copies, tried in turn when the first cannot be fetched (processImages);
+    // kept already from an earlier pass when there is no srcset now.
+    const smaller = order.slice(1);
+    if (smaller.length) img.setAttribute(SMALLER_MARK, smallerValue(smaller));
   }
   // Charts and maps drawn in SVG become pictures before clean-up removes SVGs as icons.
   chartSvgs(doc, base);
@@ -1572,6 +1593,9 @@ function itemContent(doc: Document, item: Element): Node[] {
   // Loose text deeper down is walked into only in an item holding code (a sandbox's code
   // panes over its console); elsewhere (an author's card) it stays out, as before.
   const blocks = !!item.querySelector("pre");
+  // An item whose first words are a link to another page is a card (a teaser, a job ad):
+  // its pictures are the card's, not the article's (framedPictures).
+  const card = titledByLink(item);
   const walk = (box: Element) => {
     let run: Node[] = [];
     const flush = () => {
@@ -1635,6 +1659,10 @@ function itemContent(doc: Document, item: Element): Node[] {
         out.push(p);
       } else if (/^(div|section|article|aside|header|footer|nav|li|dl|figcaption)$/.test(tag(e))) {
         flush();
+        // A picture's frame beside the item's text (an image slot under its caption
+        // slot): the picture, as a figure, not nothing.
+        if ((tag(e) === "div" || tag(e) === "section") && !card)
+          out.push(...framedPictures(doc, e));
       } else if (!LOOSE_SKIP.test(tag(e))) run.push(e);
     }
     flush();
@@ -1642,6 +1670,47 @@ function itemContent(doc: Document, item: Element): Node[] {
   walk(item);
   return out;
 }
+
+/**
+ * The pictures in a frame with no text of its own (an image slot, a photo's wrapper)
+ * that flattening an item would drop: each picture outside a link to another page, not a
+ * person's or the site's mark (an avatar, a logo, an icon), as a figure of its own.
+ */
+function framedPictures(doc: Document, frame: Element): Element[] {
+  if (textOf(frame).trim()) return [];
+  const out: Element[] = [];
+  for (const img of all(frame, "img[src]")) {
+    // (In a link to another page, the frame's or one around it: a card's thumbnail.)
+    const href = img.closest("a[href]")?.getAttribute("href");
+    if (href && !href.startsWith("#") && !IMAGE_LINK.test(href)) continue;
+    if (MARK_PICTURE.test(`${img.getAttribute("class") ?? ""} ${img.getAttribute("alt") ?? ""}`))
+      continue;
+    const fig = doc.createElement("figure");
+    const pic = img.closest("picture");
+    fig.appendChild(pic && frame.contains(pic) ? pic : img);
+    out.push(fig);
+  }
+  return out;
+}
+/** Whether an element's first words are in a link to another page (not an anchor on this one). */
+function titledByLink(el: Element): boolean {
+  const first = (n: Node): Node | undefined => {
+    if (n.nodeType === 3) return /[\p{L}\p{N}]/u.test(n.textContent ?? "") ? n : undefined;
+    if (n.nodeType !== 1 || LOOSE_SKIP.test(tag(n as Element))) return undefined;
+    for (const c of n.childNodes) {
+      const t = first(c);
+      if (t) return t;
+    }
+    return undefined;
+  };
+  const a = first(el)?.parentElement?.closest("a[href]");
+  return !!a && el.contains(a) && !(a.getAttribute("href") ?? "").startsWith("#");
+}
+
+/** A link to an image file (a lightbox's full-size picture), not to another page. */
+const IMAGE_LINK = /\.(?:jpe?g|png|gif|webp|avif|svg)(?:[?#]|$)/i;
+/** A person's or the site's mark rather than the item's picture (framedPictures). */
+const MARK_PICTURE = /\b(?:avatar|logo|icon|author|byline|profile)\b/i;
 
 /**
  * A div that is a paragraph in all but name: text set straight inside it (sentences between

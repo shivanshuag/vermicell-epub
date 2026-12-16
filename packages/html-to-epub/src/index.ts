@@ -43,7 +43,14 @@ import {
   shieldRecipes,
   unwrapInline,
 } from "./preclean.ts";
-import { escapeAttr, escapeText, type Heading, sanitise, withoutEmoji } from "./sanitize.ts";
+import {
+  escapeAttr,
+  escapeText,
+  type Heading,
+  type ImageRef,
+  sanitise,
+  withoutEmoji,
+} from "./sanitize.ts";
 import { chartBox } from "./svg.ts";
 import { DISCUSSION, findThread, type Thread, threadArticle, threadText } from "./thread.ts";
 import type {
@@ -341,22 +348,34 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
 
   // Figures and paragraphs in page order, to find a hero figure Readability leaves out.
   const order = new Map<Element, number>();
-  for (const [i, el] of all(doc, "figure, p, h1, h2, dd, [data-h2e-recipe-box]").entries())
-    order.set(el, i);
-  const blocks: Block[] = [...order].map(([el, i]) => ({
+  // A picture outside any figure (a hero set in a plain box) takes the place just before the
+  // next block, so the blocks keep their own numbering (heroPictures, restoreLead).
+  const heroImgs: Array<[Element, number]> = [];
+  for (const el of all(doc, "figure, p, h1, h2, dd, [data-h2e-recipe-box], img")) {
+    if (tag(el) !== "img") order.set(el, order.size);
+    else if (!el.closest("figure")) heroImgs.push([el, order.size - 0.5]);
+  }
+  const toBlock = ([el, i]: [Element, number]): Block => ({
     el,
     i,
     kind: el.hasAttribute("data-h2e-recipe-box") ? "recipe" : tag(el),
     clone: el.cloneNode(true) as Element,
     text: textOf(el).replace(/\s+/g, " ").trim(),
-    src: tag(el) === "figure" ? (el.querySelector("img[src]")?.getAttribute("src") ?? "") : "",
+    src:
+      tag(el) === "figure"
+        ? (el.querySelector("img[src]")?.getAttribute("src") ?? "")
+        : tag(el) === "img"
+          ? (el.getAttribute("src") ?? "")
+          : "",
     box: `${boxKind(el.parentElement)} ${boxKind(el.parentElement?.parentElement)}`,
     up: el.parentElement,
     up2: el.parentElement?.parentElement ?? null,
     head: boxHeading(el),
     item: listItem(el),
     side: !!el.closest("aside, nav, footer, form"),
-  }));
+  });
+  const blocks = [...order].map(toBlock);
+  const loose = heroImgs.map(toBlock);
   const lists = textLists(doc);
   // Readability changes the page as it reads it; keep a copy for a second look (below).
   const spare = doc.cloneNode(true) as Document;
@@ -464,7 +483,14 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   report.sources = sources;
   const authorNames = metadata.authors.map((a) => a.name);
   if (!thread) {
-    restoreLead(article, blocks);
+    restoreLead(
+      article,
+      blocks,
+      loose,
+      // The lead image, as the page names it and as its meta tag does: shown as before (put
+      // first, or the cover), not again beside the headline in another size or format.
+      [leadInfo.src, metadata.leadImage].filter((u): u is string => !!u),
+    );
     restoreFigures(article, blocks);
     restoreProse(article, blocks);
     restoreLists(article, lists);
@@ -612,11 +638,15 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   // No picture in the text but a real lead image (often outside the article element): put it first.
   // Or a hero shown on the page above the text but outside what Readability kept (a news site's hero image).
   const pathKey = (u: string | undefined) => (u ? u.replace(/[?#].*$/, "").toLowerCase() : "");
-  const heroOutside =
-    leadInfo.src !== undefined && !s.images.some((i) => pathKey(i.url) === pathKey(leadInfo.src));
+  // When the picture beside the headline is back already, the lead image is only its stand-in:
+  // shown when that picture cannot be (one lead).
+  const sameAsLead = (i: ImageRef) =>
+    pathKey(i.url) === pathKey(leadInfo.src ?? metadata.leadImage);
+  const heroOutside = leadInfo.src !== undefined && !s.images.some(sameAsLead);
+  const headlineLead = s.images.some((i) => i.lead);
   if (
     metadata.leadImage &&
-    (!s.images.length || heroOutside) &&
+    (!s.images.some((i) => !i.lead) || heroOutside) &&
     !GENERIC_IMAGE.test(metadata.leadImage)
   ) {
     s.images.push({
@@ -624,6 +654,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       alt: leadInfo.alt,
       inLink: false,
       lead: true,
+      ...(headlineLead ? { standIn: true } : {}),
     });
     const cap = leadInfo.caption ? `<figcaption>${escapeText(leadInfo.caption)}</figcaption>` : "";
     s.body = `<figure class="lead">\u0001${s.images.length - 1}\u0001${cap}</figure>\n${s.body}`;
@@ -647,11 +678,17 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     mediaType: img.mediaType,
     bytes: img.bytes,
   }));
+  const usableLead = (ref: ImageRef) => {
+    const got = processed.byUrl.get(ref.url);
+    return !!got && "href" in got && got.width >= 400;
+  };
+  const headlineShown = s.images.some((i) => i.lead && !i.standIn && usableLead(i));
   const fill = (html: string) =>
     // biome-ignore lint/suspicious/noControlCharactersInRegex: \u0001 delimits image tokens.
     html.replace(/\u0001(\d+)\u0001/g, (_, n: string) => {
       const ref = s.images[Number(n)];
       if (!ref) return "";
+      if (ref.standIn && headlineShown) return "";
       const got = processed.byUrl.get(ref.url);
       if (got && "href" in got) {
         if (ref.lead && got.width < 400) return "";
@@ -1200,7 +1237,7 @@ const SUMMARY_ITEM_WORDS = 6;
  * out: a standfirst or summary paragraph right under the <h1>, and a hero figure (the last one
  * before the text, with its caption). Both go back at the top, in page order.
  */
-function restoreLead(article: Element, blocks: Block[]): void {
+function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs: string[]): void {
   const long = (b: Block) => b.kind === "p" && b.text.length > 100;
   // Readability may re-parse the page on a retry, so match by text as well as by node.
   const inArticle = new Set(
@@ -1244,14 +1281,31 @@ function restoreLead(article: Element, blocks: Block[]): void {
     (b) => long(b) && !ledes.includes(b) && !b.el.closest("figure") && !inBio(b),
   );
   const srcs = new Set(all(article, "img").map((i) => i.getAttribute("src")));
-  const hero = before.findLast(
-    (b) =>
-      b.kind === "figure" &&
-      b.src &&
-      b.i > (prevPara?.i ?? -1) &&
-      !srcs.has(b.src) &&
-      !GENERIC_IMAGE.test(b.src),
+  const stems = new Set(
+    all(article, "img")
+      .map((i) => pictureStem(i.getAttribute("src") ?? ""))
+      .filter(Boolean),
   );
+  const fresh = (b: Block) =>
+    !!b.src &&
+    !srcs.has(b.src) &&
+    !GENERIC_IMAGE.test(b.src) &&
+    !stems.has(pictureStem(b.src) ?? "\u0000");
+  let hero = before.findLast(
+    (b) => b.kind === "figure" && b.src && b.i > (prevPara?.i ?? -1) && fresh(b),
+  );
+  // Else the picture set beside the headline: the page's hero, often in a plain box
+  // rather than a figure, or above a note ("co-published with …") that ends the run above.
+  // (Not the page's lead image itself: that one is put first later, with its caption.)
+  const bare = (u: string) => u.replace(/[?#].*$/, "");
+  const notLead = (b: Block) =>
+    leadSrcs.every((l) => {
+      const stem = pictureStem(l);
+      return bare(b.src) !== bare(l) && (!stem || pictureStem(b.src) !== stem);
+    });
+  const near = hero || !h1 ? undefined : headlinePicture(h1, before, loose, first, ledes, fresh);
+  const headline = near && notLead(near) ? near : undefined;
+  hero ??= headline;
   const summary = h1 ? leadSummary(before.filter((b) => b.i > h1.i)) : [];
   const add = [...ledes, ...(hero ? [hero] : []), ...summary.slice(0, 1)].sort((a, b) => a.i - b.i);
   if (!add.length) return;
@@ -1274,15 +1328,97 @@ function restoreLead(article: Element, blocks: Block[]): void {
       continue;
     }
     let node = article.ownerDocument.importNode(b.clone, true) as Element;
+    if (b === headline) {
+      // Marked as the lead: dropped, not linked, when it is small or cannot be fetched.
+      if (b.kind === "img") {
+        const fig = article.ownerDocument.createElement("figure");
+        fig.appendChild(node);
+        node = fig;
+      }
+      for (const img of all(node, "img")) img.setAttribute("data-h2e-lead", "");
+    }
     if (b.kind === "dd" || b.kind === "h2") {
       const p = article.ownerDocument.createElement("p");
       while (node.firstChild) p.appendChild(node.firstChild);
       node = p;
     }
-    if (b.kind !== "figure") node.setAttribute("class", "lede");
+    if (b.kind !== "figure" && b.kind !== "img") node.setAttribute("class", "lede");
     at.insertBefore(node, anchor);
     if (b.kind === "p") restoreBoxHeading(article, b, node);
   }
+}
+
+/**
+ * The picture set beside the page's headline, when Readability left it out: the
+ * nearest figure, or picture outside a figure (`loose`), after the `<h1>`, else the nearest
+ * before it, with no paragraph of prose (other than the standfirst, `ledes`) and no section
+ * heading between it and the headline, before the text's first paragraph. Not in a link (a
+ * card), the page's navigation, a sidebar, footer or form, or an author's bio.
+ */
+function headlinePicture(
+  h1: Block,
+  before: Block[],
+  loose: Block[],
+  first: Block,
+  ledes: Block[],
+  fresh: (b: Block) => boolean,
+): Block | undefined {
+  const ok = (b: Block) =>
+    fresh(b) && !b.side && !b.el.closest("a[href], [role=banner]") && !inBio(b) && !markPicture(b);
+  const pics = [
+    ...before.filter((b) => b.kind === "figure"),
+    ...loose.filter((b) => b.i < first.i),
+  ].filter(ok);
+  const clear = (b: Block) => {
+    const [lo, hi] = b.i < h1.i ? [b.i, h1.i] : [h1.i, b.i];
+    return !before.some(
+      (x) =>
+        x.i > lo &&
+        x.i < hi &&
+        (x.kind === "h2" ||
+          (x.kind === "p" && x.text.length > 100 && !ledes.includes(x) && !x.el.closest("figure"))),
+    );
+  };
+  const after = pics.filter((b) => b.i > h1.i).sort((a, b) => a.i - b.i)[0];
+  if (after && clear(after)) return after;
+  const above = pics.filter((b) => b.i < h1.i).sort((a, b) => b.i - a.i)[0];
+  return above && clear(above) ? above : undefined;
+}
+
+/**
+ * An icon, a logo or a counter rather than a photo: a drawing file (SVG), a picture declared
+ * under 100 px a side, one named as an icon, logo or avatar, or one with a query and no file
+ * name (a tracking counter).
+ */
+function markPicture(b: Block): boolean {
+  const img = tag(b.el) === "img" ? b.el : b.el.querySelector("img[src]");
+  if (!img) return true;
+  if (/\.svg(?:[?#]|$)/i.test(b.src)) return true;
+  if (
+    /(^|[-_\s/.])(icons?|logos?|avatars?|sprite)([-_\s/.]|$)/i.test(
+      `${img.getAttribute("class") ?? ""} ${b.src}`,
+    )
+  )
+    return true;
+  const w = Number.parseInt(img.getAttribute("width") ?? "", 10);
+  const h = Number.parseInt(img.getAttribute("height") ?? "", 10);
+  if ((w > 0 && w < 100) || (h > 0 && h < 100)) return true;
+  return /^[a-z]+:\/\/[^/]+\/[^/.]{0,3}\?/i.test(b.src);
+}
+
+/** A picture file's name without its extension and size suffix, to know a copy at another size. */
+function pictureStem(url: string): string | undefined {
+  const path = url.replace(/^[a-z]+:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+  let last = (path.split("/").filter(Boolean).pop() ?? "").toLowerCase();
+  try {
+    last = decodeURIComponent(last);
+  } catch {}
+  last = last
+    .replace(/(\.(jpe?g|png|gif|webp|avif|svg))+$/g, "")
+    .replace(/[-_]\d{2,5}x\d{2,5}$/, "")
+    .replace(/@\dx$/, "")
+    .replace(/-(scaled|large|medium|thumb)$/, "");
+  return last.length >= 6 ? last : undefined;
 }
 
 /**

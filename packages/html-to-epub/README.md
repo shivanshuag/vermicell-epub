@@ -108,7 +108,13 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    boxes after the free body (two or more boxes of the same marks, one with a prose paragraph,
    or following two or more free boxes of prose) stay with the body; an ad box among them still
    goes. A caption written inside a `<picture>` element stays when the picture becomes its
-   image. A caption in a repeated item (a slide's or a video's) is read as a paragraph.
+   image. A caption in a repeated item (a slide's or a video's) is read as a paragraph, and a
+   picture's frame in such an item (an image slot beside a caption slot, a step's photo above
+   its text), holding no words, gives its pictures as figures rather than nothing, unless the
+   picture is inside a link to another page (the frame's own, or one around a whole card
+   with its title) or is marked as an avatar, logo, icon, author or
+   profile picture, or the item is a card (its first words are a link to another page: a
+   teaser, a job advert).
    A data table whose class names its header cells (`plainrowheaders`, `sticky-header`; two
    or more rows of two or more cells, no table inside, under half links) keeps its class out
    of the way too, but a heading that only titles a box of cards (the rest of its box all
@@ -189,7 +195,15 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    removed when the link has words of its own: drawn as text it ran into them. A figure's
    block style ("is-style-sidebar": drawn beside the text) is its look, not a sidebar box.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
-   and a hero figure above the text, which Readability leaves out, are put back, as is a
+   and a hero figure above the text, which Readability leaves out, are put back (with no such
+   figure, the picture nearest the headline, a figure or a plain picture in a box, after it
+   or else before it, with no section heading and no paragraph of over 100 characters between
+   them, not in a link, a banner, a sidebar or an author's box, and not a copy of a picture
+   the text keeps at another size, nor a mark: a drawing file, a picture declared under 100 px
+   a side, one named as an icon, logo, avatar or sprite, or a counter with no file name; it
+   is the lead, so it is dropped, not linked, when it cannot be fetched or is under 400 px
+   wide, and then the page's lead image stands in for it; when it is the page's lead image
+   itself, that is put first as before, with its caption), as is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
    wrapper whose class names "media", or never takes in one beside the paragraphs'), and lines
    that repeat the title block ("5 min read", the author's name, a bare date) are dropped,
@@ -329,13 +343,18 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    `footnote`), under the notes list's own heading when it has a short one (2 words or fewer,
    30 characters at most, with at most 4 letters beside it outside links and headings: a
    wiki's "脚注" or "Quellen"), else "Notes". Avatars, empty sections and empty figures go.
-5. **Images.** The best `srcset` candidate up to 1600 px, fetched through `fetchImage`.
+5. **Images.** From a `srcset` or `<picture>`, the smallest candidate at least 1600 px wide
+   (the size pictures are scaled to), else the widest, fetched through `fetchImage`; when that
+   fetch fails or the file is over the fetcher's size cap (a full-size original of several
+   MB), each smaller candidate in turn, widest first, before the picture is given up.
    JPEG, PNG and GIF are kept, SVG is cleaned and drawn as PNG (see below), WebP is decoded and stored as JPEG (PNG with transparency);
    all are downscaled to 1600 px and re-encoded when over 1 MB (a GIF over 1600 px or 1 MB
    keeps its first frame, as PNG or JPEG); a PNG over 600 KB, as saved or as made, is stored as
    JPEG when that is under half its size (a photo saved as PNG; see-through pixels go on white,
    as the page is); a failed fetch is tried once more;
-   a thumbnail under 100 px is kept only inside a figure (avatars and icons go); duplicates
+   a thumbnail under 100 px is kept only inside a figure or a table cell, and only when both
+   sides are at least 40 px (avatars and icons go; a portrait in a list of office holders
+   stays); duplicates
    are stored once; tracking pixels, spacers and tiny icons are dropped; alt text is kept.
 6. **Cover**: the lead image (unless it is a site-wide logo or share card), else a large
    picture from the text, else a generated title card (PNG, Roboto, drawn with opentype.js).

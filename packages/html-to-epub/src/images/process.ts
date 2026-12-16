@@ -166,6 +166,8 @@ export interface ImageRequest {
   url: string;
   w?: number;
   h?: number;
+  /** Smaller copies (the page's srcset), widest first: tried in turn when `url` fails. */
+  smaller?: string[];
 }
 
 export interface ProcessedImages {
@@ -353,26 +355,38 @@ export async function processImages(
         continue;
       }
       if (!fetchImage) continue;
-      // One retry for a failed fetch.
-      let bytes: Uint8Array | null = null;
-      let reason = "fetch failed";
-      for (let attempt = 0; attempt < 2 && !bytes?.length; attempt++) {
-        try {
-          bytes = await fetchImage(r.url);
-        } catch (e) {
-          bytes = null;
-          // Too large is final: no retry, and the reason says so.
-          if (/too large|over \d+ bytes/.test(String(e))) {
-            reason = "too large to fetch";
-            break;
+      const fetchOne = async (url: string): Promise<Prepared> => {
+        // One retry for a failed fetch.
+        let bytes: Uint8Array | null = null;
+        let reason = "fetch failed";
+        for (let attempt = 0; attempt < 2 && !bytes?.length; attempt++) {
+          try {
+            bytes = await fetchImage(url);
+          } catch (e) {
+            bytes = null;
+            // Too large is final: no retry, and the reason says so.
+            if (/too large|over \d+ bytes/.test(String(e))) {
+              reason = "too large to fetch";
+              break;
+            }
           }
         }
+        return !bytes?.length
+          ? { ok: false, reason }
+          : sniff(bytes).type === "svg"
+            ? await prepareSvg(bytes, fetchImage, limits.maxImageSide, drawing)
+            : prepareImage(bytes, limits.maxImageSide);
+      };
+      let p = await fetchOne(r.url);
+      // A copy that failed or was too large to fetch (a full-size original over the
+      // fetcher's cap): the page's smaller copies in turn, widest first.
+      for (const url of r.smaller ?? []) {
+        if (p.ok || !/fetch failed|too large/.test(p.reason)) break;
+        const q = await fetchOne(url);
+        if (q.ok)
+          p = { ...q, converted: [`smaller copy ${url}`, q.converted].filter(Boolean).join(", ") };
       }
-      prepared[i] = !bytes?.length
-        ? { ok: false, reason }
-        : sniff(bytes).type === "svg"
-          ? await prepareSvg(bytes, fetchImage, limits.maxImageSide, drawing)
-          : prepareImage(bytes, limits.maxImageSide);
+      prepared[i] = p;
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, limits.concurrency) }, worker));

@@ -5,7 +5,7 @@
 // Images are not written here: each becomes a token (\u0001n\u0001) and the converter puts
 // the final <img> (or a placeholder) in once the image has been fetched.
 
-import { all, classAndId, isElement, TEXT, tag, textOf } from "./dom.ts";
+import { all, classAndId, isElement, SMALLER_MARK, smallerOf, TEXT, tag, textOf } from "./dom.ts";
 import type { Note } from "./footnotes.ts";
 import { SVG_MARK } from "./svg.ts";
 
@@ -19,6 +19,10 @@ export interface ImageRef {
   h?: number;
   /** The page's lead image, added before the text: dropped rather than linked if unusable. */
   lead?: boolean;
+  /** The page's lead image standing in for the picture beside the headline, if that fails. */
+  standIn?: boolean;
+  /** Smaller copies from the page's srcset, widest first, tried when `url` cannot be fetched. */
+  smaller?: string[];
 }
 
 export interface Heading {
@@ -850,7 +854,10 @@ class Sanitiser {
         cap = `${cap ? `${cap} ` : ""}<span class="credit">${parts.join(" ")}</span>`;
     }
     if (!tokens && !cap) return "";
-    return `<figure${idAttr}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n${this.figureRest(el, [...(caption ? [caption] : []), ...panels.values()])}`;
+    // The picture beside the headline, put back: set out as the lead.
+    const lead =
+      imgs.length && imgs.every((i) => i.hasAttribute("data-h2e-lead")) ? ' class="lead"' : "";
+    return `<figure${idAttr}${lead}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n${this.figureRest(el, [...(caption ? [caption] : []), ...panels.values()])}`;
   }
 
   /**
@@ -1102,11 +1109,12 @@ class Sanitiser {
       const v = Number.parseInt(img.getAttribute(k) ?? "", 10);
       return Number.isFinite(v) && v > 0 ? v : undefined;
     };
-    // Avatars and icons: small declared size (unless it is a figure of its own, like the
-    // thumbnails in a comparison table), or an author photo.
+    // Avatars and icons: small declared size (unless it is a figure of its own, or a table's
+    // cell, like the thumbnails in a comparison table or the portraits in a list of office
+    // holders), or an author photo.
     const w = num("width");
     const h = num("height");
-    if (w && h && w <= 100 && h <= 100 && !(img.closest("figure") && Math.min(w, h) >= 40))
+    if (w && h && w <= 100 && h <= 100 && !(img.closest("figure, td, th") && Math.min(w, h) >= 40))
       return "";
     if (
       /avatar|author-?photo|authorPhoto|profile-?pic/i.test(
@@ -1116,6 +1124,10 @@ class Sanitiser {
       return "";
     if (alt && this.opts.authors?.some((a) => a.toLowerCase() === alt.toLowerCase())) return "";
     const ref: ImageRef = { url: src, alt, inLink, w, h };
+    // The page's hero put back beside the headline: dropped, not linked, if unusable.
+    if (img.hasAttribute("data-h2e-lead")) ref.lead = true;
+    const smaller = smallerOf(img.getAttribute(SMALLER_MARK));
+    if (smaller.length) ref.smaller = smaller;
     this.images.push(ref);
     return `\u0001${this.images.length - 1}\u0001`;
   }

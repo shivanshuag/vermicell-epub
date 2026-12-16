@@ -5,6 +5,23 @@ import { resolveStreamedSegments } from "./streamed.ts";
 
 export const ELEMENT = 1;
 export const TEXT = 3;
+/** On an `<img>`: the smaller copies of its picture from the page's srcset, widest first. */
+export const SMALLER_MARK = "data-h2e-smaller";
+/**
+ * The smaller copies as the mark's value: a JSON list written with spaces, so that no value
+ * reads as a picture's address (Readability copies such a value of a lazy image into its src).
+ */
+export const smallerValue = (urls: string[]) =>
+  `[ ${urls.map((u) => JSON.stringify(u)).join(" , ")} ]`;
+/** The smaller copies read back from the mark's value. */
+export function smallerOf(value: string | null): string[] {
+  try {
+    const v = JSON.parse(value ?? "[]") as unknown;
+    return Array.isArray(v) ? v.filter((u): u is string => typeof u === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 /** Parses HTML with the browser's DOMParser, or linkedom where there is none (Node). */
 export async function parseHtml(html: string): Promise<Document> {
