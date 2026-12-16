@@ -1,8 +1,23 @@
 # Vermicell EPUB converters
 
-These packages turn PDFs and web articles into reflowable EPUB 3 books for e-readers. They run
-in the browser (in a Web Worker) or in Node, with no server and no native code, and they can
-rewrite an EPUB for narrow, tall screens.
+Free, open-source converters that turn PDFs and web articles into EPUBs that read well on an
+e-reader. They run in the browser (in a Web Worker) or in Node, with no server and no native
+code, and they can rewrite an EPUB for narrow pocket-reader screens.
+
+**Try it in your browser, with no account:** [vermicell.com/pdf-to-epub](https://vermicell.com/pdf-to-epub).
+The conversion runs on your device, so the PDF isn't uploaded.
+
+![A two-column research paper: the PDF shrunk onto a 6-inch screen, and the same page as an EPUB in one readable column](docs/images/pdf-vs-epub.jpg)
+
+<sub>KOReader on a 6-inch screen (758×1024), default settings. Paper: “Drop Dropout on
+Single-Epoch Language Model Pretraining”, Liu, Bauer and Manning,
+[arXiv 2505.24788](https://arxiv.org/abs/2505.24788), CC BY 4.0.</sub>
+
+From a PDF with real text, the converter puts columns in reading order, removes running heads
+and page numbers, joins words split across lines and pages, links footnotes to their notes,
+rebuilds tables from the positions of their text, keeps figures with their captions and cuts
+display equations out as pictures. When a PDF would make a bad book (a scan, broken fonts, a
+layout it can't order), it gives up and says why, so you keep the PDF.
 
 | package | what it does |
 | --- | --- |
@@ -15,14 +30,38 @@ that is being built, and are free to use in any project.
 
 **Status:** version 0.1, experimental. The API may change between minor versions until 1.0.
 
+## How well it works
+
+We test on 1,681 real documents: 878 PDFs from 24 sources (papers, books, reports, manuals,
+magazines, theses, scans, six non-Latin scripts) and 803 web pages from 117 sites. The last
+full run was on 4 December 2026. Counting only material meant to be read through:
+
+| | files | reads well | refused, rightly | bad |
+| --- | --- | --- | --- | --- |
+| web pages | 746 | 96.6% | 2.9% | 0.1% |
+| PDFs | 745 | 73.8% | 15.0% | 10.5% |
+
+By kind of PDF: typeset books 97%, research papers 92%, reports 66% (30% refused, mostly
+scans), magazines 17%, scanned books 0% (91% refused, as intended). Against publishers' own
+XML, the median paper keeps 99.8% of its words. The automatic grader is kinder than a reader,
+so read "reads well" as a ceiling. The full write-up, including what still goes wrong:
+[Testing our PDF converter on 1,681 real documents](https://vermicell.com/blog/testing-on-1681-documents).
+
+## If a PDF converts badly
+
+[Open a conversion issue](https://github.com/shivanshuag/vermicell-epub/issues/new?template=conversion.yml) with the PDF if you're
+allowed to share it (your own, openly licensed or public domain), or a screenshot of the page
+that went wrong if not. Say which e-reader and reading app you used. The JSON report the
+converter prints helps too. A PDF that breaks the converter is more useful than ten that don't.
+
 ## Install
 
 Node 24 or later.
 
 ```sh
-npm install @vermicell/pdf-to-epub      # PDF to EPUB
-npm install @vermicell/html-to-epub     # web article to EPUB
-npm install @vermicell/epub-narrow      # narrow-screen rewriting
+npm install @vermicell/pdf-to-epub     # PDF to EPUB
+npm install @vermicell/html-to-epub    # web pages and HTML to EPUB
+npm install @vermicell/epub-narrow     # reflow an EPUB for small screens
 ```
 
 ## Command line
@@ -37,6 +76,16 @@ npx @vermicell/epub-narrow book.epub book.narrow.epub [--size palma|move] [--jso
 `pdf-to-epub` prints (or writes) a JSON report and exits with code 2 when it gives up, with
 the reason on stderr. `html-to-epub` fetches the page and its images with size and time caps,
 writes the EPUB and `<out>.report.json`, and exits with code 1 when it gives up.
+
+To work on the converters themselves, build from source:
+
+```sh
+git clone https://github.com/shivanshuag/vermicell-epub
+cd vermicell-epub
+corepack enable
+pnpm install
+pnpm build
+```
 
 ## Node API
 
