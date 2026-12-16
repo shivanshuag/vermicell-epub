@@ -7559,6 +7559,27 @@ little time and memory on the whole drawing (about 4 bytes an operator, kept wit
 until it is let go); the option is pdf.js's, whose API may change (a test checks the pinned
 version).
 
+**W-1295 Pages draw in a browser worker as they do in Node.** *(New in WP-DH;
+`workerFilterFactory` in `src/extract/pdfjs.ts`.)* Where there is no document (a browser's Web
+Worker), the extractor hands pdf.js a filter factory that makes no filter: every kind it asks
+for is "none". *Origin:* new. *Why:* pdf.js draws four graphics-state features with SVG filters
+it adds to the page's document: transfer functions (`TR`, `TR2`), luminosity soft masks, alpha
+soft masks with a transfer function, and knockout groups seen through less than full opacity
+(the last only where the canvas takes filters, as a browser's does). A worker has no document,
+so each such drawing threw (first on the document's URL, then on `createElementNS`), and the
+drawing was lost: the cover, W-132's check drawing and every crop of that page. Fonts were
+already safe (`disableFontFace`), and canvases come from the extractor's own worker factory. With no filter, pdf.js takes the path
+it takes in Node, where its own factory makes none either: the same tables applied to the pixels
+by hand. Measured on 332 PDFs of the open sets (every one of 1,400 whose bytes name one of the
+features, a fixed sample, and controls), converted in Chromium and in Node: 124 PDFs had a
+drawing fail (170 pages; 59 books lost their cover), and 163 of 294 EPUBs matched Node's (same
+files and text, pictures within 6 of 255 on average); after, no drawing failed and 272 matched,
+the 122 EPUBs that changed all came closer to Node's, and the files Node made that the browser
+did not fell from 1,003 to 67. Node's output is unchanged (it never used a filter). *How it could
+go wrong:* the hand-applied path is slower than a filter on large pages with a transfer
+function; a later pdf.js may ask the factory for a kind of filter this one does not have (a
+test lists the kinds and checks every feature page draws).
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

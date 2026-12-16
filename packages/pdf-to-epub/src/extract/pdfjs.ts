@@ -97,6 +97,8 @@ export function pdfjsExtractor(options: PdfjsOptions = {}): Extractor {
         useWorkerFetch: false,
         // S16: inside a browser Web Worker there is no document to make canvases with.
         CanvasFactory: workerCanvasFactory(),
+        // W-1295: nor a document to hold SVG filters in.
+        FilterFactory: workerFilterFactory(),
       });
       let doc: PDFDocumentProxy;
       try {
@@ -697,6 +699,34 @@ function workerCanvasFactory(): object | undefined {
     getNoAlphaContext(canvas: OffscreenCanvas) {
       return canvas.getContext("2d", { alpha: false, willReadFrequently: true });
     }
+  };
+}
+
+/**
+ * W-1295 (new in WP-DH): pdf.js draws a page's transfer functions (`TR`), its luminosity soft
+ * masks, alpha soft masks with a transfer function and knockout groups seen through less than
+ * full opacity with SVG filters it adds to the document, by default. A browser Web Worker has no
+ * document, so each such drawing failed ("Cannot read properties of undefined (reading 'URL')",
+ * then "…'createElementNS'"), and the page lost its cover, its check drawing and every crop. A
+ * factory that makes no filter ("none", as pdf.js's own in Node) sends pdf.js down the path it
+ * takes in Node: the same tables applied to the pixels by hand.
+ */
+export function workerFilterFactory(): object | undefined {
+  if ("document" in globalThis) return undefined;
+  const none = () => "none";
+  return class NoFilterFactory {
+    addFilter = none;
+    addHCMFilter = none;
+    addAlphaFilter = none;
+    addLuminosityFilter = none;
+    addKnockoutFilter = none;
+    addHighlightHCMFilter = none;
+    addSelectionHCMFilter = none;
+    addSelectionFilter = none;
+    createSelectionStyle() {
+      return null;
+    }
+    destroy() {}
   };
 }
 
