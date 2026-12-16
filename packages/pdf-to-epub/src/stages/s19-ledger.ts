@@ -35,7 +35,8 @@ export interface LedgerReport {
   bodySize?: number;
   /**
    * Pictures drawn on the pages that are not in the book, by reason (W-80 filters: "mask",
-   * "furniture", "background", "tiny"; W-132: "not shown", "one colour", "text"; and
+   * "furniture", "background", "tiny"; W-132: "not shown", "one colour", "text"; W-1284:
+   * "repeat", a picture drawn again at a place already shown; and
    * "unreadable", a picture that could not be decoded or drawn, which is lost), plus
    * "inline": pictures inside a text line, not placed.
    */

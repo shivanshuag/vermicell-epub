@@ -106,10 +106,13 @@ const CRC = (() => {
 })();
 
 function crc32(type: Uint8Array, data: Uint8Array): number {
-  let c = 0xffffffff;
-  for (const x of type) c = (CRC[(c ^ x) & 0xff] as number) ^ (c >>> 8);
-  for (const x of data) c = (CRC[(c ^ x) & 0xff] as number) ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
+  // Indexed loops: `for…of` over the bytes ran several times slower.
+  let c = -1;
+  for (let i = 0; i < type.length; i++)
+    c = (CRC[(c ^ (type[i] as number)) & 0xff] as number) ^ (c >>> 8);
+  for (let i = 0; i < data.length; i++)
+    c = (CRC[(c ^ (data[i] as number)) & 0xff] as number) ^ (c >>> 8);
+  return (c ^ -1) >>> 0;
 }
 
 function writeChunks(list: Chunk[]): Uint8Array {

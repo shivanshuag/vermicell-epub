@@ -142,7 +142,12 @@ export function crc32(bytes: Uint8Array): number {
       table[n] = c >>> 0;
     }
   }
-  let crc = 0xffffffff;
-  for (const b of bytes) crc = (table[(crc ^ b) & 0xff] as number) ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+  // W-1257 (changed in WP-CY): an indexed loop; `for…of` over the bytes ran several times
+  // slower, and every picture's bytes pass through here twice (its PNG chunk and its ZIP entry).
+  const t = table;
+  const n = bytes.length;
+  let crc = -1;
+  for (let i = 0; i < n; i++)
+    crc = (t[(crc ^ (bytes[i] as number)) & 0xff] as number) ^ (crc >>> 8);
+  return (crc ^ -1) >>> 0;
 }

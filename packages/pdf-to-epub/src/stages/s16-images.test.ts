@@ -220,3 +220,66 @@ describe("W-82 cover", () => {
     expect(caller.cover?.mediaType).toBe("image/png");
   });
 });
+
+describe("W-1284 a picture drawn again at the same place", () => {
+  it("places an image the page draws twice in one box once", async () => {
+    const out = await placeFigures({
+      blocks: [],
+      pages: [page({ images: [img("a", 100, 200, 200, 150), img("a", 100, 200, 200, 150)] })],
+      source: fakeSource(),
+    });
+    expect(out.figures).toBe(1);
+    expect(out.dropped).toEqual([{ pageIndex: 0, id: "a", reason: "repeat" }]);
+  });
+
+  it("draws a box from the page once when two pictures share it", async () => {
+    const asked: number[] = [];
+    const out = await placeFigures({
+      blocks: [],
+      pages: [page({ images: [img("a", 100, 200, 200, 150), img("b", 100.5, 200, 200, 150)] })],
+      source: {
+        image: async () => undefined,
+        render: async (_: number, o: { raw?: boolean; scale: number }) => {
+          if (!o.raw) asked.push(o.scale);
+          return o.raw ? undefined : rgba(80, 120);
+        },
+      },
+    });
+    expect(out.figures).toBe(1);
+    expect(asked).toHaveLength(1);
+    expect(out.dropped).toEqual([{ pageIndex: 0, id: "b", reason: "repeat" }]);
+  });
+
+  it("keeps two pictures in different places", async () => {
+    const out = await placeFigures({
+      blocks: [],
+      pages: [page({ images: [img("a", 100, 200, 200, 150), img("a", 100, 380, 200, 100)] })],
+      source: fakeSource(),
+    });
+    expect(out.figures).toBe(2);
+  });
+});
+
+describe("W-1283 the time cap in the figure stage", () => {
+  it("stops before drawing once the time is spent", async () => {
+    let asked = 0;
+    const out = await placeFigures({
+      blocks: [],
+      pages: [page({ images: [img("a", 100, 200, 200, 150)] })],
+      source: {
+        image: async () => {
+          asked++;
+          return undefined;
+        },
+        render: async () => {
+          asked++;
+          return rgba(80, 120);
+        },
+      },
+      overTime: () => true,
+    });
+    expect(out.stopped).toBe(true);
+    expect(out.figures).toBe(0);
+    expect(asked).toBe(0);
+  });
+});

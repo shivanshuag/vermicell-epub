@@ -6285,6 +6285,9 @@ repeated or quadratic work of the converter's own; W-1256 and W-1257 remove what
 cap itself, `WALL_CAP_FACTOR` × the CPU budget (W-1280); an exception's warning in the report
 starts with its name and message (W-1281). *(Changed in WP-CW.)* There it is no longer a budget
 per page but one long cap, an hour of wall time by default (W-1280).
+*(Changed in WP-CY.)* The figure stage checks the hard cap, before each page's pictures and each
+float (W-1283); before, no limit was checked in that stage, which a picture book could spend
+most of its time in. The CPU budget is still not checked there.
 
 **W-95 Explain the decision.** Record, per book, which sources were used (tags, outline,
 geometry), how many pages fell into each kind, how many rules fired, and any give-up reason.
@@ -7258,6 +7261,9 @@ once, and it is emptied when the last one ends; with no conversion running it ke
 scans and the second scale-down were the largest costs outside pdf.js, and W-450's second pass
 compressed every picture again. *How it could go wrong:* nothing in the output; conversions
 running at once share the pool's bytes (each still gets its own PNG).
+*(Changed in WP-CY.)* The CRC-32 of PNG chunks and ZIP entries walks the bytes by index: the
+loop over an iterator took several times as long, and every picture's bytes pass through it
+twice; in a browser it was about 14 s of a picture book's conversion. Same numbers.
 
 **W-1258 A list hangs from its markers.** *(New in WP-CQ; writer `renderList`, the stylesheet's
 `.hang` rules.)* A list keeps its printed markers as text (`.lbl`, the reader's own bullets
@@ -7419,6 +7425,8 @@ only limit left is one against runaway input, long enough that a book which is g
 somewhere finishes. *How it could go wrong:* a document that never finishes runs for an hour
 before it gives up (the caller can still cancel it, or pass a shorter `wallCapMs`); the cap is
 checked where W-94 checks it, so a stage that runs long between checks can overrun it.
+*(Changed in WP-CY.)* The figure stage, where a picture book spent most of its time, now checks
+it before each page's pictures and each float (W-1283).
 
 **W-1281 An exception's warning says what it was.** *(New in WP-CU; `errorText` in
 `src/index.ts`.)* When a conversion gives up on an exception (W-94, code `error`), the warning
@@ -7427,6 +7435,45 @@ the report keeps starts with the exception's name and message, then its stack. *
 the frames alone, so an "out of memory" or "allocation failed" error there was reported as a list
 of functions, and a caller could not tell running out of memory from a bug. *How it could go
 wrong:* nothing in the book; the warning is a line longer.
+
+**W-1282 A drawing's pixels are let go once read.** *(New in WP-CY; `release` in
+`src/extract/pdfjs.ts`.)* Every canvas the extractor draws on (a page or region render, a
+picture turned into pixels, a JPEG encoding) is shrunk to no size as soon as its pixels have been
+read, in a `finally`, so an error lets them go too. *Origin:* new. *Why:* a canvas's pixel store
+lives outside the JavaScript heap; while the heap stays small the garbage collector has no
+reason to run, so finished drawings were kept: converting a picture book of 176 pages in a
+browser held about 5 GB of memory with a heap of about 500 MB, which a phone's browser does not
+survive. *How it could go wrong:* nothing in the output (the pixels are copied out before); a
+platform whose canvas refuses a size of zero keeps the old behaviour (the error is swallowed).
+
+**W-1283 The time cap in the figure stage.** *(New in WP-CY; `timeCapPassed` in
+`src/index.ts`, `overTime` in `placeFigures` (S16) and `placeFloats`.)* W-94's hard cap is
+checked before each page's pictures, before each table drawn as a picture and before each
+float: `WALL_CAP_FACTOR` × the budget of wall time where CPU time is reported, the long wall cap
+(W-1280, an hour by default) where it is not. Once it is passed the conversion gives up with
+`timeout`. The CPU budget itself is not checked there, as before. *Origin:* new. *Why:* drawing
+regions of the page is the costliest work in a picture book, and no limit was checked during it:
+a book of dense drawings spent most of its time there, and in a browser could run past the
+hour's cap without stopping. Giving up was chosen over finishing without the pictures not yet
+drawn: a book missing pictures is missing content (W-150), and the person keeps the PDF. Only
+the hard cap, because by then the text is laid out and the book will finish: a 52-page
+newsletter that spends 72 s of CPU, 20 s past its budget, all of it drawing pictures, converted
+before and would give up under the CPU budget. In W-450's second pass a timeout keeps the first
+pass's book, as before. *How it could go wrong:* a book whose pictures take more than four times
+its budget gives up where it used to finish after a long wait.
+
+**W-1284 A picture drawn again at the same place is shown once.** *(New in WP-CY; `sameBox`,
+`REPEAT_BOX_SHARE` in S16.)* On one page, a kept picture whose image is one already placed, in
+the same box, is dropped with reason `repeat`; and a picture with no bytes of its own that
+would be drawn from the page (W-65, W-132) in a box already drawn from the page is dropped the
+same way. Two boxes are the same when every edge is within `REPEAT_BOX_SHARE` (1 %) of the
+larger box's longest side. *Origin:* new. *Why:* layout programs stack one image several times
+(a duplicate layer, a picture placed again over itself for a blend), and a drawing of the page's
+region shows everything drawn there; each copy was a figure of its own, so the book showed the
+same picture two or three times running, and each copy cost a full drawing of the page (10 s
+each on a page of dense line art). *How it could go wrong:* two different pictures placed
+exactly over one another with nothing drawn from the page between them (a before and after meant
+to be read one at a time) lose the second; the ledger lists it as `repeat`, not as lost text.
 
 ## 3. Constants
 

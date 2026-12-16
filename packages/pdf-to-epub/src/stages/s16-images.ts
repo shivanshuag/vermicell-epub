@@ -71,6 +71,21 @@ export interface FilteredImages {
 
 const area = (b: Box) => b.width * b.height;
 
+/** W-1284: two boxes are one place when every edge is this share of the larger side apart, or
+ * closer. */
+export const REPEAT_BOX_SHARE = 0.01;
+
+/** W-1284: `a` and `b` cover the same place on the page. */
+export function sameBox(a: Box, b: Box): boolean {
+  const tol = REPEAT_BOX_SHARE * Math.max(a.width, a.height, b.width, b.height);
+  return (
+    Math.abs(a.x - b.x) <= tol &&
+    Math.abs(a.y - b.y) <= tol &&
+    Math.abs(a.x + a.width - (b.x + b.width)) <= tol &&
+    Math.abs(a.y + a.height - (b.y + b.height)) <= tol
+  );
+}
+
 function intersect(a: Box, b: Box): number {
   const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
@@ -699,6 +714,8 @@ export interface FiguresInput {
   blocks: Block[];
   pages: ImagePage[];
   source: FigureSource;
+  /** W-1283: true once the time cap is passed; the stage then stops (`stopped`). */
+  overTime?: () => boolean;
   /** W-21 repeated images, by page. */
   repeated?: Record<number, string[]>;
   /** Pages already consumed (the cover page when its image became the cover). */
@@ -718,10 +735,12 @@ export interface FiguresResult {
   inlineSkipped: number;
   tablesAsImages: number;
   tablesAsRows: number;
+  /** W-1283: the stage stopped at the time cap before it had drawn everything. */
+  stopped?: boolean;
   dropped: Array<{
     pageIndex: number;
     id: string;
-    reason: DropReason | "unreadable" | "not shown" | "one colour" | "text" | "cover";
+    reason: DropReason | "unreadable" | "not shown" | "one colour" | "text" | "cover" | "repeat";
   }>;
   warnings: string[];
 }
@@ -751,6 +770,12 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
 
   for (const page of pages) {
     if (input.skipPages?.has(page.index)) continue;
+    // W-1283 (new in WP-CY): drawings are the costly part of the stage, so the time cap is
+    // checked before each page's pictures (the caller passes the hard cap, not the budget).
+    if (input.overTime?.()) {
+      result.stopped = true;
+      return result;
+    }
     // W-132: the page as drawn, small, made the first time a picture on it is checked.
     let drawn: Promise<ImageBytes["rgba"]> | undefined;
     const drawnPage = () => {
@@ -763,7 +788,16 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
     const imageOnly = page.kind === "image-only" || (text.length === 0 && filtered.kept.length > 0);
     // Topmost first, so insertion order follows the page.
     const kept = [...filtered.kept].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+    // W-1284: what this page has placed: pictures by id, and boxes drawn from the page.
+    const placedHere: Array<{ id: string; box: Box }> = [];
+    const drawnHere: Box[] = [];
     for (const image of kept) {
+      // W-1284 (new in WP-CY): a picture the page draws again at the same place (a layered or
+      // repeated drawing of one image) is shown once.
+      if (placedHere.some((p) => p.id === image.id && sameBox(p.box, image.box))) {
+        result.dropped.push({ pageIndex: page.index, id: image.id, reason: "repeat" });
+        continue;
+      }
       // W-743 (WP-AK): page 1 drawn whole as the cover shows its pictures already; placed
       // again in the text they made the cover twice over (its photo under the masthead).
       if (page.index === input.coverPage) {
@@ -873,6 +907,13 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
         // resolution, is the picture turned.
         if (shown === "differs" || (jpeg && image.orient)) bytes = undefined;
       }
+      // W-1284: the page's drawing of a box shows everything drawn there; a second picture
+      // whose box is one already drawn from the page would be the same drawing again.
+      if (!bytes && input.source.render && drawnHere.some((b) => sameBox(b, image.box))) {
+        result.dropped.push({ pageIndex: page.index, id: image.id, reason: "repeat" });
+        continue;
+      }
+      const fromPage = !bytes && !!input.source.render;
       if (!bytes && input.source.render) {
         const side = Math.max(image.box.width, image.box.height, 1);
         const px = Math.min(Math.max(image.pixelWidth, image.pixelHeight), COVER_RENDER_PX);
@@ -898,6 +939,8 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
         result.dropped.push({ pageIndex: page.index, id: image.id, reason: "unreadable" });
         continue;
       }
+      placedHere.push({ id: image.id, box: image.box });
+      if (fromPage) drawnHere.push(image.box);
       const imageId = `img-p${page.index + 1}-${result.figures + 1}`;
       const ext = encoded.mediaType === "image/png" ? "png" : "jpg";
       result.images[imageId] = {
@@ -930,6 +973,10 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
     if (block.kind !== "table") {
       out.push(block);
       continue;
+    }
+    if (input.overTime?.()) {
+      result.stopped = true;
+      return result;
     }
     const rendered =
       block.box && input.source.render

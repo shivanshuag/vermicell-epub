@@ -4559,6 +4559,8 @@ export interface PlaceFloatsInput {
   bodySize: number;
   /** The width of the column holding a box (W-80). */
   columnWidth: (pageIndex: number, box: Box) => number;
+  /** W-1283: true once the time cap is passed; the stage then stops (`stopped`). */
+  overTime?: () => boolean;
 }
 
 export interface PlaceFloatsResult {
@@ -4566,6 +4568,8 @@ export interface PlaceFloatsResult {
   images: Record<string, EpubImage>;
   placed: number;
   captions: number;
+  /** W-1283: the stage stopped at the time cap before it had drawn every float. */
+  stopped?: boolean;
   /** Bytes of the pictures, for the report. */
   bytes: number;
   warnings: string[];
@@ -4715,6 +4719,11 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
     shared.set(pageIndex, { box, scale });
   }
   for (const [n, f] of ordered.entries()) {
+    // W-1283: the time cap, before each float's drawing.
+    if (input.overTime?.()) {
+      result.stopped = true;
+      return result;
+    }
     let box = f.crop ?? padBox(f.box);
     // W-130: a table read as a grid is written as a table, not drawn.
     const grid = f.grid

@@ -306,6 +306,9 @@ async function convertOnce(
   let deadline = Number.POSITIVE_INFINITY;
   const cpuStart = cpuMs();
   const overTime = () => timeBudgetSpent(performance.now() - started, cpuMs(), cpuStart, deadline);
+  // W-1283: the figure stage stops at the hard cap only (see timeCapPassed).
+  const pastCap = () =>
+    timeCapPassed(performance.now() - started, cpuStart !== undefined, deadline);
   const timeout: GiveUp = {
     code: "timeout",
     rule: "W-94",
@@ -971,8 +974,12 @@ async function convertOnce(
         coverPage: renderedCover,
         linePitch: stats.linePitch,
         bodySize: stats.bodySize,
+        overTime: pastCap,
       }),
     );
+    // W-1283 (new in WP-CY): a figure stage that passed the hard cap gives up; a book without
+    // the figures it has not drawn yet would be missing content.
+    if (figures.stopped) return giveUp(timeout);
     blocks = figures.blocks;
     warnings.push(...figures.warnings);
     report.images = figures.figures;
@@ -999,8 +1006,10 @@ async function convertOnce(
           );
           return r?.box.width ?? (pages[pageIndex]?.width ?? box.width) * 0.75;
         },
+        overTime: pastCap,
       }),
     );
+    if (placedFloats.stopped) return giveUp(timeout);
     // W-70/W-114: a contents entry whose block went into a float points at what follows it.
     const navBefore = blocks.map((b) => b.id);
     blocks = placedFloats.blocks;
@@ -1296,6 +1305,16 @@ export function timeBudgetMs(
 ): number {
   if (!cpuClock) return wallCapMs;
   return MAX_SECONDS_PER_PAGE * 1000 * Math.max(pages, MIN_BUDGET_PAGES);
+}
+
+/**
+ * W-1283 (new in WP-CY): the hard cap alone, for the figure stage: `WALL_CAP_FACTOR` × the budget
+ * of wall time where CPU time is reported, the budget itself (the long wall cap, W-1280) where it
+ * is not. By that stage the text is laid out and the book will finish; a soft overrun there used
+ * to finish too, and stopping it would give up on a book that converts.
+ */
+export function timeCapPassed(wallMs: number, cpuClock: boolean, budget: number): boolean {
+  return wallMs > (cpuClock ? WALL_CAP_FACTOR * budget : budget);
 }
 
 /**

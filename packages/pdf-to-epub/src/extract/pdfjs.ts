@@ -355,10 +355,14 @@ function toRgba(pdfjs: Pdfjs, img: PixelObject | undefined): ImageBytes | undefi
   if (img.bitmap) {
     if (typeof OffscreenCanvas === "undefined") return undefined;
     const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return undefined;
-    ctx.drawImage(img.bitmap as unknown as CanvasImageSource, 0, 0);
-    return { rgba: { data: ctx.getImageData(0, 0, width, height).data, width, height } };
+    try {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return undefined;
+      ctx.drawImage(img.bitmap as unknown as CanvasImageSource, 0, 0);
+      return { rgba: { data: ctx.getImageData(0, 0, width, height).data, width, height } };
+    } finally {
+      release(canvas);
+    }
   }
   const src = img.data;
   if (!src) return undefined;
@@ -414,9 +418,10 @@ async function encodeJpeg(
   doc: PDFDocumentProxy,
   rgba: { data: Uint8ClampedArray; width: number; height: number },
 ): Promise<Uint8Array | undefined> {
+  let target: ReturnType<typeof createCanvas>;
   try {
     const { width, height } = rgba;
-    const target = createCanvas(doc, width, height);
+    target = createCanvas(doc, width, height);
     const ctx = target?.context as
       | {
           createImageData(w: number, h: number): { data: Uint8ClampedArray };
@@ -437,6 +442,8 @@ async function encodeJpeg(
     return bytes?.length && bytes[0] === 0xff ? bytes : undefined;
   } catch {
     return undefined;
+  } finally {
+    release(target?.canvas);
   }
 }
 
@@ -447,6 +454,7 @@ async function renderPage(
   held: { page?: PDFPageProxy } = {},
   turn = 0,
 ): Promise<ImageBytes | undefined> {
+  let target: ReturnType<typeof createCanvas>;
   try {
     if (held.page && held.page.pageNumber !== pageIndex + 1) {
       held.page.cleanup();
@@ -462,7 +470,7 @@ async function renderPage(
     if (area > MAX_CANVAS_PIXELS) scale *= Math.sqrt(MAX_CANVAS_PIXELS / area);
     const width = Math.max(1, Math.round(box.width * scale));
     const height = Math.max(1, Math.round(box.height * scale));
-    const target = createCanvas(doc, width, height);
+    target = createCanvas(doc, width, height);
     if (!target?.context) return undefined;
     type Params = Parameters<PDFPageProxy["render"]>[0];
     const ctx = target.context as {
@@ -495,6 +503,24 @@ async function renderPage(
     return { encoded: { bytes: encodePng(data, width, height), mediaType: "image/png" } };
   } catch {
     return undefined;
+  } finally {
+    release(target?.canvas);
+  }
+}
+
+/**
+ * W-1282 (new in WP-CY): a canvas's pixels are let go as soon as what was drawn on it has been
+ * read. A canvas's pixel store lives outside the JavaScript heap, so a heap that stays small
+ * never makes the garbage collector free it: a browser converting a picture book held gigabytes
+ * of finished drawings. A canvas of no size holds no pixels.
+ */
+function release(canvas: { width: number; height: number } | undefined): void {
+  if (!canvas) return;
+  try {
+    canvas.width = 0;
+    canvas.height = 0;
+  } catch {
+    // A canvas that cannot be resized is left to the garbage collector.
   }
 }
 
