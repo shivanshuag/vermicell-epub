@@ -14,7 +14,9 @@
 - The `./worker` and `./client` entries (`convertInWorker`) for a module Web Worker, with
   progress and cancelling.
 - Optional extractors `./liteparse` and `./edgeparse`; pdf.js stays the default.
-- pdf.js data files (CMaps, standard fonts, WebAssembly decoders) ship under `assets/pdfjs/`.
+- pdf.js data files (CMaps, standard fonts, WebAssembly decoders) ship under `assets/pdfjs/`,
+  and Liberation Sans 2.1.5 (SIL OFL 1.1) under `assets/liberation/`, so a browser build draws
+  and measures Helvetica text as Node does (W-1297).
 - The `pdf-to-epub` command.
 - An accent that TeX raises over a tall letter stays on that letter's line as its combining
   mark, with the letter's scripts after it, instead of splitting the sentence (W-11, W-12).

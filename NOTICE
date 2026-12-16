@@ -16,6 +16,12 @@ packages/pdf-to-epub/assets/pdfjs/
                     the PDFium JBIG2 decoder (BSD-style), qcms (MIT), QuickJS (MIT), with
                     Mozilla's wrappers (Apache-2.0, BSD-2-Clause, MIT); see wasm/LICENSE_*
 
+packages/pdf-to-epub/assets/liberation/
+  Liberation Sans 2.1.5 (Regular, Bold, Italic, Bold Italic), unchanged from
+  https://github.com/liberationfonts/liberation-fonts: digitized data Copyright (c) 2010
+  Google Corporation, Copyright (c) 2012 Red Hat, Inc., SIL Open Font License 1.1
+  (packages/pdf-to-epub/assets/liberation/LICENSE). The browser build's stand-ins for Helvetica.
+
 packages/pdf-to-epub/src/stages/s2-glyphs.ts
   A short subset of the glyph-name to Unicode mappings of the Adobe Glyph List
   (https://github.com/adobe-type-tools/agl-aglfn), Copyright 2002-2019 Adobe,

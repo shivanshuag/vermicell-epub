@@ -99,6 +99,9 @@ export function pdfjsExtractor(options: PdfjsOptions = {}): Extractor {
         CanvasFactory: workerCanvasFactory(),
         // W-1295: nor a document to hold SVG filters in.
         FilterFactory: workerFilterFactory(),
+        // W-1296: JPEGs are decoded by pdf.js's own decoder, as in Node (its default there),
+        // never by the browser's ImageDecoder, which gives other pixels.
+        isImageDecoderSupported: false,
       });
       let doc: PDFDocumentProxy;
       try {
@@ -167,8 +170,13 @@ class BundledDataFactory {
         return load(
           new URL(`standard_fonts/${filename}`, import.meta.resolve("pdfjs-dist/package.json")),
         );
-      // Only the Foxit Type 1 fonts (BSD-style licence) are bundled for the browser; the
-      // Liberation TrueType files are OFL, and pdf.js reads text without them.
+      // W-1297: pdf.js's Helvetica files (Liberation Sans 1.07, GPL with a font exception) are
+      // not bundled; Liberation Sans 2.1.5 (SIL OFL 1.1), drawn to the same metrics, stands in.
+      if (/^LiberationSans-\w+\.ttf$/.test(filename)) {
+        const name = filename.replace(/\.ttf$/, "");
+        return load(new URL(`../../assets/liberation/${name}.ttf`, import.meta.url));
+      }
+      // The Foxit Type 1 fonts (BSD-style licence) come from pdfjs-dist.
       if (!filename.endsWith(".pfb")) throw new Error(`Standard font not bundled: ${filename}`);
       const name = filename.replace(/\.pfb$/, "");
       return load(new URL(`../../assets/pdfjs/standard_fonts/${name}.pfb`, import.meta.url));

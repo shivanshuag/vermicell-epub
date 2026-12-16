@@ -7580,6 +7580,40 @@ go wrong:* the hand-applied path is slower than a filter on large pages with a t
 function; a later pdf.js may ask the factory for a kind of filter this one does not have (a
 test lists the kinds and checks every feature page draws).
 
+**W-1296 A browser decodes JPEGs as Node does.** *(New in WP-DJ; `pdfjsExtractor` in
+`src/extract/pdfjs.ts`.)* The extractor opens every document with pdf.js's
+`isImageDecoderSupported` off, so a JPEG (`DCTDecode`) picture is decoded by pdf.js's own
+decoder, as it is in Node (where the option is off already), never by the browser's
+`ImageDecoder`. *Origin:* new. *Why:* the browser's decoder rounds and upsamples differently, so
+the same picture came out with other pixels, and the checks that look at pixels could decide
+otherwise: a picture whose colours sit near the line between a photograph and a drawing was
+written as a PNG in one and a JPEG in the other (2 of 294 EPUBs compared), and W-132's checks
+and crops carried small differences. Pictures pdf.js still hands over as bitmaps (it does so
+where `OffscreenCanvas` exists) are read back through a canvas, which keeps their pixels; turning
+that off too changed no file, text or picture size in the 22 EPUBs that differed and would hand
+every picture over as bytes in the worker's memory, so it stays on. Node's output is unchanged. *How it could go wrong:* pdf.js's
+decoder is slower than the browser's (a 349-page book of plates took 59 s instead of 47 s
+in Chromium, though its peak memory fell from 1.8 GB to 1.4 GB; five other picture books moved by
+under 3 s); a later
+pdf.js may rename the option (the package pins pdf.js's exact version).
+
+**W-1297 A browser draws and measures Helvetica as Node does.** *(New in WP-DJ;
+`BundledDataFactory` in `src/extract/pdfjs.ts`, `assets/liberation/`.)* When a PDF uses Helvetica
+or Arial without embedding it, pdf.js asks for its Liberation Sans files; in a browser build the
+extractor now serves Liberation Sans 2.1.5 (Regular, Bold, Italic, Bold Italic; SIL Open Font
+License 1.1) from `assets/liberation/`. *Origin:* new. *Why:* the browser build shipped only the
+Foxit Type 1 fonts, because pdf.js's own Liberation files (1.07) are under the GPL with a font
+exception. Without them pdf.js draws Helvetica with the Foxit sans, whose glyphs and widths
+differ, so a page's drawing differed from Node's wherever such text sat in a chart or figure (crops
+off by 1 to 10 pixels, pictures that differ by up to 4 of 255 on average), and text whose width
+pdf.js measures from the font fell into other lines and chapters (one article's chapters split
+at other places). Liberation 2.1.5 keeps 1.07's metrics: in Node, swapping it in for 1.07 changed
+no text, no file and no picture size on 22 PDFs that use these fonts (pictures within 0.08 of
+255 on average). Measured with W-1296 on 294 PDFs converted in Chromium and in Node: browser EPUBs matching Node's (same files and text, pictures within 6 of 255 on average) went from 272 to 282, those whose text differs from 12 to 5, pictures that differ from 6,124 to 4,951, and none came further from Node's. Node's output is
+unchanged (it reads pdf.js's files). *How it could go wrong:* the four files add about 1.6 MB to
+a browser build's assets, fetched only when a PDF asks for them; Times and Courier still come
+from the Foxit fonts in a browser (pdf.js asks for Liberation only for the sans faces).
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

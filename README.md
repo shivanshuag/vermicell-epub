@@ -96,8 +96,9 @@ The PDF's buffer is transferred to the worker (pass a copy to keep it); aborting
 cancels the conversion.
 
 **Bundler setup.** pdf.js needs data files (CMaps for CJK text, standard font metrics, image
-decoders as WebAssembly). The package ships them under `assets/pdfjs/` and loads each one
-with `new URL("../../assets/pdfjs/…", import.meta.url)`, the asset pattern that Vite and
+decoders as WebAssembly). The package ships them under `assets/pdfjs/`, with Liberation Sans
+(SIL OFL) under `assets/liberation/` for Helvetica, and loads each one with
+`new URL("../../assets/…", import.meta.url)`, the asset pattern that Vite and
 webpack 5 follow, copying the files into the build. With Vite, set `worker: { format: "es" }`. If your bundler does not follow the pattern, serve those folders
 yourself and pass their URLs:
 
@@ -145,4 +146,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). If you work with an AI coding agent, poi
 ## Licence
 
 Apache-2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). The pdf.js data files under
-`packages/pdf-to-epub/assets/pdfjs` keep their own licences (listed in NOTICE).
+`packages/pdf-to-epub/assets/pdfjs` and the fonts under `packages/pdf-to-epub/assets/liberation`
+keep their own licences (listed in NOTICE).
