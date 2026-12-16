@@ -15,11 +15,13 @@ import {
   COLUMN_MIN_SHARE,
   COLUMN_NARROW_GUTTER_EM,
   ROW_OVERLAP,
+  SAME_SIZE_TOL,
 } from "../constants.ts";
 import { dominantProfile } from "../script/registry.ts";
 import type { Box, FloatRegion, Line, LineRun, PageLayout, PageLines, Region } from "../types.ts";
 import { lineText } from "./s2-characters.ts";
 import { outsideBoxes, pieceMetrics, pullQuotes, sideBoxes } from "./s6-boxes.ts";
+import { runsOn } from "./s6-flow.ts";
 
 /** Blank space between rows, in line pitches, that starts a new block (our W-23 extension). */
 const STRIP_GAP_LP = 1.5;
@@ -435,6 +437,54 @@ function orderFlat(page: PageLines, options: ReadingOrderOptions): PageLayout {
     }
     found = found.map((f, i) => (finer(f) || own(f, i) ? f : gutters));
   }
+  // W-1269 (WP-CT): in a block with no gutter, rows that read as two columns of prose.
+  // Strips next to each other with no gutter, or one, are looked at together: rows where the
+  // two columns share a baseline are one wide line, and a run of rows where they do not is a
+  // strip of its own (W-521's narrow runs), whose gutter the other tests may find. A block
+  // takes in at least one row of a strip with no gutter.
+  const flow = new Set<Line[]>();
+  for (let j = strips.length; j > 0; ) {
+    if ((found[j - 1] as Gutter[]).length > 1) {
+      j--;
+      continue;
+    }
+    let i = j - 1;
+    while (i > 0 && (found[i - 1] as Gutter[]).length <= 1) i--;
+    const run = strips.slice(i, j);
+    const owner = new Map<Line, number>();
+    run.forEach((s, k) => {
+      for (const l of s) owner.set(l, k);
+    });
+    const rows = groupRows(run.flat());
+    const bare = (r: number) =>
+      (found[i + (owner.get(rows[r]?.[0] as Line) as number)] as Gutter[]).length === 0;
+    const blocks = flowBlocks(run.flat(), em).filter((x) => {
+      for (let r = x.from; r < x.to; r++) if (bare(r)) return true;
+      return false;
+    });
+    if (blocks.length) {
+      // Each row goes to its block, or else back to its own strip.
+      const label = rows.map((row, r) => {
+        const b = blocks.findIndex((x) => r >= x.from && r < x.to);
+        return b >= 0 ? `b${b}` : `s${owner.get(row[0] as Line)}`;
+      });
+      const parts: Line[][] = [];
+      const cuts: Gutter[][] = [];
+      rows.forEach((row, r) => {
+        if (r > 0 && label[r] === label[r - 1]) (parts.at(-1) as Line[]).push(...row);
+        else {
+          parts.push([...row]);
+          const b = blocks.findIndex((x) => r >= x.from && r < x.to);
+          const own = found[i + (owner.get(row[0] as Line) as number)] as Gutter[];
+          cuts.push(b >= 0 ? [(blocks[b] as FlowBlock).gutter] : own);
+          if (b >= 0) flow.add(parts.at(-1) as Line[]);
+        }
+      });
+      strips.splice(i, j - i, ...parts);
+      found.splice(i, j - i, ...cuts);
+    }
+    j = i;
+  }
   if (!found.some((g) => g.length > 0)) {
     layout.regions = regionsFor(page.index, lines, [], em, rtl, floats);
     return layout;
@@ -454,6 +504,15 @@ function orderFlat(page: PageLines, options: ReadingOrderOptions): PageLayout {
           return Math.max(g.left, h.left) < Math.min(g.right, h.right);
         });
       if (!same) continue;
+      // W-1269: a block read as two columns of prose stays a block of its own when blank space
+      // parts it from its neighbour (boxes one over another, each in two columns, read box by
+      // box); set close, the two are one run of columns cut at a row the columns share.
+      if (flow.has(strips[i - 1] as Line[]) || flow.has(strips[i] as Line[])) {
+        const pitch = linePitch([...(strips[i - 1] as Line[]), ...(strips[i] as Line[])]);
+        const bottom = Math.max(...(strips[i - 1] as Line[]).map((l) => l.box.y + l.box.height));
+        const top = Math.min(...(strips[i] as Line[]).map((l) => l.box.y));
+        if (!(pitch > 0) || top - bottom >= STRIP_GAP_LP * pitch) continue;
+      }
       const left = (k: number) => Math.max((a[k] as Gutter).left, (b[k] as Gutter).left);
       const right = (k: number) => Math.min((a[k] as Gutter).right, (b[k] as Gutter).right);
       found.splice(
@@ -1266,6 +1325,219 @@ export function sideBlock(lines: Line[], g: Gutter, em: number): boolean {
   return on >= SIDE_RUN_ON_MIN && on >= SIDE_RUN_ON_SHARE * pairs;
 }
 
+/** W-1269 (WP-CT): a block of rows read as two columns of prose, with its gutter. */
+interface FlowBlock {
+  from: number;
+  to: number;
+  gutter: Gutter;
+}
+
+/** W-1269: a piece of a row: its runs merged across gaps under COLUMN_NARROW_GUTTER_EM. */
+interface RowPiece {
+  x0: number;
+  x1: number;
+  baseline: number;
+  size: number;
+  text: string;
+  runs: LineRun[];
+}
+
+function piece(runs: LineRun[], baseline: number, size: number): RowPiece {
+  const first = runs[0] as LineRun;
+  return {
+    x0: first.x,
+    x1: Math.max(...runs.map((r) => r.x + r.width)),
+    baseline,
+    size,
+    runs,
+    text: lineText([{ ...first, gapBefore: "none" }, ...runs.slice(1)]).trim(),
+  };
+}
+
+function rowPieces(row: Line[], em: number): RowPiece[] {
+  const runs = row.flatMap((l) => l.runs.map((r) => ({ r, l }))).sort((a, b) => a.r.x - b.r.x);
+  const groups: Array<{ runs: LineRun[]; x1: number; l: Line }> = [];
+  for (const { r, l } of runs) {
+    const last = groups.at(-1);
+    if (last && r.x - last.x1 < COLUMN_NARROW_GUTTER_EM * em) {
+      last.x1 = Math.max(last.x1, r.x + r.width);
+      last.runs.push(r);
+    } else groups.push({ runs: [r], x1: r.x + r.width, l });
+  }
+  return groups.map((g) => piece(g.runs, g.l.baseline, g.l.size));
+}
+
+/**
+ * W-1269: a piece that crosses the gap `lo`..`hi` split where its runs part across the whole
+ * gap but for `tol` at each edge, leaving at least `min - tol` blank (two columns' lines on one
+ * baseline whose blank between them falls a little under the gap's: justified lines end a
+ * point either way). Undefined when it has no such break (a word space is far narrower).
+ */
+function splitAt(q: RowPiece, lo: number, hi: number, min: number, tol: number) {
+  for (let k = 1; k < q.runs.length; k++) {
+    const end = Math.max(...q.runs.slice(0, k).map((r) => r.x + r.width));
+    const start = (q.runs[k] as LineRun).x;
+    if (end <= lo + tol && start >= hi - tol && start - end >= min - tol)
+      return [
+        piece(q.runs.slice(0, k), q.baseline, q.size),
+        piece(q.runs.slice(k), q.baseline, q.size),
+      ];
+  }
+  return undefined;
+}
+
+/**
+ * W-1269 (new in WP-CT): two columns of prose with a gutter too narrow, too ragged or too short
+ * for the other tests (a box of two columns under a paragraph that runs across it, a gutter of
+ * about an em, ragged right, the right column off the left's baselines in places) were read as
+ * one, each row "left half + right half". A block of rows is read as two columns when
+ * - a gap of COLUMN_NARROW_GUTTER_EM or more runs down all its rows, and no row crosses it
+ *   (a row may narrow it, as a paragraph indent does);
+ * - COLUMN_MIN_ROWS rows or more have text on both sides, and no row has two pieces on one
+ *   side (a third column: a table's or a form's);
+ * - each side is running text: SIDE_BLOCK_ROWS of its lines hold PROSE_WORDS words, more
+ *   letters than digits, or carry a sentence on to or from the next line (half of them hold
+ *   the words themselves), and FLUSH_SHARE of them start at the side's left edge (or a
+ *   paragraph indent after it);
+ * - each side's lines run on into its next line (W-1268 `runsOn`) at least SIDE_RUN_ON_MIN
+ *   times and at SIDE_RUN_ON_SHARE of its line pairs: labels, terms, form fields and list
+ *   entries start each line afresh;
+ * - the two sides start afresh on different rows: a table of prose cells starts its cells
+ *   side by side, so when more than half of the fresh starts of the side with fewer share a row
+ *   with a fresh start on the other side, the block is a table.
+ * Exported for tests.
+ */
+export function flowBlocks(lines: Line[], em: number): FlowBlock[] {
+  const rows = groupRows(lines);
+  const pieces = rows.map((row) => rowPieces(row, em));
+  const barrier = rows.map((row) =>
+    row.some((l) => l.float !== undefined || l.caption !== undefined),
+  );
+  const min = COLUMN_NARROW_GUTTER_EM * em;
+  const tol = 0.25 * em;
+  // Blank space of STRIP_GAP_LP lines or more ends a block (notes set under the columns).
+  const pitch = linePitch(lines);
+  const top = rows.map((row) => Math.min(...row.map((l) => l.box.y)));
+  const bottom = rows.map((row) => Math.max(...row.map((l) => l.box.y + l.box.height)));
+  const out: FlowBlock[] = [];
+  let i = 0;
+  while (i < rows.length) {
+    const ps = pieces[i] as RowPiece[];
+    let found: FlowBlock | undefined;
+    for (let k = 0; k + 1 < ps.length && !found && !barrier[i]; k++) {
+      let lo = (ps[k] as RowPiece).x1;
+      let hi = (ps[k + 1] as RowPiece).x0;
+      if (hi - lo < min) continue;
+      // Grow the block down from this row while no row crosses the gap, and no row
+      // has two pieces on one side of it (a third column). A piece that reaches into the gap
+      // but leaves `min` of it narrows it (the first row's right piece set in by a paragraph
+      // indent, the rows under it at the column's edge); one that parts across it is split.
+      const block = new Map<number, RowPiece[]>([[i, ps]]);
+      const fits = (j: number): [number, number] | undefined => {
+        if (barrier[j]) return undefined;
+        if (pitch > 0 && (top[j] as number) - (bottom[j - 1] as number) >= STRIP_GAP_LP * pitch)
+          return undefined;
+        let l = lo;
+        let h = hi;
+        const row: RowPiece[] = [];
+        const split = new Set<RowPiece>();
+        for (const q of pieces[j] as RowPiece[]) {
+          if (q.x1 <= lo + tol || q.x0 >= hi - tol) row.push(q);
+          else if (q.x0 >= lo + min) {
+            h = Math.min(h, q.x0);
+            row.push(q);
+          } else if (q.x1 <= hi - min) {
+            l = Math.max(l, q.x1);
+            row.push(q);
+          } else {
+            const two = splitAt(q, lo, hi, min, tol);
+            if (!two) return undefined;
+            row.push(...two);
+            for (const t of two) split.add(t);
+          }
+        }
+        // A split row's edges do not narrow the gap (they stand within `tol` of it).
+        for (const q of row) {
+          if (split.has(q)) continue;
+          if (q.x1 <= l + tol) l = Math.max(l, q.x1);
+          if (q.x0 >= h - tol) h = Math.min(h, q.x0);
+        }
+        const left = row.filter((q) => q.x1 <= l + tol || (split.has(q) && q.x0 < l)).length;
+        if (left > 1 || row.length - left > 1 || h - l < min - tol) return undefined;
+        block.set(j, row);
+        return [l, h];
+      };
+      let to = i + 1;
+      for (; to < rows.length; to++) {
+        const f = fits(to);
+        if (!f) break;
+        [lo, hi] = f;
+      }
+      const g = { left: lo, right: hi, mid: (lo + hi) / 2 };
+      const span: RowPiece[][] = [];
+      for (let j = i; j < to; j++) span.push(block.get(j) as RowPiece[]);
+      if (flowsDown(span, g, em)) found = { from: i, to, gutter: g };
+    }
+    if (found) {
+      out.push(found);
+      i = found.to;
+    } else i++;
+  }
+  return out;
+}
+
+/** W-1269: the tests on a block's rows (their pieces), at the gutter `g`. */
+function flowsDown(rows: RowPiece[][], g: Gutter, em: number): boolean {
+  const tol = 0.25 * em;
+  const sides: [RowPiece[], RowPiece[]] = [[], []];
+  let both = 0;
+  for (const row of rows) {
+    const left = row.filter((p) => p.x1 <= g.left + tol);
+    const right = row.filter((p) => p.x0 >= g.right - tol);
+    if (left.length > 1 || right.length > 1) return false;
+    if (left.length && right.length) both++;
+    sides[0].push(...left);
+    sides[1].push(...right);
+  }
+  if (both < COLUMN_MIN_ROWS) return false;
+  const fresh: number[][] = [];
+  for (const side of sides) {
+    if (side.length < COLUMN_MIN_ROWS || figures(side.map((p) => p.text))) return false;
+    const edge = Math.min(...side.map((p) => p.x0));
+    const flush = side.filter((p) => p.x0 <= edge + FLUSH_TOL_EM * em + 2 * em).length;
+    if (flush < FLUSH_SHARE * side.length) return false;
+    let pairs = 0;
+    let on = 0;
+    const starts: number[] = [];
+    // Lines a sentence runs through count as prose however few words they hold (a narrow
+    // column in large type: "participating", "outset").
+    const joined = new Set<RowPiece>();
+    side.forEach((p, k) => {
+      const prev = side[k - 1];
+      const step = prev ? p.baseline - prev.baseline : Number.POSITIVE_INFINITY;
+      const follows = prev !== undefined && step > tol && step <= 2 * Math.max(p.size, prev.size);
+      if (follows) pairs++;
+      if (follows && runsOn(prev.text, p.text)) {
+        on++;
+        joined.add(prev).add(p);
+      } else if (k > 0) starts.push(p.baseline);
+    });
+    if (on < SIDE_RUN_ON_MIN || on < SIDE_RUN_ON_SHARE * pairs) return false;
+    // Half of the lines hold words of prose themselves (a list of words in lower case runs
+    // on by W-1268's test, line after line).
+    const wordy = side.filter((p) => prose(p.text)).length;
+    const proseLines = side.filter((p) => joined.has(p) || prose(p.text)).length;
+    if (wordy < 0.5 * side.length || proseLines < SIDE_BLOCK_ROWS * side.length) return false;
+    fresh.push(starts);
+  }
+  const [a, b] = fresh as [number[], number[]];
+  const [few, many] = a.length <= b.length ? [a, b] : [b, a];
+  const shared = few.filter((y) => many.some((z) => Math.abs(z - y) <= tol)).length;
+  // Half may meet by chance: paragraphs set on a baseline grid start on the same rows now and
+  // then; a table's cells start together nearly always.
+  return shared <= 0.5 * few.length;
+}
+
 /**
  * W-421 (WP-T): the median blank width rows leave at the gap `lo`..`hi`, from the last run end
  * before its middle to the first run start after it, over the rows with text on both sides and
@@ -1494,11 +1766,17 @@ interface Piece {
  * with text on both sides but none inside the gutter (a gutter bridged by one drawn space, or
  * two columns' lines merged on one baseline) is cut there into one piece per column. W-117:
  * the test is by run against the gutter's blank range, so a narrow gutter splits too.
+ * `ragged`: W-1270 applies (reading the columns of gutters already chosen, not testing them).
  */
-function cut(line: Line, gutters: Gutter[], em: number): Piece[] {
+function cut(line: Line, gutters: Gutter[], em: number, ragged = false): Piece[] {
   if (gutters.length === 0) return [{ line, column: 0, spanning: false }];
   if (
-    gutters.some((g) => line.runs.some((r) => intrudes(r, g, em) && !outdented(line, r, g, em)))
+    gutters.some((g) =>
+      line.runs.some(
+        (r) =>
+          intrudes(r, g, em) && !outdented(line, r, g, em) && !(ragged && overrun(line, r, g, em)),
+      ),
+    )
   ) {
     return [{ line, column: 0, spanning: true }];
   }
@@ -1537,6 +1815,23 @@ export function outdented(line: Line, run: LineRun, g: Pick<Gutter, "mid">, em: 
   return line.runs.every((o) => o === run || o.x >= run.x || o.x + o.width <= run.x - em);
 }
 
+/**
+ * W-1270 (new in WP-CT): the mirror of W-211. A run that starts left of the gutter and ends
+ * inside it, no further than its middle (within a small tolerance), with nothing after it on its
+ * line within an em, is the left-hand column's, its ragged end reaching into the gutter's blank range (a side
+ * column of key points set ragged right against a gutter measured from the grid or the other
+ * rows), when it is set no larger than body type (SAME_SIZE_TOL). It crosses nothing; read as a line across the page, each such line cut the columns
+ * into bands, and the side column's lines were woven into the lines beside them.
+ */
+export function overrun(line: Line, run: LineRun, g: Gutter, em: number): boolean {
+  const end = run.x + run.width;
+  const tol = Math.min(0.25 * em, (g.right - g.left) / 4);
+  if (run.x >= g.left || end > g.mid + tol) return false;
+  // Text in body type or smaller: a title in large type that ends at the gutter spans it.
+  if (run.size > (1 + SAME_SIZE_TOL) * em) return false;
+  return line.runs.every((o) => o === run || o.x + o.width <= run.x || o.x >= end + em);
+}
+
 function subLine(line: Line, runs: LineRun[]): Line {
   const first = runs[0] as LineRun;
   const own = [{ ...first, gapBefore: "none" as const }, ...runs.slice(1)];
@@ -1562,7 +1857,7 @@ function regionsFor(
   type Item = Piece | { barrier: number };
   const pieces: Item[] = besideSpans(
     spanChains(
-      lines.flatMap((l) => cut(l, gutters, em)),
+      lines.flatMap((l) => cut(l, gutters, em, true)),
       em,
     ),
     gutters,

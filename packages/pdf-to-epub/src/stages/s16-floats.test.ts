@@ -636,8 +636,22 @@ describe("W-1265 a table set across two columns (new in WP-CR)", () => {
   it("goes on through a table whose cells are prose in the columns' type (should not fire)", () => {
     const caption = line("Table 1. Things measured in the survey.", 50, 70);
     // Short cells over cells of running text in body type, in the columns' places.
+    // (Changed in WP-CT) Each pair of cells starts side by side and ends at a stop, as a table's
+    // cells do; columns whose lines all run on are W-1268's columns.
     const head = [line("Source", 50, 90), line("Findings", 310, 90)];
-    const rows = [...head, ...columns(0, 102, 8)];
+    const cell = (k: number, x: number, y: number, n: number) =>
+      Array.from({ length: n }, (_, i) => {
+        const t = bodyText(0, k + i, 44);
+        const text = i === 0 ? `The ${t}` : i === n - 1 ? `${t}.` : t;
+        return line(text.padEnd(48, "x"), x, y + 12 * i, { row: 2000 + Math.round(y) + i });
+      });
+    const body: Line[] = [];
+    for (let r = 0; r < 4; r++) {
+      const y = 102 + 30 * r;
+      body.push(...cell(10 * r, 50, y, 2));
+      body.push(...cell(10 * r + 5, 310, y, 2).map((l) => ({ ...l, tabBefore: true }) as Line));
+    }
+    const rows = [...head, ...body];
     const p = page(0, [caption, ...rows], { width: 612, height: 792 });
     detectPageFloats(p, metrics(p));
     expect(taken(p, rows).length).toBeGreaterThan(head.length);

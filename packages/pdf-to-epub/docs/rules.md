@@ -7309,6 +7309,12 @@ type that resumes under a table set in body type is still taken; a table whose l
 cells change size from its first rows ends where they start; a long
 note in body type under a caption still ends the walk.
 
+*(Changed in WP-CT.)* The walk also stops where the columns run on in the table's own size:
+when, for COLUMN_FLOW_ROWS rows in a row, each row holds exactly two pieces, one in each of two
+column frames, and both pieces run on into the pieces under them in their own frames (W-1268),
+the walk ends before the first of those rows. A table of prose cells starts its cells side by
+side and ends them with a stop, so its rows do not run on in both frames together.
+
 **W-1266 A line drawn over a table's frame is written above it.** *(New in WP-CR; S16
 `tableGrid`.)* Of the lines the frame leaves out (W-983, W-1045, W-1047), those over the
 frame's top go with the lines W-1048 writes above the table, in their order; those under its
@@ -7327,6 +7333,71 @@ new. *Why:* lists of tables and figures that name each by its title alone ("2. M
 made the caption a heading, which cut it off its table and set it in the contents among the
 chapters. *How it could go wrong:* a heading set in a caption's style and taken by S16 as a
 caption stays out of the contents when the outline names it.
+
+**W-1268 A line that runs on into the next.** *(New in WP-CT; S6 `runsOn` in s6-flow.ts, used by
+W-1269 and W-1265.)* A line runs on into the line under it when it does not end a sentence (no
+stop, question or exclamation mark, colon, semicolon or ellipsis, before any closing quote or
+bracket), ends in a letter (or a letter and a comma or hyphen), and the line under it starts
+with a lower-case letter followed by another letter. *Origin:* new. *Why:* two side-by-side
+columns of running text are told from a table, a form or a glossary by how their lines go on:
+a column's lines carry a sentence on, while labels, terms, fields and cells start each line
+afresh. *How it could go wrong:* scripts with no case (Chinese, Arabic, Hindi) never run on by
+this test, so the rules that use it do not fire there; a line ending in a figure or a
+closing bracket mid-sentence does not count.
+
+**W-1269 Two columns of prose with a narrow gutter.** *(New in WP-CT; S6 `flowBlocks` in
+`orderFlat`; adds to W-23.)* In a block of rows where W-23 and its extensions find no gutter
+(the strips W-521 and W-23's per-block search leave without one, looked at together with the
+strips next to them that have no gutter or one), a run of rows that takes in a row of a strip
+with no gutter is read as two columns at a gap when
+- a gap of COLUMN_NARROW_GUTTER_EM or more opens on the block's first row and runs down all its
+  rows, and no row's text crosses it: a row whose text reaches into the gap but leaves that much
+  of it narrows the gap (the first line of a paragraph set in), down to 0.25 em under it (the
+  ragged ends of justified lines); a row whose one line parts across the whole gap but for
+  0.25 em at each edge, with at least the gap less 0.25 em blank, is cut there (two columns'
+  lines on one baseline, joined by S3, a point closer than the gap); no row holds a float or a
+  caption; blank space of STRIP_GAP_LP line pitches or more (W-23's strip gap) ends the block
+  (notes set under the columns);
+- COLUMN_MIN_ROWS rows or more have text on both sides, and no row has two pieces on one side
+  (a third column: a table's or a form's): the block ends before such a row;
+- on each side SIDE_BLOCK_ROWS of the lines are prose (PROSE_WORDS words, more letters than
+  figures, or a line a sentence runs on to or from by W-1268: a narrow column in large type
+  holds one-word lines; half of the lines must hold the words themselves, or a list of words
+  in lower case would pass), the lines are not mostly figures, and FLUSH_SHARE of them start at the side's left
+  edge or within a paragraph indent (FLUSH_TOL_EM plus 2 em) of it;
+- on each side the lines run on into the next (W-1268) at least SIDE_RUN_ON_MIN times and at
+  SIDE_RUN_ON_SHARE of the pairs of lines one line pitch (at most two sizes) apart;
+- the two sides start afresh on different rows: when more than half of the fresh starts of
+  the side with fewer share a row with a fresh start on the other side, the rows are a table
+  of prose cells (paragraphs set on a baseline grid start on the same rows now and then; a
+  table's cells start together nearly always).
+The block is read with that gutter, left column then right, between the rows above and below
+it; W-320 joins it to a block of the same gutter above or below it only when no blank space
+of STRIP_GAP_LP line pitches parts them (two boxes, each in two columns, read box by box; a
+block cut from its column at a row the columns share is read on with it). *Origin:* new. *Why:* a box of two columns of prose under a
+paragraph that runs across it, with a gutter of about an em, ragged right and the right
+column's paragraphs off the left's baselines, was read as one column: every shared row was
+one S3 line, "left half right half", the two columns woven together line by line. A gutter
+narrower than COLUMN_MIN_GUTTER_EM needs a column grid (W-117) or flush edges on both sides
+(W-23's narrow test), which such boxes lack. *How it could go wrong:* two prose cells of a
+table whose cells run on over several rows and start on different rows are read as two
+columns, cell column by cell column; text in a script with no case never passes W-1268, so its
+narrow columns stay woven.
+
+**W-1270 A ragged line that reaches into the gutter is its column's.** *(New in WP-CT; S6
+`overrun`, in `cut`; the mirror of W-211.)* A run that starts left of a gutter and ends inside
+its blank range, no further than its middle plus a small tolerance (0.25 em, or a quarter of the
+gutter, as `intrudes`), with nothing after it on its line within an em, set no larger than body type
+(SAME_SIZE_TOL), does not cross the gutter: its line is the left-hand column's. This holds when
+the columns of gutters already chosen are read, not in the tests that choose them (a gutter that
+such lines cross is not made good by them; a title in large type ending at it spans it).
+*Origin:* new. *Why:* a side column of key points
+set ragged right beside a lead paragraph, against a gutter measured from the grid or the other
+rows, had lines that reached a few points into the gutter; each was read as a line across the
+page, cut the columns into bands, and the side column was woven into the paragraph beside it a
+line or two at a time. *How it could go wrong:* a short line across the page that stops before
+the gutter's middle (a heading over the left column alone) is read in the left column, which
+is where it stands.
 
 **W-1280 Where only wall time is known, there is one long cap.** *(New in WP-CU; changed in
 WP-CW; `timeBudgetMs` in `src/index.ts`.)* A runtime that reports CPU time (`process.cpuUsage`)

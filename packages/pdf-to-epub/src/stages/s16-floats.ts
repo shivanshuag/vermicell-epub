@@ -71,6 +71,7 @@ import { baseFontName } from "./fonts.ts";
 import { lineText } from "./s2-characters.ts";
 import { hangs as hangingSign } from "./s3-lines.ts";
 import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
+import { runsOn } from "./s6-flow.ts";
 import { isSmallType, smallTypeCut } from "./s7-statistics.ts";
 import { boxDiagrams, GRID_MIN_ROWS, textGrid } from "./s16-diagrams.ts";
 import { floatAlt } from "./s16-float-alt.ts";
@@ -114,6 +115,8 @@ const LABEL_TITLE_STEP = 2.2;
 const LEGEND_KEY_MAX_EM = 3;
 /** W-981: keys in a column follow on within this many line pitches of the last. */
 const LEGEND_KEY_STEP_LP = 3;
+/** W-1268 (WP-CT): steps in a row from a row to the next where both columns run on. */
+const COLUMN_FLOW_ROWS = 2;
 
 /**
  * The caption words. W-861 (new in WP-AQ): those of other languages too ("Figura", "Abbildung",
@@ -3796,10 +3799,25 @@ function cellTable(
     const got: typeof rows = [];
     let edge = down ? bottom(cap.box) : cap.box.y;
     let over = cap.box;
+    // W-1268 (new in WP-CT): rows taken so far whose two sides run on into the row after them.
+    let flowing = 0;
     for (const r of ordered) {
       if (!under(r, cap.box) && !(got.length && under(r, over))) continue;
       const gap = down ? r.box.y - edge : edge - bottom(r.box);
       if (gap > (got.length ? 1.6 : CAPTION_MAX_GAP_LP) * m.linePitch) break;
+      // W-1268: two columns of prose in the rows' own size, under or over a table set across
+      // them: each side's line runs on into the same side's line in the next row. After
+      // COLUMN_FLOW_ROWS such steps in a row the rows are columns, not cells; the walk stops
+      // and gives back the rows of the flow. A table of prose cells has a third piece between
+      // its columns, or cells that start afresh on each side.
+      const prev = got.at(-1);
+      if (prev && twoColumnFlow(down ? prev.lines : r.lines, down ? r.lines : prev.lines, cols)) {
+        flowing++;
+        if (flowing >= COLUMN_FLOW_ROWS) {
+          got.splice(got.length - flowing);
+          break;
+        }
+      } else flowing = 0;
       const cells = r.lines.length >= 2;
       const short = r.lines.every((l) => words(l.text) <= 6) && r.box.width < 0.8 * cap.box.width;
       const prose = r.lines.length === 1 && words(r.lines[0]?.text ?? "") >= FLOAT_PROSE_MIN_WORDS;
@@ -3822,6 +3840,25 @@ function cellTable(
     return withCells >= TABLE_MIN_CELL_ROWS ? union(got.map((r) => r.box)) : undefined;
   };
   return tryDir(true) ?? tryDir(false);
+}
+
+/**
+ * W-1268 (WP-CT): two rows, one over the other, each one piece in each of two side-by-side
+ * column frames (no third piece), and each piece of the upper row runs on into the piece of
+ * the lower row in its frame.
+ */
+function twoColumnFlow(upper: Line[], lower: Line[], cols: Box[]): boolean {
+  if (upper.length !== 2 || lower.length !== 2) return false;
+  const colOf = (l: Line) =>
+    cols.findIndex((f) => l.box.x >= f.x - l.size && right(l.box) <= right(f) + l.size);
+  const sides = (r: Line[]) => [...r].sort((a, b) => a.box.x - b.box.x).map(colOf);
+  const [ua, ub] = sides(upper);
+  const [la, lb] = sides(lower);
+  if (ua === undefined || ua < 0 || ub === undefined || ub < 0 || ua === ub) return false;
+  if (la !== ua || lb !== ub) return false;
+  const [u0, u1] = [...upper].sort((a, b) => a.box.x - b.box.x) as [Line, Line];
+  const [l0, l1] = [...lower].sort((a, b) => a.box.x - b.box.x) as [Line, Line];
+  return runsOn(u0.text, l0.text) && runsOn(u1.text, l1.text);
 }
 
 /**
