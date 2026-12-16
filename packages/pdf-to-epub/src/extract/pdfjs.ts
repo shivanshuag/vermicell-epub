@@ -319,6 +319,8 @@ async function readImageBytes(
           data.push(await pageObject(fresh.startsWith("g_") ? page.commonObjs : page.objs, fresh));
       }
       cache.last = { index: pageIndex, page, ids, data };
+      // W-1290: the operator list read for the ids is let go now; the pictures stay.
+      forgetOperatorLists(page);
     }
     const { ids, data } = cache.last;
     // The same drawing gives the same number of images; if not, no picture rather than a guess.
@@ -476,13 +478,15 @@ async function renderPage(
     const ctx = target.context as {
       getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
     };
-    await page.render({
+    const task = page.render({
       canvas: target.canvas as unknown as Params["canvas"],
       canvasContext: ctx as unknown as Params["canvasContext"],
       viewport: page.getViewport({ scale, rotation }),
       transform: [1, 0, 0, 1, -box.x * scale, -box.y * scale],
       annotationMode: 0,
-    }).promise;
+    });
+    keepNoPaths(page);
+    await task.promise;
     if (options.raw) {
       const data = ctx.getImageData(0, 0, width, height).data;
       return { rgba: { data, width, height } };
@@ -505,6 +509,42 @@ async function renderPage(
     return undefined;
   } finally {
     release(target?.canvas);
+  }
+}
+
+/** A page's per-intent state in pdf.js (internal; pinned version, see the engine test). */
+interface IntentState {
+  operatorList?: { lastChunk?: boolean; pathCache?: unknown };
+  renderTasks?: Set<unknown>;
+  opListReadCapability?: unknown;
+}
+export const intentStates = (page: PDFPageProxy) =>
+  (page as unknown as { _intentStates?: Map<string, IntentState> })._intentStates;
+
+/** W-1290 (new in WP-DA): pdf.js keeps the operator list a page was read with (for its image
+ * ids) on the page until the page is cleaned up; it is let go once read, without the cleanup,
+ * which would also close the page's pictures. */
+export function forgetOperatorLists(page: PDFPageProxy): void {
+  const states = intentStates(page);
+  if (!states) return;
+  for (const [key, state] of states) {
+    if (state.opListReadCapability && state.operatorList?.lastChunk && !state.renderTasks?.size)
+      states.delete(key);
+  }
+}
+
+/** A path store that keeps nothing. */
+const NO_PATHS = { get: () => undefined, set: () => undefined };
+
+/** W-1291 (new in WP-DA): pdf.js keeps every path it draws (one native Path2D per path operator)
+ * for as long as the page's operator list lives, to draw it again faster. Those are native
+ * objects the small JavaScript heap does not count, so a page of dense vector art held a
+ * gigabyte of them in a browser. Each render builds its paths afresh instead; the pixels are the
+ * same. */
+export function keepNoPaths(page: PDFPageProxy): void {
+  for (const state of intentStates(page)?.values() ?? []) {
+    if (state.operatorList && !state.operatorList.pathCache)
+      state.operatorList.pathCache = NO_PATHS;
   }
 }
 

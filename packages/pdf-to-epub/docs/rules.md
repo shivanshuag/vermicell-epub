@@ -7475,6 +7475,36 @@ each on a page of dense line art). *How it could go wrong:* two different pictur
 exactly over one another with nothing drawn from the page between them (a before and after meant
 to be read one at a time) lose the second; the ledger lists it as `repeat`, not as lost text.
 
+**W-1290 The operator list read for a page's pictures is let go once read.** *(New in WP-DA;
+`forgetOperatorLists` in `src/extract/pdfjs.ts`.)* When S16 asks for a page's pictures, the
+extractor reads the page's operator list to find its images in drawing order and waits for their
+pixels; that operator list is then dropped from pdf.js's page (its finished, unused entry for
+that reading), while the pictures, which a cleanup of the page would close, stay until another
+page is asked for. *Origin:* new. *Why:* pdf.js keeps every operator list a page was read with
+until the page is cleaned up, and reading pictures and drawing the page are two readings of it,
+so a page drawn after its pictures were read held its operator list twice; on a page of dense
+vector art (1.4 million operators) each copy is about 275 MB of JavaScript heap, and a larger
+heap also lets the browser put off collecting garbage longer. *How it could go wrong:* nothing
+in the book (the list is read again if the page's pictures are asked for after another page's);
+it reaches into a pdf.js field that is not part of its API (`_intentStates`), which a test checks
+on the pinned version.
+
+**W-1291 Paths are not kept between drawings.** *(New in WP-DA; `keepNoPaths` in
+`src/extract/pdfjs.ts`.)* Each drawing of a page gives pdf.js a path store that keeps nothing
+(the operator list's `pathCache`, which pdf.js reads before its own), so every drawing builds the
+page's paths afresh. *Origin:* new. *Why:* pdf.js otherwise keeps one native `Path2D` for each
+path operator for as long as the page's operator list lives, to draw the page again faster. In
+a browser those are objects of the browser's own heap, which the JavaScript heap does not count:
+a page of dense vector art kept 350,000 of them, about a gigabyte with what they hold, across
+every drawing of the page. The pixels are the same (a path is built from the same operators);
+the cost is building the paths again on a page drawn several times, a few per cent of the
+drawing time. Measured in WP-DA (Chromium, a 176-page illustrated catalogue): peak memory of the
+browser from about 5 GB to about 3.8 GB with W-1290; what is left at the peak is mostly garbage
+of pdf.js's own drawing (a saved canvas state, a path and transform matrices for each of the
+page's paths), which the browser collects only when its heap limit is reached, about a gigabyte
+on a desktop. *How it could go wrong:* a page drawn many times costs more CPU; like W-1290 it
+uses a pdf.js field outside its API (checked by a test).
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).
