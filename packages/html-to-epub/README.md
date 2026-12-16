@@ -342,6 +342,24 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    A photo credit a figure prints beside its caption rather than in it (a credit line over
    the picture, its class naming a credit, source or copyright) joins the caption as its
    credit.
+   A **tree drawn with nested tables** (a family tree of species: each fork a table whose
+   rows are a short label cell beside a body cell spanning two rows, then a row of one cell
+   for the branch's name below its bar; a body holds a name, pictures, or one more fork) is
+   set as nested lists, one item per branch with its names joined by " · ", so the names
+   and the pictures beside them read in order on a narrow screen instead of being dropped
+   as a layout grid. A table of any other shape (a layout of two columns, a calendar) is
+   left as it was.
+   A **gallery of thumbnails** (a list of two or more items, each one picture and a caption
+   of 12 words or fewer, no headings, paragraphs or buttons, outside the page's navigation
+   and footer) whose links mostly lead to a larger picture (a picture file, a page in a
+   folder named for pictures, or a page named like the thumbnail's file) and never to
+   another site becomes a figure per item, the caption under it, kept where it sat (under
+   its own section heading when it has one; after the lead picture when it follows the
+   headline). It is never taken as the lead picture. A list of cards linking to other
+   articles is left as it was.
+   A **numbered list lettered or in roman numerals** by its `type` or its own
+   `list-style-type` (lower-alpha, upper-roman, …) keeps those marks through a class the
+   stylesheet sets, so a text that answers "A) 70–100" matches the list above it.
    A **wide table** (more than 5 columns, with a header row) is unreadable on an e-reader at
    any size, so it becomes one block per row: the row's name in bold (the first column, with
    a short number like "I" joined to the next), then a "Column: value" line per cell, keeping
@@ -362,7 +380,7 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    as the page is); a failed fetch is tried once more;
    a thumbnail under 100 px is kept only inside a figure or a table cell, and only when both
    sides are at least 40 px (avatars and icons go; a portrait in a list of office holders
-   stays); duplicates
+   stays), or inside a tree's lists when its longer side is at least 40 px; duplicates
    are stored once; tracking pixels, spacers and tiny icons are dropped; alt text is kept.
 6. **Cover**: the lead image (unless it is a site-wide logo or share card), else a large
    picture from the text, else a generated title card (PNG, Roboto, drawn with opentype.js).

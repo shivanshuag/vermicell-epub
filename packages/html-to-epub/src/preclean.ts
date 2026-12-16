@@ -14,6 +14,7 @@ import {
   SMALLER_MARK,
   smallerValue,
   spacedText,
+  TREE_MARK,
   tag,
   textBeside,
   textOf,
@@ -2484,6 +2485,243 @@ export function pictureTables(doc: Document): number {
 }
 /** Most rows of a picture's table made a figure (pictureTables). */
 const PICTURE_TABLE_ROWS = 3;
+
+interface Branch {
+  label: Element;
+  sub?: Element;
+  body: Element;
+  tree?: Branch[];
+}
+
+/**
+ * The branches of a table drawn as one fork of a tree (a cladogram's template: each branch a
+ * row of a label cell, drawn as the branch's line by its borders, and a cell spanning two rows
+ * for what the branch leads to, then a row of one cell under the label for a second label), or
+ * undefined. What a branch leads to is a leaf (names, pictures) or one table of the same shape.
+ */
+function treeFork(table: Element): Branch[] | undefined {
+  const rows: Element[] = [];
+  for (const c of [...table.children]) {
+    const t = tag(c);
+    if (t === "tr") rows.push(c);
+    else if (t === "tbody" || t === "thead" || t === "tfoot")
+      rows.push(...[...c.children].filter((r) => tag(r) === "tr"));
+    else if (t !== "caption" && t !== "colgroup") return undefined;
+  }
+  const branches: Branch[] = [];
+  for (const tr of rows) {
+    const cells = [...tr.children];
+    if (cells.some((c) => tag(c) !== "td")) return undefined;
+    if (cells.length === 2 && Number((cells[1] as Element).getAttribute("rowspan")) === 2) {
+      const [label, body] = cells as [Element, Element];
+      if (label.querySelector("table") || textOf(label).trim().length > TREE_LABEL_CHARS)
+        return undefined;
+      const inner = all(body, "table").filter((t) => t.parentElement?.closest("table") === table);
+      let tree: Branch[] | undefined;
+      if (inner.length > 1) return undefined;
+      if (inner.length === 1) {
+        tree = treeFork(inner[0] as Element);
+        if (!tree) return undefined;
+      }
+      branches.push({ label, body, ...(tree ? { tree } : {}) });
+    } else if (cells.length === 1 && branches.length) {
+      const last = branches[branches.length - 1] as Branch;
+      const sub = cells[0] as Element;
+      if (last.sub || sub.querySelector("table") || textOf(sub).trim().length > TREE_LABEL_CHARS)
+        return undefined;
+      last.sub = sub;
+    } else if (cells.length) return undefined;
+  }
+  return branches.length ? branches : undefined;
+}
+/** Longest label on a tree's branch (treeTables). */
+const TREE_LABEL_CHARS = 120;
+
+/** Marks the figures made from a gallery of thumbnails (pictureGalleries). */
+export const GALLERY_MARK = "data-h2e-gallery";
+
+/**
+ * A gallery of thumbnails in a list (an encyclopedia's "Images" strip, a news photo's further
+ * shots): each item one picture and at most a short caption, the picture or caption linking to
+ * the picture itself or its own page. Readability drops such a list for its links. Its items
+ * become figures (the caption as words, the links gone), so they are kept and put back
+ * (restoreFigures) like any figure. A list of cards for other pages is not one: a card's link
+ * leads to an article, and its headline makes a longer caption.
+ *
+ * A link leads to a picture when its address is a picture file, when a folder on its path names
+ * pictures ("photo", "image", "gallery" …), or when its page's name and the picture's file name
+ * share a stem of GALLERY_STEM characters ("…/photo/AB123.html" for "…/hw120/AB123.jpg"). Most
+ * of the linked items must lead to pictures, and none may lead elsewhere off the site.
+ */
+export function pictureGalleries(doc: Document, pageUrl: string): number {
+  let made = 0;
+  const host = (u: string) => {
+    try {
+      return new URL(u, pageUrl).host;
+    } catch {
+      return "";
+    }
+  };
+  for (const list of all(doc, "ul, ol")) {
+    if (!list.isConnected || list.closest(`nav, header, footer, figure, [${TREE_MARK}]`)) continue;
+    const items = [...list.children];
+    if (items.length < 2 || items.some((li) => tag(li) !== "li")) continue;
+    const pictures = items.map((li) => all(li, "img"));
+    if (pictures.some((p) => p.length !== 1)) continue;
+    const short = items.every(
+      (li) =>
+        !li.querySelector("h1, h2, h3, h4, h5, h6, p, ul, ol, time, button, form") &&
+        words(textOf(li)).length <= GALLERY_CAPTION_WORDS,
+    );
+    if (!short) continue;
+    let linked = 0;
+    let toPicture = 0;
+    let away = false;
+    for (const [k, li] of items.entries()) {
+      const img = pictures[k]?.[0] as Element;
+      const links = all(li, "a[href]");
+      if (!links.length) continue;
+      linked++;
+      if (links.some((a) => host(a.getAttribute("href") ?? "") !== host(pageUrl))) away = true;
+      if (links.every((a) => picturePage(a.getAttribute("href") ?? "", img, pageUrl))) toPicture++;
+    }
+    if (away || !linked || toPicture * 2 <= linked) continue;
+    // The list stays (an item a figure): a box of figures alone reads to Readability as a
+    // paragraph of pictures, which it drops.
+    list.setAttribute(GALLERY_MARK, "1");
+    for (const [k, li] of items.entries()) {
+      const img = pictures[k]?.[0] as Element;
+      const caption = spacedText(li).replace(/\s+/g, " ").trim();
+      const figure = doc.createElement("figure");
+      figure.setAttribute(GALLERY_MARK, "1");
+      figure.appendChild(img);
+      if (/[\p{L}\p{N}]/u.test(caption)) {
+        const fc = doc.createElement("figcaption");
+        fc.textContent = caption;
+        figure.appendChild(fc);
+      }
+      li.replaceChildren(figure);
+    }
+    made++;
+  }
+  return made;
+}
+/** Most words in a gallery thumbnail's caption (pictureGalleries). */
+const GALLERY_CAPTION_WORDS = 12;
+/** Fewest characters of a stem a picture page's name shares with its picture's file. */
+const GALLERY_STEM = 4;
+const PICTURE_FOLDER =
+  /^(photos?|images?|imagepages?|pictures?|pics?|gallery|galleries|fotos?|bilder?|media)$/i;
+
+function picturePage(href: string, img: Element, pageUrl: string): boolean {
+  let path: string;
+  try {
+    path = new URL(href, pageUrl).pathname;
+  } catch {
+    return false;
+  }
+  if (PICTURE_FILE.test(path)) return true;
+  const segs = path.split("/").filter(Boolean);
+  const last = segs.pop() ?? "";
+  if (segs.some((s) => PICTURE_FOLDER.test(s))) return true;
+  const stem = (s: string) =>
+    s
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+  let page: string;
+  try {
+    page = stem(decodeURIComponent(last));
+  } catch {
+    page = stem(last);
+  }
+  let file = "";
+  try {
+    file = stem(new URL(img.getAttribute("src") ?? "", pageUrl).pathname.split("/").pop() ?? "");
+  } catch {
+    return false;
+  }
+  return (
+    page.length >= GALLERY_STEM &&
+    file.length >= GALLERY_STEM &&
+    (file.startsWith(page) || page.startsWith(file))
+  );
+}
+
+/**
+ * A numbered list lettered or in roman numerals by its own style (`list-style-type:
+ * lower-alpha`): the style is cleared with the others, so its marks go into `type`, which
+ * the clean-up keeps and the writer sets as a class ("A) 70–100" in the text then matches).
+ */
+export function listTypes(doc: Document): void {
+  for (const ol of all(doc, "ol[style]")) {
+    if (ol.hasAttribute("type")) continue;
+    const m = /list-style(?:-type)?\s*:[^;]*?\b(lower|upper)-(alpha|latin|roman)\b/i.exec(
+      ol.getAttribute("style") ?? "",
+    );
+    if (!m) continue;
+    const upper = (m[1] as string).toLowerCase() === "upper";
+    const roman = (m[2] as string).toLowerCase() === "roman";
+    ol.setAttribute("type", roman ? (upper ? "I" : "i") : upper ? "A" : "a");
+  }
+}
+
+/**
+ * A tree drawn with nested tables (a cladogram: each table one fork, `treeFork`) reads as a
+ * jumble of cells, and Readability drops it for its links. It becomes nested lists, one item
+ * a branch: the branch's labels, then its leaf (names and pictures) or the list of the branches
+ * of its fork. Only a tree of two forks or more, every table in it a fork.
+ */
+export function treeTables(doc: Document): number {
+  let made = 0;
+  for (const table of all(doc, "table")) {
+    if (!table.isConnected || table.parentElement?.closest("table")) continue;
+    const tree = treeFork(table);
+    if (!tree?.some((b) => b.tree)) continue;
+    table.replaceWith(treeList(doc, tree));
+    made++;
+  }
+  return made;
+}
+
+function treeList(doc: Document, branches: Branch[]): Element {
+  const ul = doc.createElement("ul");
+  ul.setAttribute(TREE_MARK, "1");
+  const inlineOf = (cell: Element, into: Element) => {
+    // The cell's paragraphs and line breaks as one line: an item is a line of the tree.
+    for (const br of all(cell, "br")) br.replaceWith(doc.createTextNode(" "));
+    for (const p of all(cell, "p, div")) {
+      p.before(doc.createTextNode(" "));
+      unwrap(p);
+    }
+    for (const c of [...cell.childNodes]) into.appendChild(c);
+  };
+  for (const b of branches) {
+    const li = doc.createElement("li");
+    const labels = [b.label, b.sub].filter(
+      (c): c is Element => !!c && /[\p{L}\p{N}]/u.test(textOf(c)),
+    );
+    for (const [k, label] of labels.entries()) {
+      if (k) li.appendChild(doc.createTextNode(" · "));
+      inlineOf(label, li);
+    }
+    if (b.tree) {
+      const table = all(b.body, "table")[0] as Element;
+      table.remove();
+      // Words beside the fork's table (rare): part of the branch's label.
+      if (/[\p{L}\p{N}]/u.test(textOf(b.body))) {
+        if (labels.length) li.appendChild(doc.createTextNode(" "));
+        inlineOf(b.body, li);
+      }
+      li.appendChild(treeList(doc, b.tree));
+    } else {
+      if (labels.length && hasText(b.body)) li.appendChild(doc.createTextNode(": "));
+      inlineOf(b.body, li);
+    }
+    if (li.childNodes.length) ul.appendChild(li);
+  }
+  return ul;
+}
 
 const CAPTION = 'figcaption, [itemprop="caption"], [class*="caption" i]';
 /** Most pictures in one frame made a figure under one caption (figuresFromCaptions). */

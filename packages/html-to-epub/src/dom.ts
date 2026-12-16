@@ -7,6 +7,8 @@ export const ELEMENT = 1;
 export const TEXT = 3;
 /** On an `<img>`: the smaller copies of its picture from the page's srcset, widest first. */
 export const SMALLER_MARK = "data-h2e-smaller";
+/** Marks a tree's lists (treeTables), shielded from Readability and set as a tree after. */
+export const TREE_MARK = "data-h2e-tree";
 /**
  * The smaller copies as the mark's value: a JSON list written with spaces, so that no value
  * reads as a picture's address (Readability copies such a value of a lazy image into its src).

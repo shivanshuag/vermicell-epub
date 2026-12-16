@@ -3,7 +3,16 @@
 import { Readability } from "@mozilla/readability";
 import { FIT_TABLE_CSS, fitTablesXhtml, SIX_INCH_CHARS } from "@vermicell/epub-narrow/fit";
 import { cardCanDraw, titleCard } from "./cover/titlecard.ts";
-import { all, linkDensity, linkedLength, parseHtml, spacedText, tag, textOf } from "./dom.ts";
+import {
+  all,
+  linkDensity,
+  linkedLength,
+  parseHtml,
+  spacedText,
+  TREE_MARK,
+  tag,
+  textOf,
+} from "./dom.ts";
 import { emojiAsText } from "./emoji.ts";
 import { type EpubWriter, minimalWriter, type NavEntry, type Resource } from "./epub/writer.ts";
 import { findFootnotes } from "./footnotes.ts";
@@ -28,11 +37,14 @@ import {
   fixUrlsAndImages,
   flattenRepeatedItems,
   fourGrams,
+  GALLERY_MARK,
   joinSplitBody,
   keepTextBoxes,
   linkedProseBox,
+  listTypes,
   NEUTRAL_CLASS_WORDS,
   neutralProseBox,
+  pictureGalleries,
   pictureTables,
   postClean,
   removeBoilerplate,
@@ -42,6 +54,7 @@ import {
   shieldCodeClasses,
   shieldHeadingIds,
   shieldRecipes,
+  treeTables,
   unwrapInline,
 } from "./preclean.ts";
 import {
@@ -205,6 +218,15 @@ caption { font-size: 0.85em; margin-bottom: 0.3em; }
 ${FIT_TABLE_CSS}blockquote { margin: 1em 1.5em; }
 div.box { margin: 1em 0; padding: 0.2em 0.6em; border: 1px solid #888; }
 div.box p { text-indent: 0; }
+ul.tree, ul.tree ul { list-style-type: disc; margin: 0.2em 0; padding-left: 1.1em; }
+ul.tree ul { border-left: 1px solid #888; }
+ul.tree li { margin: 0.15em 0; text-indent: 0; }
+[dir="rtl"] ul.tree, [dir="rtl"] ul.tree ul { padding-left: 0; padding-right: 1.1em; }
+[dir="rtl"] ul.tree ul { border-left: none; border-right: 1px solid #888; }
+ol.lower-alpha { list-style-type: lower-alpha; }
+ol.upper-alpha { list-style-type: upper-alpha; }
+ol.lower-roman { list-style-type: lower-roman; }
+ol.upper-roman { list-style-type: upper-roman; }
 p.embed { font-style: italic; }
 sup, sub { line-height: 0; }
 section.notes { margin-top: 2em; font-size: 0.9em; }
@@ -341,7 +363,10 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const leadInfo = leadImageInfo(doc, candidates.leadImage[0]?.[0]);
   const { notes, heading: notesHeading } = findFootnotes(doc);
   report.embeds = replaceEmbeds(doc, pageUrl);
+  listTypes(doc);
+  treeTables(doc);
   pictureTables(doc);
+  pictureGalleries(doc, pageUrl);
   figuresFromCaptions(doc);
   dropIcons(doc);
   keepTextBoxes(doc);
@@ -937,6 +962,10 @@ function reader(
       return removeNodes.call(this, list, function (this: unknown, node, i, l) {
         if (node.hasAttribute("data-h2e-recipe") || node.querySelector("[data-h2e-recipe]"))
           return false;
+        // A tree drawn as nested tables, set as lists (treeTables): its names are links.
+        if (node.hasAttribute(TREE_MARK) || node.querySelector(`[${TREE_MARK}]`)) return false;
+        // A gallery of thumbnails made figures (pictureGalleries): its box.
+        if (node.hasAttribute(GALLERY_MARK)) return false;
         if (!filter) return true;
         // A picture's caption in a box of its own (captionBox), weighed down by its class.
         if (captionBox(node)) return false;
@@ -1085,6 +1114,8 @@ async function laterPage(
   unwrapInline(doc);
   fixUrlsAndImages(doc, url);
   replaceEmbeds(doc, url);
+  listTypes(doc);
+  treeTables(doc);
   pictureTables(doc);
   figuresFromCaptions(doc);
   removeBoilerplate(doc, removed);
@@ -1305,8 +1336,14 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
     !srcs.has(b.src) &&
     !GENERIC_IMAGE.test(b.src) &&
     !stems.has(pictureStem(b.src) ?? "\u0000");
+  // (Not a gallery's thumbnail, pictureGalleries: the hero is the picture they follow.)
   let hero = before.findLast(
-    (b) => b.kind === "figure" && b.src && b.i > (prevPara?.i ?? -1) && fresh(b),
+    (b) =>
+      b.kind === "figure" &&
+      b.src &&
+      b.i > (prevPara?.i ?? -1) &&
+      fresh(b) &&
+      !b.el.hasAttribute(GALLERY_MARK),
   );
   // Else the picture set beside the headline: the page's hero, often in a plain box
   // rather than a figure, or above a note ("co-published with …") that ends the run above.
@@ -1378,7 +1415,11 @@ function headlinePicture(
   fresh: (b: Block) => boolean,
 ): Block | undefined {
   const ok = (b: Block) =>
-    fresh(b) && !b.side && !b.el.closest("a[href], [role=banner]") && !inBio(b) && !markPicture(b);
+    fresh(b) &&
+    !b.side &&
+    !b.el.closest(`a[href], [role=banner], [${GALLERY_MARK}]`) &&
+    !inBio(b) &&
+    !markPicture(b);
   const pics = [
     ...before.filter((b) => b.kind === "figure"),
     ...loose.filter((b) => b.i < first.i),
@@ -1462,14 +1503,64 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     // A card (the figure inside a link, or a caption that is mostly links), or a caption
     // already in the text.
     if (f.el.closest("a[href]")) continue;
-    if (f.text && (linkedLength(f.clone) > 0.5 * f.text.length || text.includes(f.text))) continue;
+    // A gallery's thumbnail (pictureGalleries) is known by its picture: its caption may name
+    // something the text names too.
+    const gallery = f.el.hasAttribute(GALLERY_MARK);
+    if (
+      f.text &&
+      !gallery &&
+      (linkedLength(f.clone) > 0.5 * f.text.length || text.includes(f.text))
+    )
+      continue;
     const prev = paras.findLast((p) => p.i < f.i);
     const next = paras.find((p) => p.i > f.i);
     const after = prev && nodeOf(prev);
-    if (!prev || !after) continue;
     const anchor = next && nodeOf(next);
-    if (anchor?.parentNode) {
+    // A gallery between the headline and the text's first paragraph (a lead photo's further
+    // shots) goes before that paragraph.
+    const headed = blocks.some((b) => b.kind === "h1" && b.i < f.i);
+    if (gallery && !prev && headed && anchor?.parentNode) {
       anchor.parentNode.insertBefore(article.ownerDocument.importNode(f.clone, true), anchor);
+      srcs.add(f.src);
+      continue;
+    }
+    if (!prev || !after) continue;
+    if (anchor?.parentNode) {
+      let at: Element = anchor;
+      if (gallery) {
+        // Before the headings of the sections that follow it in the page, not under them.
+        const lead = anchor;
+        // The block just before the paragraph, in the article's order: a section's heading?
+        const order = all(article, "h1, h2, h3, h4, h5, h6, p, figure, li, table, pre");
+        const sectionHead = order[order.indexOf(lead) - 1];
+        const headBlock =
+          sectionHead &&
+          /^h[1-6]$/.test(tag(sectionHead)) &&
+          blocks.find(
+            (x) =>
+              x.el === sectionHead ||
+              (x.kind === tag(sectionHead) && x.text === norm(textOf(sectionHead))),
+          );
+        if (sectionHead && headBlock && headBlock.i > f.i) {
+          at = sectionHead;
+          while (
+            at.parentElement &&
+            at.parentElement !== article &&
+            !at.parentElement.contains(lead)
+          )
+            at = at.parentElement;
+        }
+        // The gallery's own section heading ("Images") when it went with it.
+        const head = blocks.findLast((b) => b.i < f.i);
+        if (
+          f.el.parentElement?.firstElementChild === f.el &&
+          head?.kind === "h2" &&
+          head.text &&
+          !all(article, "h1, h2, h3, h4, h5, h6").some((h) => norm(textOf(h)) === head.text)
+        )
+          at.parentNode?.insertBefore(article.ownerDocument.importNode(head.clone, true), at);
+      }
+      at.parentNode?.insertBefore(article.ownerDocument.importNode(f.clone, true), at);
       srcs.add(f.src);
       continue;
     }

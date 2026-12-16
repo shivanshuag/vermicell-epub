@@ -5,7 +5,17 @@
 // Images are not written here: each becomes a token (\u0001n\u0001) and the converter puts
 // the final <img> (or a placeholder) in once the image has been fetched.
 
-import { all, classAndId, isElement, SMALLER_MARK, smallerOf, TEXT, tag, textOf } from "./dom.ts";
+import {
+  all,
+  classAndId,
+  isElement,
+  SMALLER_MARK,
+  smallerOf,
+  TEXT,
+  TREE_MARK,
+  tag,
+  textOf,
+} from "./dom.ts";
 import { emojiAsText } from "./emoji.ts";
 import type { Note } from "./footnotes.ts";
 import { SVG_MARK } from "./svg.ts";
@@ -66,6 +76,18 @@ function labelBeforeValue(el: Element): boolean {
  * set after phrasing, or phrasing after a block's phrasing ("8g" then a box saying "low"),
  * starts a new line, not the same word.
  */
+/** A numbered list's marks when not digits, from its `type` ("a", "I"; `listTypes` in
+ * preclean.ts sets it from the list's own style), as a stylesheet class. */
+function listKind(el: Element): string | undefined {
+  return LIST_KINDS.get(el.getAttribute("type") ?? "");
+}
+const LIST_KINDS = new Map([
+  ["a", "lower-alpha"],
+  ["A", "upper-alpha"],
+  ["i", "lower-roman"],
+  ["I", "upper-roman"],
+]);
+
 function lineBreak(out: string, next: string): string {
   if (!out || !next || out.endsWith("\n") || /^\s/.test(next) || /\s$|<br\/>$/.test(out)) return "";
   return /^<(p|h[1-6]|ul|ol|dl|blockquote|pre|figure|table|hr|div|aside|section)[\s>]/.test(next)
@@ -668,7 +690,12 @@ class Sanitiser {
     if (stray.trim()) items.push(`<li>${tidyInline(stray)}</li>`);
     const t = tag(el) === "ol" ? "ol" : "ul";
     const start = el.getAttribute("start");
-    const attrs = `${idAttr}${t === "ol" && start && /^-?\d+$/.test(start) ? ` start="${start}"` : ""}${t === "ol" && el.hasAttribute("reversed") ? ' reversed="reversed"' : ""}`;
+    // A tree drawn as nested tables (treeTables in preclean.ts), set off by its lines.
+    // A list lettered or numbered in roman by its type or its own style ("a.", "iv."): the
+    // marks the text may refer to ("see (b)"), kept by a class the stylesheet sets.
+    const kind = t === "ol" ? listKind(el) : undefined;
+    const cls = el.hasAttribute(TREE_MARK) ? ' class="tree"' : kind ? ` class="${kind}"` : "";
+    const attrs = `${cls}${idAttr}${t === "ol" && start && /^-?\d+$/.test(start) ? ` start="${start}"` : ""}${t === "ol" && el.hasAttribute("reversed") ? ' reversed="reversed"' : ""}`;
     if (groups.length) {
       // Each run of items after its group's heading; the list's id and start on the first.
       let out = "";
@@ -1116,7 +1143,15 @@ class Sanitiser {
     // holders), or an author photo.
     const w = num("width");
     const h = num("height");
-    if (w && h && w <= 100 && h <= 100 && !(img.closest("figure, td, th") && Math.min(w, h) >= 40))
+    // A tree's pictures (treeTables) are small by design: one side of 40 px will do.
+    if (
+      w &&
+      h &&
+      w <= 100 &&
+      h <= 100 &&
+      !(img.closest("figure, td, th") && Math.min(w, h) >= 40) &&
+      !(img.closest(`[${TREE_MARK}]`) && Math.max(w, h) >= 40)
+    )
       return "";
     if (
       /avatar|author-?photo|authorPhoto|profile-?pic/i.test(
