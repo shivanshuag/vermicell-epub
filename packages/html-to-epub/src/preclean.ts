@@ -49,14 +49,19 @@ const AVIF = /\.avif(\?|$)|f_avif|format[:=]avif|fm=avif/i;
 /**
  * The JPEG/PNG twin of a WebP/AVIF address on image CDNs that derive the format from the URL:
  * `photo.jpg.webp` → `photo.jpg` (several news CDNs), Cloudinary `f_avif`/`f_webp`/`f_auto` →
- * `f_jpg`, imgix `fm=webp` → `fm=jpg`. Any other address is returned unchanged.
+ * `f_jpg`, imgix `fm=webp` → `fm=jpg`. Any other address is returned unchanged, and so is a
+ * CDN address signed over its transformations (Cloudinary `/s--<signature>--/`, imgix
+ * `s=<md5>`): changed, the
+ * server refuses it (404), while as written it answers in a format the fetcher accepts.
  */
 export function plainImageUrl(url: string): string {
-  return url
-    .replace(/\.(jpe?g|png|gif)\.(webp|avif)(?=\?|#|$)/i, ".$1")
+  const plain = url.replace(/\.(jpe?g|png|gif)\.(webp|avif)(?=\?|#|$)/i, ".$1");
+  if (SIGNED.test(url)) return plain;
+  return plain
     .replace(/([,/])f_(avif|webp|auto)(?=[,/])/i, "$1f_jpg")
     .replace(/([?&])fm=(webp|avif)\b/i, "$1fm=jpg");
 }
+const SIGNED = /\/s--[\w-]{8}--\/|[?&]s=[0-9a-f]{32}(&|$)/i;
 
 /** The best candidate: the widest up to `maxSide` px (or the highest density), avoiding WebP/AVIF. */
 export function bestCandidate(list: Srcset[], maxSide = 1600): string | undefined {
@@ -281,9 +286,10 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
       continue;
     }
     if (!img.getAttribute("srcset")) {
-      const sources = all(pic, "source").filter(
-        (s) => !/webp|avif/i.test(s.getAttribute("type") ?? ""),
-      );
+      const typed = all(pic, "source").filter((s) => !/avif/i.test(s.getAttribute("type") ?? ""));
+      const plain = typed.filter((s) => !/webp/i.test(s.getAttribute("type") ?? ""));
+      // WebP sources only (WebP is decoded and stored as JPEG or PNG): better than a placeholder.
+      const sources = plain.length || !isPlaceholder(img.getAttribute("src")) ? plain : typed;
       const set = sources
         .map((s) => s.getAttribute("srcset") ?? s.getAttribute("data-srcset") ?? "")
         .filter(Boolean);
@@ -465,6 +471,20 @@ export function replaceEmbeds(doc: Document, base: string): number {
 // mostly links, so an article body that happens to carry such a class survives.
 /** Class words naming how an element behaves (it opens a pop-up), which JUNK also matches. */
 const POPUP = /(^|[\s_-])(modal|popup)(?=[\s_-]|$)/i;
+
+/**
+ * A picture that opens larger in a pop-up when clicked (a lightbox, "image-popup-fit"): a box
+ * of pictures and no words, named for furniture only by how it behaves. The picture is the
+ * article's: kept by the clean-up, and its class set aside from Readability (shieldHeadingIds).
+ */
+function isLightbox(el: Element, cls: string): boolean {
+  return (
+    POPUP.test(cls) &&
+    !JUNK.test(cls.replace(new RegExp(POPUP.source, "gi"), " ")) &&
+    !!el.querySelector("img, picture") &&
+    !/[\p{L}\p{N}]/u.test(textOf(el))
+  );
+}
 
 /**
  * An element set inside a line of text: its paragraph, list item or cell holds other words
@@ -695,6 +715,7 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
       POPUP.test(ci) &&
       !JUNK.test(ci.replace(new RegExp(POPUP.source, "gi"), " ")) &&
       inLine(el);
+    const lightbox = isLightbox(el, ci);
     if (
       ci.trim() &&
       JUNK.test(ci) &&
@@ -702,7 +723,8 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
       !captionMeta &&
       !ctaEmbed &&
       !headingText &&
-      !opensPopup
+      !opensPopup &&
+      !lightbox
     ) {
       const text = textOf(el).length;
       if (el.querySelector("[data-h2e-note], [data-h2e-noteref]")) continue;
@@ -1026,6 +1048,13 @@ export function shieldHeadingIds(doc: Document): number {
       continue;
     const rows = all(el, "tr").filter((tr) => all(tr, "td, th").length >= 2);
     if (rows.length < 2 || el.querySelector("table") || linkDensity(el) >= 0.5) continue;
+    el.setAttribute("data-h2e-class", cls);
+    el.removeAttribute("class");
+    n++;
+  }
+  for (const el of all(doc, "[class]")) {
+    const cls = el.getAttribute("class") ?? "";
+    if (!isLightbox(el, cls)) continue;
     el.setAttribute("data-h2e-class", cls);
     el.removeAttribute("class");
     n++;

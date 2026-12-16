@@ -36,6 +36,13 @@ describe("image addresses", () => {
     );
     expect(plainImageUrl("https://x.example/a.webp")).toBe("https://x.example/a.webp");
   });
+
+  it("leaves a signed CDN address as written (the server refuses it changed)", () => {
+    const cloud = "https://media.cdn.example/image/upload/s--I3hL3YPV--/w_800/f_auto/q_auto/a_png";
+    expect(plainImageUrl(cloud)).toBe(cloud);
+    const imgix = "https://x.imgix.net/a.png?w=800&fm=webp&s=0123456789abcdef0123456789abcdef";
+    expect(plainImageUrl(imgix)).toBe(imgix);
+  });
 });
 
 describe("list pages", () => {

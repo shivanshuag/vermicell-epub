@@ -23,7 +23,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
 ## What it does
 
 1. **Clean-up before extraction.** Lazy images get their real source (`data-src`, `srcset`,
-   `<picture>`, `<noscript>`); `<font>` is unwrapped. Share bars, newsletter boxes, related
+   `<picture>`, `<noscript>`; a `<picture>` whose only sources are WebP gives them rather than
+   leave the placeholder); `<font>` is unwrapped. Share bars, newsletter boxes, related
    lists, cookie banners, comments, tag lists and similar are removed by class and by text.
    Footnotes are found (MediaWiki `cite_note`, `footnote-anchor` links, `role=doc-noteref`, hand-written
    `[n]` notes, and a lone numbered link whose whole text is a superscript). Videos, tweets and other embeds become links (not a frame of an ad, a tracker or a widget: a sponsor or follow button). A box set among the text's
@@ -160,7 +161,9 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    colourer's comment spans in a bare `<pre>` went with the code's comments.
    A link or inline word whose class says it opens a pop-up ("modal", "popup": a glossary
    term that opens its definition) is kept when it sits in a line of text with other words
-   and its class has no other boilerplate word. A field whose class says only that its label
+   and its class has no other boilerplate word. A box whose class says only that its picture
+   opens larger when clicked (a lightbox: "image-popup", "modal") and that holds a picture and no
+   words is kept, picture and all; its class is set aside until Readability is done. A field whose class says only that its label
    is hidden (`field--label-hidden`) is not hidden, and a component box named `cmp-text`,
    `cmp-title` or `cmp-image` (a page built of components) is not a consent box ("cmp"). A
    box of text is weighed for repeating the page (a pull quote) against the page's shown text,
@@ -328,8 +331,10 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    wiki's "脚注" or "Quellen"), else "Notes". Avatars, empty sections and empty figures go.
 5. **Images.** The best `srcset` candidate up to 1600 px, fetched through `fetchImage`.
    JPEG, PNG and GIF are kept, SVG is cleaned and drawn as PNG (see below), WebP is decoded and stored as JPEG (PNG with transparency);
-   all are downscaled to 1600 px and re-encoded when too big (a GIF over
-   1600 px or 2 MB keeps its first frame, as PNG or JPEG); a failed fetch is tried once more;
+   all are downscaled to 1600 px and re-encoded when over 1 MB (a GIF over 1600 px or 1 MB
+   keeps its first frame, as PNG or JPEG); a PNG over 600 KB, as saved or as made, is stored as
+   JPEG when that is under half its size (a photo saved as PNG; see-through pixels go on white,
+   as the page is); a failed fetch is tried once more;
    a thumbnail under 100 px is kept only inside a figure (avatars and icons go); duplicates
    are stored once; tracking pixels, spacers and tiny icons are dropped; alt text is kept.
 6. **Cover**: the lead image (unless it is a site-wide logo or share card), else a large
@@ -348,7 +353,8 @@ WebP. AVIF is not decoded: such an image is **dropped and replaced by a link** t
 and the report says so (`"avif (not converted)"`). The `srcset` and `<picture>` choice prefers
 JPEG/PNG sources, `nodeImageFetcher` does not list WebP or AVIF in its `Accept` header, and
 known CDN addresses that name a format (`.jpg.webp`, Cloudinary `f_webp`/`f_avif`, imgix
-`fm=webp`) are rewritten to ask for JPEG.
+`fm=webp`) are rewritten to ask for JPEG, except a signed address (Cloudinary `/s--…--/`, imgix
+`s=` with a 32-digit hash): its server refuses any change to it, so it is fetched as written.
 
 ### Charts, maps and SVG
 

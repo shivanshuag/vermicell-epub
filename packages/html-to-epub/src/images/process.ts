@@ -49,7 +49,10 @@ export type Prepared =
 const TRACKING =
   /(doubleclick\.net|google-analytics\.com|googletagmanager|facebook\.com\/tr|scorecardresearch|quantserve|chartbeat|parsely|pixel\.|\/pixel[./?]|\/beacon|\/track(ing)?[./?]|\/b\/ss\/|bat\.bing|analytics\.|stats\.wp\.com|\/1x1\.|spacer\.gif|blank\.gif|\/clear\.gif|cdn\.substack\.com\/open\?|\/ping\?|feeds\.feedburner)/i;
 
-const MAX_BYTES_AS_IS = 1_500_000;
+/** A picture over this many bytes is re-encoded (an e-reader page needs no more). */
+const MAX_BYTES_AS_IS = 1_000_000;
+/** A PNG over this many bytes is decoded to try it as JPEG (a photo saved as PNG). */
+const PNG_TRY_JPEG = 600_000;
 /** Pictures larger than this many pixels are left out rather than decoded (64 megapixels). */
 const MAX_DECODE_PIXELS = 64_000_000;
 
@@ -68,12 +71,13 @@ export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
   const big = Math.max(w, h) > maxSide;
   // A GIF within the limits is kept as it is (animation included); a bigger one keeps its
   // first frame, downscaled and stored as PNG or JPEG.
-  const gifFrame = info.type === "gif" && (big || bytes.length > 2_000_000);
+  const gifFrame = info.type === "gif" && (big || bytes.length > MAX_BYTES_AS_IS);
   if (info.type === "gif" && !gifFrame)
     return { ok: true, image: { mediaType: "image/gif", bytes, width: w, height: h } };
   const needs =
     big ||
     bytes.length > MAX_BYTES_AS_IS ||
+    (info.type === "png" && bytes.length > PNG_TRY_JPEG) ||
     (info.type === "jpeg" && info.cmyk) ||
     info.type === "webp";
   if (!needs) {
@@ -132,20 +136,22 @@ export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
 }
 
 /**
- * Pixels stored as PNG, or as JPEG when they are opaque and a large PNG would be more than twice
- * the JPEG. `original` (a PNG of the same pixels) is kept when the new PNG is no smaller.
+ * Pixels stored as PNG, or as JPEG when a PNG over PNG_TRY_JPEG would be more than twice the
+ * JPEG (see-through pixels put on white first: a photo saved with an alpha channel). `original`
+ * (a PNG of the same pixels) is kept when the new PNG is no smaller.
  * `level` is the PNG deflate effort (see encodePng).
  */
 function encodePixels(out: Rgba, note: string, original?: Uint8Array, level: 6 | 9 = 9): Prepared {
   const opaque = isOpaque(out);
   let png = encodePng(out, level);
-  if (opaque && png.length > 600_000) {
-    const jpg = encodeJpeg(out);
+  if (png.length > PNG_TRY_JPEG) {
+    // A photo with an alpha channel (a WebP or PNG saved with one) goes on white, as the page is.
+    const jpg = encodeJpeg(opaque ? out : onWhite(out));
     if (jpg.length < png.length / 2)
       return {
         ok: true,
         image: { mediaType: "image/jpeg", bytes: jpg, width: out.width, height: out.height },
-        converted: `${note}, PNG → JPEG`,
+        converted: `${note}, PNG → JPEG${opaque ? "" : " on white"}`,
       };
   }
   if (original && png.length > original.length) png = original;
