@@ -8,6 +8,7 @@
 import {
   all,
   classAndId,
+  GALLERY_MARK,
   isElement,
   SMALLER_MARK,
   smallerOf,
@@ -694,7 +695,14 @@ class Sanitiser {
     // A list lettered or numbered in roman by its type or its own style ("a.", "iv."): the
     // marks the text may refer to ("see (b)"), kept by a class the stylesheet sets.
     const kind = t === "ol" ? listKind(el) : undefined;
-    const cls = el.hasAttribute(TREE_MARK) ? ' class="tree"' : kind ? ` class="${kind}"` : "";
+    // A gallery's list (pictureGalleries) holds figures: no marks beside them.
+    const cls = el.hasAttribute(TREE_MARK)
+      ? ' class="tree"'
+      : el.hasAttribute(GALLERY_MARK)
+        ? ' class="gallery"'
+        : kind
+          ? ` class="${kind}"`
+          : "";
     const attrs = `${cls}${idAttr}${t === "ol" && start && /^-?\d+$/.test(start) ? ` start="${start}"` : ""}${t === "ol" && el.hasAttribute("reversed") ? ' reversed="reversed"' : ""}`;
     if (groups.length) {
       // Each run of items after its group's heading; the list's id and start on the first.

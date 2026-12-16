@@ -27,7 +27,7 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    leave the placeholder); `<font>` is unwrapped. Share bars, newsletter boxes, related
    lists, cookie banners, comments, tag lists and similar are removed by class and by text.
    Footnotes are found (MediaWiki `cite_note`, `footnote-anchor` links, `role=doc-noteref`, hand-written
-   `[n]` notes, and a lone numbered link whose whole text is a superscript). Videos, tweets and other embeds become links (not a frame of an ad, a tracker or a widget: a sponsor or follow button). A box set among the text's
+   `[n]` notes, and a lone numbered link whose whole text is a superscript). Videos, tweets and other embeds become links (not a frame of an ad, a tracker or a widget: a sponsor or follow button; nor a frame the page shows by its own snapshot picture right after it, its noscript copy: the picture stays alone, so its box does not read as a card of links). A box set among the text's
    paragraphs (an `<aside>`: an essay's sidebar, a "how we did it" note, a fact box, a docs
    note) is the author's prose and is kept, set off as a box, though Readability deletes every
    aside and "sidebar" is a boilerplate class: its container has two or more prose paragraphs
@@ -211,7 +211,14 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    a side, one named as an icon, logo, avatar or sprite, or a counter with no file name; it
    is the lead, so it is dropped, not linked, when it cannot be fetched or is under 400 px
    wide, and then the page's lead image stands in for it; when it is the page's lead image
-   itself, that is put first as before, with its caption), as is a
+   itself, that is put first as before, with its caption). A hero that is one slide of a
+   carousel (three or more boxes side by side of one tag and class, each one picture with no
+   heading or linked words) comes back with the carousel's other slides that the text does
+   not show, in page order. A picture is known by its source: a resizing proxy that names
+   the original in a query parameter (`?url=https%3A…`) serves one picture in many crops,
+   so a crop the text keeps is not added again, and the page's lead image in another crop
+   is found on the page (its caption with it) when it is the only picture of that source;
+   a picture the text does not show is then put first. As is a
    picture with its caption that sat between two kept paragraphs (Readability drops a
    wrapper whose class names "media", or never takes in one beside the paragraphs'), and lines
    that repeat the title block ("5 min read", the author's name, a bare date) are dropped,
@@ -356,7 +363,12 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    another site becomes a figure per item, the caption under it, kept where it sat (under
    its own section heading when it has one; after the lead picture when it follows the
    headline). It is never taken as the lead picture. A list of cards linking to other
-   articles is left as it was.
+   articles is left as it was. A picture's own page also counts when its name spells the
+   picture's description ("…/brass-kettle-handle/" for "Brass Kettle Handle") and the
+   picture was placed by its blogging platform as an attachment (an `attachment-…` class; a
+   story's card thumbnail also carries `wp-post-image`, and is not one). A short heading
+   that opens the gallery's box (a slideshow's title) comes back with it, as a minor heading
+   outside the contents. The gallery's list is written without list marks.
    A **numbered list lettered or in roman numerals** by its `type` or its own
    `list-style-type` (lower-alpha, upper-roman, …) keeps those marks through a class the
    stylesheet sets, so a text that answers "A) 70–100" matches the list above it.

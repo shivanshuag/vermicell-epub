@@ -227,6 +227,7 @@ ol.lower-alpha { list-style-type: lower-alpha; }
 ol.upper-alpha { list-style-type: upper-alpha; }
 ol.lower-roman { list-style-type: lower-roman; }
 ol.upper-roman { list-style-type: upper-roman; }
+ul.gallery, ol.gallery { list-style: none; padding-left: 0; }
 p.embed { font-style: italic; }
 sup, sub { line-height: 0; }
 section.notes { margin-top: 2em; font-size: 0.9em; }
@@ -402,7 +403,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     box: `${boxKind(el.parentElement)} ${boxKind(el.parentElement?.parentElement)}`,
     up: el.parentElement,
     up2: el.parentElement?.parentElement ?? null,
-    head: boxHeading(el),
+    head: boxHeading(el) ?? galleryHeading(el),
     item: listItem(el),
     side: !!el.closest("aside, nav, footer, form"),
   });
@@ -669,7 +670,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   lap("sanitise");
   // No picture in the text but a real lead image (often outside the article element): put it first.
   // Or a hero shown on the page above the text but outside what Readability kept (a news site's hero image).
-  const pathKey = (u: string | undefined) => (u ? u.replace(/[?#].*$/, "").toLowerCase() : "");
+  // A picture is known by its source: the same address in another crop of a resizing proxy.
+  const pathKey = (u: string | undefined) => (u ? pictureSource(u).toLowerCase() : "");
   // When the picture beside the headline is back already, the lead image is only its stand-in:
   // shown when that picture cannot be (one lead).
   const sameAsLead = (i: ImageRef) =>
@@ -1207,6 +1209,18 @@ function boxHeading(el: Element): Element | undefined {
   if (linkedLength(h) > 0.5 * t.length) return undefined;
   return h.cloneNode(true) as Element;
 }
+/**
+ * The heading of a gallery (pictureGalleries), for its first figure: the short heading that
+ * opens the gallery's box (a slideshow's title above its pictures).
+ */
+function galleryHeading(el: Element): Element | undefined {
+  if (!el.hasAttribute(GALLERY_MARK)) return undefined;
+  const li = el.parentElement;
+  const list = li?.parentElement;
+  if (!li || !list || li.firstElementChild !== el || list.firstElementChild !== li)
+    return undefined;
+  return boxHeading(list);
+}
 /** Most words in a box's opening heading brought back with its text (boxHeading). */
 const BOX_HEAD_WORDS = 6;
 
@@ -1358,7 +1372,16 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
   const headline = near && notLead(near) ? near : undefined;
   hero ??= headline;
   const summary = h1 ? leadSummary(before.filter((b) => b.i > h1.i)) : [];
-  const add = [...ledes, ...(hero ? [hero] : []), ...summary.slice(0, 1)].sort((a, b) => a.i - b.i);
+  // A hero that is one slide of a carousel above the text: the carousel's other slides the
+  // text does not show come back with it, in order.
+  const slides =
+    hero && hero !== headline
+      ? slideRun(hero, before).filter(
+          (b) => b.i > (prevPara?.i ?? -1) && fresh(b) && !b.el.hasAttribute(GALLERY_MARK),
+        )
+      : [];
+  const heroes = slides.length > 1 ? slides : hero ? [hero] : [];
+  const add = [...ledes, ...heroes, ...summary.slice(0, 1)].sort((a, b) => a.i - b.i);
   if (!add.length) return;
   const at =
     article.childElementCount === 1 && article.firstElementChild?.firstElementChild
@@ -1398,6 +1421,30 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
     if (b.kind === "p") restoreBoxHeading(article, b, node);
   }
 }
+
+/**
+ * The figures of the carousel a figure is a slide of: boxes side by side of one kind (the same
+ * tag and class), SLIDE_RUN or more, each holding one picture and no heading or linked words
+ * (a row of cards for other pages is not one). The figure is its slide's, or the slide itself.
+ */
+function slideRun(hero: Block, before: Block[]): Block[] {
+  const kind = (e: Element) => `${tag(e)}.${(e.getAttribute("class") ?? "").trim()}`;
+  const slide = (e: Element) =>
+    all(e, "img").length === 1 &&
+    !e.querySelector("h1, h2, h3, h4, h5, h6") &&
+    all(e, "a").every((a) => !/[\p{L}\p{N}]/u.test(textOf(a)));
+  let box: Element = hero.el;
+  for (let up = 0; up < 3 && box.parentElement; up++) {
+    const k = kind(box);
+    const row = [...box.parentElement.children].filter((e) => kind(e) === k);
+    if (row.length >= SLIDE_RUN && row.every(slide))
+      return before.filter((b) => b.kind === "figure" && row.some((e) => e.contains(b.el)));
+    box = box.parentElement;
+  }
+  return [];
+}
+/** Fewest slides side by side that make a carousel (slideRun). */
+const SLIDE_RUN = 3;
 
 /**
  * The picture set beside the page's headline, when Readability left it out: the
@@ -1463,6 +1510,7 @@ function markPicture(b: Block): boolean {
 
 /** A picture file's name without its extension and size suffix, to know a copy at another size. */
 function pictureStem(url: string): string | undefined {
+  url = pictureSource(url);
   const path = url.replace(/^[a-z]+:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
   let last = (path.split("/").filter(Boolean).pop() ?? "").toLowerCase();
   try {
@@ -1474,6 +1522,21 @@ function pictureStem(url: string): string | undefined {
     .replace(/@\dx$/, "")
     .replace(/-(scaled|large|medium|thumb)$/, "");
   return last.length >= 6 ? last : undefined;
+}
+
+/**
+ * The address of the picture itself: a resizing proxy names its source in a query parameter
+ * ("…/crop/1200x800/resize/440/?url=https%3A…"), the same for every crop; any other address
+ * without its query.
+ */
+function pictureSource(url: string): string {
+  const inner = /[?&](?:url|src|image)=(https?(?::|%3A)[^&#]+)/i.exec(url)?.[1];
+  if (inner) {
+    try {
+      return decodeURIComponent(inner).replace(/[?#].*$/, "");
+    } catch {}
+  }
+  return url.replace(/[?#].*$/, "");
 }
 
 /**
@@ -1520,7 +1583,9 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     // shots) goes before that paragraph.
     const headed = blocks.some((b) => b.kind === "h1" && b.i < f.i);
     if (gallery && !prev && headed && anchor?.parentNode) {
-      anchor.parentNode.insertBefore(article.ownerDocument.importNode(f.clone, true), anchor);
+      const node = article.ownerDocument.importNode(f.clone, true) as Element;
+      anchor.parentNode.insertBefore(node, anchor);
+      restoreBoxHeading(article, f, node);
       srcs.add(f.src);
       continue;
     }
@@ -1560,7 +1625,10 @@ function restoreFigures(article: Element, blocks: Block[]): void {
         )
           at.parentNode?.insertBefore(article.ownerDocument.importNode(head.clone, true), at);
       }
-      at.parentNode?.insertBefore(article.ownerDocument.importNode(f.clone, true), at);
+      const node = article.ownerDocument.importNode(f.clone, true) as Element;
+      at.parentNode?.insertBefore(node, at);
+      // A gallery's own title, from its box (galleryHeading).
+      if (gallery) restoreBoxHeading(article, f, node);
       srcs.add(f.src);
       continue;
     }
@@ -1839,7 +1907,20 @@ function leadImageInfo(
     }
   };
   const want = key(url);
-  const img = all(doc, "img").find((i) => key(i.getAttribute("src") ?? "") === want);
+  const imgs = all(doc, "img");
+  let img = imgs.find((i) => key(i.getAttribute("src") ?? "") === want);
+  if (!img) {
+    // The same picture in another size or crop (a resizing service puts its settings in the
+    // path): the one picture on the page whose file is the lead's. When pictures of several
+    // addresses share it (a site that names every file alike), none is taken.
+    const stem = pictureStem(url);
+    const same = stem ? imgs.filter((i) => pictureStem(i.getAttribute("src") ?? "") === stem) : [];
+    if (
+      same.length &&
+      new Set(same.map((i) => pictureSource(i.getAttribute("src") ?? ""))).size === 1
+    )
+      img = same[0];
+  }
   if (!img) return { alt: "" };
   const caption = captionNear(img);
   return {

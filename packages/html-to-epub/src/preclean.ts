@@ -5,6 +5,7 @@
 import {
   all,
   classAndId,
+  GALLERY_MARK,
   hasText,
   isElement,
   linkDensity,
@@ -21,6 +22,8 @@ import {
   unwrap,
 } from "./dom.ts";
 import { chartSvgs, SVG_MARK } from "./svg.ts";
+
+export { GALLERY_MARK };
 
 export interface Srcset {
   url: string;
@@ -505,6 +508,14 @@ export function replaceEmbeds(doc: Document, base: string): number {
       continue;
     }
     if (t === "iframe" && !VIDEO_HOSTS.test(abs)) {
+      // An embed shown by its picture: the page's own snapshot of it (its noscript copy, an
+      // img by now) right after it. The picture is what a reader sees; a link beside it would
+      // make its box read as a card of links, which the extraction drops.
+      const next = el.nextElementSibling;
+      if (next && tag(next) === "img" && next.getAttribute("src")) {
+        remove(el);
+        continue;
+      }
       // Ads, trackers and widgets (a sponsor or follow button): only keep iframes that look
       // like content.
       if (
@@ -2537,9 +2548,6 @@ function treeFork(table: Element): Branch[] | undefined {
 /** Longest label on a tree's branch (treeTables). */
 const TREE_LABEL_CHARS = 120;
 
-/** Marks the figures made from a gallery of thumbnails (pictureGalleries). */
-export const GALLERY_MARK = "data-h2e-gallery";
-
 /**
  * A gallery of thumbnails in a list (an encyclopedia's "Images" strip, a news photo's further
  * shots): each item one picture and at most a short caption, the picture or caption linking to
@@ -2641,10 +2649,23 @@ function picturePage(href: string, img: Element, pageUrl: string): boolean {
   } catch {
     return false;
   }
-  return (
+  if (
     page.length >= GALLERY_STEM &&
     file.length >= GALLERY_STEM &&
     (file.startsWith(page) || page.startsWith(file))
+  )
+    return true;
+  // A picture's own page named after its description ("…/brass-kettle-handle/" for "Brass
+  // Kettle Handle"), the picture placed in the text by its blogging platform (an
+  // "attachment-…" class; a story's card carries "wp-post-image" too).
+  const cls = ` ${img.getAttribute("class") ?? ""} `;
+  const alt = stem(img.getAttribute("alt") ?? "");
+  return (
+    /\sattachment-/.test(cls) &&
+    !/\swp-post-image\s/.test(cls) &&
+    alt.length >= GALLERY_STEM &&
+    page.length >= GALLERY_STEM &&
+    (alt.startsWith(page) || page.startsWith(alt))
   );
 }
 
