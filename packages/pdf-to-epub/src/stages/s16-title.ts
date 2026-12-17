@@ -117,6 +117,18 @@ export function markTitleBlocks(blocks: Block[], title: string | undefined): Blo
   if (at < 0) return untitledByline(blocks);
   const out = blocks.slice();
   const t = out[at] as Block;
+  if (t.kind === "heading") {
+    // W-1304 (new in WP-DO): a title S14 made a heading keeps it; the line of names right
+    // under it is still the byline, its marks plain superscripts.
+    const group = bylineGroup(out, at + 1, t.pageIndex);
+    if (!group.length) return out;
+    const centred = group.every(
+      (g) => (g.kind === "paragraph" || g.kind === "verse") && g.align === "center",
+    );
+    const align = blockAlign(group.flatMap((g) => g.lines ?? [])) ?? (centred ? "center" : "");
+    out.splice(at + 1, group.length, bylineBlock(group, align ? { align } : {}));
+    return out;
+  }
   if (t.kind !== "paragraph") return out;
   const parts = out.slice(at, at + count) as ParagraphBlock[];
   const group = bylineGroup(out, at + count, t.pageIndex);

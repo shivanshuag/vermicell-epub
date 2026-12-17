@@ -686,6 +686,8 @@ function numberedRunIns(blocks: Block[], fire: Fire): void {
     const whole = !f.tail.length;
     const heading = promote({ ...b, content: f.head }, f.level, "pattern");
     if (!whole) heading.lines = undefined;
+    // W-1305 (new in WP-DO): a head cut off its paragraph is shown run into it.
+    if (!whole) heading.className = "run-in";
     heading.navLabel = inlinesText(f.head).replace(/\s+/gu, " ").trim().replace(/[.:]$/u, "");
     if (whole) blocks.splice(f.i, 1, heading);
     else blocks.splice(f.i, 1, heading, { ...b, id: `${b.id}-r`, content: f.tail });
@@ -777,6 +779,8 @@ function styledRunIns(blocks: Block[], fire: Fire): void {
     const b = blocks[f.i] as ParagraphBlock;
     const heading = promote({ ...b, content: f.head }, f.level, "pattern");
     heading.lines = undefined;
+    // W-1305 (new in WP-DO): the head is shown run into its paragraph, as printed.
+    heading.className = "run-in";
     heading.navLabel = inlinesText(f.head).trim().replace(/[.:]$/u, "");
     blocks.splice(f.i, 1, heading, { ...b, id: `${b.id}-r`, content: f.tail });
     fire("W-141");
@@ -1700,6 +1704,8 @@ function applyOutline(
             const heading = promote(rest ? { ...b, content: rest.head } : b, level, "outline");
             if (rest) {
               heading.lines = undefined;
+              // W-1305 (new in WP-DO): a head cut off its paragraph is shown run into it.
+              heading.className = "run-in";
               heading.navLabel = inlinesText(rest.head).trim();
               tails.set(b.id, { ...(b as ParagraphBlock), id: `${b.id}-r`, content: rest.tail });
             }

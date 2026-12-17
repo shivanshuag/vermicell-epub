@@ -7749,6 +7749,44 @@ heading as subheadings, or as the headings themselves when one of them is that h
 the second title. *How it could go wrong:* a page whose lists carry repeated short titles shows
 them repeated.
 
+**W-1303 Fractions whose terms reach over and under their line.** *(New in WP-DO; S3
+`stackedFractions`, before rows are built.)* A level rule (W-1301's bars, inner ones first) is a
+fraction bar when small runs sit just over it (their foot within `TERM_GAP_EM` of it) and just
+under it (their top within `TERM_GAP_EM`), all within its span, its ends within `BAR_END_EM` of
+theirs, at most `STACKED_MAX_CHARS` characters in all, and a larger run (by the script ratio)
+stands beside it, left or right within its own size, its box across the bar's height. The terms
+become one run, "numerator/denominator" (a term of more than one word or sign in brackets; a
+term's runs read left to right, a space where they stand apart), on that neighbour's baseline
+and at its size, so it joins the neighbour's line. *Origin:* new. *Why:* a text-style \frac with
+a long denominator ("1/(λ + 1/γ 1/N Tr K)") reaches nearly to the lines above and below: W-11
+gave the numerator to the line above as a subscript ("Proof.₁"), the denominator's last word to
+its own line as subscripts and the rest to a small line of its own, and W-1301, which needs both
+terms in one line, never saw it. *How it could go wrong:* a small table under a rule with a
+larger label beside it; the larger neighbour, the term gap and the bar's span keep that rare.
+
+**W-1304 Marks in a title page's author line.** *(New in WP-DO; S15 `authorLines`, S16
+`markTitleBlocks`.)* Up to `AUTHOR_MAX_BLOCKS` paragraphs right after the book's first heading,
+on its page (a front-matter page), that carry raised marks and read as a line of names without
+them (W-126's test) are the author lines. Their marks never take a note link, and a note on that
+page whose marker is one of their marks ("*", "1", "2") is an affiliation: it is not linked or
+counted (W-73), and stays small text at the page's foot. When the title found by W-89 is a
+heading (S14 made it one), the author group right under it still becomes W-128's byline, with
+its marks as plain superscripts (not bold, not linked) and its alignment from its lines or, when
+each block is centred, centred. *Origin:* new. *Why:* conference papers set the authors in one
+bold line with affiliation marks and the affiliations at the first column's foot: the line came
+out a bold centred paragraph, and one mark was linked as a note reference (the note then linked
+to the next "2" in the text, an exponent, once the author line was skipped). *How it could go
+wrong:* a real footnote on a title page whose number is also an author's mark stays unlinked.
+
+**W-1305 Run-in heads shown run in.** *(New in WP-DO; S14 W-138, W-141, W-54's run-in cut;
+EPUB writer.)* A head cut off the start of its paragraph keeps its heading (the contents and its
+level), with the class `run-in`; the stylesheet of a book that has one sets such heads
+`display: run-in` at the text's size with a space after them, so readers that know run-in
+(KOReader) show "Setup. The model …" as printed, and others a bold line of text size just over
+its paragraph. Books without run-in heads keep their stylesheet byte for byte. *Origin:* new.
+*Why:* "General Wishart Matrices. Our analysis …" came out as a heading on a line of its own, set
+large, between two paragraphs of a section.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

@@ -52,6 +52,14 @@ const HANG_CSS = (() => {
   return css;
 })();
 
+/**
+ * W-1305 (new in WP-DO): a head cut off the start of its paragraph runs into it, at the text's
+ * size (readers that know no run-in show it as a bold line of text size over its paragraph).
+ */
+export const RUN_IN_CSS = `h1.run-in, h2.run-in, h3.run-in, h4.run-in, h5.run-in, h6.run-in { display: run-in; font-size: 1em; margin: 0.6em 0 0; text-indent: 0; page-break-after: avoid; }
+h1.run-in::after, h2.run-in::after, h3.run-in::after, h4.run-in::after, h5.run-in::after, h6.run-in::after { content: " "; }
+`;
+
 export function stylesheet(): string {
   // W-922 (WP-AU): headings are set ragged, never justified; before .center/.right so those win.
   // W-1124 (WP-BE): so are Thai, Lao, Khmer and Myanmar paragraphs (`.ragged`).
@@ -194,6 +202,7 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
   });
 
   let script = false;
+  let runIn = false;
   for (const chapter of book.chapters) {
     const href = `${chapter.id}.xhtml`;
     manifest.push({ id: chapter.id, href, mediaType: "application/xhtml+xml" });
@@ -201,6 +210,8 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
     const xhtml = chapterXhtml(chapter, book);
     // W-1231: a screenplay's look is written only into books that have script elements.
     if (xhtml.includes(' class="script-')) script = true;
+    // W-1305: so is the look of run-in heads.
+    if (xhtml.includes(' class="run-in"')) runIn = true;
     text(`OEBPS/${href}`, xhtml);
   }
   // The nav is in the spine only as the toc landmark; a printed contents page replaces it.
@@ -217,7 +228,10 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
       : [];
   text("OEBPS/nav.xhtml", navXhtml({ ...book, toc, landmarks, stylesheet: STYLESHEET }));
   text("OEBPS/toc.ncx", ncxXml({ metadata: book.metadata, toc, pageList: book.pageList }));
-  text(`OEBPS/${STYLESHEET}`, script ? stylesheet() + SCRIPT_CSS : stylesheet());
+  text(
+    `OEBPS/${STYLESHEET}`,
+    stylesheet() + (script ? SCRIPT_CSS : "") + (runIn ? RUN_IN_CSS : ""),
+  );
   text(
     OPF_PATH,
     opfXml({ metadata: book.metadata, manifest, spine, guide, hasCover: !!book.cover }),

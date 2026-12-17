@@ -848,8 +848,11 @@ export interface HeadingBlock extends BlockBase {
   source: "tags" | "outline" | "style" | "pattern" | "contents";
   /** As printed (W-39 test), kept from the candidate for the W-56 style key. */
   align?: "center" | "right";
-  /** W-1231: a screenplay's scene heading or title. */
-  className?: "script-slug" | "script-title";
+  /**
+   * W-1231: a screenplay's scene heading or title. W-1305: "run-in", a head cut off the start
+   * of its paragraph, shown run into it.
+   */
+  className?: "script-slug" | "script-title" | "run-in";
 }
 
 /** W-1231: the classes of a screenplay's elements. */

@@ -6,8 +6,9 @@
 // moves them to the end of the chapter file (W-75, W-86). If too few notes find a reference, the
 // zones were probably not notes (W-73), and their text goes back as small paragraphs.
 
-import { LINK_RECT_OVERLAP, NOTE_MATCH_MIN } from "../constants.ts";
+import { FRONT_MATTER_PAGES, LINK_RECT_OVERLAP, NOTE_MATCH_MIN } from "../constants.ts";
 import type { Block, Box, Inline, Line, NoteBlock, ParagraphBlock, PdfLink } from "../types.ts";
+import { isByline } from "./s16-title.ts";
 import { blockPages, inlineLists, inlineText, linesToInlines } from "./s18-inlines.ts";
 
 /** W-668: fewest lines off the margin, and their share, for a zone's hanging edge. */
@@ -221,7 +222,7 @@ function findMarker(
   const esc = escapeRegExp(marker);
   for (let b = 0; b < blocks.length; b++) {
     const block = blocks[b] as Block;
-    if (block.kind === "note") continue;
+    if (block.kind === "note" || used.has(`block:${b}`)) continue;
     const span = blockPages(block);
     if (page < span.first || page > span.last) continue;
     const lists = inlineLists(block);
@@ -255,6 +256,44 @@ function findMarker(
     }
   }
   return undefined;
+}
+
+/** W-1304: the most paragraphs of names after a title page's heading. */
+const AUTHOR_MAX_BLOCKS = 3;
+
+/**
+ * W-1304 (new in WP-DO): the author lines of a title page: up to AUTHOR_MAX_BLOCKS paragraphs
+ * right after the book's first heading on a front-matter page that carry raised marks and,
+ * without them, read as a line of names (W-126). Their marks ("Ann Lee *1 Bo Wu 1 2") point at
+ * the affiliations in the page's foot, which are not notes: they never take a note link.
+ */
+function authorLines(blocks: Block[]): Set<number> {
+  const out = new Set<number>();
+  const at = blocks.findIndex((b) => b.kind === "heading");
+  const head = blocks[at];
+  if (!head || head.pageIndex >= FRONT_MATTER_PAGES) return out;
+  for (let i = at + 1; i < blocks.length && i <= at + AUTHOR_MAX_BLOCKS; i++) {
+    const b = blocks[i] as Block;
+    if (b.kind !== "paragraph" || b.pageIndex !== head.pageIndex) break;
+    if (!authorMarks(b).size) break;
+    const names = b.content
+      .map((x) => (x.kind === "text" && !x.style?.sup ? x.text : " "))
+      .join("");
+    if (!isByline(names)) break;
+    out.add(i);
+  }
+  return out;
+}
+
+/** W-1304: the marks in a block's raised text, one by one ("*1" is "*" and "1"). */
+function authorMarks(b: Block): Set<string> {
+  const marks = new Set<string>();
+  if (b.kind !== "paragraph") return marks;
+  for (const x of b.content) {
+    if (x.kind !== "text" || !x.style?.sup) continue;
+    for (const m of x.text.matchAll(/\p{Nd}+|[*†‡§¶‖∗]|\p{L}/gu)) marks.add(m[0]);
+  }
+  return marks;
 }
 
 /** W-72: do the book's numeric markers count up (1, 2, 3…), possibly restarting per page? */
@@ -343,11 +382,20 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
 
   // W-72: match each note to the first unused marker on its page.
   const allowPlain = sequential(notes);
+  // W-1304: the marks after the names of a title page's author line are affiliations.
+  const authors = authorLines(blocks);
   const used = new Set<string>();
+  for (const b of authors) used.add(`block:${b}`);
+  // A note on that page whose marker is one of those marks is an affiliation, not a note: it
+  // stays small text at the page's foot and is not counted (W-73).
+  const affiliation = (n: RawNote) =>
+    [...authors].some(
+      (b) => blocks[b]?.pageIndex === n.pageIndex && authorMarks(blocks[b] as Block).has(n.marker),
+    );
   const matches = new Map<RawNote, Spot>();
   let previousPage = -1;
   for (const note of notes) {
-    if (!note.marker) continue;
+    if (!note.marker || affiliation(note)) continue;
     let spot = findMarker(blocks, note.pageIndex, note.marker, allowPlain || !!note.linked, used);
     // W-72 (changed in X4 round): notes set at a chapter's end. In a book whose notes count
     // up, a note with no reference on its own page takes the first unused superscript with its
@@ -361,7 +409,7 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
     used.add(spotKey(spot));
     matches.set(note, spot);
   }
-  const found = notes.filter((n) => n.marker).length;
+  const found = notes.filter((n) => n.marker && !affiliation(n)).length;
   const linked = matches.size;
   // W-73: trust the zones only when most notes found their reference.
   const trusted = found > 0 && linked / found >= NOTE_MATCH_MIN;

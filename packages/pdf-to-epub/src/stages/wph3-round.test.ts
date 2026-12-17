@@ -263,6 +263,9 @@ describe("W-141 run-in heads (WP-H3)", () => {
     expect(labels).toContainEqual([2, "Study selection"]);
     expect(labels).toContainEqual([2, "Charting the data"]);
     expect(labels).toContainEqual([2, "Drugs and chemicals"]);
+    // W-1305 (WP-DO): each is shown run into its paragraph.
+    const cut = out.blocks.filter((b): b is HeadingBlock => b.kind === "heading" && b.level === 2);
+    expect(cut.map((h) => h.className)).toEqual(["run-in", "run-in", "run-in"]);
   });
 
   it("cuts heads in capitals up to a colon (should fire)", () => {

@@ -42,7 +42,7 @@ interface Cluster {
 }
 
 export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
-  const runs = clean.runs.map(wideAccent);
+  const runs = stackedFractions(clean.runs.map(wideAccent), clean.bars ?? []);
   if (runs.length === 0) return [];
   const pageSize = modeBy(runs, (r) => round(r.size, 0.5), charCount) ?? 10;
 
@@ -668,6 +668,100 @@ function onlyAttached(runs: LineRun[], baseline: number): boolean {
 
 /** W-1301: how far a fraction bar's ends may lie from its terms', in the terms' size. */
 const BAR_END_EM = 0.5;
+/** W-1303: how far a stacked term's foot (over) or top (under) may lie from its bar, in its size. */
+const TERM_GAP_EM = 0.5;
+/** W-1303: the most characters in a stacked fraction (a short inline term, not a display). */
+const STACKED_MAX_CHARS = 40;
+
+/**
+ * W-1303 (new in WP-DO): a fraction set in a line whose terms are small and stacked around a
+ * level bar, read before rows are built. Its terms sit as far over and under the line as a
+ * line's pitch allows, so W-11 sent the numerator to the line above (as a subscript, "Proof.₁")
+ * and the denominator to a line of its own, and W-1301 never saw both terms on one line. When
+ * a bar has small runs just over it and just under it, all within its span, and a larger run
+ * beside it (left or right, within an em) whose box reaches the bar's height, the terms become
+ * one run, "numerator/denominator" (a term of more than one word or sign in brackets), on that
+ * neighbour's baseline and size. Inner bars go first, so a fraction in a term is read inside it.
+ */
+export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
+  if (!bars.length) return runs;
+  let out = runs;
+  const sorted = [...bars].sort((a, b) => a.width - b.width);
+  for (const bar of sorted) {
+    const mid = bar.y + bar.height / 2;
+    const within = (r: Run) =>
+      r.x >= bar.x - BAR_END_EM * r.size &&
+      r.x + r.width <= bar.x + bar.width + BAR_END_EM * r.size;
+    const ups = out.filter(
+      (r) =>
+        within(r) &&
+        r.y + r.height <= mid + 0.25 * r.size &&
+        r.y + r.height >= mid - TERM_GAP_EM * r.size,
+    );
+    const downs = out.filter(
+      (r) => within(r) && r.y >= mid - 0.25 * r.size && r.y <= mid + TERM_GAP_EM * r.size,
+    );
+    if (!ups.length || !downs.length) continue;
+    const terms = [...ups, ...downs];
+    const em = Math.max(...terms.map((r) => r.size));
+    const left = Math.min(...terms.map((r) => r.x));
+    const right = Math.max(...terms.map((r) => r.x + r.width));
+    if (Math.abs(left - bar.x) > BAR_END_EM * em) continue;
+    if (Math.abs(right - (bar.x + bar.width)) > BAR_END_EM * em) continue;
+    if (terms.reduce((n, r) => n + charCount(r), 0) > STACKED_MAX_CHARS) continue;
+    // The line the fraction sits in: a larger run beside the bar, its box across the bar.
+    const besides = out.filter(
+      (r) =>
+        !terms.includes(r) &&
+        r.size * SUPSUB_SIZE_RATIO >= em &&
+        r.y < mid &&
+        r.y + r.height > mid &&
+        (Math.abs(r.x + r.width - left) <= r.size || Math.abs(r.x - right) <= r.size),
+    );
+    const host = besides.sort(
+      (a, b) =>
+        Math.min(Math.abs(a.x + a.width - left), Math.abs(a.x - right)) -
+        Math.min(Math.abs(b.x + b.width - left), Math.abs(b.x - right)),
+    )[0];
+    if (!host) continue;
+    const term = (rs: Run[]) => {
+      const t = flatText(rs);
+      return /^[\p{L}\p{N}.]+$/u.test(t) ? t : `(${t})`;
+    };
+    const first = [...terms].sort((a, b) => a.x - b.x)[0] as Run;
+    const run: Run = {
+      ...first,
+      text: `${term(ups)}/${term(downs)}`,
+      x: left,
+      width: right - left,
+      y: host.y,
+      height: host.height,
+      baseline: host.baseline,
+      size: host.size,
+      order: Math.min(...terms.map((r) => r.order)),
+    };
+    delete run.stackedLimit;
+    delete run.capSize;
+    const gone = new Set(terms);
+    out = [...out.filter((r) => !gone.has(r)), run];
+  }
+  return out;
+}
+
+/** Runs on one level read left to right, a space where they stand apart (W-1303). */
+function flatText(rs: Run[]): string {
+  const sorted = [...rs].sort((a, b) => a.x - b.x);
+  let text = "";
+  let end = Number.NEGATIVE_INFINITY;
+  for (const r of sorted) {
+    const gap = r.x - end;
+    const t = r.text.trim();
+    if (text && gap > 0.15 * r.size && !/\s$/u.test(text)) text += " ";
+    text += t;
+    end = r.x + r.width;
+  }
+  return text.replace(/\s+/gu, " ").trim();
+}
 
 /**
  * W-1301 (new in WP-DN): a fraction set in a line ("1/N" as TeX's text-style \frac): its
