@@ -342,7 +342,7 @@ export function frames(lines: Line[], m: FloatMetrics, tabs = false): Box[] {
     (l) =>
       Math.abs(l.size - m.bodySize) < 1 && l.box.width >= 12 * m.bodySize && (tabs || !l.tabBefore),
   );
-  const out: Array<{ box: Box; n: number }> = [];
+  const out: Array<{ box: Box; n: number; ls: Line[] }> = [];
   for (const l of prose) {
     const f = out.find(
       (o) =>
@@ -352,19 +352,31 @@ export function frames(lines: Line[], m: FloatMetrics, tabs = false): Box[] {
     if (f) {
       f.n++;
       f.box = union([f.box, l.box]);
-    } else out.push({ box: { ...l.box }, n: 1 });
+      f.ls.push(l);
+    } else out.push({ box: { ...l.box }, n: 1, ls: [l] });
   }
   // A column is many lines with one left and one right; paragraph-end lines are not.
   const min = Math.max(3, 0.08 * prose.length);
   const kept = out.filter((o) => o.n >= min);
   // A narrower frame inside a fuller one is a run of short lines (list items, paragraph
   // ends), not a column, unless a sibling column stands beside it.
+  // W-1306: beside it means level with it: some line of the one shares its height with a line
+  // of the other. Paragraph ends at the left margin and a stack of display rows set in the
+  // middle lie on rows of their own, one under another, and are no two columns.
+  const level = (a: Line[], b: Line[]) =>
+    a.some((x) =>
+      b.some(
+        (y) =>
+          Math.min(bottom(x.box), bottom(y.box)) - Math.max(x.box.y, y.box.y) >
+          0.5 * Math.min(x.box.height, y.box.height),
+      ),
+    );
   return kept
     .filter(
       (f) =>
         !kept.some(
           (g) => g !== f && g.n > f.n && g.box.x <= f.box.x + 2 && right(g.box) >= right(f.box) - 2,
-        ) || kept.some((h) => h !== f && xOverlap(h.box, f.box) <= 0),
+        ) || kept.some((h) => h !== f && xOverlap(h.box, f.box) <= 0 && level(h.ls, f.ls)),
     )
     .map((o) => o.box);
 }

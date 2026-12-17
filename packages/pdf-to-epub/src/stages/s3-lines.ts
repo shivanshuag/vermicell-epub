@@ -672,6 +672,10 @@ const BAR_END_EM = 0.5;
 const TERM_GAP_EM = 0.5;
 /** W-1303: the most characters in a stacked fraction (a short inline term, not a display). */
 const STACKED_MAX_CHARS = 40;
+/** How far, in the terms' size, a term's own script may hang past the terms' band. */
+const SCRIPT_REACH_EM = 0.5;
+/** A run of brackets and bars only (W-1303's host). */
+const DELIMITER_ONLY = /^[\s()[\]{}|∣‖⟨⟩〈〉⌊⌋⌈⌉]+$/u;
 
 /**
  * W-1303 (new in WP-DO): a fraction set in a line whose terms are small and stacked around a
@@ -702,6 +706,17 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
       (r) => within(r) && r.y >= mid - 0.25 * r.size && r.y <= mid + TERM_GAP_EM * r.size,
     );
     if (!ups.length || !downs.length) continue;
+    // W-1303 (changed in WP-DO, second part): the terms' own scripts, smaller still, hang
+    // below (or rise above) their band.
+    const termEm = Math.max(...ups.map((r) => r.size), ...downs.map((r) => r.size));
+    const upTop = Math.min(...ups.map((r) => r.y));
+    const downFoot = Math.max(...downs.map((r) => r.y + r.height));
+    for (const r of out) {
+      if (!within(r) || r.size >= termEm || ups.includes(r) || downs.includes(r)) continue;
+      if (r.y >= mid && r.y < downFoot + SCRIPT_REACH_EM * termEm) downs.push(r);
+      else if (r.y + r.height <= mid && r.y + r.height > upTop - SCRIPT_REACH_EM * termEm)
+        ups.push(r);
+    }
     const terms = [...ups, ...downs];
     const em = Math.max(...terms.map((r) => r.size));
     const left = Math.min(...terms.map((r) => r.x));
@@ -718,11 +733,12 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
         r.y + r.height > mid &&
         (Math.abs(r.x + r.width - left) <= r.size || Math.abs(r.x - right) <= r.size),
     );
-    const host = besides.sort(
-      (a, b) =>
-        Math.min(Math.abs(a.x + a.width - left), Math.abs(a.x - right)) -
-        Math.min(Math.abs(b.x + b.width - left), Math.abs(b.x - right)),
-    )[0];
+    // A big bracket's glyph sits on a baseline of its own (TeX sets it high): a letter or sign
+    // beside the bar gives the line, a bracket only when nothing else stands there.
+    const gap = (r: Run) =>
+      Math.min(Math.abs(r.x + r.width - left), Math.abs(r.x - right)) +
+      (DELIMITER_ONLY.test(r.text) ? 1000 : 0);
+    const host = besides.sort((a, b) => gap(a) - gap(b))[0];
     if (!host) continue;
     const term = (rs: Run[]) => {
       const t = flatText(rs);

@@ -7764,6 +7764,14 @@ its own line as subscripts and the rest to a small line of its own, and W-1301, 
 terms in one line, never saw it. *How it could go wrong:* a small table under a rule with a
 larger label beside it; the larger neighbour, the term gap and the bar's span keep that rare.
 
+*(Changed in WP-DO, second part.)* A term's own scripts, smaller than the terms, join it when
+they hang past the terms' band by at most `SCRIPT_REACH_EM` of the terms' size, within the bar's
+span ("wᵢ" under a bar: "1/(1 + dᵢ/P wᵢᵀ B⁻¹ wᵢ)" rather than the "i"s left as lines of their
+own). And the line the fraction joins is that of a letter or sign beside the bar: a run of
+brackets and bars only (`DELIMITER_ONLY`) is taken only when nothing else stands there, as a big
+bracket's glyph sits on a baseline of its own, high in the line ("θ = 1/√P (1/P W K …" had
+"1/P" moved to the end of the line above).
+
 **W-1304 Marks in a title page's author line.** *(New in WP-DO; S15 `authorLines`, S16
 `markTitleBlocks`.)* Up to `AUTHOR_MAX_BLOCKS` paragraphs right after the book's first heading,
 on its page (a front-matter page), that carry raised marks and read as a line of names without
@@ -7786,6 +7794,21 @@ level), with the class `run-in`; the stylesheet of a book that has one sets such
 its paragraph. Books without run-in heads keep their stylesheet byte for byte. *Origin:* new.
 *Why:* "General Wishart Matrices. Our analysis …" came out as a heading on a line of its own, set
 large, between two paragraphs of a section.
+
+**W-1306 A column beside a column is level with it.** *(New in WP-DO; S16 `frames`.)* A frame
+(a run of body-size lines with one left and one right edge) inside a fuller one is dropped as a
+run of short lines unless a sibling frame stands beside it: that sibling must now also be level
+with it, some line of the one sharing at least half its height with a line of the other. Real
+columns set side by side always have such lines; paragraph ends at the margin and a stack of
+display rows set in the column's middle each lie on rows of their own, one under another.
+*Origin:* new. *Why:* in a one-column appendix, displays of body size and about 12 em wide
+("|E[(A(z))ᵢᵢ] − (Ã(z))ᵢᵢ| ≤ c/P", three or more of them) made a frame of their own, which the
+paragraph ends at the left margin kept alive as its "sibling column"; each display then filled
+its own frame, was not narrower than its column, and W-92 left it as loose text: the bars' pieces
+and the denominator became stray one-sign paragraphs. *How it could go wrong:* two columns whose
+lines never share a height (different leading on every line, set off by half a line) lose the
+narrower one when a full-width frame holds it; such a page's columns are also wider than a run
+of short lines, and the full-width frame must have more lines than the column.
 
 ## 3. Constants
 
