@@ -16,6 +16,10 @@ export interface Note {
   label: string;
   /** A detached copy of the note's content. */
   content: Element;
+  /** The title of the list it came from, when the page has several ("Notes", "Sources"). */
+  group?: string;
+  /** Where its list stands in the page, to set the lists in the page's order. */
+  groupAt?: number;
 }
 
 export interface Notes {
@@ -200,6 +204,36 @@ export function findFootnotes(doc: Document): Notes {
     // The notes' section climbed into whole: its heading is inside, before the first note.
     const inner = container.querySelector("h1, h2, h3, h4, h5, h6");
     const firstNote = list[0];
+    // W-1316: the list's own title (the last heading inside before its first note, or a short heading
+    // straight before it), kept with its notes: a page with two lists ("Notes" and "Sources")
+    // shows both titles.
+    const before = container.previousElementSibling;
+    const beforeHeading =
+      before && (/^h[1-6]$/.test(tag(before)) ? before : before.querySelector("h2, h3, h4"));
+    const own = firstNote
+      ? all(container, "h1, h2, h3, h4, h5, h6")
+          .filter(
+            (h) => (order.get(h) ?? 0) < (order.get(firstNote) ?? 0) && !h.contains(firstNote),
+          )
+          .pop()
+      : undefined;
+    const title =
+      own && shortHeading(textOf(own))
+        ? textOf(own)
+        : before &&
+            beforeHeading &&
+            !before.querySelector("ul, ol, dl, p, table, figure") &&
+            besideHeading(before, beforeHeading) <= NOTES_HEADING_BESIDE &&
+            shortHeading(textOf(beforeHeading))
+          ? textOf(beforeHeading)
+          : undefined;
+    if (title)
+      for (const b of list) {
+        const note = notes.get(b.getAttribute("data-h2e-note") ?? "");
+        if (!note) continue;
+        note.group = title.replace(/\s+/g, " ").trim();
+        note.groupAt = order.get(b) ?? 0;
+      }
     if (
       inner &&
       firstNote &&

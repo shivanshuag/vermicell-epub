@@ -207,6 +207,38 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    only pictures, not a captioned figure, whose address names a campaign or a discount or
    promotion code (`utm_campaign=`, `discountCode=`, `promo_code=`). A bare `coupon=` is not
    one: a roundup of deals links its pictures with the readers' coupon.
+   A labelled picture's list of parts (a run of three or more sibling boxes of one class,
+   each naming a part, often by a link, and describing it in a sentence of three or more
+   words, with no form, button or heading; links under 0.3 of the run's text and under half
+   of each box's) is prose (W-1315), and stays, with each box's inner description, which Readability
+   cleans first and read as a linked line. A helpline box among the paragraphs (a heading
+   over a list of two or more items, each with a phone number of 6 or more digits outside its
+   links) is kept though its names are links (up to 0.7 of its text), and its list is not
+   cleaned as links (W-1312). A credit line that says where the story comes from ("This story is
+   produced by X in collaboration with Y", "originally published by", "republished from") is
+   weighed as a note: its partners' names are links, and they may hold up to half its text
+   (W-1313).
+   A frame of figures under a title line of its own (a wiki's multiple-image box: a title
+   over a row of two or more captioned pictures, within 3 boxes above a figure made from a
+   caption, with no heading, paragraph, list or table and no other picture), whose title is
+   150 characters or fewer, becomes one figure of the figures with the title as its caption:
+   Readability dropped the title as links and the figures went back after the next heading
+   (W-1314).
+   Pictures that promote rather than show go, by their markup alone (W-1310, W-1311). Marked on the page as
+   saved, before Readability takes its boxes apart: a badge laid over another picture (no alt
+   text, its own class naming it a badge, sticker, ribbon or endorsement, another picture in
+   its figure or box), and an uncaptioned picture within 4 boxes of one named for a promotion
+   (promo, sponsor, podcast, newsletter, subscribe, sign-up, jobs, careers, also inside a
+   camel-case name), each box on the way holding 300 characters or fewer. After extraction: a
+   heading that is only a picture (a section's logo) becomes its alt text, or goes with none; a
+   picture-only link to the site's own sign-up page (its path ends in `/subscribe`,
+   `/newsletter`, `/signup` or `/join`); and related-story cards' pictures, two or more within 3
+   boxes of each other, each in a link to another page of the same site whose words (or those
+   of a link beside it to the same page) are a headline of three or more words, in an item of
+   60 words or fewer. Their headlines stay. The page's lead picture and captioned figures are
+   left alone, a badge apart; a badge's figure left with only a caption that repeats another
+   figure's or only credits a picture ("(Image credit: X)", "Photo: X", "© X", 80 characters
+   or fewer) goes with it.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back (with no such
    figure, the picture nearest the headline, a figure or a plain picture in a box, after it
@@ -397,7 +429,11 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    without a header row and header-only tables stay tables. Notes become EPUB pop-up footnotes (`noteref` →
    `footnote`), under the notes list's own heading when it has a short one (2 words or fewer,
    30 characters at most, with at most 4 letters beside it outside links and headings: a
-   wiki's "脚注" or "Quellen"), else "Notes". Avatars, empty sections and empty figures go.
+   wiki's "脚注" or "Quellen"), else "Notes". When the notes come from two or more lists each
+   under a short title of its own (a wiki's "Notes" and "Sources", the last heading inside the
+   list's box before its first note, or one straight before the box), each list keeps its
+   title, in the page's order: under the notes' heading as subheadings, or as the headings
+   themselves when one of them is that heading (W-1316). Avatars, empty sections and empty figures go.
 5. **Images.** From a `srcset` or `<picture>`, the smallest candidate at least 1600 px wide
    (the size pictures are scaled to), else the widest, fetched through `fetchImage`; when that
    fetch fails or the file is over the fetcher's size cap (a full-size original of several

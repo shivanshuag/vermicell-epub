@@ -1621,6 +1621,180 @@ export function restoreClasses(root: Element): void {
   }
 }
 
+/** A box named for the site's promotions: a podcast's tools, a sponsor, a newsletter, jobs. */
+const PROMO_BOX =
+  /(^|[-_\s])(promos?|promotions?|sponsors?|sponsored|sponsorship|podcasts?|newsletters?|subscribe|subscriptions?|sign-?up|jobs|careers?)([-_\s]|$)/i;
+/** The same words inside a name written in camel case ("c-inlineSignup"). */
+const PROMO_CAMEL =
+  /[a-z](Promos?|Promotions?|Sponsors?|Sponsored|Podcasts?|Newsletters?|Subscribe|Subscriptions?|Sign-?[Uu]p)([-_\s]|$|[A-Z])/;
+/** A picture laid over another: a deal badge, a sticker, a ribbon. */
+const BADGE_NAME = /(^|[-_\s])(endorsements?|badges?|stickers?|ribbons?)([-_\s]|$)/i;
+/** A promotion box holds a short pitch at most. */
+const PROMO_BOX_CHARS = 300;
+/** A related-story card holds a headline and a line or two, not an item's description. */
+const CARD_WORDS = 60;
+/** A page of the site's own sign-up, as a link's last path segment. */
+const SIGN_UP_PAGE = /\/(newsletters?|subscribe|subscriptions?|sign-?up|join)\/?$/i;
+const PROMO_MARK = "data-h2e-promo";
+/** A caption that only credits its picture ("(Image credit: X)", "Photo: X", "© X"). */
+const CREDIT_ONLY =
+  /^[([]?\s*(©|\(c\)|(image|photo(graph)?|picture|illustration)s?\s*(credit|courtesy|by)?\s*[:\-–]|(image |photo |picture )?(credits?|courtesy)\b)/i;
+const CREDIT_ONLY_CHARS = 80;
+
+/**
+ * Marks, on the page as saved (before Readability takes its boxes apart), the pictures that
+ * promote by their boxes, for dropPromoPictures: a badge laid over another picture (no alt
+ * text, its own class naming it a badge, sticker or endorsement, another picture in its figure
+ * or box), and a picture in a small box named for a promotion (a podcast's tools, a sponsor, a
+ * newsletter, jobs). Captioned figures are left alone. W-1310.
+ */
+export function markPromoPictures(doc: Document): void {
+  for (const img of all(doc, "img")) {
+    const alt = (img.getAttribute("alt") ?? "").trim();
+    const box = img.closest("figure, picture")?.parentElement ?? img.parentElement;
+    if (
+      !alt &&
+      BADGE_NAME.test(classAndId(img)) &&
+      box &&
+      all(box.closest("figure") ?? box, "img").some((o) => o !== img)
+    ) {
+      img.setAttribute(PROMO_MARK, "badge");
+      continue;
+    }
+    if (img.closest("figure")?.querySelector("figcaption")) continue;
+    for (let e = img.parentElement, i = 0; e && tag(e) !== "body" && i < 4; e = e.parentElement) {
+      if (textOf(e).length > PROMO_BOX_CHARS) break;
+      if (PROMO_BOX.test(classAndId(e)) || PROMO_CAMEL.test(classAndId(e))) {
+        img.setAttribute(PROMO_MARK, "promotion");
+        break;
+      }
+      i++;
+    }
+  }
+}
+
+/**
+ * Pictures that promote rather than show (W-1310, W-1311), dropped by their markup alone:
+ * - a badge laid over the article's picture ("Tech Deals"): no alt text, its own class naming
+ *   it a badge, sticker or endorsement, beside another picture in its box;
+ * - a picture in a small box named for a promotion (a podcast's tools, a sponsor, a newsletter,
+ *   jobs), with no caption;
+ * - a heading drawn as a picture (a section's logo): its alt text stands as the heading;
+ * - a picture-only link to the site's own sign-up page;
+ * - related-story cards: two or more pictures each in a link to another page of the same site
+ *   whose words (or a link beside it to the same page) are a headline, in short items. The
+ *   headlines stay; their pictures go.
+ * The page's lead picture and captioned figures are never touched.
+ */
+export function dropPromoPictures(article: Element, pageUrl: string, removed: string[]): void {
+  let here: URL;
+  try {
+    here = new URL(pageUrl);
+  } catch {
+    return;
+  }
+  const host = (u: URL) => u.host.replace(/^www\./, "");
+  const captioned = (img: Element) => !!img.closest("figure")?.querySelector("figcaption");
+  const lead = (img: Element) => img.hasAttribute("data-h2e-lead");
+  // The picture and the boxes left holding nothing else.
+  const drop = (img: Element, why: string) => {
+    let at: Element = img;
+    while (
+      at.parentElement &&
+      at.parentElement !== article &&
+      /^(picture|figure|a|span|div|p)$/.test(tag(at.parentElement)) &&
+      !textOf(at.parentElement).trim() &&
+      all(at.parentElement, "img").length === 1
+    )
+      at = at.parentElement;
+    // A figure left with only its caption goes too when that caption repeats another one's or
+    // is only a picture credit (a badge's copy of the picture's credit, the picture itself put
+    // back later as the lead); a caption that says something stays as text.
+    const figure = at.parentElement?.closest("figure");
+    remove(at);
+    if (figure && article.contains(figure) && !figure.querySelector("img, picture, svg, video")) {
+      const said = (figure.textContent ?? "").replace(/\s+/g, " ").trim();
+      const twin = [...article.querySelectorAll("figcaption")].some(
+        (c) => !figure.contains(c) && (c.textContent ?? "").replace(/\s+/g, " ").trim() === said,
+      );
+      if (!said || twin || (said.length <= CREDIT_ONLY_CHARS && CREDIT_ONLY.test(said)))
+        remove(figure);
+    }
+    removed.push(why);
+  };
+  for (const img of all(article, "img")) {
+    if (!article.contains(img) || lead(img)) continue;
+    // Marked on the page as saved: a badge (even in a captioned figure, over its picture), or
+    // a picture in a promotion box.
+    const marked = img.getAttribute(PROMO_MARK);
+    if (marked) {
+      drop(img, `${marked} picture`);
+      continue;
+    }
+    if (captioned(img)) continue;
+    const alt = (img.getAttribute("alt") ?? "").trim();
+    // A heading drawn as a picture.
+    const h = img.closest("h1, h2, h3, h4, h5, h6");
+    if (h && !textOf(h).trim() && all(h, "img").length === 1) {
+      h.textContent = alt;
+      if (!alt) remove(h);
+      removed.push("heading picture");
+      continue;
+    }
+    // A picture-only link to the site's sign-up page.
+    const a = img.closest("a[href]");
+    if (a && !textOf(a).trim()) {
+      let to: URL | undefined;
+      try {
+        to = new URL(a.getAttribute("href") ?? "", here);
+      } catch {}
+      if (to && host(to) === host(here) && SIGN_UP_PAGE.test(to.pathname)) {
+        drop(img, "sign-up banner");
+      }
+    }
+  }
+  // Related-story cards.
+  const words = (s: string | null | undefined) => (s ?? "").trim().split(/\s+/).filter(Boolean);
+  const cards: { img: Element; a: Element }[] = [];
+  for (const img of all(article, "img")) {
+    if (lead(img) || captioned(img)) continue;
+    const a = img.closest("a[href]");
+    if (!a) continue;
+    let to: URL;
+    try {
+      to = new URL(a.getAttribute("href") ?? "", here);
+    } catch {
+      continue;
+    }
+    if (!/^https?:$/.test(to.protocol) || host(to) !== host(here)) continue;
+    if (to.pathname === here.pathname || to.pathname === "/") continue;
+    if (/\.(jpe?g|png|gif|webp|avif|svg|tiff?)$/i.test(to.pathname)) continue;
+    const href = to.href;
+    const same = (b: Element) => {
+      try {
+        return new URL(b.getAttribute("href") ?? "", here).href === href;
+      } catch {
+        return false;
+      }
+    };
+    let headline = words(textOf(a)).length >= 3;
+    const near = a.parentElement?.parentElement;
+    if (!headline && near)
+      headline = all(near, "a[href]").some(
+        (b) => b !== a && same(b) && words(textOf(b)).length >= 3,
+      );
+    if (!headline) continue;
+    const item = a.closest("li") ?? near ?? a;
+    if (words(textOf(item)).length > CARD_WORDS) continue;
+    cards.push({ img, a });
+  }
+  for (const c of cards) {
+    const box = c.a.parentElement?.parentElement?.parentElement;
+    if (!box || !cards.some((o) => o !== c && box.contains(o.a))) continue;
+    if (article.contains(c.img)) drop(c.img, "story card picture");
+  }
+}
+
 /**
  * A link's query naming a marketing campaign or a discount or promotion code. Not a bare
  * coupon: a roundup of deals links its pictures with the readers' coupon.
@@ -2145,7 +2319,7 @@ export function linkedProseBox(box: Element): boolean {
   const text = textOf(box).replace(/\s+/g, " ").trim();
   // A box its class names a note ("info", "tip", a docs page's "versionchanged") may be one
   // sentence long, and that sentence may end in a link without a stop.
-  const note = NOTE_CLASS.test(classAndId(box));
+  const note = NOTE_CLASS.test(classAndId(box)) || CREDIT_LINE.test(text);
   if (BOX_PITCH.test(text) || (!note && !/[.!?。！？]/u.test(text))) return false;
   const least = note ? MIN_NOTE_WORDS : MIN_BOX_WORDS;
   if (unlinkedWords(box) < least) return false;
@@ -2303,6 +2477,13 @@ const MIN_BOX_WORDS = 15;
 const NOTE_CLASS =
   /(^|[\s_-])(note|notice|info|tip|hint|warning|caution|important|admonition|callout|version(added|changed|modified)|deprecated)([\s_-]|$)/i;
 const MIN_NOTE_WORDS = 6;
+/**
+ * A line that says where the story comes from ("This story is produced by X in collaboration
+ * with Y", "originally published by"): its partners are links, so it reads as links. Weighed
+ * as a note (linkedProseBox). W-1313.
+ */
+const CREDIT_LINE =
+  /\b(this (story|article|report|piece|post) (was|is) (co-?)?(produced|published|reported|written)|originally (appeared|published|ran)|republished (from|with|by)|in (collaboration|partnership) with)\b/i;
 /** How far above a box the text's paragraphs are looked for (a note inside a list item). */
 const BOX_TEXT_LEVELS = 3;
 
@@ -2362,6 +2543,28 @@ function formOrFrame(box: Element): boolean {
   });
 }
 
+/**
+ * A list of contacts (keepTextBoxes): CONTACT_ITEMS or more items, each with a phone number
+ * (CONTACT_DIGITS or more digits in one run of digits, spaces and dashes) outside its links.
+ * W-1312.
+ */
+export function contactList(box: Element): boolean {
+  const items = all(box, "li");
+  if (items.length < CONTACT_ITEMS) return false;
+  return items.every((li) => {
+    const c = li.cloneNode(true) as Element;
+    for (const a of all(c, "a[href]")) a.remove();
+    return (textOf(c).match(/\+?\d[\d\s().-]*\d/g) ?? []).some(
+      (m) => m.replace(/\D/g, "").length >= CONTACT_DIGITS,
+    );
+  });
+}
+/** Fewest items in a list of contacts, and fewest digits in a phone number (contactList). */
+const CONTACT_ITEMS = 2;
+const CONTACT_DIGITS = 6;
+/** The share of a list of contacts its links (the names) may hold (keepTextBoxes). */
+const CONTACT_LINKS = 0.7;
+
 export function keepTextBoxes(doc: Document): number {
   let kept = 0;
   let page: Map<string, number> | undefined;
@@ -2409,7 +2612,10 @@ export function keepTextBoxes(doc: Document): number {
     const unlinked = count(text) - all(box, "a").reduce((n, a) => n + count(textOf(a)), 0);
     const loose = !own.length && words >= MIN_BOX_WORDS && unlinked >= MIN_NOTE_WORDS;
     const density = linkDensity(box);
-    if (density > 0.3 && !(loose && density < 0.5)) continue;
+    // A list of places to call (a helpline box): each item names one by a link and gives its
+    // number. The numbers are the text.
+    const contacts = contactList(box) && density < CONTACT_LINKS;
+    if (density > 0.3 && !(loose && density < 0.5) && !contacts) continue;
     if (words < (note ? MIN_NOTE_WORDS : loose ? MIN_BOX_WORDS : 20)) continue;
     let slot: Element = box;
     while (
@@ -2931,6 +3137,7 @@ const MULTI_FIGURE_MAX = 12;
  */
 export function figuresFromCaptions(doc: Document): number {
   let made = 0;
+  const figures: Element[] = [];
   for (const cap of all(doc, CAPTION)) {
     if (!cap.isConnected || cap.closest("figure") || cap.querySelector("img")) continue;
     let box = cap.parentElement;
@@ -3040,10 +3247,69 @@ export function figuresFromCaptions(doc: Document): number {
         capSlot.remove();
       } else box.replaceWith(figure);
       made++;
+      figures.push(figure);
       break;
     }
   }
+  figureGroups(doc, figures);
   return made;
+}
+
+/** Most characters in the title of a frame of figures (figureGroups). */
+const GROUP_TITLE_CHARS = 150;
+
+/**
+ * A frame of figures under a title line of its own (a wiki's multiple-image box: "Cars of 2021"
+ * over two captioned pictures): Readability drops the title as links, or the whole frame. The
+ * frame (up to 3 boxes above a figure made here) holds two or more figures, every picture in
+ * them, no heading, and besides them only one element before the first figure, of at most
+ * GROUP_TITLE_CHARS characters: it becomes one figure of the figures, the title its caption.
+ * W-1314.
+ */
+function figureGroups(doc: Document, made: Element[]): void {
+  const flat = (e: Element) => textOf(e).replace(/\s+/g, " ").trim();
+  for (const f of made) {
+    if (!f.isConnected || f.parentElement?.closest("figure")) continue;
+    let box = f.parentElement;
+    for (let i = 0; box && i < 3 && !/^(body|article|main)$/.test(tag(box)); i++) {
+      const rest = box.cloneNode(true) as Element;
+      for (const x of all(rest, "figure")) x.remove();
+      const restText = flat(rest);
+      if (!restText) {
+        box = box.parentElement;
+        continue;
+      }
+      const figs = all(box, "figure").filter((x) => !x.parentElement?.closest("figure"));
+      if (
+        figs.length < 2 ||
+        restText.length > GROUP_TITLE_CHARS ||
+        box.querySelector("h1, h2, h3, h4, h5, h6, p, ul, ol, table") ||
+        all(box, "img").some((im) => !im.closest("figure"))
+      )
+        break;
+      const title = all(box, "*").find(
+        (e) => !e.querySelector("figure") && !e.closest("figure") && flat(e) === restText,
+      );
+      const first = figs[0] as Element;
+      if (!title || !(title.compareDocumentPosition(first) & 4)) break;
+      const group = doc.createElement("figure");
+      for (const x of figs) group.appendChild(x);
+      const fc = doc.createElement("figcaption");
+      while (title.firstChild) fc.appendChild(title.firstChild);
+      group.appendChild(fc);
+      // In place of the frame's wrappers too, which hold only it: Readability drops a box of
+      // pictures and no paragraphs, and the figure went back after the next heading.
+      let at: Element = box;
+      while (
+        at.parentElement &&
+        at.parentElement.children.length === 1 &&
+        !/^(body|article|main|section)$/.test(tag(at.parentElement))
+      )
+        at = at.parentElement;
+      at.replaceWith(group);
+      break;
+    }
+  }
 }
 
 const BIO =

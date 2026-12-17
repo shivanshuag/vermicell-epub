@@ -28,10 +28,12 @@ import {
 import {
   BOX_PITCH,
   captionBox,
+  contactList,
   declaresRecipe,
   dropAuthorBio,
   dropBylineEcho,
   dropIcons,
+  dropPromoPictures,
   dropTrustBox,
   figuresFromCaptions,
   fixUrlsAndImages,
@@ -42,6 +44,7 @@ import {
   keepTextBoxes,
   linkedProseBox,
   listTypes,
+  markPromoPictures,
   NEUTRAL_CLASS_WORDS,
   neutralProseBox,
   pictureGalleries,
@@ -362,6 +365,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const recipe = declaresRecipe(doc);
   unwrapInline(doc);
   fixUrlsAndImages(doc, pageUrl);
+  markPromoPictures(doc);
   // The lead image's alt and caption, read before clean-up and Readability (which often drop
   // the hero and its caption).
   const leadInfo = leadImageInfo(doc, candidates.leadImage[0]?.[0]);
@@ -495,6 +499,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     const tdoc = await parseHtml(options.html);
     unwrapInline(tdoc);
     fixUrlsAndImages(tdoc, pageUrl);
+    markPromoPictures(tdoc);
     replaceEmbeds(tdoc, pageUrl);
     const t = findThread(tdoc, pageTitle);
     if (!t) return undefined;
@@ -538,6 +543,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     dropTrustBox(article, report.removed);
     dropBylineEcho(article, authorNames, report.removed);
     dropLeadingJunk(article, authorNames);
+    dropPromoPictures(article, pageUrl, report.removed);
   }
 
   // The following pages of a multi-page article, given by the caller: their text goes after
@@ -982,6 +988,15 @@ function reader(
         if (codeBox(node)) return false;
         // A table of names and what each is (a reference's linked names, each described).
         if (describedTable(node)) return false;
+        // One of a run of boxes that each name a thing and describe it (a labelled picture's
+        // parts): its name is a link, the run is prose.
+        // (Or a box inside one, its description: cleaned first, it goes as a linked line.)
+        if (
+          tagName === "div" &&
+          (describedItem(node) ||
+            (!!node.parentElement && describedItem(node.parentElement) && linkDensity(node) < 0.5))
+        )
+          return false;
         // An embedded chart or video in a box of its own, with its heading and caption.
         if (embeds && embedBox(node)) {
           // Its heading titles the frame: kept out of the contents, as a box's heading is.
@@ -992,6 +1007,8 @@ function reader(
         // A box of the text (keepTextBoxes) of a sentence or two that credits its source by a
         // link: judged the text's own already, short and up to half links.
         if (node.hasAttribute("data-h2e-box") && linkDensity(node) < 0.5) return false;
+        // A list of contacts in such a box (a helpline box): linked names and their numbers.
+        if (node.closest("[data-h2e-box]") && contactList(node)) return false;
         // A box of the text's prose whose class names read as furniture to Readability only
         // by a layout word ("scroll", "media": neutralProseBox) is weighed without that word.
         if (inside._getClassWeight(node) < 0 && neutralProseBox(node)) {
@@ -1090,6 +1107,38 @@ function describedTable(box: Element): boolean {
   const named = (tr: Element) => !!tr.querySelector("a[href]");
   return rows.every((tr) => named(tr) && described(tr)) && linkDensity(node) < 0.5;
 }
+/**
+ * W-1315: one of a run of boxes that each name a thing and say what it is, in a sentence (an
+ * interactive picture's numbered parts, each a name and a description): Readability drops the
+ * ones whose name is a link as links. The box and DESCRIBED_RUN or more siblings of its tag and
+ * first class word each hold a sentence with DESCRIBED_WORDS or more words outside links, no
+ * heading, form or button; links hold under DESCRIBED_RUN_LINKS of the run's text and under
+ * half the box's. A row of story cards is mostly links.
+ */
+function describedItem(node: Element): boolean {
+  const first = (e: Element) => (e.getAttribute("class") ?? "").trim().split(/\s+/)[0] ?? "";
+  const kind = first(node);
+  const parent = node.parentElement;
+  if (!kind || !parent) return false;
+  const run = [...parent.children].filter((c) => tag(c) === tag(node) && first(c) === kind);
+  if (run.length < DESCRIBED_RUN) return false;
+  const described = (e: Element) => {
+    if (e.querySelector("form, input, button, select, textarea, iframe, h1, h2, h3, h4, h5, h6"))
+      return false;
+    const c = e.cloneNode(true) as Element;
+    for (const a of all(c, "a[href]")) a.remove();
+    const own = textOf(c).replace(/\s+/g, " ").trim();
+    return /[.!?。！？]/u.test(own) && countWords(own) >= DESCRIBED_WORDS;
+  };
+  if (!run.every(described) || linkDensity(node) >= 0.5) return false;
+  const text = run.reduce((n, e) => n + textOf(e).replace(/\s+/g, " ").trim().length, 0);
+  const links = run.reduce((n, e) => n + linkedLength(e), 0);
+  return text > 0 && links < DESCRIBED_RUN_LINKS * text;
+}
+/** Fewest boxes in a run of described names (describedItem). */
+const DESCRIBED_RUN = 3;
+/** The share of a run of described names (describedItem) its links may hold. */
+const DESCRIBED_RUN_LINKS = 0.3;
 /** Fewest words of a row's description in a table of described names (describedTable). */
 const DESCRIBED_WORDS = 3;
 /** Most text beside the embed's link in an embedded frame's box (embedBox). */
@@ -1119,6 +1168,7 @@ async function laterPage(
   const later = laterPageUrls(doc, url);
   unwrapInline(doc);
   fixUrlsAndImages(doc, url);
+  markPromoPictures(doc);
   replaceEmbeds(doc, url);
   listTypes(doc);
   treeTables(doc);
@@ -1140,6 +1190,7 @@ async function laterPage(
   dropAuthorBio(article, authors, removed);
   dropTrustBox(article, removed);
   dropBylineEcho(article, authors, removed);
+  dropPromoPictures(article, url, removed);
   dropLeadingJunk(article, authors);
   dropPageNav(article, removed);
   const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");

@@ -7677,6 +7677,78 @@ wrong:* it only runs when every other source is empty, so it never replaces a ti
 first line that is not a headline (a short warning) can still name the book, which is no worse
 than the host's name.
 
+**W-1310 Promotion pictures marked on the page as saved.** *(New in WP-DL; html-to-epub,
+`markPromoPictures` in `packages/html-to-epub/src/preclean.ts`, run right after the page's
+addresses are fixed.)* Two kinds of picture are marked before Readability and figure making take
+the page's boxes apart and lose their class names: a badge laid over another picture (no alt
+text, its own class naming it a badge, sticker, ribbon or endorsement, another picture in its
+figure or box), even inside a captioned figure; and a picture outside a captioned figure within 4
+boxes of one whose class or id names a promotion (promo, promotion, sponsor, podcast, newsletter,
+subscribe, subscription, sign-up, jobs, careers, as a word or inside a camel-case name), every box
+on the way holding 300 characters or fewer. W-1311 drops them. *Origin:* new. *Why:* a deal badge
+over a news photo, a podcast's logo in its tools box and a newsletter sign-up's art came out as
+the article's pictures. *How it could go wrong:* a real picture in a small box named for a
+newsletter (an issue's cover) goes; a box with a longer text or a caption keeps its picture.
+
+**W-1311 Promotion pictures dropped after extraction.** *(New in WP-DL; html-to-epub,
+`dropPromoPictures` in `packages/html-to-epub/src/preclean.ts`.)* After extraction, never the
+page's lead picture: a picture marked by W-1310 goes, with the boxes left holding nothing else;
+a figure it leaves with only a caption goes too when that caption repeats another one's or only
+credits a picture ("(Image credit: X)", "Photo: X", "© X", 80 characters or fewer). Then, outside
+captioned figures: a heading that is only a picture becomes its alt text, or goes when it has
+none; a picture-only link to the site's own sign-up page (its path ends in `/subscribe`,
+`/newsletter`, `/signup` or `/join`) goes; and related-story cards lose their pictures: two or
+more within 3 boxes of each other, each in a link to another page of the same site (not the page
+itself, not its home page, not a picture file) whose words, or those of a link beside it to the
+same page, are a headline of three or more words, in an item of 60 words or fewer. The cards'
+headlines stay. *Origin:* new. *Why:* a section's logo, a "free recipe book" banner and rows of
+latest-story thumbnails were kept as pictures of the article. *How it could go wrong:* a roundup
+whose items are short and link to the site's own pages loses its pictures (an item with a longer
+description keeps them); a promotion with no such markup (an advertisement linked only by
+tracking codes, a banner reused across the site) stays.
+
+**W-1312 A helpline box is kept.** *(New in WP-DL; html-to-epub, `contactList` in
+`packages/html-to-epub/src/preclean.ts`.)* A box among the paragraphs with a heading over a list
+of two or more items, each with a phone number of 6 or more digits outside its links, is kept
+though its names are links (up to 0.7 of its text), and its list is not cleaned as links.
+*Origin:* new. *Why:* "If you or someone you know needs help" with its helplines was dropped as a
+box of links. *How it could go wrong:* a list of offices with numbers under a heading is kept,
+which is still the page's text.
+
+**W-1313 A partner credit line is weighed as a note.** *(New in WP-DL; html-to-epub,
+`CREDIT_LINE` in `packages/html-to-epub/src/preclean.ts`.)* A line that says where the story
+comes from ("This story is produced by X in collaboration with Y", "originally published by",
+"republished from") is weighed as a note: its partners' names are links, and they may hold up to
+half its text. *Origin:* new. *Why:* such a line was dropped as links. *How it could go wrong:* a
+boilerplate republishing line is kept, which is still text of the page.
+
+**W-1314 A multiple-image box keeps its title.** *(New in WP-DL; html-to-epub, `figureGroups` in
+`packages/html-to-epub/src/preclean.ts`.)* A frame of two or more captioned figures under a
+title line of its own (within 3 boxes above a figure made from a caption, no heading, paragraph,
+list or table and no other picture, a title of 150 characters or fewer) becomes one figure of the
+figures with the title as its caption. *Origin:* new. *Why:* a wiki's multiple-image box lost its
+title, which Readability dropped as links, and its figures moved after the next heading.
+*How it could go wrong:* a frame whose first line is not a title (a credit) captions the group,
+which keeps its words.
+
+**W-1315 A labelled picture's list of parts is prose.** *(New in WP-DL; html-to-epub,
+`describedItem` in `packages/html-to-epub/src/index.ts`.)* A run of three or more sibling boxes
+of one class, each naming a part, often by a link, and describing it in a sentence of three or
+more words, with no form, button or heading, links under 0.3 of the run's text and under half of
+each box's, is kept as prose, each box's description with it. *Origin:* new. *Why:* an
+interactive picture's numbered parts and their descriptions were dropped as links. *How it could
+go wrong:* a row of cards each with a sentence of description is kept; story cards are mostly
+links and stay out.
+
+**W-1316 Each notes list keeps its own title.** *(New in WP-DL; html-to-epub,
+`packages/html-to-epub/src/footnotes.ts`.)* When the notes come from two or more lists each under
+a short title of its own (the last heading inside the list's box before its first note, or one
+straight before the box), each list keeps its title, in the page's order: under the notes'
+heading as subheadings, or as the headings themselves when one of them is that heading.
+*Origin:* new. *Why:* a wiki's "Notes" and "Sources" lists came out under one heading and lost
+the second title. *How it could go wrong:* a page whose lists carry repeated short titles shows
+them repeated.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

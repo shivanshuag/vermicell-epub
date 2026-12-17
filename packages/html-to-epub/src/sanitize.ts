@@ -443,23 +443,51 @@ class Sanitiser {
     let body = this.flow(this.article, true);
     let notes = "";
     if (this.noteOrder.length) {
-      const items: string[] = [];
+      const items: Array<{ group?: string; html: string }> = [];
       this.inNotes = true;
       for (const key of this.noteOrder) {
         const note = this.opts.notes.get(key);
         if (!note) continue;
         const content = this.flow(note.content, false).trim();
-        items.push(
-          `<li id="fn-${key}" epub:type="footnote"><a class="note-label" href="#fnref-${key}">${escapeText(note.label)}</a> ${content}</li>`,
-        );
+        items.push({
+          group: note.group,
+          html: `<li id="fn-${key}" epub:type="footnote"><a class="note-label" href="#fnref-${key}">${escapeText(note.label)}</a> ${content}</li>`,
+        });
       }
       this.inNotes = false;
       const heading =
         this.opts.notesHeading && this.opts.notesHeading.length < 40
           ? this.opts.notesHeading
           : "Notes";
-      notes = `<section class="notes" epub:type="endnotes" id="notes">\n<h2 id="h-notes">${escapeText(heading)}</h2>\n<ol class="notes">\n${items.join("\n")}\n</ol>\n</section>`;
-      this.headings.push({ level: 2, text: heading, id: "h-notes" });
+      // Notes from two or more titled lists ("Notes" and "Sources"): a list under each title,
+      // in the order the page gives the lists. Under the notes' heading, or each title a
+      // heading of its own when one of them is that heading.
+      const groups = [...new Set(items.map((i) => i.group))];
+      if (groups.length >= 2 && groups.every((g) => g && g.length < 40)) {
+        const at = (g: string | undefined) =>
+          Math.min(
+            ...[...this.opts.notes.values()]
+              .filter((n) => n.group === g)
+              .map((n) => n.groupAt ?? 0),
+          );
+        groups.sort((a, b) => at(a) - at(b));
+        const top = groups.includes(heading);
+        let out = top ? "" : `<h2 id="h-notes">${escapeText(heading)}</h2>\n`;
+        if (!top) this.headings.push({ level: 2, text: heading, id: "h-notes" });
+        groups.forEach((g, n) => {
+          const id = n === 0 && top ? "h-notes" : `h-notes-${n + 1}`;
+          const level = top ? 2 : 3;
+          out += `<h${level} id="${id}">${escapeText(g as string)}</h${level}>\n<ol class="notes">\n${items
+            .filter((i) => i.group === g)
+            .map((i) => i.html)
+            .join("\n")}\n</ol>\n`;
+          this.headings.push({ level, text: g as string, id });
+        });
+        notes = `<section class="notes" epub:type="endnotes" id="notes">\n${out}</section>`;
+      } else {
+        notes = `<section class="notes" epub:type="endnotes" id="notes">\n<h2 id="h-notes">${escapeText(heading)}</h2>\n<ol class="notes">\n${items.map((i) => i.html).join("\n")}\n</ol>\n</section>`;
+        this.headings.push({ level: 2, text: heading, id: "h-notes" });
+      }
     }
     // Internal links whose target didn't survive become plain text (EPUBCheck RSC-012).
     const ids = new Set([...`${body}${notes}`.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
