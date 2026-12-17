@@ -7661,6 +7661,22 @@ them for a superscript and a subscript stacked over one place and wrote the subs
 wrong:* a term's own scripts are written flat inside it ("digi/(1+digi)"); a fraction whose terms
 are not smaller than the text (display style in a line) is still not read.
 
+**W-1302 A web page with no title is named by its opening line or its site.** *(New in WP-DM;
+html-to-epub, `boldOpener` and `resolveMetadata` in `packages/html-to-epub/src/metadata.ts`.)*
+When a web page has no title in any source (JSON-LD, OpenGraph, Twitter or citation tags,
+`<title>`, an h1, Readability's title), the article is named, in order: by the page's first text
+block when it is one short line that is bold or strong as a whole and stands on its own (2 to 12
+words, at most 90 characters, no second sentence, no link, the page going on after it; not in
+navigation, a header, a footer, an aside, a form, a list, a table, a heading or a hidden or
+cookie box; not a byline, a date, a label ending in a colon, an advertisement or a cookie or
+consent line; one closing full stop dropped); else by the site's name from metadata; else by
+the page's host without "www."; only then "Untitled article". *Origin:* new. *Why:* a one-page
+notice whose headline is `<p><strong>…</strong></p>` and that has no `<title>` was saved as
+"Untitled article", which says nothing in a library or on a reader's shelf. *How it could go
+wrong:* it only runs when every other source is empty, so it never replaces a title; a bold
+first line that is not a headline (a short warning) can still name the book, which is no worse
+than the host's name.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

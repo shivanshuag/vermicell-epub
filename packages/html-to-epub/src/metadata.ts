@@ -27,6 +27,8 @@ export interface Candidates {
   wiki?: boolean;
   /** The published date came from a visible dateline on the page. */
   dateline?: boolean;
+  /** A short bold line that is the page's first text block on its own (W-1302). */
+  opener?: string;
 }
 
 export const MONTHS = [
@@ -384,6 +386,7 @@ export function collectCandidates(doc: Document, url: string): Candidates {
   c.pageText = textOf(doc.body ?? doc.documentElement).slice(0, 200_000);
   c.docTitle = textOf(doc.querySelector("title"));
   push("title", c.docTitle, "page");
+  c.opener = boldOpener(doc);
   // Published date precedence: a visible dateline, then JSON-LD datePublished, then
   // article:published_time, then other meta tags, then the first <time> on the page.
   c.published = c.published
@@ -402,6 +405,69 @@ export function collectCandidates(doc: Document, url: string): Candidates {
       })
       .filter((x): x is [string, Source] => !!x);
   return c;
+}
+
+/** Elements whose text is not the page's own first words. */
+const NOT_OPENER =
+  /^(?:script|style|noscript|template|nav|header|footer|aside|form|button|select|option|label|svg|iframe|dialog|menu|figure|figcaption|table|ul|ol|dl)$/i;
+const OPENER_BLOCK = /^(?:p|div|section|article|main|center|blockquote|body)$/i;
+const OPENER_NOISE =
+  /\b(?:advertisement|advertising|sponsored|cookies?|consent|privacy|gdpr|subscribe|newsletter|sign (?:in|up)|log ?in|menu|skip to|javascript|loading|accept|breaking)\b/i;
+
+/**
+ * W-1302: the page's first text block when it is one short line, bold or strong as a whole and
+ * set on its own (a notice whose headline is `<p><strong>…</strong></p>`). Not a byline, a
+ * date, a label ending in a colon, an advertisement or cookie notice, nor more than one sentence.
+ */
+function boldOpener(doc: Document): string | undefined {
+  const body = doc.body;
+  if (!body) return undefined;
+  const skipped = (e: Element) =>
+    NOT_OPENER.test(e.tagName) ||
+    e.hasAttribute("hidden") ||
+    e.getAttribute("aria-hidden") === "true" ||
+    /^(?:navigation|banner|contentinfo|dialog|alertdialog|complementary)$/i.test(
+      e.getAttribute("role") ?? "",
+    ) ||
+    /display\s*:\s*none|visibility\s*:\s*hidden/i.test(e.getAttribute("style") ?? "") ||
+    /cookie|consent|gdpr/i.test(`${e.id} ${e.getAttribute("class") ?? ""}`);
+  const firstText = (n: Node): Node | undefined => {
+    for (let c = n.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 3) {
+        if ((c.nodeValue ?? "").trim()) return c;
+      } else if (c.nodeType === 1 && !skipped(c as Element)) {
+        const t = firstText(c);
+        if (t) return t;
+      }
+    }
+    return undefined;
+  };
+  const first = firstText(body);
+  let block = first?.parentElement ?? null;
+  while (block && block !== body && !OPENER_BLOCK.test(block.tagName)) {
+    // A heading, a list item or a table cell is not a line standing alone.
+    if (/^(?:h[1-6]|li|td|th|dt|dd|a|caption)$/i.test(block.tagName)) return undefined;
+    block = block.parentElement;
+  }
+  if (!block || block === body) return undefined;
+  const text = textOf(block);
+  const bold = all(block, "b, strong").find((b) => textOf(b) === text);
+  if (!bold || bold.querySelector("a") || bold.closest("a")) return undefined;
+  const words = text.split(" ");
+  if (words.length < 2 || words.length > 12 || text.length > 90) return undefined;
+  if (!/\p{L}{2}/u.test(text) || /:$/.test(text) || /[.!?]\s+\S/.test(text)) return undefined;
+  if (/^(?:by|written by|posted|published|updated|last updated|from)\b/i.test(text))
+    return undefined;
+  if (
+    plainDate(text.replace(/[.,]$/, "")) ||
+    /\d{1,4}[./-]\d{1,2}[./-]\d{1,4}/.test(text) ||
+    (new RegExp(MONTH).test(text) && /\d/.test(text))
+  )
+    return undefined;
+  if (OPENER_NOISE.test(text)) return undefined;
+  // Standing alone: the page goes on after it.
+  if (textOf(body).length < text.length + 80) return undefined;
+  return text.replace(/(?<!\.)\.$/, "");
 }
 
 const norm = (s: string) =>
@@ -565,7 +631,14 @@ export function resolveMetadata(
     title = override.title;
     sources.title = "override";
   } else {
-    const t = pickTitle(c, site) ?? (r.title ? [r.title, "readability" as Source] : undefined);
+    // W-1302: a page with no title anywhere is named by its bold opening line, else by its site.
+    const named = site !== "Web page" || sources.site !== "url";
+    const t = [
+      pickTitle(c, site),
+      r.title ? ([r.title, "readability"] as [string, Source]) : undefined,
+      c.opener ? ([c.opener, "page"] as [string, Source]) : undefined,
+      named ? ([site, sources.site ?? "url"] as [string, Source]) : undefined,
+    ].find((x) => x?.[0].trim());
     title = t?.[0];
     if (t) sources.title = t[1];
   }

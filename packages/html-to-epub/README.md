@@ -319,6 +319,10 @@ The second argument can swap the EPUB writer (`EpubWriter`).
      not the page's creation date.
    - **authors**: the site's own name and generic bylines ("Contributors to Wikimedia
      projects", "Staff", "admin") are dropped.
+   - **title**, when no source has one (W-1302): a short line, bold as a whole, that is the
+     page's first text on its own (2 to 12 words, at most 90 characters, one sentence; not a
+     byline, a date, a label ending in a colon, an advertisement or a cookie notice); else the
+     site's name; else the host without "www.". Only then "Untitled article".
 4. **Sanitising** to an allow-list that always gives valid XHTML: headings, paragraphs,
    lists, quotes, code, data tables (layout tables are flattened, a caption kept as a caption
    line after the cells when the page sets it at the bottom, else before; cladograms dropped),
