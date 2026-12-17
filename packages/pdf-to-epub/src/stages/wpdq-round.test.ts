@@ -2,11 +2,33 @@
 // text names (W-1330); a link opening its line is placed after the line above (W-1331); a figure
 // number goes to the figure (W-1332). Reference entries with an elided particle (W-1333) or a
 // turnover opening with a number (W-1334), and bold run-in heads after a full line (W-1335).
+// Displays after their own lead-ins (W-1336), a figure's panels and labels together (W-1337), a
+// list item run on across a page (W-1338) and alignment from lines that show it (W-1339).
 
 import { describe, expect, it } from "vitest";
 import { line, run } from "../../test/lines.ts";
-import type { Block, Inline, ListBlock, ParagraphBlock } from "../types.ts";
-import { runInHead } from "./s9-paragraphs.ts";
+import { show, line as sline, para as spara, stats } from "../../test/stream.ts";
+import {
+  full,
+  region,
+  short,
+  stack,
+  stats as synthStats,
+  words,
+} from "../../test/synthetic-lines.ts";
+import type {
+  Block,
+  FloatRegion,
+  Inline,
+  Line,
+  ListBlock,
+  PageLines,
+  PageZones,
+  ParagraphBlock,
+} from "../types.ts";
+import { buildParagraphs, runInHead } from "./s9-paragraphs.ts";
+import { joinPages } from "./s12-joins.ts";
+import { insertAt, panelLabel, panelsTogether } from "./s16-floats.ts";
 import { markReferences } from "./s16-references.ts";
 import { destinationHref, linkNames, nameScore, placeLinks } from "./s18-links.ts";
 
@@ -324,5 +346,188 @@ describe("W-1335 a bold run-in head opening a line", () => {
     expect(runInHead(headed("A rather long bold lead sentence here.", "Then text."))).toBe(false);
     const only = run("Lemma C.2.", 55, 100, { style: bold });
     expect(runInHead(line(only.text, 55, 100, { runs: [only] }))).toBe(false);
+  });
+});
+
+// W-1336 to W-1339: reading order and alignment in a one-column proof and a list across a page.
+
+const at = (x: number, y: number, width: number, n: number, extra: Partial<ParagraphBlock> = {}) =>
+  ({
+    kind: "paragraph",
+    id: `b${x}-${y}`,
+    pageIndex: 0,
+    box: { x, y, width, height: 12 * n - 2 },
+    lines: Array.from({ length: n }, (_, k) => sline("text", x, y + 12 * k, { width })),
+    content: [{ kind: "text", text: "text" }],
+    ...extra,
+  }) as ParagraphBlock;
+const display = (x: number, y: number, width: number, height: number): FloatRegion =>
+  ({
+    id: "d",
+    pageIndex: 0,
+    kind: "equation",
+    box: { x, y, width, height },
+    text: "",
+  }) as FloatRegion;
+
+describe("W-1336 a display kept as text starts no column", () => {
+  // "… f is Lipschitz:" [display] "Thus," [display] "Since" [a display kept as text, centred].
+  const blocks = [
+    at(55, 473, 486, 2),
+    at(55, 560, 22, 1),
+    at(55, 607, 22, 1),
+    at(95, 627, 406, 1, { align: "center" }),
+    at(55, 649, 479, 1),
+  ];
+
+  it("puts each display after its own lead-in, past a centred line", () => {
+    expect(insertAt(blocks, display(196, 509, 206, 25))).toBe(1);
+    expect(insertAt(blocks, display(126, 570, 346, 30))).toBe(2);
+  });
+
+  it("not past a lone display row at a start of its own either", () => {
+    const row = [...blocks.slice(0, 3), at(103, 627, 170, 1), blocks[4] as Block];
+    expect(insertAt(row, display(126, 570, 346, 30))).toBe(2);
+  });
+
+  it("still keeps a short line out of a float in a real column beside it", () => {
+    const cols = [at(54, 590, 245, 3), at(54, 667, 16, 1), at(317, 62, 245, 5)];
+    expect(insertAt(cols, display(360, 686, 150, 30))).toBe(3);
+  });
+});
+
+describe("W-1337 a figure's panels and their labels stay together", () => {
+  const caption = [sline("Figure 8. Eigenvalues and their limits.", 55, 675, { width: 487 })];
+  const pageOf = (): PageLines =>
+    ({
+      index: 0,
+      width: 612,
+      height: 792,
+      lines: caption,
+      rotated: [
+        { text: "λ = 10", x: 482, y: 196, width: 26, height: 9 },
+        { text: "far away", x: 560, y: 196, width: 40, height: 9 },
+      ],
+      paths: [{ box: { x: 106, y: 214, width: 8, height: 6 }, fill: true, stroke: false }],
+      images: [],
+      links: [],
+    }) as unknown as PageLines;
+  const fig = (id: string, x: number, cap?: Line[]): FloatRegion =>
+    ({
+      id,
+      pageIndex: 0,
+      kind: "figure",
+      box: { x, y: 171, width: 157, height: 488 },
+      text: "",
+      ...(cap ? { caption: cap } : {}),
+    }) as FloatRegion;
+
+  it("joins two panels under one caption and takes in the labels beside them", () => {
+    const regions = [fig("a", 119, caption), fig("b", 314)];
+    panelsTogether(pageOf(), regions, 10);
+    expect(regions).toHaveLength(1);
+    const box = (regions[0] as FloatRegion).box;
+    expect(box.x).toBeCloseTo(106);
+    expect(box.x + box.width).toBeCloseTo(491);
+  });
+
+  it("keeps two captioned figures apart", () => {
+    const regions = [fig("a", 119, caption), fig("b", 314, caption)];
+    panelsTogether(pageOf(), regions, 10);
+    expect(regions).toHaveLength(2);
+  });
+
+  it("finds panel labels between a picture and its caption", () => {
+    const f = fig("a", 68);
+    f.box = { x: 68, y: 74, width: 471, height: 114 };
+    const label: ListBlock = {
+      kind: "list",
+      id: "l",
+      pageIndex: 0,
+      ordered: true,
+      items: [{ marker: "(a)", content: [{ kind: "text", text: "Ridgeless" }] }],
+      box: { x: 96, y: 188, width: 84, height: 8 },
+      lines: [sline("(a) Ridgeless", 96, 188)],
+    };
+    expect(panelLabel(label, f, 209)).toBe(true);
+    expect(panelLabel({ ...label, box: { ...label.box, y: 220 } } as Block, f, 209)).toBe(false);
+  });
+});
+
+describe("W-1338 a list item runs on at the top of the next page", () => {
+  const item = (marker: string, text: string, x: number, y: number, page: number) => ({
+    marker,
+    content: [{ kind: "text", text }] as Inline[],
+    line: sline(text, x, y, { page }),
+  });
+  const list = (items: ReturnType<typeof item>[], x: number, page: number): ListBlock => ({
+    kind: "list",
+    id: `l${page}`,
+    pageIndex: page,
+    ordered: false,
+    items: items.map(({ marker, content }) => ({ marker, content })),
+    box: { x, y: items[0]?.line.box.y ?? 0, width: 280, height: 30 },
+    lines: [sline("• In Section 4,", x, 500, { page }), ...items.map((i) => i.line)],
+  });
+  const run2 = (pages: Block[][]) =>
+    joinPages({
+      pages: pages.map((blocks, index) => ({ index, label: String(index + 1), blocks })),
+      stats: stats(),
+      targets: [],
+    });
+
+  it("takes the run-on into the item and the next list into the list", () => {
+    const before = list([item("•", "for an explicit λ. As a con-", 70, 512, 0)], 60, 0);
+    const turn = spara([sline("sequence, the errors are close.", 70, 60, { page: 1 })]);
+    const more = list([item("•", "In Section 5, the variance.", 70, 84, 1)], 60, 1);
+    const prose = spara([sline("Since we compare the two predictors.", 50, 120, { page: 1 })]);
+    const r = run2([
+      [spara([sline("Intro text here.", 50, 480)]), before],
+      [turn, more, prose],
+    ]);
+    const lists = r.blocks.filter((b) => b.kind === "list") as ListBlock[];
+    expect(lists).toHaveLength(1);
+    expect(lists[0]?.items).toHaveLength(2);
+    expect(show(lists[0]?.items[0]?.content ?? [])).toContain("con-^sequence");
+    expect(show(lists[0]?.items[0]?.content ?? [])).toContain("sequence, the errors");
+  });
+
+  it("leaves a paragraph at the margin after an item that ended its sentence", () => {
+    const before = list([item("•", "for an explicit λ.", 70, 512, 0)], 60, 0);
+    const turn = spara([sline("sequence, the errors are close.", 70, 60, { page: 1 })]);
+    const r = run2([[spara([sline("Intro text here.", 50, 480)]), before], [turn]]);
+    expect(r.blocks.filter((b) => b.kind === "paragraph")).toHaveLength(2);
+  });
+});
+
+describe("W-1339 alignment from lines that show it", () => {
+  const zonesOf = (lines: Line[]): PageZones => ({
+    pageIndex: 0,
+    regions: [region(lines)],
+    notes: [],
+    continuesNote: false,
+  });
+  const paras = (items: Parameters<typeof stack>[0]) =>
+    buildParagraphs(zonesOf(stack(items)), synthStats());
+
+  it("does not centre a justified paragraph with one line set a little in", () => {
+    const ps = paras([
+      full(words(60)),
+      full(words(60)),
+      full(words(60), { x: 52 }),
+      full(words(60)),
+      short("The end of it."),
+    ]);
+    expect(ps[0]?.attrs.align).toBeUndefined();
+  });
+
+  it("does not set right a lone long line at an indent", () => {
+    const ps = paras([full(words(60)), short("The end of it."), full(words(55), { x: 70 })]);
+    expect(ps.at(-1)?.attrs.align).toBeUndefined();
+  });
+
+  it("still sets right a short line at the right edge", () => {
+    const ps = paras([full(words(60)), short("The end of it."), short("— A. Writer", { x: 290 })]);
+    expect(ps.at(-1)?.attrs.align).toBe("right");
   });
 });

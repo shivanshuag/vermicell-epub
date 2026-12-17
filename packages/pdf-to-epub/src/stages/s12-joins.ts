@@ -13,6 +13,7 @@ import type {
   Destination,
   Inline,
   Line,
+  ListBlock,
   MarginStats,
   ParagraphBlock,
   VerseBlock,
@@ -97,6 +98,8 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
   // it and its continuation (notes, full-page figures).
   let open: ParagraphBlock | undefined;
   let openVerse: VerseBlock | undefined;
+  // W-1338: a list ending its segment, whose last item may run on at the top of the next.
+  let openList: ListBlock | undefined;
   let openSegment: Segment | undefined;
   // W-640: the last paragraph followed only by blocks set apart from it (a pull quote, a
   // caption, a box in other type), which its continuation may come after.
@@ -144,6 +147,42 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     const n = seg.blocks[first] as Block;
     if (joined) {
       // Done: the blocks set apart stay where they are, after the whole paragraph.
+    } else if (
+      openList &&
+      openSegment &&
+      n.kind === "paragraph" &&
+      itemRunsOn(openList, openSegment, n, seg, stats.bodySize)
+    ) {
+      // W-1338 (WP-DQ): the list's last item runs on at the item's indent at the top of the
+      // next column or page; a list of the same marks right after it goes on with the list.
+      const list = openList;
+      const item = list.items.at(-1) as ListBlock["items"][number];
+      const tail: ParagraphBlock = { ...n, content: item.content, lines: list.lines ?? [] };
+      appendParagraph(tail, n);
+      list.lines = tail.lines;
+      seg.blocks.splice(first, 1);
+      fire("W-1338");
+      counted(seg);
+      const next = seg.blocks[first];
+      if (next?.kind === "list" && sameMarks(list, next)) {
+        list.items.push(...next.items);
+        list.lines = [...(list.lines ?? []), ...(next.lines ?? [])];
+        seg.blocks.splice(first, 1);
+      }
+    } else if (
+      openList &&
+      openSegment &&
+      n.kind === "list" &&
+      sameMarks(openList, n) &&
+      listRunsOn(openList, openSegment, n, seg)
+    ) {
+      // W-1338 (WP-DQ): a list of the same marks at the same indent opening the next column or
+      // page goes on with the list.
+      openList.items.push(...n.items);
+      openList.lines = [...(openList.lines ?? []), ...(n.lines ?? [])];
+      seg.blocks.splice(first, 1);
+      fire("W-1338");
+      counted(seg);
     } else if (openVerse && openSegment && n.kind === "verse") {
       // W-47 for verse (changed after KOReader review): a stanza that runs over a full page
       // continues in the verse block at the top of the next page.
@@ -187,6 +226,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
   function keepOpen(seg: Segment) {
     const lastBody = seg.blocks.findLastIndex((b) => !skippable(b));
     const last = seg.blocks[lastBody];
+    openList = undefined;
     if (last?.kind === "paragraph") {
       open = last;
       openVerse = undefined;
@@ -198,8 +238,61 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     } else if (last) {
       open = undefined;
       openVerse = undefined;
+      if (last.kind === "list") {
+        openList = last;
+        openSegment = seg;
+      }
     }
   }
+}
+
+/** The left edge of a segment's text: its blocks' leftmost start. */
+function blocksLeft(seg: Segment): number | undefined {
+  const xs = seg.blocks.filter((b) => b.box && !skippable(b)).map((b) => (b.box as Box).x);
+  return xs.length ? Math.min(...xs) : undefined;
+}
+
+/**
+ * W-1338: N, opening the next segment in lower case, continues the open list's last item: the
+ * item stops short of a sentence's end, the item's later lines sit indented past its mark, and
+ * N's lines all start at that same indent from their own column's left.
+ */
+function itemRunsOn(
+  list: ListBlock,
+  listSeg: Segment,
+  n: ParagraphBlock,
+  seg: Segment,
+  B: number,
+): boolean {
+  const item = list.items.at(-1);
+  if (!item || item.children || n.align === "center" || !n.lines?.length || !list.lines?.length)
+    return false;
+  if (/[.!?:;]["”’)]*\s*$/u.test(inlineText(item.content))) return false;
+  if (!/^\p{Ll}/u.test(inlineText(n.content).trimStart())) return false;
+  const markX = Math.min(...list.lines.map((l) => l.box.x));
+  const textX = Math.max(...list.lines.map((l) => l.box.x));
+  const listLeft = blocksLeft(listSeg);
+  const nLeft = blocksLeft(seg);
+  if (listLeft === undefined || nLeft === undefined || textX - markX < 0.5 * B) return false;
+  const indent = textX - listLeft;
+  return n.lines.every((l) => Math.abs(l.box.x - nLeft - indent) <= SAME_LEFT_TOL);
+}
+
+/** W-1338: the next list's marks sit at the open list's indent from their own column's left. */
+function listRunsOn(list: ListBlock, listSeg: Segment, n: ListBlock, seg: Segment): boolean {
+  const a = blocksLeft(listSeg);
+  const b = blocksLeft(seg);
+  if (a === undefined || b === undefined || !list.box || !n.box) return false;
+  return Math.abs(list.box.x - a - (n.box.x - b)) <= SAME_LEFT_TOL;
+}
+
+/** Two lists of the same kind of mark: bullets alike, or both numbered. */
+function sameMarks(a: ListBlock, b: ListBlock): boolean {
+  const kind = (l: ListBlock) => {
+    const m = l.items[0]?.marker.trim() ?? "";
+    return /\p{N}/u.test(m) ? "n" : m;
+  };
+  return a.ordered === b.ordered && kind(a) === kind(b);
 }
 
 /** Blocks that a join skips over (W-47): notes and full-page figures. */

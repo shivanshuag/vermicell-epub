@@ -103,6 +103,14 @@ export interface FloatsResult {
   rules: Record<string, number>;
 }
 
+/** W-1337: two panels side by side this close (× B) may be one figure. */
+const FIGURE_PAIR_GAP_EM = 5;
+/** W-1337: sideways text this close (× B) beside a figure is its labels. */
+const ROTATED_LABEL_REACH_EM = 2;
+/** W-1337: a panel label under a figure is at most this many lines. */
+const PANEL_LABEL_LINES = 2;
+/** W-1336: blocks starting this close (points) share a column start. */
+const COLUMN_START_TOL = 2;
 /** W-940: a caption's next line within this many body line pitches (LP) is on the body's grid. */
 const CAPTION_GRID_SLACK = 1.05;
 /** W-940: only a caption in type at most this share of the body size runs on at the body's pitch. */
@@ -3616,6 +3624,7 @@ export function detectPageFloats(
     );
   }
   looseScripts(page, m);
+  panelsTogether(page, regions, B);
   for (const f of [...regions]) {
     // W-130: a table of real text keeps its cells.
     if (f.kind === "table") {
@@ -3690,6 +3699,100 @@ export function detectPageFloats(
   }
   page.floats = regions;
   return regions;
+}
+
+/**
+ * W-1337 (WP-DQ): a figure's panels stay together. Two figures side by side, level top and
+ * bottom (within B), closer than FIGURE_PAIR_GAP_EM × B with no text between them, one with a
+ * caption that runs under both and the other with none, are one figure. Then text set sideways
+ * beside a figure, across its height and within ROTATED_LABEL_REACH_EM × B of its side (row
+ * labels "λ = 10⁻¹"), is drawn into it: S2 sets such text aside, so outside the picture it was
+ * lost.
+ */
+export function panelsTogether(page: PageLines, regions: FloatRegion[], B: number): void {
+  const figures = () =>
+    regions.filter((f) => f.kind === "figure" && !f.grid).sort((a, b) => a.box.x - b.box.x);
+  for (let again = true; again; ) {
+    again = false;
+    const fs = figures();
+    for (let i = 0; i + 1 < fs.length && !again; i++) {
+      const a = fs[i] as FloatRegion;
+      for (const b of fs.slice(i + 1)) {
+        const gap = b.box.x - right(a.box);
+        if (gap < 0 || gap > FIGURE_PAIR_GAP_EM * B) continue;
+        if (Math.abs(a.box.y - b.box.y) > B || Math.abs(bottom(a.box) - bottom(b.box)) > B)
+          continue;
+        if (!!a.raster !== !!b.raster || !a.caption?.length === !b.caption?.length) continue;
+        const cap = union(((a.caption ?? b.caption) as Line[]).map((l) => l.box));
+        if (cap.x > a.box.x + B || right(cap) < right(b.box) - B || cap.y < bottom(a.box) - B)
+          continue;
+        const between = {
+          x: right(a.box),
+          y: Math.max(a.box.y, b.box.y),
+          width: gap,
+          height: Math.min(bottom(a.box), bottom(b.box)) - Math.max(a.box.y, b.box.y),
+        };
+        if (
+          page.lines.some(
+            (l) =>
+              !l.float &&
+              !l.furniture &&
+              l.text.trim() &&
+              xOverlap(l.box, between) > 0 &&
+              Math.min(bottom(l.box), bottom(between)) > Math.max(l.box.y, between.y),
+          )
+        )
+          continue;
+        for (const l of page.lines) {
+          if (l.float === b.id) l.float = a.id;
+          if (l.caption === b.id) l.caption = a.id;
+        }
+        a.box = union([a.box, b.box]);
+        a.caption = a.caption ?? b.caption;
+        a.text = [a.text, b.text].filter(Boolean).join(" ");
+        if (b.chart) a.chart = true;
+        regions.splice(regions.indexOf(b), 1);
+        again = true;
+        break;
+      }
+    }
+  }
+  for (const f of figures()) {
+    // A run set a quarter turn keeps its unturned size: across the page it is as wide as its
+    // height, and its length runs down the page.
+    const side = page.rotated
+      .map((r) => ({ x: r.x, y: r.y, width: r.height, height: r.width, text: r.text }))
+      .filter((r) => {
+        const mid = r.y + r.height / 2;
+        const gap = Math.max(r.x - right(f.box), f.box.x - right(r));
+        return (
+          r.text.trim() !== "" &&
+          r.height <= f.box.height &&
+          mid > f.box.y &&
+          mid < bottom(f.box) &&
+          gap <= ROTATED_LABEL_REACH_EM * B
+        );
+      });
+    // Labels drawn as shapes (glyph outlines) beside it, each smaller than a line, likewise.
+    const shapes = (page.paths ?? []).filter((q) => {
+      const b = q.box;
+      const mid = b.y + b.height / 2;
+      const gap = Math.max(b.x - right(f.box), f.box.x - right(b));
+      return (
+        !q.furniture &&
+        q.fill &&
+        !q.stroke &&
+        b.width < 2 * B &&
+        b.height < 2 * B &&
+        mid > f.box.y &&
+        mid < bottom(f.box) &&
+        gap > 0 &&
+        gap <= ROTATED_LABEL_REACH_EM * B &&
+        !page.lines.some((l) => !l.float && xOverlap(l.box, b) > 0 && yOverlap(l.box, b) > 0)
+      );
+    });
+    if (side.length || shapes.length) f.box = union([f.box, ...side, ...shapes.map((q) => q.box)]);
+  }
 }
 
 /**
@@ -4619,6 +4722,21 @@ function verseAsParagraph(v: VerseBlock): ParagraphBlock {
   };
 }
 
+/** W-1337: a short block under a float and above its caption's first line, across the float. */
+export function panelLabel(b: Block, f: FloatRegion, captionTop: number): boolean {
+  if (b.kind !== "paragraph" && b.kind !== "list") return false;
+  if (b.kind === "list" && b.items.some((it) => it.children)) return false;
+  if (b.pageIndex !== f.pageIndex || !b.box || (b.lines?.length ?? 0) > PANEL_LABEL_LINES)
+    return false;
+  const mid = b.box.y + b.box.height / 2;
+  return (
+    mid > f.box.y &&
+    bottom(b.box) <= captionTop + 1 &&
+    b.box.x >= f.box.x - 1 &&
+    right(b.box) <= right(f.box) + 1
+  );
+}
+
 function blockHoldsLine(b: Block, line: Line): boolean {
   // WP-E: each line's own page is checked, not the block's first page: a paragraph that
   // turned a page holds the next page's caption too.
@@ -4640,8 +4758,25 @@ export function insertAt(blocks: Block[], f: FloatRegion): number {
   // W-80 (changed in round A): a short line left of a centred equation ("and", "where"),
   // narrower than its gap to it, is in its column too when no column starts between them; by its box alone it was in none, and the
   // equations under it went to the page's end.
-  const starts = blocks
-    .filter((b) => b.pageIndex === f.pageIndex && b.box && b.kind !== "note" && b.kind !== "figure")
+  // W-1336 (WP-DQ): a gap, a centred line or a lone line at a start no other block shares (a
+  // display row S9 kept as text) starts no column.
+  const starters = blocks.filter(
+    (b) =>
+      b.pageIndex === f.pageIndex &&
+      b.box &&
+      b.kind !== "note" &&
+      b.kind !== "figure" &&
+      b.kind !== "scene-gap" &&
+      !(b.kind === "paragraph" && b.align === "center"),
+  );
+  const starts = starters
+    .filter(
+      (b) =>
+        (b.lines?.length ?? 2) > 1 ||
+        starters.some(
+          (o) => o !== b && Math.abs((o.box as Box).x - (b.box as Box).x) <= COLUMN_START_TOL,
+        ),
+    )
     .map((b) => (b.box as Box).x);
   const inColumn = (b: Block) =>
     b.pageIndex === f.pageIndex &&
@@ -4936,8 +5071,44 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
         // the caption was in either case: the figcaption order is fixed by the CSS (W-81).
       }
     }
+    let labels: Block[] = [];
     if (at < 0) at = insertAt(blocks, f);
-    blocks = [...blocks.slice(0, at), figure, ...blocks.slice(at)];
+    else if (first) {
+      // W-1337 (WP-DQ): short blocks read just before the caption that sit under the picture and
+      // above the caption ("(a) Ridgeless", "(b) Variance") are its panels' labels: they follow
+      // the picture, row by row and left to right, not precede it out of order.
+      let from = at;
+      while (from > 0 && panelLabel(blocks[from - 1] as Block, f, first.box.y)) from--;
+      labels = blocks
+        .splice(from, at - from)
+        .sort(
+          (a, b) =>
+            ((a.box as Box).y - (b.box as Box).y > B / 2 ? 1 : 0) -
+              ((b.box as Box).y - (a.box as Box).y > B / 2 ? 1 : 0) ||
+            (a.box as Box).x - (b.box as Box).x,
+        );
+      at = from;
+      // They go into the caption, a line above it, so they stay under the picture.
+      if (labels.length && figure.caption) {
+        const head: Inline[] = [];
+        for (const l of labels) {
+          const parts =
+            l.kind === "list"
+              ? l.items.flatMap((it): Inline[] => [
+                  { kind: "text", text: `${it.marker} ` },
+                  ...it.content,
+                ])
+              : l.kind === "paragraph"
+                ? l.content
+                : [];
+          if (head.length) head.push({ kind: "text", text: "; " });
+          head.push(...parts.filter((i) => i.kind !== "page"));
+        }
+        figure.caption = [...head, { kind: "break" }, ...figure.caption];
+        labels = [];
+      }
+    }
+    blocks = [...blocks.slice(0, at), figure, ...labels, ...blocks.slice(at)];
     result.placed++;
   }
   // W-70 (changed in X4 round): a gap scene break next to a placed float was the float's space

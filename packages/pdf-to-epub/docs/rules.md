@@ -7872,6 +7872,51 @@ For any…" read on in the same paragraph, and a link to Lemma C.2 landed on the
 *How it could go wrong:* a bold phrase ending a sentence at the start of a line inside a
 paragraph ("**Never.** Do it again") starts one.
 
+**W-1336 A display kept as text starts no column.** *(New in WP-DQ; S16 `insertAt`, W-80.)*
+W-80 keeps a short line left of a float ("Thus,", "and") out of the float's column when a column
+starts between them. A start now counts only for a block of two or more lines or one whose left
+edge another block on the page shares (within `COLUMN_START_TOL`); a gap, a centred line and a
+lone line at a start of its own (a display row S9 kept as text) start no column. *Origin:* changes
+W-80. *Why:* in a one-column proof, a centred display set as text at x = 95 sat between "Thus,"
+(at the margin) and the display picture after it, so "Thus," and "Since" were read as in another
+column and both displays went after both lead-ins: each display followed the wrong sentence.
+*How it could go wrong:* a second column of one single line, whose start no other block shares,
+no longer keeps a short line of the first column away from a float beside it.
+
+**W-1337 A figure's panels and their labels stay together.** *(New in WP-DQ; S16
+`panelsTogether`, `panelLabel`.)* (1) Two figures side by side, level top and bottom within B,
+less than `FIGURE_PAIR_GAP_EM` × B apart with no text between them, one with a caption that runs
+under both and the other with none, are one figure. (2) Text set sideways beside a figure, across
+its height and within `ROTATED_LABEL_REACH_EM` × B of its side, and filled shapes smaller than
+2 B there (labels drawn as glyph outlines), are drawn into its picture. (3) Short blocks (at most
+`PANEL_LABEL_LINES` lines) read just before a figure's caption, under the picture and above the
+caption, across it ("(a) Ridgeless vs. Ridge", "(b) Variance") go into the caption's first line,
+left to right, row by row. *Origin:* new. *Why:* a grid of eight plots in two columns became two
+pictures a third of the screen wide, its four row labels ("λ = 10⁻¹" …, set sideways) were lost
+(S2 sets sideways text aside, W-04) and its y labels were cut to a dot; three panel labels read
+before their picture in the order a, c, b. *How it could go wrong:* two separate figures side by
+side, one captioned under both and one not, become one picture; a small mark beside a figure
+(a bullet, a margin glyph drawn as a shape) is drawn into it.
+
+**W-1338 A list item runs on at the top of the next column or page.** *(New in WP-DQ; S12
+`itemRunsOn`, `listRunsOn`.)* When a list ends its column or page and its last item stops short of
+a sentence's end, a paragraph opening the next in lower case, every line at the item's text indent
+from its own column's left, is the rest of that item; a list of the same marks right after it, or
+opening the next column at the list's indent, goes on with the list. *Origin:* adds to W-47, which
+joined paragraphs only. *Why:* "…As a con-" ended an outline's item at the foot of a column and
+"sequence (Corollary 4.3), …" became a block quote outside the list; a contributions list that
+turned the page was two lists with the page's footnotes between them. *How it could go wrong:*
+an indented block quote opening a page in lower case after a list whose last item has no stop.
+
+**W-1339 Alignment from lines that show it.** *(New in WP-DQ; S9 `attributes`, W-39.)* A
+paragraph is centred only when some line is clear of both edges of its frame, not only the left:
+a full line set a little in (a sign hanging into the margin) shows no centring. A lone line wider
+than `RIGHT_LONE_SHARE` of the measure is not set right: lines set right are short. *Origin:*
+changes W-39. *Why:* a justified paragraph whose third line started 2 pt in was centred, and a
+list item's run-on line after a display, at the item's indent and full to the margin, was set
+right. *How it could go wrong:* a centred paragraph whose every line fills the measure but one,
+and that one starts in but ends at the edge, is not centred (it reads the same).
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

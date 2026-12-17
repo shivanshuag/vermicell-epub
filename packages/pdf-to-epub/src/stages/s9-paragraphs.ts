@@ -1765,6 +1765,8 @@ function wordsOf(text: string): number {
       0,
     );
 }
+/** W-1339: a lone line wider than this share of its frame's measure is not set right. */
+const RIGHT_LONE_SHARE = 2 / 3;
 /** W-1103: the words (two letters or more) a line carries on average in wrapped prose. */
 const WRAP_MIN_WORDS = 4;
 /** W-1103: a relation sign set between spaces, as an equation has it ("y = a + b"). */
@@ -1830,7 +1832,14 @@ function attributes(
   // line is centred too (a full first line counts as centred).
   const centredIn = (f: Frame) =>
     infos.every((i) => centredLine(i, f)) &&
-    infos.some((i) => !atMarginOrIndent(i.line.box.x) && i.line.box.x - f.left > f.edgeTol);
+    infos.some(
+      (i) =>
+        !atMarginOrIndent(i.line.box.x) &&
+        i.line.box.x - f.left > f.edgeTol &&
+        // W-1339 (WP-DQ): clear of the right edge too: a full line set a little in (a sign
+        // hanging into the margin) proves no centring.
+        f.right - i.right > f.edgeTol,
+    );
   // W-39 (changed in X4 round): in a full-width region, centred on either page parity's text
   // block also counts: a page whose own margins came out shifted (a short page set lower or
   // further in) still centres its title on the book's measure.
@@ -1854,8 +1863,14 @@ function attributes(
       xs.length >= 2 && Math.max(...xs) - Math.min(...xs) <= frame.edgeTol;
     const xs = infos.map((i) => i.line.box.x);
     const oneLeft = at(xs) || at(xs.slice(1));
+    // W-1339 (WP-DQ): a lone line over most of the measure is set in (a list item's run-on
+    // after a display), not set right: lines set right are short.
+    const longLone =
+      infos.length === 1 &&
+      lineRight(first.line) - first.line.box.x > RIGHT_LONE_SHARE * (frame.right - frame.left);
     if (
       !oneLeft &&
+      !longLone &&
       lg > BLOCKQUOTE_MIN_EM * B &&
       lg > RIGHT_ALIGN_RATIO * Math.max(rg, frame.edgeTol)
     )

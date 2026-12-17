@@ -2296,3 +2296,8 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `NAME_BELOW_LP` (WP-DQ) | 3 | src/stages/s18-links.ts | how far below a destination's y a block it names may start | LP | W-1330 | new; a destination sits on or a line above its head or entry |
 | `LINE_START_CONTEXT` (WP-DQ) | 6 | src/stages/s18-links.ts | a link with fewer characters before it on its line takes the line above as context | characters | W-1331 | new; W-103's shortest context |
 | `RUN_IN_WORDS` (WP-DQ) | 4 | src/stages/s9-paragraphs.ts | the most bold words in a run-in head opening a line | words | W-1335 | new; "Proposition 4.2 (Bounds)." |
+| `COLUMN_START_TOL` (WP-DQ) | 2 | src/stages/s16-floats.ts | blocks whose left edges are this close (points) share a column start | pt | W-1336 | new; rounding of one column's left edge |
+| `FIGURE_PAIR_GAP_EM` (WP-DQ) | 5 | src/stages/s16-floats.ts | two figure panels side by side this close may be one figure | × B | W-1337 | new; wider than a column gutter with a panel's margin on each side, narrower than a column |
+| `ROTATED_LABEL_REACH_EM` (WP-DQ) | 2 | src/stages/s16-floats.ts | sideways text or small shapes this close beside a figure are its labels | × B | W-1337 | new; an axis title or row label sits an em or so from its plot |
+| `PANEL_LABEL_LINES` (WP-DQ) | 2 | src/stages/s16-floats.ts | the most lines of a panel label between a figure and its caption | lines | W-1337 | new; "(a) Evolution of the effective ridge" wraps at most once |
+| `RIGHT_LONE_SHARE` (WP-DQ) | 2/3 | src/stages/s9-paragraphs.ts | a lone line wider than this share of the measure is not set right | share | W-1339 | new; a date, signature or attribution set right is short |
