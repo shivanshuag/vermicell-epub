@@ -97,6 +97,11 @@ export interface Destination {
   y?: number;
   /** (WP-H2) The destination's left x, when it carries one (an XYZ destination's left). */
   x?: number;
+  /**
+   * W-1330 (WP-DQ): the named destination's name, when the link names one: links naming the same
+   * destination are one target, even when two destinations share a page and a y.
+   */
+  name?: string;
 }
 
 /** A link annotation (internal or web). */

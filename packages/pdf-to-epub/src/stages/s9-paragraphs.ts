@@ -940,6 +940,38 @@ function sameWeightAtJoin(a: LineInfo, b: LineInfo): boolean {
   return bold(end) === bold(start);
 }
 
+/** W-1335: most words in a run-in head ("Proposition 4.2 (Bounds)." is four). */
+const RUN_IN_WORDS = 4;
+
+/**
+ * W-1335 (WP-DQ): the line opens with a bold run-in head: one to RUN_IN_WORDS bold words, the
+ * first a capitalised word, ending in a full stop or colon, then regular text on the line.
+ */
+export function runInHead(line: Line): boolean {
+  const runs = visible(line);
+  const bold = (r: Line["runs"][number]) => r.style.bold || !!r.fakeBold;
+  let n = 0;
+  while (n < runs.length && bold(runs[n] as Line["runs"][number])) n++;
+  if (n === 0 || n === runs.length) return false;
+  const head = runs
+    .slice(0, n)
+    .map((r) => r.text)
+    .join(" ")
+    .trim();
+  const words = head.split(/\s+/);
+  return (
+    words.length <= RUN_IN_WORDS &&
+    /^\p{Lu}\p{Ll}+/u.test(head) &&
+    /[.:]$/.test(head) &&
+    /\p{L}/u.test(
+      runs
+        .slice(n)
+        .map((r) => r.text)
+        .join(""),
+    )
+  );
+}
+
 /** The hard signal that starts a new segment at line k, or undefined to continue. */
 function boundarySignal(
   infos: LineInfo[],
@@ -972,6 +1004,10 @@ function boundarySignal(
     first.mono !== b.mono
   )
     return "c";
+  // W-1335 (WP-DQ): a bold run-in head ("Lemma C.2.", "Definition 3:", "Remark.") opening a
+  // line after one that ended a sentence starts a paragraph, though the line before was full
+  // (its last word set it out to the margin) and the text after the head is regular.
+  if (a.ends && !b.bold && !first.bold && runInHead(b.line)) return "c";
   // W-36(c) (changed in X4 round): a paragraph in heading-sized type (a numbered section title
   // only a little larger than the body) ends where body-sized type starts, even when the change
   // is below SIZE_CHANGE_RATIO and the title ran too close to the edge to have had room.

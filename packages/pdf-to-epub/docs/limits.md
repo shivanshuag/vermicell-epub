@@ -2292,3 +2292,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `STACKED_MAX_CHARS` (WP-DO) | 40 | src/stages/s3-lines.ts | the most characters in a fraction read from terms over and under a line | characters | W-1303 | new; a fraction in running text, not a display (W-92 pictures those) |
 | `AUTHOR_MAX_BLOCKS` (WP-DO) | 3 | src/stages/s15-footnotes.ts | the most paragraphs of names after a title page's heading taken as author lines | paragraphs | W-1304 | new; an author line runs to one to three printed lines |
 | `SCRIPT_REACH_EM` (WP-DO) | 0.5 | src/stages/s3-lines.ts | how far a stacked fraction term's own script may hang past the terms' band | the terms' size | W-1303 | new; a subscript drops about a third of its base's size, a superscript rises about as much |
+| `NAME_HEAD_CHARS` (WP-DQ) | 300 | src/stages/s18-links.ts | characters of a block's start searched for a link's names | characters | W-1330 | new; an entry's authors and year sit in its first two or three lines |
+| `NAME_BELOW_LP` (WP-DQ) | 3 | src/stages/s18-links.ts | how far below a destination's y a block it names may start | LP | W-1330 | new; a destination sits on or a line above its head or entry |
+| `LINE_START_CONTEXT` (WP-DQ) | 6 | src/stages/s18-links.ts | a link with fewer characters before it on its line takes the line above as context | characters | W-1331 | new; W-103's shortest context |
+| `RUN_IN_WORDS` (WP-DQ) | 4 | src/stages/s9-paragraphs.ts | the most bold words in a run-in head opening a line | words | W-1335 | new; "Proposition 4.2 (Bounds)." |

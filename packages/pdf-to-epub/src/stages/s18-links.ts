@@ -5,7 +5,7 @@
 
 import { LINK_DEST_Y_TOL, LINK_RECT_OVERLAP } from "../constants.ts";
 import type { Block, Box, Destination, Inline, Line, PdfLink } from "../types.ts";
-import { blockPages, gridLists, inlineLists } from "./s18-inlines.ts";
+import { blockPages, blockText, gridLists, inlineLists, inlineText } from "./s18-inlines.ts";
 
 export interface LinkPage {
   index: number;
@@ -70,20 +70,157 @@ export function destinationHref(
   dest: Destination,
   linePitch = 14,
   index: DestinationIndex = destinationIndex(blocks),
+  texts: string[] = [],
 ): string {
   const onPage = index.onPage.get(dest.pageIndex) ?? [];
   if (dest.y !== undefined) {
     const y = dest.y;
-    const inside = onPage.find((b) => b.box && y >= b.box.y && y <= b.box.y + b.box.height);
-    if (inside) return `#${inside.id}`;
-    const below = onPage.find((b) => b.box && b.box.y >= y - LINK_DEST_Y_TOL * linePitch);
-    if (below) return `#${below.id}`;
+    // W-1330 (WP-DQ): with the destination's x (XYZ), a block across that x first: in two
+    // columns the other column's paragraph spans the same y.
+    const x = dest.x;
+    // (A picture set in from its column's edge still counts: up to a quarter of its width.)
+    const across = (b: Block) =>
+      x !== undefined &&
+      !!b.box &&
+      x >= b.box.x - Math.max(linePitch, b.box.width / 4) &&
+      x <= b.box.x + b.box.width;
+    // Side by side: level in height and apart across (an equation's picture under a paragraph
+    // overlapping it is not a column, and its number at the margin is no column's x).
+    const beside = (a: Block, b: Block) =>
+      !!a.box &&
+      !!b.box &&
+      a.box.y < b.box.y + b.box.height &&
+      b.box.y < a.box.y + a.box.height &&
+      (a.box.x >= b.box.x + b.box.width || b.box.x >= a.box.x + a.box.width);
+    // A block with none beside it (a figure across both columns, centred) is in every column.
+    const alone = (b: Block) => !onPage.some((o) => o !== b && beside(o, b));
+    // Only where a block left out sits beside one kept (columns): on a one-column page a
+    // centred title off the destination's x still counts.
+    const kept = x === undefined ? [] : onPage.filter((b) => across(b) || alone(b));
+    const column = onPage.some((b) => !kept.includes(b) && kept.some((k) => beside(b, k)))
+      ? kept
+      : [];
+    let found: Block | undefined;
+    for (const list of column.length ? [column, onPage] : [onPage]) {
+      const inside = list.find((b) => b.box && y >= b.box.y && y <= b.box.y + b.box.height);
+      // Else the nearest block starting below (in columns, reading order runs down one column
+      // and then the next, so the first in order may be far below).
+      found = inside;
+      if (!found)
+        for (const b of list)
+          if (b.box && b.box.y >= y - LINK_DEST_Y_TOL * linePitch)
+            if (!found?.box || b.box.y < found.box.y) found = b;
+      if (found) break;
+    }
+    // W-1330: a destination with no x (FitH) on a page of columns names a height, and every
+    // column has a block there; the link's own text ("Advani & Saxe", "2017", "3.1", "[12]")
+    // picks the one it names.
+    const named = texts.length ? namedBlock(onPage, y, linePitch, dest.x, texts, found) : undefined;
+    if (named) return `#${named.id}`;
+    if (found) return `#${found.id}`;
   }
   // The page's first block: one that carries the page's marker, else the first starting on it.
   const carrying = index.carrying.get(dest.pageIndex);
   if (carrying && carrying.pageIndex !== dest.pageIndex) return `#page-${dest.pageIndex + 1}`;
   const first = onPage[0] ?? carrying;
   return first ? `#${first.id}` : `#page-${dest.pageIndex + 1}`;
+}
+
+/** W-1330: words in link text that never name an entry: "et al.", "and", "Section", "Fig.". */
+const NAMELESS = new Set(
+  (
+    "et al and und et the see cf eg ie also in of on to pp fig figs figure figures sec sect " +
+    "section sections eq eqs equation equations tab table tables app appendix appendices ch " +
+    "chap chapter chapters part lemma theorem thm proposition prop corollary cor definition " +
+    "def remark algorithm alg example ex note notes ref refs reference references page is as at " +
+    "by an or we it be for with from our this that are was"
+  ).split(" "),
+);
+
+/** W-1330: folded for matching: no accents, lower case. */
+function fold(s: string): string {
+  return s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+const YEAR = /^(1[5-9]|20)\d\d[a-z]?$/;
+/** A label at a block's start: "3.1.", "C.2.", "[12]", "Figure 3:", "Lemma C.4.". */
+const LEADING = /^[^\p{L}\p{N}]*(?:\p{L}+\.?\s+)?(\p{L}?\.?\d+(?:\.\d+)*\p{L}?)/u;
+
+/**
+ * W-1330 (WP-DQ): the names a link's texts carry. Surnames (words of two letters or more, but
+ * not "et al.", "and" or a kind word like "Section"), years, and labels ("3.1", "C.2", "12",
+ * "2b").
+ */
+export function linkNames(texts: string[]): { words: Set<string>; labels: Set<string> } {
+  const words = new Set<string>();
+  const labels = new Set<string>();
+  for (const t of texts) {
+    const f = fold(t);
+    for (const m of f.matchAll(/\p{L}[\p{L}'’-]*/gu))
+      if (m[0].length >= 2 && !NAMELESS.has(m[0])) words.add(m[0]);
+    for (const m of f.matchAll(/(?:\p{L}\.)?\d+(?:\.\d+)*\p{L}?/gu)) labels.add(m[0]);
+  }
+  return { words, labels };
+}
+
+/** W-1330: how well a block's start matches a link's names; 0 is not at all. */
+export function nameScore(text: string, names: ReturnType<typeof linkNames>): number {
+  const head = fold(text).slice(0, NAME_HEAD_CHARS);
+  const own = new Set(head.match(/\p{L}[\p{L}'’-]*/gu) ?? []);
+  const nums = new Set(head.match(/\d+[a-z]?/g) ?? []);
+  let score = 0;
+  for (const w of names.words) if (own.has(w)) score += 2;
+  for (const l of names.labels) if (YEAR.test(l) && nums.has(l)) score++;
+  const lead = LEADING.exec(head)?.[1];
+  if (lead && names.labels.has(lead)) score += 3;
+  return score;
+}
+
+/** W-1330: characters of a block's start searched for a link's names (an entry's authors and year). */
+const NAME_HEAD_CHARS = 300;
+/** W-1330: how far below a destination's y a block it names may start, in LP. */
+const NAME_BELOW_LP = 3;
+
+/**
+ * W-1330 (WP-DQ): among the blocks at a destination's height (one per column, and those starting
+ * up to NAME_BELOW_LP below it), the one the link's texts name, when it names it better than the
+ * block the height alone picked. Undefined when none does.
+ */
+function namedBlock(
+  onPage: Block[],
+  y: number,
+  linePitch: number,
+  x: number | undefined,
+  texts: string[],
+  found: Block | undefined,
+): Block | undefined {
+  const names = linkNames(texts);
+  if (!names.words.size && !names.labels.size) return undefined;
+  const tol = LINK_DEST_Y_TOL * linePitch;
+  const near = onPage.filter(
+    (b) =>
+      b.box &&
+      b.kind !== "scene-break" &&
+      b.kind !== "scene-gap" &&
+      b.box.y - tol <= y + NAME_BELOW_LP * linePitch &&
+      y <= b.box.y + b.box.height &&
+      (x === undefined ||
+        (x >= b.box.x - Math.max(linePitch, b.box.width / 4) && x <= b.box.x + b.box.width)),
+  );
+  const base = found ? nameScore(blockText(found), names) : 0;
+  let best: Block | undefined;
+  let bestScore = base;
+  let tie = false;
+  for (const b of near) {
+    if (b === found) continue;
+    const s = nameScore(blockText(b), names);
+    if (s > bestScore) {
+      best = b;
+      bestScore = s;
+      tie = false;
+    } else if (s === bestScore && best) tie = true;
+  }
+  return best && !tie ? best : undefined;
 }
 
 /** Characters that never count when matching anchor text: spaces and (soft) hyphens. */
@@ -123,6 +260,9 @@ export interface Anchor {
  * dropped, a lone bracket takes its partner from beside the link or is dropped, and a cut word
  * or number is made whole. So "[2|9]," never links "9]," and "(1|3)" never links "3)".
  */
+/** W-1331: a link with fewer characters than this before it on its line takes the line before too. */
+const LINE_START_CONTEXT = 6;
+
 /** The rectangle covers enough of the run's height (W-103). */
 function onRows(run: Line["runs"][number], box: Box): boolean {
   const top = Math.max(run.y, box.y);
@@ -130,9 +270,24 @@ function onRows(run: Line["runs"][number], box: Box): boolean {
   return bottom - top >= LINK_RECT_OVERLAP * run.height;
 }
 
+/** W-1331: the nearest line above `lines[at]` in its column (lines overlapping it across). */
+function lineAbove(lines: Line[], at: number): Line | undefined {
+  const line = lines[at];
+  if (!line) return undefined;
+  const b = line.box;
+  let best: Line | undefined;
+  for (const l of lines) {
+    const o = l.box;
+    if (l === line || o.y + o.height / 2 >= b.y) continue;
+    if (o.x >= b.x + b.width || b.x >= o.x + o.width) continue;
+    if (!best || o.y > best.box.y) best = l;
+  }
+  return best;
+}
+
 export function anchorInBox(lines: Line[], box: Box): Anchor | undefined {
-  const pieces: Array<{ text: string; before: string }> = [];
-  for (const line of lines) {
+  const pieces: Array<{ text: string; before: string; line: number }> = [];
+  for (const [index, line] of lines.entries()) {
     // (Speed round) A line none of whose runs the rectangle overlaps gives nothing below.
     if (!line.runs.some((run) => onRows(run, box))) continue;
     let str = "";
@@ -167,10 +322,20 @@ export function anchorInBox(lines: Line[], box: Box): Anchor | undefined {
     if (i0 < 0) continue;
     const snapped = snapAnchor(str, i0, i1 + 1);
     if (snapped)
-      pieces.push({ text: str.slice(snapped[0], snapped[1]), before: str.slice(0, snapped[0]) });
+      pieces.push({
+        text: str.slice(snapped[0], snapped[1]),
+        before: str.slice(0, snapped[0]),
+        line: index,
+      });
   }
-  if (!pieces.length) return undefined;
-  return { text: pieces.map((p) => p.text).join(" "), before: pieces[0]?.before ?? "" };
+  const first = pieces[0];
+  if (!first) return undefined;
+  // W-1331 (WP-DQ): a link at the start of its line takes the end of the line before as its
+  // context, so "Belkin et al." opening a line is told from the same words on the line above.
+  let before = first.before;
+  const previous = lineAbove(lines, first.line);
+  if (before.trim().length < LINE_START_CONTEXT && previous) before = `${previous.text} ${before}`;
+  return { text: pieces.map((p) => p.text).join(" "), before };
 }
 
 /** W-103 (link round): [start, end) of `s` grown or shrunk to whole words and balanced brackets. */
@@ -231,6 +396,32 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
   const bodyLines = new Map<PlaceLinksInput["pages"][number], Line[]>();
   const onPage = pageBlocks(blocks);
 
+  // W-1330: each link's anchor text, and the texts of all links naming each destination.
+  const lineLists = (page: LinkPage) => {
+    let lines = bodyLines.get(page);
+    if (!lines) {
+      // W-92: a citation kept as text after an equation's picture is linked like body text.
+      lines = page.lines.filter(
+        (l) => !l.furniture || l.floatTail || (l.float && page.textFloats?.has(l.float)),
+      );
+      bodyLines.set(page, lines);
+    }
+    return lines;
+  };
+  const byId = new Map(input.blocks.map((b) => [b.id, b]));
+  const anchors = new Map<PdfLink, Anchor | undefined>();
+  const pooled = new Map<string, string[]>();
+  for (const { page, link } of all) {
+    const anchor = anchorInBox(lineLists(page), link.box);
+    anchors.set(link, anchor);
+    if (link.target && anchor) {
+      const key = destinationKey(link.target);
+      const list = pooled.get(key);
+      if (list) list.push(anchor.text);
+      else pooled.set(key, [anchor.text]);
+    }
+  }
+
   for (const { page, link } of all) {
     let href: string | undefined;
     if (link.url) {
@@ -240,25 +431,35 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
         continue;
       }
     } else if (link.target)
-      href = destinationHref(input.blocks, link.target, input.linePitch, destinations);
+      href = destinationHref(
+        input.blocks,
+        link.target,
+        input.linePitch,
+        destinations,
+        pooled.get(destinationKey(link.target)),
+      );
     if (!href) {
       dropped++;
       continue;
     }
-    // W-92: a citation kept as text after an equation's picture is linked like body text.
-    let lines = bodyLines.get(page);
-    if (!lines) {
-      lines = page.lines.filter(
-        (l) => !l.furniture || l.floatTail || (l.float && page.textFloats?.has(l.float)),
-      );
-      bodyLines.set(page, lines);
-    }
-    const anchor = anchorInBox(lines, link.box);
+    const anchor = anchors.get(link);
     // W-103 (changed in fix round): a link whose text is an equation's number ("(5)") goes to
     // that equation on the destination's page, wherever the destination's point says (a
     // publisher's re-set page moves its equations, not its destinations).
     const eq = anchor && link.target ? /^\(?\s*(\d+[a-z]?)\s*\)?$/.exec(anchor.text.trim()) : null;
-    if (eq && link.target) {
+    // W-1332 (WP-DQ): a number after "Figure" or "Table" names a float, never an equation: it
+    // goes to the float whose caption carries that number on the destination's page (a sub-figure
+    // "Figure (2b)" to the whole figure, not to the "(a)" label under it).
+    const kind = anchor ? FLOAT_WORD.exec(anchor.before)?.[1] : undefined;
+    if (eq && kind && link.target) {
+      // A destination already on a picture (one part of a figure drawn in parts) stays.
+      const landed = href?.startsWith("#") ? byId.get(href.slice(1)) : undefined;
+      const onFloat = landed?.kind === "figure" && landed.float !== "equation";
+      const hit = onFloat
+        ? undefined
+        : captionedFloat(blocks, link.target.pageIndex, kind, eq[1] as string);
+      if (hit) href = `#${hit.id}`;
+    } else if (eq && link.target) {
       const pageIndex = link.target.pageIndex;
       const hit = blocks.find(
         (b) =>
@@ -294,6 +495,44 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
   }
   if (dropped) warnings.push(`link-dropped: ${dropped} PDF links were not kept`);
   return { blocks, internal, external, dropped, warnings };
+}
+
+/** W-1332: a float's kind word just before a link ("Figure ", "Fig. ", "Table "). */
+const FLOAT_WORD = /\b(fig(?:ure)?s?|tab(?:le)?s?)\.?\s*$/i;
+
+/**
+ * W-1332: the float on `page` whose caption starts "Figure N" (or "Fig. N", "Table N"); a caption
+ * set as its own paragraph names the float just before it on the page.
+ */
+function captionedFloat(
+  blocks: Block[],
+  page: number,
+  kind: string,
+  label: string,
+): Block | undefined {
+  const number = /^\d+/.exec(label)?.[0];
+  if (!number) return undefined;
+  const word = /^fig/i.test(kind) ? "fig(?:ure|\\.)?" : "tab(?:le|\\.)?";
+  const head = new RegExp(`^\\s*${word}\\s*${number}(?!\\d|\\.\\d)`, "i");
+  const onPage = blocks.filter((b) => b.pageIndex === page);
+  const isFloat = (b: Block) =>
+    (b.kind === "figure" && b.float !== "equation") || b.kind === "table";
+  for (const [i, b] of onPage.entries()) {
+    if (b.kind === "figure" && b.caption && head.test(inlineText(b.caption))) return b;
+    if (b.kind !== "paragraph" || !head.test(blockText(b))) continue;
+    // A figure's caption sits under it, a table's over it; failing that, the other side.
+    const before = onPage.slice(0, i).reverse().find(isFloat);
+    const after = onPage.slice(i + 1).find(isFloat);
+    return (/^fig/i.test(kind) ? (before ?? after) : (after ?? before)) ?? b;
+  }
+  return undefined;
+}
+
+/** W-1330: one key per destination: its name, else its page and point. */
+function destinationKey(d: Destination): string {
+  return d.name !== undefined
+    ? `n:${d.name}`
+    : `p:${d.pageIndex}:${Math.round(d.y ?? -1)}:${Math.round(d.x ?? -1)}`;
 }
 
 /** Finds `anchor` in a block on `page` and sets `href` on the matching text (W-103). */

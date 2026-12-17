@@ -7810,6 +7810,68 @@ lines never share a height (different leading on every line, set off by half a l
 narrower one when a full-width frame holds it; such a page's columns are also wider than a run
 of short lines, and the full-width frame must have more lines than the column.
 
+**W-1330 A link lands on the block its text names.** *(New in WP-DQ; S18 `destinationHref`,
+`namedBlock`; the extractor keeps a named destination's name.)* Every link naming the same
+destination (by its name, else its page and point) pools its anchor texts. Where the destination
+has an x (XYZ), the block holding its y is looked for first among the blocks across that x, when
+the page has blocks beside them (columns: level in height and apart across, so a display picture
+under a one-column paragraph, its number at the margin, makes none; a block with none beside it, such as a figure across both columns, is in every
+column, and a picture set in from its column's edge by up to a quarter of its width is across
+it). With no block holding the y, the nearest block starting below it is taken, not the first in
+reading order (which in columns may be the foot of the other column). Then, among the blocks at the destination's height
+(holding its y, or starting up to `NAME_BELOW_LP` below it; never a rule or a gap), the one whose
+first `NAME_HEAD_CHARS` characters match the pooled texts best wins over the block the height
+alone picked, if it matches strictly better and no other ties with it: two points for each surname
+(a word of two letters or more, accents folded, not "et al.", "and" or a kind word like
+"Section"), one for each year, three when the block opens with the label ("3.1.", "C.2.",
+"[12]", "Lemma C.4."). *Origin:* new. *Why:* a two-column paper's destinations were FitH, a page
+and a height only; the block holding that height was taken in reading order, so every reference in
+the right column took a citation of the left column's entry at that height, and a section head in
+one column took the other column's paragraph: 21 of 34 cited works and 12 section links went to
+the wrong block. *How it could go wrong:* a link whose text names another block at the same height
+better than its own target (an entry citing an author whose own entry sits beside it, linked by a
+bare year) moves there; only blocks within a few lines of the destination are weighed.
+
+**W-1331 A link opening its line is placed after the line above.** *(New in WP-DQ; S18
+`anchorInBox`.)* When fewer than `LINE_START_CONTEXT` characters stand before a link on its line,
+the context W-103 matches before the anchor text starts with the nearest line above in the same
+column (overlapping it across). *Origin:* changes W-103's occurrence match. *Why:* "(…Belkin et
+al., 2018; …;" / "Belkin et al., 2019…": the second line's link had no context, so it took the
+first "Belkin et al." in the block, and the first line's link then took the second: the two
+links were swapped. *How it could go wrong:* a line above in another block gives a context the
+block lacks; the shorter contexts W-103 tries next are as before.
+
+**W-1332 A figure or table number goes to the float.** *(New in WP-DQ; S18 `captionedFloat`.)*
+A link whose text is a number (with an optional letter, in brackets or not) after "Figure",
+"Fig." or "Table" goes to the float whose caption opens with that kind and number on the
+destination's page; a caption set as a paragraph of its own names the float before it (figures)
+or after it (tables). It never goes to a display equation of that number, and a destination
+already on a picture stays. *Origin:* new; changes W-103's equation-number rule. *Why:* "Figure
+(2b)" landed on the "(a)" sub-caption under the figure, and a "Figure 3" could have gone to
+equation (3) on that page. *How it could go wrong:* a caption that does not open with its kind
+and number is not found, and the destination is kept.
+
+**W-1333 An elided particle opens a reference entry.** *(New in WP-DQ; S16 W-115's
+`AUTHOR_START`.)* An author-year entry may open with a surname after "d’" or "l’" ("d’Ascoli,
+S."). *Origin:* changes W-115. *Why:* the entry opened in lower case, so it was taken for the
+turnover of the entry above and merged with it. *How it could go wrong:* a turnover line that
+opens with such a word and a comma at the entries' own left.
+
+**W-1334 A numbered turnover in an author-year list.** *(New in WP-DQ; S16 `markRange`.)* A
+one-item numbered list right after an entry that opens with an author and has no number of its own
+is that entry's turnover: its marker and text join the entry. *Origin:* changes W-115. *Why:* a
+DOI's last part opened a line ("1083. URL http://…") and S10 made it a numbered list of one item.
+*How it could go wrong:* a list mixing unnumbered and numbered entries loses the number's list.
+
+**W-1335 A bold run-in head after a full line.** *(New in WP-DQ; S9 `boundarySignal`,
+`runInHead`.)* A line that opens with one to `RUN_IN_WORDS` bold words, the first capitalised,
+ending in a full stop or colon and followed by regular text, starts a paragraph when the line
+before ended a sentence and neither is wholly bold. *Origin:* adds to W-36 (c). *Why:* in papers
+with no paragraph indent, "…with γ = P/N fixed." filled its line to the margin, so "Lemma C.2.
+For any…" read on in the same paragraph, and a link to Lemma C.2 landed on the text before it.
+*How it could go wrong:* a bold phrase ending a sentence at the start of a line inside a
+paragraph ("**Never.** Do it again") starts one.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

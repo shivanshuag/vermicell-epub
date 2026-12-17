@@ -29,9 +29,10 @@ export const ENTRY_MARKER =
  * An author-year entry start: "Smith, J.", "Smith J,", "van der Berg, A.", "A. Smith".
  * (Changed in WP-BB, W-1060) also a full first name before the year: "Butler, Judith (2015)",
  * "Bishop, Claire Anne:".
+ * W-1333 (WP-DQ): also a surname with an elided particle, "d’Ascoli, S.", "l’Huillier, A.".
  */
 const AUTHOR_START =
-  /^(?:(?:van|von|de|der|del|da|di|le|la)\s+)*\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)?,?\s+(?:\p{Lu}\.|\p{Lu}[\p{L}'’-]+[,.])|^\p{Lu}\.(?:\s?\p{Lu}\.)*\s+\p{Lu}|^\p{Lu}[\p{L}'’-]+,\s+\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]*\.?)?\s*[(:]/u;
+  /^(?:(?:van|von|de|der|del|da|di|le|la)\s+)*(?:[dl]['’])?\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)?,?\s+(?:\p{Lu}\.|\p{Lu}[\p{L}'’-]+[,.])|^\p{Lu}\.(?:\s?\p{Lu}\.)*\s+\p{Lu}|^\p{Lu}[\p{L}'’-]+,\s+\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]*\.?)?\s*[(:]/u;
 /**
  * W-1060: reference headings that can also head prose ("Literature", "Sources"); a list under
  * one needs a third of its paragraphs to read as entries, under the others a fifth (archive
@@ -479,6 +480,28 @@ function markRange(range: Block[], out: Block[], result: ReferencesResult, bodyS
         out.push(entry);
         result.entries++;
       }
+      continue;
+    }
+    // W-1334 (WP-DQ): a one-item numbered "list" right after an author-year entry is that
+    // entry's turnover opening with a number ("1083. URL http://…", a page or an issue number):
+    // the entry has no number of its own, so the next entry would not have one either.
+    const only = b.kind === "list" && b.items.length === 1 ? b.items[0] : undefined;
+    if (
+      entry &&
+      only &&
+      b.kind === "list" &&
+      b.ordered &&
+      !only.children &&
+      /^\d{1,5}[.)]?$/.test(only.marker.trim()) &&
+      AUTHOR_START.test(inlineText(entry.content).trim()) &&
+      !ENTRY_MARKER.test(inlineText(entry.content).trim())
+    ) {
+      entry.content = glue(entry.content, [
+        { kind: "text", text: `${only.marker.trim()} ` },
+        ...only.content,
+      ]);
+      result.merged++;
+      result.rules["W-1334"] = (result.rules["W-1334"] ?? 0) + 1;
       continue;
     }
     if (b.kind === "list") {

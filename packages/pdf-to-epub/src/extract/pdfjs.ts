@@ -2975,6 +2975,8 @@ async function resolveDestination(
     let pageIndex =
       typeof ref === "number" ? ref : await doc.getPageIndex(ref as { num: number; gen: number });
     const kind = (explicit[1] as { name?: string } | undefined)?.name;
+    // W-1330: the name is kept, so links naming one destination are told apart from another's.
+    const named = typeof dest === "string" && dest ? { name: dest } : {};
     const top =
       kind === "XYZ"
         ? explicit[3]
@@ -2983,14 +2985,19 @@ async function resolveDestination(
           : kind === "FitR"
             ? explicit[5]
             : undefined;
-    if (typeof top !== "number") return { pageIndex };
+    if (typeof top !== "number") return { pageIndex, ...named };
     let left = kind === "XYZ" && typeof explicit[2] === "number" ? explicit[2] : undefined;
     if (left !== undefined && (await spreads())) {
       const [x0 = 0, , x1 = 0] = (await viewport(pageIndex)).viewBox;
       [pageIndex, left] = facingPage(pageIndex, left, x0, x1, doc.numPages);
     }
     const [x = 0, y = 0] = (await viewport(pageIndex)).convertToViewportPoint(left ?? 0, top);
-    return { pageIndex, y: Math.max(0, y), ...(left !== undefined && x > 0 ? { x } : {}) };
+    return {
+      pageIndex,
+      y: Math.max(0, y),
+      ...(left !== undefined && x > 0 ? { x } : {}),
+      ...named,
+    };
   } catch {
     return undefined;
   }
