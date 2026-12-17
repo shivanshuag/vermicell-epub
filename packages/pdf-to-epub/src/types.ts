@@ -355,6 +355,8 @@ export interface CleanRuns {
   spaces: Box[];
   /** W-150: the copies W-06 left out (for the drop ledger). */
   overprints?: Run[];
+  /** W-1301: thin level strokes and fills on the page (fraction bars among them). */
+  bars?: Box[];
 }
 
 // ---------------------------------------------------------------------------------------------

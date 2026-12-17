@@ -99,7 +99,7 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   let lines: Line[] = [];
   clusters.sort((a, b) => a.ref - b.ref || a.left - b.left);
   clusters.forEach((cluster, row) => {
-    lines.push(...splitAtTabs(cluster.runs, pageIndex, row, clean.spaces));
+    lines.push(...splitAtTabs(cluster.runs, pageIndex, row, clean.spaces, clean.bars));
   });
 
   lines = attachDropcaps(lines, dropcaps, pageIndex, clusters.length, clean.spaces);
@@ -561,7 +561,13 @@ function addToCluster(c: Cluster, run: Run) {
 }
 
 /** Orders a row's runs, inserts spaces, and cuts it at tab gaps into line pieces (W-11). */
-function splitAtTabs(runs: Run[], pageIndex: number, row: number, spaces: Box[]): Line[] {
+function splitAtTabs(
+  runs: Run[],
+  pageIndex: number,
+  row: number,
+  spaces: Box[],
+  bars: Box[] = [],
+): Line[] {
   const rtl = isMostlyRtl(runs);
   // W-13: RTL rows read right to left; we never split a row because the direction changes.
   const ordered = [...runs].sort((a, b) => (rtl ? b.x - a.x : a.x - b.x) || a.order - b.order);
@@ -572,7 +578,7 @@ function splitAtTabs(runs: Run[], pageIndex: number, row: number, spaces: Box[])
     if (run.gapBefore === "tab" || pieces.length === 0) pieces.push([]);
     (pieces.at(-1) as LineRun[]).push(run);
   }
-  return pieces.map((piece, i) => makeLine(piece, pageIndex, row, i > 0, rtl));
+  return pieces.map((piece, i) => makeLine(piece, pageIndex, row, i > 0, rtl, bars));
 }
 
 function makeLine(
@@ -581,6 +587,7 @@ function makeLine(
   row: number,
   tabBefore: boolean,
   rtl: boolean,
+  bars: Box[] = [],
 ): Line {
   const first = runs[0] as LineRun;
   if (first.gapBefore === "tab") runs[0] = { ...first, gapBefore: "none" };
@@ -624,6 +631,7 @@ function makeLine(
     const script = supSub(run, baseline, size);
     if (script) run.script = script;
   }
+  scriptFractions(runs, bars, baseline, size);
   stackScripts(runs);
   overAccents(runs);
   notSigns(runs);
@@ -656,6 +664,69 @@ function onlyAttached(runs: LineRun[], baseline: number): boolean {
     any = true;
   }
   return any;
+}
+
+/** W-1301: how far a fraction bar's ends may lie from its terms', in the terms' size. */
+const BAR_END_EM = 0.5;
+
+/**
+ * W-1301 (new in WP-DN): a fraction set in a line ("1/N" as TeX's text-style \frac): its
+ * numerator and denominator are small and set high and low, so W-12 read them as a superscript
+ * and a subscript stacked over one place, and wrote the subscript first: "N" then "1" read
+ * "N1". When a level rule runs between them (under every raised run, over every lowered one)
+ * and spans them (its ends within `BAR_END_EM` of theirs), the group is a fraction: one run on
+ * the line's baseline, "1/N", a term of more than one word or sign in brackets.
+ */
+function scriptFractions(runs: LineRun[], bars: Box[], baseline: number, size: number): void {
+  if (!bars.length) return;
+  for (let i = 0; i < runs.length; ) {
+    let j = i;
+    while (j < runs.length && (runs[j] as LineRun).script) j++;
+    const group = runs.slice(i, j);
+    const ups = group.filter((r) => r.script === "sup");
+    const downs = group.filter((r) => r.script === "sub");
+    if (ups.length && downs.length) {
+      const left = Math.min(...group.map((r) => r.x));
+      const right = Math.max(...group.map((r) => r.x + r.width));
+      const em = Math.max(...group.map((r) => r.size));
+      const upFoot = Math.max(...ups.map((r) => r.y + r.height));
+      const downTop = Math.min(...downs.map((r) => r.y));
+      const bar = bars.find((b) => {
+        const mid = b.y + b.height / 2;
+        return (
+          Math.abs(b.x - left) <= BAR_END_EM * em &&
+          Math.abs(b.x + b.width - right) <= BAR_END_EM * em &&
+          mid >= Math.min(...ups.map((r) => r.baseline)) &&
+          mid <= Math.max(...downs.map((r) => r.baseline)) &&
+          mid >= upFoot - 0.25 * em &&
+          mid <= downTop + 0.25 * em
+        );
+      });
+      if (bar) {
+        const term = (rs: LineRun[]) => {
+          const t = lineText([...rs].sort((a, b) => a.x - b.x)).trim();
+          return /^[\p{L}\p{N}.]+$/u.test(t) ? t : `(${t})`;
+        };
+        const first = group[0] as LineRun;
+        const box = unionBox(group);
+        const run: LineRun = {
+          ...first,
+          text: `${term(ups)}/${term(downs)}`,
+          x: box.x,
+          width: box.width,
+          y: box.y,
+          height: box.height,
+          baseline,
+          size,
+          gapBefore: first.gapBefore,
+        };
+        delete run.script;
+        runs.splice(i, j - i, run);
+        j = i + 1;
+      }
+    }
+    i = Math.max(j, i + 1);
+  }
 }
 
 /**

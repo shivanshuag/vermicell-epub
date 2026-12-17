@@ -7614,6 +7614,53 @@ unchanged (it reads pdf.js's files). *How it could go wrong:* the four files add
 a browser build's assets, fetched only when a PDF asks for them; Times and Courier still come
 from the Foxit fonts in a browser (pdf.js asks for Liberation only for the sans faces).
 
+**W-1298 Author blocks side by side over a title page's columns.** *(New in WP-DN; S6
+`sideBySideHeads`.)* On the front-matter pages, when a band (the title) is followed by a band of
+columns, and every column opens with a block of lines no wider than `SIDE_HEAD_SHORT` of the
+column, all above the first full line of any column, starting on one row (within the largest
+first line's size) and ended by a blank of at least `SIDE_HEAD_GAP` times their own largest size,
+the blocks (up to `SIDE_HEAD_MAX_LINES` lines each) become a band of their own, read left to
+right, before the columns. *Origin:* new. *Why:* a two-column paper set its authors side by side
+under the title (name, university, mail), each block at the top of a column; the left one stayed
+with the title, the right one was read as the first lines of the right column, so it came out in
+the middle of the introduction, after the left column's last line, splitting a paragraph that
+runs on into the right column. As a band of its own, W-128 makes both blocks one byline and S12
+joins the paragraph again. *How it could go wrong:* a column that opens with short lines of its
+own (a list, a short heading) with a big blank under it, beside another column doing the same on
+the same row, would be read before both columns.
+
+**W-1299 A cedilla drawn back under the letter before.** *(New in WP-DN; S2 `hangingAccent`.)*
+An item that opens with a cedilla or ogonek, on the baseline of the item before and starting
+inside that item's box, puts the mark on that item's last letter when Unicode has the accented
+letter; a space right after the mark is dropped when a lowercase letter follows. Not in maths
+fonts. *Origin:* extends W-116 (which composes a mark inside one item). *Why:* TeX draws "\c{S}"
+as the letter, then the cedilla moved back under it, and the text layer started a new item at the
+mark, with a space for the step forward after it: "Berfin S¸ ims¸ek" for "Şimşek". *How it could
+go wrong:* a word that ends in such a letter, followed by a word in lower case, loses the space
+between them (the space after the mark can't be told from the extractor's own without glyph
+widths). Independent of W-11/W-12's raised-accent joins in S3: this one runs in S2, on items.
+
+**W-1300 TeX symbol codes.** *(New in WP-DN; S2 `texSymbols`.)* In a Computer Modern symbol
+font (CMSY, CMBSY: TeX's OMS encoding) the characters "6", "7", "<" and "=" are the codes of the
+negation slash, the maps-to stem, ℜ and ℑ (the fonts have no glyph for those ASCII
+characters): they become U+0338 (which W-12 turns into "≠", "∉" and so on), "↦" (the arrow drawn
+after the stem is dropped), "ℜ" and "ℑ". In Computer Modern maths italic (CMMI, OML) "`" is ℓ.
+*Origin:* new. *Why:* those glyphs have names no Unicode list knows, so the text layer gave
+their codes: "for i 6= j", "x 7→ f(x)", "<[g(z)] ≥ 0", "lengthscale `". *How it could go wrong:*
+a font named like Computer Modern's symbol font that carries another encoding.
+
+**W-1301 Fractions set in a line.** *(New in WP-DN; S3 `scriptFractions`, `CleanRuns.bars`.)*
+A group of scripts (W-12) holding both raised and lowered runs is a fraction when a level rule
+(a painted path at least three times as wide as it is tall) runs between them: under every
+raised run's foot, over every lowered run's top (within a quarter of their size), between their
+baselines, its ends within `BAR_END_EM` of the group's. The group becomes one run on the line's
+baseline: "numerator/denominator", a term of more than one word or sign in brackets.
+*Origin:* new. *Why:* TeX's text-style \frac sets its terms small, high and low, so W-12 took
+them for a superscript and a subscript stacked over one place and wrote the subscript first:
+"T = N1 TrK" for "T = 1/N TrK", "γ = NP" for "γ = P/N", in every such paper. *How it could go
+wrong:* a term's own scripts are written flat inside it ("digi/(1+digi)"); a fraction whose terms
+are not smaller than the text (display style in a line) is still not read.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

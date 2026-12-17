@@ -14,6 +14,7 @@ import {
   COLUMN_MIN_ROWS,
   COLUMN_MIN_SHARE,
   COLUMN_NARROW_GUTTER_EM,
+  FRONT_MATTER_PAGES,
   ROW_OVERLAP,
   SAME_SIZE_TOL,
 } from "../constants.ts";
@@ -130,7 +131,76 @@ export interface ColumnGrid {
 export function orderPage(page: PageLines, options: ReadingOrderOptions = {}): PageLayout {
   const layout = withSideBoxes(page, options);
   for (const r of layout.regions) r.lines = captionsWhole(r.lines, page.floats ?? []);
+  if (!options.nested && page.index < FRONT_MATTER_PAGES) return sideBySideHeads(layout);
   return layout;
+}
+
+/** W-1298: a head block's lines are this share of their column's width or less. */
+const SIDE_HEAD_SHORT = 0.6;
+/** W-1298: the blank under a head block, in its own largest type size, at least. */
+const SIDE_HEAD_GAP = 2;
+/** W-1298: the most lines one head block holds (W-128's author block run). */
+const SIDE_HEAD_MAX_LINES = 8;
+
+/**
+ * W-1298 (WP-DN): blocks set side by side at the top of a title page's columns, right under a
+ * band (the title), before the first full line of either column: authors, affiliations and
+ * mail addresses, one block per column. Each column used to read its block as its first lines,
+ * so the right column's authors came out inside the left column's text (after its last line,
+ * splitting a paragraph that runs on into the right column). They become a band of their own,
+ * read left to right, before the columns. Every column must start with such a block, all
+ * starting on one row, each ended by a blank of `SIDE_HEAD_GAP` sizes.
+ */
+export function sideBySideHeads(layout: PageLayout): PageLayout {
+  const regions = layout.regions;
+  const at = regions.findIndex((r) => r.kind === "column");
+  if (at < 1) return layout;
+  const above = regions[at - 1] as Region;
+  if (above.kind !== "band") return layout;
+  const band = (regions[at] as Region).band;
+  const cols = regions.filter((r) => r.kind === "column" && r.band === band);
+  if (cols.length < 2) return layout;
+  const short = (r: Region, l: Line) => l.box.width <= SIDE_HEAD_SHORT * r.box.width;
+  // The first full line of any column ends the head rows.
+  let cutY = Number.POSITIVE_INFINITY;
+  for (const r of cols) {
+    const first = r.lines.find((l) => !short(r, l));
+    if (!first) return layout;
+    cutY = Math.min(cutY, first.box.y);
+  }
+  const heads: Line[][] = [];
+  for (const r of cols) {
+    let k = 0;
+    while (
+      k < r.lines.length &&
+      (r.lines[k] as Line).box.y + (r.lines[k] as Line).box.height <= cutY
+    )
+      k++;
+    const head = r.lines.slice(0, k);
+    const next = r.lines[k];
+    if (!head.length || head.length > SIDE_HEAD_MAX_LINES || !next) return layout;
+    const size = Math.max(...head.map((l) => l.size));
+    const bottom = Math.max(...head.map((l) => l.box.y + l.box.height));
+    if (next.box.y - bottom < SIDE_HEAD_GAP * size) return layout;
+    if (head[0] && above.box.y + above.box.height > head[0].box.y) return layout;
+    heads.push(head);
+  }
+  const tops = heads.map((h) => (h[0] as Line).box.y);
+  const tol = Math.max(...heads.map((h) => (h[0] as Line).size));
+  if (Math.max(...tops) - Math.min(...tops) > tol) return layout;
+  const out: Region[] = [];
+  for (const r of regions) {
+    if (r === cols[0])
+      heads.forEach((h, i) => {
+        out.push(region(r.pageIndex, "column", band, i, h));
+      });
+    const i = cols.indexOf(r);
+    if (i >= 0) {
+      const rest = r.lines.slice((heads[i] as Line[]).length);
+      out.push(region(r.pageIndex, r.kind, r.band + 1, r.column, rest));
+    } else out.push(r.band >= band ? { ...r, band: r.band + 1 } : r);
+  }
+  return { ...layout, regions: out };
 }
 
 /**

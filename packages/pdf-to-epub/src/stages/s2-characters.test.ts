@@ -131,3 +131,45 @@ describe("W-116 spacing accents (new in paper round)", () => {
     expect(composeAccents("a ` b")).toBe("a ` b");
   });
 });
+
+describe("W-1299 a cedilla drawn back under the item before (new in WP-DN)", () => {
+  it("puts the mark on the last letter and closes the word up", () => {
+    const { runs } = cleanRuns(
+      itemsPage([item("Name S", 50, 100), item("¸ ims", 77, 100), item("¸ek", 93, 100)]),
+    );
+    expect(runs.map((r) => r.text).join("")).toBe("Name Şimşek");
+  });
+
+  it("keeps a cedilla that does not start inside the item before", () => {
+    const { runs } = cleanRuns(itemsPage([item("Name S", 50, 100), item("¸ x", 200, 100)]));
+    expect(runs.map((r) => r.text)).toEqual(["Name S", "¸ x"]);
+  });
+});
+
+describe("W-1300 TeX symbol codes (new in WP-DN)", () => {
+  const tex = (items: ReturnType<typeof item>[]) => {
+    const page = itemsPage(items);
+    page.fonts = {
+      f1: { id: "f1", name: "Times-Roman" },
+      sy: { id: "sy", name: "ABCDEF+CMSY10" },
+      mi: { id: "mi", name: "ABCDEF+CMMI10" },
+    };
+    return cleanRuns(page).runs.map((r) => r.text);
+  };
+
+  it("reads the maps-to stem, the real and imaginary parts and ell", () => {
+    expect(
+      tex([
+        item("x", 50, 100, { font: "mi" }),
+        item("7", 58, 100, { font: "sy" }),
+        item("→", 60, 100, { font: "sy" }),
+        item("<", 80, 100, { font: "sy" }),
+        item("`", 100, 100, { font: "mi" }),
+      ]),
+    ).toEqual(["x", "↦", "ℜ", "ℓ"]);
+  });
+
+  it("leaves the same characters alone in text fonts", () => {
+    expect(tex([item("7 < 8", 50, 100), item("`a", 90, 100)])).toEqual(["7 < 8", "`a"]);
+  });
+});

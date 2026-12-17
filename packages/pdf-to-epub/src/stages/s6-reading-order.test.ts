@@ -43,6 +43,39 @@ describe("S6 reading order and columns", () => {
     expect(t.slice(20).every((s) => s.startsWith("R"))).toBe(true);
   });
 
+  it("reads side-by-side author blocks under the title before the columns (W-1298)", () => {
+    const authors = (x: number, k: number) => [
+      line(`Author Name${k}`, x + 50, 100, { width: 80, size: 12 }),
+      line("Some University", x + 40, 114, { width: 100, size: 12 }),
+      line(`name${k}@example.org`, x + 45, 128, { width: 90 }),
+    ];
+    const lines = [
+      line("A TITLE THAT SPANS THE WHOLE PAGE WIDTH FROM LEFT TO RIGHT", 50, 60, { width: 430 }),
+      ...authors(50, 1),
+      ...authors(280, 2),
+      ...twoColumns(20, 180),
+    ];
+    const t = textOf(orderPage(page(0, lines)));
+    expect(t.slice(1, 7).map((s) => s.slice(0, 8))).toEqual([
+      "Author N",
+      "Some Uni",
+      "name1@ex",
+      "Author N",
+      "Some Uni",
+      "name2@ex",
+    ]);
+    expect(t.slice(7, 27).every((s) => s.startsWith("L"))).toBe(true);
+    expect(t.slice(27).every((s) => s.startsWith("R"))).toBe(true);
+    // A column that opens with its own text keeps the other column's short lines.
+    const prose = [
+      line("A TITLE THAT SPANS THE WHOLE PAGE WIDTH FROM LEFT TO RIGHT", 50, 60, { width: 430 }),
+      ...authors(280, 2),
+      ...twoColumns(20, 100).filter((l) => l.text.startsWith("L") || l.box.y > 170),
+    ];
+    const u = textOf(orderPage(page(0, prose)));
+    expect(u[1]?.startsWith("L")).toBe(true);
+  });
+
   it("handles staggered baselines and full-width title and notes bands", () => {
     const lines = [
       line("A TITLE THAT SPANS THE WHOLE PAGE WIDTH FROM LEFT TO RIGHT", 50, 60, { width: 430 }),

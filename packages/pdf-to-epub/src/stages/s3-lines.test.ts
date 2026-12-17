@@ -411,3 +411,24 @@ describe("S3 signs that hang from their baseline (W-11, WP-M)", () => {
     expect(got).toHaveLength(2);
   });
 });
+
+describe("W-1301 fractions set in a line (new in WP-DN)", () => {
+  const withBar = (bar?: { x: number; y: number; width: number }) => {
+    const page = itemsPage([
+      item("so T =", 50, 100),
+      item("N", 82, 103, { size: 7, width: 5 }),
+      item("1", 83, 96.5, { size: 7, width: 3.5 }),
+      item("Tr K", 90, 100),
+    ]);
+    if (bar) page.paths = [{ box: { ...bar, height: 0 }, stroke: true, fill: false }];
+    return buildLines(cleanRuns(page), 0).map((l) => l.text);
+  };
+
+  it("reads stacked terms with a bar between them as one fraction", () => {
+    expect(withBar({ x: 82, y: 97.6, width: 5 })).toEqual(["so T = 1/N Tr K"]);
+  });
+
+  it("keeps stacked scripts with no bar as scripts", () => {
+    expect(withBar()[0]).not.toContain("1/N");
+  });
+});

@@ -65,6 +65,10 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
       }
     }
     let text = cleanText(raw);
+    // W-1300: TeX symbol and maths-italic glyphs the text layer gave as their codes.
+    const fontName = page.fonts[item.font]?.name ?? "";
+    if (TEX_SYMBOL_FONT.test(fontName) && /[67<=]/.test(text)) text = texSymbols(text);
+    else if (TEX_MATH_ITALIC_FONT.test(fontName)) text = text.replace(/`/g, "ℓ");
     // W-116: TeX's spacing accents ("Schr¨odinger") become the accented letter, outside maths.
     if (
       SPACING_ACCENT.test(text) &&
@@ -76,6 +80,23 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
         spaces.push({ x: item.x, y: item.baseline - item.size / 2, width: item.width, height: 0 });
       }
       return;
+    }
+
+    // W-1299: a cedilla or ogonek opening an item, drawn back under the last letter of the
+    // item before, belongs to that letter.
+    if (
+      previous &&
+      /^[¸˛]/u.test(text) &&
+      !/CMSY|CMMI|CMEX|Math|Symbol/i.test(page.fonts[item.font]?.name ?? "")
+    ) {
+      const hung = hangingAccent(previous, item, text);
+      if (hung !== undefined) {
+        if (hung.trim() === "") {
+          widenOver(previous, item);
+          return;
+        }
+        text = hung;
+      }
     }
 
     // W-116: a spacing accent drawn as its own item goes on the letter drawn under it.
@@ -162,8 +183,62 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
 
   // W-157 (changed in WP-BK): a Thai tone mark twice before sara aa, settled for the page.
   for (const run of runs) run.text = settleDoubledTones(run.text, doubling);
+  // W-1300: the arrow drawn after a maps-to stem is part of the "↦".
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i] as Run;
+    run.text = run.text.replace(/↦\s*→/gu, "↦");
+    const next = runs[i + 1];
+    if (!run.text.endsWith("↦") || !next || !/^\s*→/u.test(next.text)) continue;
+    next.text = next.text.replace(/^\s*→/u, "");
+    if (next.text.trim() !== "") continue;
+    widenOver(run, next);
+    runs.splice(i + 1, 1);
+  }
   const overprints: Run[] = [];
-  return { runs: removeOverprints(runs, overprints), rotated, spaces, overprints };
+  // W-1301: level rules, for fraction bars between stacked scripts (S3).
+  const bars = (page.paths ?? [])
+    .filter((p) => !p.furniture && !p.shading && p.box.height * 3 <= p.box.width)
+    .map((p) => p.box);
+  return { runs: removeOverprints(runs, overprints), rotated, spaces, overprints, bars };
+}
+
+/**
+ * W-1299 (new in WP-DN): TeX draws a cedilla or ogonek after its letter, moved back under it,
+ * and the text layer often starts a new item there ("Berfin S" then "¸ ims", the space being the
+ * extractor's for the step forward after the mark). The mark goes on the item before's last
+ * letter when the item starts on its baseline inside that item's box and Unicode has the
+ * accented letter; a space after the mark is dropped when a lowercase letter follows (the word
+ * runs on). Returns the item's text without the mark, or undefined to leave it.
+ */
+function hangingAccent(
+  previous: Run,
+  item: { x: number; baseline: number; size: number },
+  text: string,
+): string | undefined {
+  if (Math.abs(previous.baseline - item.baseline) > item.size / 2) return undefined;
+  const right = previous.x + previous.width;
+  if (item.x >= right || item.x < previous.x) return undefined;
+  const chars = [...previous.text];
+  const last = chars.at(-1) ?? "";
+  if (!/\p{L}/u.test(last)) return undefined;
+  const composed = composeAccents(last + (text[0] as string));
+  if ([...composed].length !== 1) return undefined;
+  previous.text = chars.slice(0, -1).join("") + composed;
+  return text.slice(1).replace(/^ (?=\p{Ll})/u, "");
+}
+
+/** W-1300: Computer Modern's symbol fonts (TeX's OMS encoding) and maths italic (OML). */
+const TEX_SYMBOL_FONT = /(?:^|\+)CMB?SY\d+$/i;
+const TEX_MATH_ITALIC_FONT = /(?:^|\+)CMMIB?\d+$/i;
+/**
+ * W-1300 (new in WP-DN): in an OMS font the codes of "6", "7", "<" and "=" are the negation
+ * slash (\not), the maps-to stem (\mapsto is it and a right arrow), ℜ and ℑ; the font has
+ * no glyph for the ASCII characters. A text layer that cannot name those glyphs gives the codes,
+ * so "i 6= j", "x 7→ f(x)", "<[z]". The slash becomes U+0338 (W-12 then makes "≠"), the stem
+ * "↦" (the arrow after it is dropped); in OML, "`" is ℓ.
+ */
+function texSymbols(text: string): string {
+  return text.replace(/[67<=]/g, (c) => ({ "6": "\u0338", "7": "↦", "<": "ℜ", "=": "ℑ" })[c] ?? c);
 }
 
 /** W-157: a run takes in the extent of an item whose text was all a repeat. */
