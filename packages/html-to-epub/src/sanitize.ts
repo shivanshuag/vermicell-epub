@@ -386,6 +386,77 @@ export function markPictureParagraphs(html: string): string {
   });
 }
 
+/** A line that only credits a picture ("Photo: X", "(Image credit: X)", "© X"). */
+const CREDIT_LINE =
+  /^[([]?\s*(©|\(c\)|(image|photo(graph)?|picture|illustration)s?\s*(credit|courtesy|by)?\s*[:\-–]|(image |photo |picture )?(credits?|courtesy)\b)/i;
+/** The longest caption line weighed for a copy, and the longest credit line. */
+const CAPTION_LINE_CHARS = 400;
+const CREDIT_LINE_CHARS = 80;
+/** A block the book's text is written in, one a line: a paragraph, or a figure ending in its caption. */
+const CAPTION_AT_END = /<figcaption>((?:(?!<\/?figcaption)[\s\S])*)<\/figcaption><\/figure>$/;
+const WHOLE_P = /^<p(?: class="([^"]*)")?>((?:(?!<\/?p[\s>])[\s\S])*)<\/p>$/;
+const CAPTION_ONLY_FIGURE =
+  /^<figure(?: class="[^"]*")?><figcaption>((?:(?!<\/?figcaption)[\s\S])*)<\/figcaption><\/figure>$/;
+
+/**
+ * A caption line read twice in a row (W-1320): a picture's caption, then the same words again
+ * on the next line (the page's caption beside the copy taken for the lead picture, a video's
+ * credit written once for its figure and once from its caption box, two copies of a credit).
+ * The copy goes; the first stays with its picture. A caption is a figure's, a caption line
+ * (`p.caption`), or a line that only credits a picture. The same caption under two pictures
+ * stays: a picture stands between them.
+ */
+export function dropRepeatedCaptionLines(html: string, removed: string[]): string {
+  const words = (s: string) =>
+    s
+      .replace(/<[^>]*>/g, "")
+      .replace(/&nbsp;|&#160;/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const lines = html.split("\n");
+  // A paragraph's words, and whether it is a caption line; none for a picture paragraph.
+  const para = (line: string): { text: string; caption: boolean } | undefined => {
+    const p = WHOLE_P.exec(line);
+    if (!p || /<img\b/.test(p[2] ?? "")) return undefined;
+    return { text: words(p[2] ?? ""), caption: /(^|\s)caption(\s|$)/.test(p[1] ?? "") };
+  };
+  // The caption a line ends with: a figure's, or the line itself.
+  const ending = (line: string) => {
+    const fig = CAPTION_AT_END.exec(line);
+    return fig ? { text: words(fig[1] ?? ""), caption: true } : para(line);
+  };
+  // A line that may be a copy: a paragraph, or a figure holding only its caption.
+  const copy = (line: string) => {
+    const fig = CAPTION_ONLY_FIGURE.exec(line);
+    return fig ? { text: words(fig[1] ?? ""), caption: true } : para(line);
+  };
+  const out: string[] = [];
+  let last: { text: string; caption: boolean } | undefined;
+  for (const line of lines) {
+    if (!line.trim()) {
+      out.push(line);
+      continue;
+    }
+    const c = copy(line);
+    if (
+      last &&
+      c?.text &&
+      c.text === last.text &&
+      c.text.length <= CAPTION_LINE_CHARS &&
+      (last.caption ||
+        c.caption ||
+        (c.text.length <= CREDIT_LINE_CHARS && CREDIT_LINE.test(c.text)))
+    ) {
+      removed.push(`repeated caption "${c.text.slice(0, 40)}"`);
+      continue;
+    }
+    last = ending(line);
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
 export interface SanitiseOptions {
   title: string;
   notes: Map<string, Note>;

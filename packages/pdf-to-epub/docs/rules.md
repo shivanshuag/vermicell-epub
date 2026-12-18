@@ -7916,6 +7916,83 @@ changes W-39. *Why:* a justified paragraph whose third line started 2 pt in was 
 list item's run-on line after a display, at the item's indent and full to the margin, was set
 right. *How it could go wrong:* a centred paragraph whose every line fills the measure but one,
 and that one starts in but ends at the edge, is not centred (it reads the same).
+**W-1320 A caption line said twice in a row is said once.** *(New in WP-DP; html-to-epub,
+`dropRepeatedCaptionLines` in `packages/html-to-epub/src/sanitize.ts`, run on the finished
+body.)* When a line repeats, word for word (ignoring case and punctuation), the line just before
+it, and one of the two is a caption (a figure's caption or a caption paragraph) or both are a
+picture credit of 80 characters or fewer ("(Image credit: X)", "Photo: X", "© X"), the second goes;
+lines of 400 characters or more are left alone. *Origin:* new. *Why:* the same caption came out
+twice: a page that prints a figure's caption again as the next paragraph, a lead picture given
+the page's caption beside the page's own caption line, a figure flattened with its caption copied.
+*How it could go wrong:* a caption followed by a paragraph that really says the same words loses
+that paragraph, which only repeats it; two equal prose lines are never touched.
+
+**W-1321 The headline repeated as the body's first line goes.** *(New in WP-DP; html-to-epub,
+`markTitleLines` and `dropTitleEcho` in `packages/html-to-epub/src/preclean.ts`.)* On the page as
+saved, an element whose class or id names a title, headline or heading (300 characters or fewer,
+no block or picture inside) is marked inside itself, since Readability's rewrapping drops its
+class. After extraction, the first block of the body with text (passing over pictures and empty
+boxes) goes when its words equal the title's (ignoring case, punctuation and a closing full stop)
+and it is a heading, bold or strong as a whole, or marked as a title. *Origin:* new. *Why:* pages
+whose headline is a styled box inside the article showed it twice, once as the book's title and
+again as the first line. *How it could go wrong:* a first paragraph that only starts with the
+title's words is never touched, nor a plain paragraph or a table's cell equal to it.
+
+**W-1322 A sponsor's message loses its pictures.** *(New in WP-DP; html-to-epub,
+`sponsorPictures` in `packages/html-to-epub/src/preclean.ts`, marked on the page as saved and
+dropped by W-1311.)* After a line of 50 characters or fewer that only says what follows is paid
+for ("Sponsored", "A message from our sponsor", "Brought to you by", "Sponsors"; not
+"Advertisement", which labels ad slots that are often empty), the uncaptioned pictures in the
+next two blocks, before the message's text, go (its banner, its
+logos), and the addresses on other sites that the next six short blocks link to (each of 1,000
+characters and 6 pictures or fewer, up to a rule, a heading after the text, or a picture after
+the text) are the sponsor's: a picture-only link to one of them anywhere on the page goes too.
+The message's words stay. *Origin:* new. *Why:* a newsletter's sponsor banner, at the top, in its
+message and at the foot, and a podcast's row of sponsor logos came out as the article's pictures;
+the only mark on the banners was the sponsor's link. The look stops at once when the block
+after the label is empty (a slot whose message did not load). *How it could go wrong:* an
+uncaptioned picture of the article right after a sponsor's label whose message is missing goes.
+
+**W-1323 An appeal drawn as a picture goes.** *(New in WP-DP; html-to-epub, `sponsorPictures`.)*
+A picture whose alt text is an appeal ("Support us", "Donate", "Subscribe", "Become a member")
+goes with every uncaptioned copy of the same picture on the page; and a picture with no alt text
+or caption goes when the box holding only it stands beside a paragraph (a `p`, not a sign-up box
+with its own heading and button, which a chart may stand beside) of 300 characters or fewer that
+links to the site's own sign-up page (W-1311's sign-up paths). *Origin:* new. *Why:* a
+donation pitch's art and a newsletter's art beside its sign-up line came out as the article's
+pictures. *How it could go wrong:* an article's picture that happens to stand beside a short
+sign-up line goes when it has neither alt text nor caption.
+
+**W-1324 A site's logo goes.** *(New in WP-DP; html-to-epub, `sponsorPictures`.)* An uncaptioned
+picture with no alt text goes when its file name names it a logo ("logo", "logos" as a word of
+the name). *Origin:* new. *Why:* a magazine's logo in a partner box and a site's small logo in
+its membership pitch were kept. A link to a site's front page is no sign: charts link to their
+maker's site. *How it could go wrong:* an article about a logo whose picture has neither alt
+text nor caption loses it.
+
+**W-1325 A section's badge becomes its name.** *(New in WP-DP; html-to-epub, `sponsorPictures`.)*
+An uncaptioned picture in a link to a section of the same site (a path of one to three short
+words, no digits, ending in a slash, not the page itself, not a picture's own page) goes when the
+link also holds a label of 3 words or fewer and the alt text is 3 words or fewer (the alt text
+then stays in its place: "From the show Sports"), or when the link holds only the picture, with
+no alt text and no other link with words to the same page beside it (a caption). *Origin:* new.
+*Why:* a news site's show badge and a blog's banner to its directory, reused across the site,
+came out as pictures. *How it could go wrong:* an uncaptioned picture with no alt text linked to
+a site's category page goes; an illustration linked to its entry, with alt text or a caption
+link, stays.
+
+**W-1326 An advertisement named by its alt text goes.** *(New in WP-DP; html-to-epub,
+`sponsorPictures`.)* An uncaptioned picture alone in a link whose alt text ends with "AD",
+"advert", "advertisement" or "sponsored" goes. *Origin:* new. *Why:* an advertisement placed in
+the text by an ad plugin, its only mark its alt text, was kept. *How it could go wrong:* a linked
+picture whose description ends with the era "AD" goes.
+
+**W-1327 A "follow us" banner goes.** *(New in WP-DP; html-to-epub, `sponsorPictures`.)* An
+uncaptioned picture alone in a link to a social network's profile or channel page (a channel,
+an `@name` or a bare name, not a video, a post, a search or a share; no query but tracking)
+goes. *Origin:* new. *Why:* a news site's "join our
+channel" card was kept in the text. *How it could go wrong:* a portrait linked to its subject's
+profile goes when it has no caption.
 
 ## 3. Constants
 

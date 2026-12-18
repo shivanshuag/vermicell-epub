@@ -1647,8 +1647,9 @@ const CREDIT_ONLY_CHARS = 80;
  * text, its own class naming it a badge, sticker or endorsement, another picture in its figure
  * or box), and a picture in a small box named for a promotion (a podcast's tools, a sponsor, a
  * newsletter, jobs). Captioned figures are left alone. W-1310.
+ * Then the promotions known by what is around them (W-1322 to W-1327, sponsorPictures).
  */
-export function markPromoPictures(doc: Document): void {
+export function markPromoPictures(doc: Document, pageUrl = ""): void {
   for (const img of all(doc, "img")) {
     const alt = (img.getAttribute("alt") ?? "").trim();
     const box = img.closest("figure, picture")?.parentElement ?? img.parentElement;
@@ -1670,6 +1671,240 @@ export function markPromoPictures(doc: Document): void {
       }
       i++;
     }
+  }
+  sponsorPictures(doc, pageUrl);
+}
+
+/**
+ * A line that only says what follows is paid for: "Sponsored", "A message from our sponsor",
+ * "Brought to you by". Not "Advertisement": it labels an ad's slot, often left empty, with the
+ * article going on after it.
+ */
+const SPONSOR_LABEL =
+  /^(sponsored( by| content| post| message)?|(a )?(message|word|note)s? from (our|this week's|today's|the) sponsors?|(today's |this week's |our )?sponsors?|(brought to you|presented|sponsored|supported) by|paid (post|content|partnership)|partner content)\s*:?$/i;
+/** The blocks after a sponsor's label that make its message: a title, a picture, a pitch. */
+const SPONSOR_BLOCKS = 6;
+/** Each of them is a short block: a title, a paragraph, a row of logos. */
+const SPONSOR_BLOCK_CHARS = 1000;
+const SPONSOR_BLOCK_PICTURES = 6;
+/** Of those, the ones before the pitch's text where its picture or logos stand. */
+const SPONSOR_PICTURE_BLOCKS = 2;
+/** A picture's alt text that is an appeal, not a description ("Support us", "Donate"). */
+const PITCH_ALT =
+  /^(support|donate|subscribe|join|sign up|follow|become a (member|supporter|patron|subscriber))( (us|now|today|here|our work))?\s*!?$/i;
+/** An alt text that ends by naming the picture an advertisement ("… AD"). */
+const AD_ALT = /(^|\s)(ad|advert|advertisement|sponsored)$/i;
+/** A social network's profile or channel page: a picture-only link there is a "follow us". */
+const FOLLOW_HOST =
+  /^(www\.|m\.)?(whatsapp\.com|wa\.me|t\.me|telegram\.me|twitter\.com|x\.com|facebook\.com|instagram\.com|youtube\.com|tiktok\.com|linkedin\.com|threads\.(net|com)|bsky\.app|news\.google\.com)$/i;
+const FOLLOW_PATH = /^\/((channel|c|company|user|profile|publications)\/[^/]+|@[^/]+|[^/@.]+)\/?$/i;
+/** Names on those sites that are pages, not profiles: a video, a search, a share. */
+const NOT_PROFILE =
+  /^\/(watch|embed|shorts|live|results|search|hashtag|explore|share|sharer|sharing|intent|home|status|p|reel|tv|video|videos|playlist|events?|groups?|pages?|posts?)(\/|$)/i;
+/** A query of tracking only (utm_…, ref, igsh): a profile's address may carry one. */
+const TRACKING_QUERY = /^(\?((utm_\w+|ref|ref_src|igsh(id)?|si|s)=[^&]*&?)*)?$/i;
+/** A section of a site, as a path: one to three short words, no digits, ending in a slash. */
+const SECTION_PATH = /^(\/[a-z]+(-[a-z]+)?){1,3}\/$/i;
+/** A section badge's alt text names the section in a few words. */
+const SECTION_ALT_WORDS = 3;
+/** A file name saying the picture is a logo. */
+const LOGO_FILE = /(^|[-_.\s])logos?([-_.\s]|\d|$)/i;
+/** A pitch beside its art is a short paragraph. */
+const PITCH_CHARS = 300;
+
+function siteOf(u: URL): string {
+  return u.host.replace(/^www\./, "");
+}
+
+function linkUrl(a: Element | null, base: string): URL | undefined {
+  const href = a?.getAttribute("href");
+  if (!href) return undefined;
+  try {
+    const u = new URL(href, base || undefined);
+    return /^https?:$/.test(u.protocol) ? u : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The element's next sibling element, or its ancestors' next one when it is the last. */
+function nextBlock(el: Element): Element | undefined {
+  let e: Element | null = el;
+  for (let i = 0; e && tag(e) !== "body" && i <= NEXT_BLOCK_LEVELS; e = e.parentElement, i++)
+    if (e.nextElementSibling) return e.nextElementSibling;
+  return undefined;
+}
+/** How far up from a closing element its next block is looked for. */
+const NEXT_BLOCK_LEVELS = 2;
+
+/**
+ * Promotions known by what is around them, on the page as saved (marked for
+ * dropPromoPictures; captioned figures and pictures with words in their link stay unless said):
+ * - W-1322: a sponsor's message. After a line that only says "Sponsored", "A message from our
+ *   sponsor" or "Brought to you by", the pictures in the next two blocks (its banner, its
+ *   logos), and, anywhere on the page, a picture-only link to an address the message links to
+ *   (the same banner repeated at the top and the foot).
+ * - W-1323: an appeal drawn as a picture. A picture whose alt text is an appeal ("Support us",
+ *   "Donate"), with every other copy of it on the page; and a picture with no alt text beside a
+ *   short paragraph linking to the site's sign-up page (a newsletter's art).
+ * - W-1324: a site's logo: a picture with no alt text or caption whose file name says it is a
+ *   logo.
+ * - W-1325: a section's badge. A picture in a link to a section of the same site (an address of
+ *   one to three short words ending in a slash), its alt text a few words: the section's name
+ *   ("From the show [Sports]") or its banner. The alt text stays in place of it when the link
+ *   has other words.
+ * - W-1326: an advertisement named by its alt text ("… AD"), in a picture-only link.
+ * - W-1327: a "follow us" banner: a picture-only link to a social network's profile or channel.
+ */
+function sponsorPictures(doc: Document, pageUrl: string): void {
+  let here: URL | undefined;
+  try {
+    here = new URL(pageUrl);
+  } catch {}
+  const mark = (img: Element, why: string) => {
+    if (!img.hasAttribute(PROMO_MARK)) img.setAttribute(PROMO_MARK, why);
+  };
+  const captioned = (img: Element) =>
+    !!textOf(img.closest("figure")?.querySelector("figcaption") ?? doc.createElement("i")).trim();
+  const pictureOnly = (a: Element | null) => !!a && !textOf(a).trim();
+  const imgs = all(doc, "img");
+  // W-1322: sponsor labels.
+  const sponsorLinks = new Set<string>();
+  const key = (u: URL) => `${siteOf(u)}${u.pathname.replace(/\/$/, "")}`;
+  for (const el of all(doc, "p, h1, h2, h3, h4, h5, h6, div, span, strong, b")) {
+    const t = textOf(el).replace(/\s+/g, " ").trim();
+    if (!t || t.length > 50 || !SPONSOR_LABEL.test(t)) continue;
+    if (el.querySelector("img, picture, svg, p, div, li")) continue;
+    // The label's own line: climb to the block that holds only it.
+    let line: Element = el;
+    while (
+      line.parentElement &&
+      tag(line.parentElement) !== "body" &&
+      textOf(line.parentElement).replace(/\s+/g, " ").trim() === t &&
+      !line.parentElement.querySelector("img, picture")
+    )
+      line = line.parentElement;
+    let b = nextBlock(line);
+    let prose = false;
+    for (let i = 0; b && i < SPONSOR_BLOCKS; i++, b = nextBlock(b)) {
+      if (tag(b) === "hr") break;
+      const words = textOf(b).trim();
+      // An empty slot: the message is not on the page.
+      if (i === 0 && !words && tag(b) !== "img" && !b.querySelector("img")) break;
+      // A sponsor's message is a few short blocks, not the page's next part.
+      if (words.length > SPONSOR_BLOCK_CHARS || all(b, "img").length > SPONSOR_BLOCK_PICTURES)
+        break;
+      if (i < SPONSOR_PICTURE_BLOCKS && !prose)
+        for (const img of [b, ...all(b, "img")].filter((x) => tag(x) === "img"))
+          if (!captioned(img)) mark(img, "sponsor picture");
+      if (words && !/^h[1-6]$/.test(tag(b))) prose = true;
+      // The message ends where another picture stands after its text (a divider, the next part).
+      if (prose && !words && b.querySelector("img")) break;
+      if (prose && /^h[1-6]$/.test(tag(b))) break;
+      for (const a of [b, ...all(b, "a[href]")].filter((x) => tag(x) === "a")) {
+        const u = linkUrl(a, pageUrl);
+        if (u && (!here || siteOf(u) !== siteOf(here))) sponsorLinks.add(key(u));
+      }
+    }
+  }
+  if (sponsorLinks.size)
+    for (const img of imgs) {
+      const a = img.closest("a[href]");
+      const u = linkUrl(a, pageUrl);
+      if (u && pictureOnly(a) && sponsorLinks.has(key(u)) && !captioned(img))
+        mark(img, "sponsor picture");
+    }
+  // W-1323: appeals.
+  const appeals = new Set<string>();
+  for (const img of imgs)
+    if (PITCH_ALT.test((img.getAttribute("alt") ?? "").trim()))
+      appeals.add(img.getAttribute("src") ?? "");
+  appeals.delete("");
+  for (const img of imgs) {
+    const alt = (img.getAttribute("alt") ?? "").trim();
+    if (appeals.has(img.getAttribute("src") ?? "") && !captioned(img)) {
+      mark(img, "appeal picture");
+      continue;
+    }
+    if (alt || captioned(img) || !here) continue;
+    // A newsletter's art: the block holding only the picture, beside a short sign-up pitch.
+    let box: Element = img;
+    while (
+      box.parentElement &&
+      tag(box.parentElement) !== "body" &&
+      !textOf(box.parentElement).trim() &&
+      all(box.parentElement, "img").length === 1
+    )
+      box = box.parentElement;
+    // (A paragraph: a sign-up box of its own beside a chart has its heading and button, and
+    // the picture is the article's.)
+    for (const side of [box.previousElementSibling, box.nextElementSibling]) {
+      if (!side || tag(side) !== "p" || side.querySelector("img")) continue;
+      const t = textOf(side).trim();
+      if (!t || t.length > PITCH_CHARS) continue;
+      const signUp = all(side, "a[href]").some((a) => {
+        const u = linkUrl(a, pageUrl);
+        return !!u && siteOf(u) === siteOf(here) && SIGN_UP_PAGE.test(u.pathname);
+      });
+      if (signUp) {
+        mark(img, "newsletter art");
+        break;
+      }
+    }
+  }
+  for (const img of imgs) {
+    if (img.hasAttribute(PROMO_MARK) || captioned(img)) continue;
+    const alt = (img.getAttribute("alt") ?? "").trim();
+    const a = img.closest("a[href]");
+    const to = linkUrl(a, pageUrl);
+    // W-1324: a logo.
+    const file =
+      (img.getAttribute("src") ?? "")
+        .replace(/[?#].*$/, "")
+        .split("/")
+        .pop() ?? "";
+    if (!alt && LOGO_FILE.test(decodeSafe(file))) {
+      mark(img, "logo");
+      continue;
+    }
+    if (!to || !a) continue;
+    // W-1325: a section's badge.
+    const count = (t: string) => t.split(/\s+/).filter(Boolean).length;
+    const own = textOf(a).trim();
+    // Its words: a label beside it in the link ("From the show"), or none at all, not even a
+    // caption linking to the same page (a picture's own page, an entry's illustration).
+    const badge = own
+      ? count(own) <= SECTION_ALT_WORDS && count(alt) <= SECTION_ALT_WORDS
+      : !alt &&
+        !all(a.parentElement?.parentElement ?? a, "a[href]").some(
+          (b) => b !== a && textOf(b).trim() && linkUrl(b, pageUrl)?.href === to.href,
+        );
+    if (
+      here &&
+      badge &&
+      siteOf(to) === siteOf(here) &&
+      SECTION_PATH.test(to.pathname) &&
+      to.pathname !== here.pathname &&
+      !picturePage(to.href, img, pageUrl, false)
+    ) {
+      if (own && alt) img.setAttribute("data-h2e-promo-alt", alt);
+      mark(img, "section badge");
+      continue;
+    }
+    if (!pictureOnly(a)) continue;
+    // W-1326: an advertisement by its alt text.
+    if (AD_ALT.test(alt)) {
+      mark(img, "advertisement");
+      continue;
+    }
+    // W-1327: a "follow us" banner.
+    if (
+      FOLLOW_HOST.test(to.host) &&
+      FOLLOW_PATH.test(to.pathname) &&
+      !NOT_PROFILE.test(to.pathname) &&
+      TRACKING_QUERY.test(to.search)
+    )
+      mark(img, "follow banner");
   }
 }
 
@@ -1727,8 +1962,15 @@ export function dropPromoPictures(article: Element, pageUrl: string, removed: st
     // Marked on the page as saved: a badge (even in a captioned figure, over its picture), or
     // a picture in a promotion box.
     const marked = img.getAttribute(PROMO_MARK);
+    // A section's badge inside a link with other words: its name stays as words (W-1325).
+    const named = img.getAttribute("data-h2e-promo-alt");
+    if (marked && named) {
+      img.replaceWith(article.ownerDocument.createTextNode(named));
+      removed.push(marked);
+      continue;
+    }
     if (marked) {
-      drop(img, `${marked} picture`);
+      drop(img, marked === "badge" || marked === "promotion" ? `${marked} picture` : marked);
       continue;
     }
     if (captioned(img)) continue;
@@ -1793,6 +2035,105 @@ export function dropPromoPictures(article: Element, pageUrl: string, removed: st
     if (!box || !cards.some((o) => o !== c && box.contains(o.a))) continue;
     if (article.contains(c.img)) drop(c.img, "story card picture");
   }
+}
+
+/** Elements that show something, or hold more than a line of words. */
+const SHOWS = /^(img|picture|svg|video|audio|iframe|object|embed|canvas|math|table|pre)$/;
+/** Blocks: a line is a block with text and none of these inside it. */
+const LINE_BLOCKS =
+  /^(p|div|section|article|aside|header|footer|figure|figcaption|blockquote|ul|ol|li|dl|dt|dd|table|h[1-6]|pre|hr|details|summary)$/;
+
+/** A title box's name: a block the page styles as its title. */
+const TITLE_BOX = /(^|[-_\s])(title|headline|heading)([-_\s]|$)/i;
+/** The longest opening line weighed as the title again. */
+const TITLE_ECHO_CHARS = 300;
+const TITLE_MARK = "data-h2e-titled";
+
+/**
+ * Marks, on the page as saved, the short lines its class or id names a title ("page-title"),
+ * for dropTitleEcho: Readability may rewrite such a box as a plain paragraph. W-1321.
+ */
+export function markTitleLines(doc: Document): void {
+  for (const el of all(doc, "div, p, span, strong, b")) {
+    if (!TITLE_BOX.test(classAndId(el)) || !hasText(el)) continue;
+    if (textOf(el).length > TITLE_ECHO_CHARS) continue;
+    if (all(el, "*").some((x) => LINE_BLOCKS.test(tag(x)) || SHOWS.test(tag(x)))) continue;
+    if (el.closest(`[${TITLE_MARK}]`)) continue;
+    // Inside the box: Readability replaces a box of words by a new paragraph of them.
+    const mark = el.ownerDocument.createElement("span");
+    mark.setAttribute(TITLE_MARK, "");
+    while (el.firstChild) mark.appendChild(el.firstChild);
+    el.appendChild(mark);
+  }
+}
+
+/**
+ * The article's first block when it says the title again (W-1321): the same words, case,
+ * punctuation and a closing full stop aside, as a heading, a paragraph bold as a whole, or a
+ * block the page names its title. The title block shows the title already. A first paragraph
+ * that only starts with the title's words is the text's, and stays; pictures before it are
+ * passed over and stay.
+ */
+export function dropTitleEcho(article: Element, title: string, removed: string[]): void {
+  titleEcho(article, title, removed);
+  for (const m of all(article, `[${TITLE_MARK}]`)) unwrap(m);
+}
+
+function titleEcho(article: Element, title: string, removed: string[]): void {
+  const key = (t: string) =>
+    t
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  const want = key(title);
+  if (!want) return;
+  let first = undefined as Element | undefined;
+  const find = (n: Element): boolean => {
+    for (const c of [...n.childNodes]) {
+      if (c.nodeType === 3) {
+        if ((c.nodeValue ?? "").trim()) return true;
+        continue;
+      }
+      if (c.nodeType !== 1) continue;
+      const e = c as Element;
+      // Pictures before the text are passed over; a table or code first is the text's start.
+      if (/^(figure|img|picture|svg|video|audio|iframe)$/.test(tag(e))) continue;
+      if (SHOWS.test(tag(e))) {
+        if (hasText(e)) return true;
+        continue;
+      }
+      if (!hasText(e)) continue;
+      if (all(e, "*").some((x) => LINE_BLOCKS.test(tag(x)) || SHOWS.test(tag(x)))) {
+        if (find(e)) return true;
+        continue;
+      }
+      first = e;
+      return true;
+    }
+    return false;
+  };
+  find(article);
+  if (!first) return;
+  const text = textOf(first);
+  if (text.length > TITLE_ECHO_CHARS || key(text) !== want) return;
+  const bold = all(first, "b, strong").some((b) => textOf(b) === text);
+  const named = (() => {
+    for (let x: Element | null = first; x && x !== article; x = x.parentElement)
+      if (x.hasAttribute(TITLE_MARK) || TITLE_BOX.test(classAndId(x))) return true;
+    return all(first, `[${TITLE_MARK}]`).some((m) => textOf(m) === text);
+  })();
+  if (!/^h[1-6]$/.test(tag(first)) && !bold && !named) return;
+  // The boxes it leaves holding nothing go with it.
+  let at = first;
+  while (
+    at.parentElement &&
+    at.parentElement !== article &&
+    textOf(at.parentElement) === text &&
+    !all(at.parentElement, "*").some((x) => SHOWS.test(tag(x)))
+  )
+    at = at.parentElement;
+  remove(at);
+  removed.push(`title again "${text.slice(0, 40)}"`);
 }
 
 /**

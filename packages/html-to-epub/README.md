@@ -239,6 +239,17 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    left alone, a badge apart; a badge's figure left with only a caption that repeats another
    figure's or only credits a picture ("(Image credit: X)", "Photo: X", "© X", 80 characters
    or fewer) goes with it.
+   Promotions known by what is around them go too (W-1322 to W-1327): after a line that only
+   says "Sponsored", "A message from our sponsor" or "Brought to you by", the uncaptioned
+   pictures in the next two blocks, and any picture-only link to an address the message links
+   to; a picture whose alt text is an appeal ("Support us", "Donate") with its copies, and one
+   with no alt text beside a short line linking to the site's sign-up page; a picture with no
+   alt text whose file name says it is a logo; a
+   picture in a link to a section of the same site (one to three short words ending in a
+   slash) beside a short label, its alt text put in its place, or alone with no alt text or
+   caption; a linked picture
+   whose alt text ends with "AD" or "advertisement"; and a picture-only link to a social
+   network's profile or channel.
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back (with no such
    figure, the picture nearest the headline, a figure or a plain picture in a box, after it
@@ -264,7 +275,11 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    whose words are mostly the title's; here only one that is the title both ways goes, so a
    section heading such as "Try X" under the title "X does Y" stays, and one that is not the
    title word for word stays once a paragraph of over 100 characters comes before it (the
-   text has begun: the heading opens a section). A figure of two or more
+   text has begun: the heading opens a section). The body's first line goes when it is the
+   title word for word (case, punctuation and a closing full stop aside) and a heading, bold
+   as a whole, or a box whose class names a title (W-1321); a paragraph that only starts with
+   the title's words stays. A caption line said twice in a row (a figure's caption and the same
+   caption paragraph after it, or two equal picture credits) is said once (W-1320). A figure of two or more
    figures, each a picture with its own caption (a recipe's step photos), is set as those
    figures, then the outer caption; read as one figure it kept only the first caption. A
    figure's own caption wins over the caption of a figure nested in it (a before-and-after

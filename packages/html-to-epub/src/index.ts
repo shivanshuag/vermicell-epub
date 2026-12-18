@@ -34,6 +34,7 @@ import {
   dropBylineEcho,
   dropIcons,
   dropPromoPictures,
+  dropTitleEcho,
   dropTrustBox,
   figuresFromCaptions,
   fixUrlsAndImages,
@@ -45,6 +46,7 @@ import {
   linkedProseBox,
   listTypes,
   markPromoPictures,
+  markTitleLines,
   NEUTRAL_CLASS_WORDS,
   neutralProseBox,
   pictureGalleries,
@@ -61,6 +63,7 @@ import {
   unwrapInline,
 } from "./preclean.ts";
 import {
+  dropRepeatedCaptionLines,
   escapeAttr,
   escapeText,
   type Heading,
@@ -365,7 +368,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const recipe = declaresRecipe(doc);
   unwrapInline(doc);
   fixUrlsAndImages(doc, pageUrl);
-  markPromoPictures(doc);
+  markPromoPictures(doc, pageUrl);
+  markTitleLines(doc);
   // The lead image's alt and caption, read before clean-up and Readability (which often drop
   // the hero and its caption).
   const leadInfo = leadImageInfo(doc, candidates.leadImage[0]?.[0]);
@@ -499,7 +503,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     const tdoc = await parseHtml(options.html);
     unwrapInline(tdoc);
     fixUrlsAndImages(tdoc, pageUrl);
-    markPromoPictures(tdoc);
+    markPromoPictures(tdoc, pageUrl);
     replaceEmbeds(tdoc, pageUrl);
     const t = findThread(tdoc, pageTitle);
     if (!t) return undefined;
@@ -670,6 +674,9 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   // The title is drawn on the title page, the cover card and in the contents: no emoji boxes.
   metadata.title = withoutEmoji(metadata.title);
 
+  // The headline again as the body's first line (after the length check, which counts it, as
+  // the sanitiser's own title heading drop always did).
+  if (!thread) dropTitleEcho(article, metadata.title, report.removed);
   const s = sanitise(article, {
     title: metadata.title,
     notes,
@@ -761,6 +768,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     /<figure( class="lead")?>\s*(<figcaption>[^<]*<\/figcaption>)?\s*<\/figure>\n?/g,
     "",
   );
+  body = dropRepeatedCaptionLines(body, report.removed);
   lap("images");
   // A multi-page article whose next page was not given: say so at the end, with its address.
   if (nextPage) {
@@ -1168,7 +1176,7 @@ async function laterPage(
   const later = laterPageUrls(doc, url);
   unwrapInline(doc);
   fixUrlsAndImages(doc, url);
-  markPromoPictures(doc);
+  markPromoPictures(doc, url);
   replaceEmbeds(doc, url);
   listTypes(doc);
   treeTables(doc);
