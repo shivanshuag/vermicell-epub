@@ -8335,6 +8335,50 @@ number to a right-set paragraph before the picture; one had lost it before this 
 could go wrong:* a display holding pieces of two numbered rows takes the first number; the second
 stays text, as before.
 
+**W-1410 A limit moved for reading order is masked and kept where it is drawn.** *(New in WP-DU;
+S3 `stackedLimit`, S16 `tightBox`; changes W-270.)* When W-270 moves a limit stacked under or
+over a big operator to the sign's end, so it reads after the sign, the run keeps where it is
+drawn (`drawnX`). The tight ink boxes S16 builds from lines, which both mask a display's
+neighbours out of a picture and keep a display's own ink in it, use the drawn place. *Origin:*
+new. *Why:* in a maths paper a sum's lower limit "p=1" was moved 14 pt right; the display below
+masked the box over its bracket, which covered the limit's real ink, while the display's own keep
+box sat 14 pt right of it, so the limit was blanked and the picture ended under the sign. *How it
+could go wrong:* nothing that reads text changes; a limit's ink is now kept in its own display's
+picture, and a neighbour's mask still covers where it is drawn.
+
+**W-1411 A figure keeps its turned and outlined axis titles.** *(New in WP-DU; S2, S16
+`panelsTogether`, `turnedBox`, `axisTitleShapes`; changes W-1337.)* (1) A run set aside as
+turned (W-04) keeps its writing angle, and its box is where its glyphs are drawn: text read
+upwards lies left of its origin, text read downwards right of it, both reaching up from the
+baseline by its height. W-1337's sideways labels go by this box. (2) A row of small filled shapes
+(each under 2 B each way: titles drawn as glyph outlines) just under or just over a figure,
+within 2 B of its edge and with its middles across the figure, is drawn into its picture, unless
+a line of text not of the figure crosses it or lies between it and the figure, more such shapes
+lie within B beyond it (the first of several lines), or a word of it (shapes closer than B) is
+wider than `AXIS_TITLE_MAX_SHARE` of the figure. (3) Turned runs whose middle lies across a
+figure and which reach to within 2 B of its bottom or top edge, or into it (tick labels set
+slanting or upright under an axis), with no text line between and no other float nearer (a
+table or grid chart included; one they hang under before one they reach into the top of), are
+drawn into its picture. *Origin:* new. *Why:* in a maths paper four
+charts lost their axis titles: the y titles "Test error", set upwards, were cut in half because
+their box was taken right of the origin, and the γ titles under the plots, drawn as outlines a
+few points under the tick labels, were left out; with the turned boxes right, slanted tick
+labels under one chart no longer reached into the chart below them, which had taken them in by
+the old box, so (3) gives them to their own chart. *How it could go wrong:* a short outlined line
+of a caption set just under a figure, a word at a time, is drawn into the picture; text written
+at another angle than ±90° gets a box that is only as right as its height.
+
+**W-1412 A section's number is not an equation's.** *(New in WP-DU; S18 `placeLinks`; changes
+W-103.)* A link whose text is a bare number ("2", not "(2)") goes to the equation of that number
+on its destination's page only when nothing says it names something else: not when a kind word
+other than an equation's comes just before it ("Section ", "Theorem ", "Appendix ", "§"), nor
+when the destination lands on a block that is not an equation and opens with that number as its
+label (the head "2. Setup"). "Eq. 2" and "equation 2" still go to the equation. *Origin:* new.
+*Why:* in a maths paper "Section 2" in the outline of the paper went to display (2) on the
+section's first page, not to the head "2. Setup" its destination named. *How it could go wrong:*
+a paper whose equations are cited as bare numbers and whose destinations land on a numbered head
+of the same number ("see 2", landing on "2. Setup" while meaning display 2) keeps the head.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

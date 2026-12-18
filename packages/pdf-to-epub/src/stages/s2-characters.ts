@@ -177,6 +177,8 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
 
     // W-04: text off horizontal, or in vertical writing, never joins body lines.
     if (item.dir === "ttb" || Math.abs(normaliseAngle(item.angle)) > ROTATION_TOL) {
+      // W-1411: its angle says on which side of its origin its glyphs are drawn.
+      if (item.dir !== "ttb") run.angle = item.angle;
       rotated.push(run);
       return;
     }

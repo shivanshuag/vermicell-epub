@@ -359,6 +359,21 @@ describe("S3 signs that hang from their baseline (W-11, WP-M)", () => {
     expect(runs.find((r) => r.text === "∑")?.script).toBeUndefined();
   });
 
+  it("remembers where a limit moved to its sign's end is drawn (W-1410)", () => {
+    const got = lines([
+      item("where t :=", 20, 100, { width: 36 }),
+      { ...hanging("∑", 58, 91, 12), width: 10 },
+      item("n", 61, 90, { size: 7, width: 4 }),
+      item("k=0", 58.5, 111, { size: 7, width: 9 }),
+      item("Tk. If for", 72, 100, { width: 40 }),
+    ]);
+    const runs = got[0]?.runs ?? [];
+    const lower = runs.find((r) => r.text === "k=0");
+    expect(lower?.x).toBeGreaterThan(65);
+    expect(lower?.drawnX).toBe(58.5);
+    expect(runs.find((r) => r.text === "n")?.drawnX).toBe(61);
+  });
+
   it("leaves a small run off to the side of a sum where it was (W-270)", () => {
     const got = lines([
       item("where t :=", 20, 100, { width: 36 }),

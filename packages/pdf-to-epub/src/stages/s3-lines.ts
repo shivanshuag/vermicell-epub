@@ -470,7 +470,11 @@ function stackedLimit(clusters: Cluster[], run: Run): { cluster: Cluster; run: R
       // Both limits sit just inside the sign's end, the lower one first (W-12 reads a stacked
       // subscript before its superscript).
       const at = sign.x + sign.width - (lower ? 0.02 : 0.01) * sign.size;
-      return { cluster: c, run: { ...run, x: at, stackedLimit: true } };
+      // W-1410: the limit is still drawn where it was (under or over the sign).
+      return {
+        cluster: c,
+        run: { ...run, x: at, drawnX: run.drawnX ?? run.x, stackedLimit: true },
+      };
     }
   }
   return undefined;

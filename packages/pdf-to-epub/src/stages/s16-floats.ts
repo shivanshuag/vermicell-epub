@@ -66,6 +66,7 @@ import type {
   PageRenderer,
   ParagraphBlock,
   PathBox,
+  Run,
   VerseBlock,
 } from "../types.ts";
 import { baseFontName } from "./fonts.ts";
@@ -108,6 +109,8 @@ export interface FloatsResult {
 const FIGURE_PAIR_GAP_EM = 5;
 /** W-1337: sideways text this close (× B) beside a figure is its labels. */
 const ROTATED_LABEL_REACH_EM = 2;
+/** W-1411: an axis title's word drawn as outlines is at most this share of its figure's width. */
+const AXIS_TITLE_MAX_SHARE = 0.5;
 /** W-1337: a panel label under a figure is at most this many lines. */
 const PANEL_LABEL_LINES = 2;
 /** W-1336: blocks starting this close (points) share a column start. */
@@ -2823,10 +2826,11 @@ function pullMarks(page: PageLines, e: { box: Box; lines: Line[] }, free: Line[]
  * so a picture never shows part of the text around it.
  */
 /** A line's box from its baselines (a run's own box is its font's full height). */
-function tightBox(l: Line, up = 0.85, down = 0.25): Box {
+export function tightBox(l: Line, up = 0.85, down = 0.25): Box {
   return union(
     l.runs.map((r) => ({
-      x: r.x,
+      // W-1410: a limit S3 set at its sign's end for reading order is drawn under or over it.
+      x: r.drawnX ?? r.x,
       y: r.baseline - up * r.size,
       width: r.width,
       height: (up + down) * r.size,
@@ -3962,11 +3966,17 @@ export function panelsTogether(page: PageLines, regions: FloatRegion[], B: numbe
       }
     }
   }
-  for (const f of figures()) {
+  const all = figures();
+  // W-1411: every float on the page, as it stood, competes for a hanging label (a table or a
+  // grid chart above another chart keeps its own tick labels).
+  const before = new Map(regions.map((f) => [f, { ...f.box }]));
+  for (const f of all) {
     // A run set a quarter turn keeps its unturned size: across the page it is as wide as its
     // height, and its length runs down the page.
+    // W-1411: where its angle is known, the box its glyphs are drawn in (turned about its
+    // origin): read upwards, they stand left of the origin, not right.
     const side = page.rotated
-      .map((r) => ({ x: r.x, y: r.y, width: r.height, height: r.width, text: r.text }))
+      .map((r) => ({ ...turnedBox(r), text: r.text }))
       .filter((r) => {
         const mid = r.y + r.height / 2;
         const gap = Math.max(r.x - right(f.box), f.box.x - right(r));
@@ -3996,8 +4006,144 @@ export function panelsTogether(page: PageLines, regions: FloatRegion[], B: numbe
         !page.lines.some((l) => !l.float && xOverlap(l.box, b) > 0 && yOverlap(l.box, b) > 0)
       );
     });
-    if (side.length || shapes.length) f.box = union([f.box, ...side, ...shapes.map((q) => q.box)]);
+    const titles = axisTitleShapes(page, f, B);
+    const hanging = hangingLabels(page, f, before, B);
+    if (side.length || shapes.length || titles.length || hanging.length)
+      f.box = union([f.box, ...side, ...shapes.map((q) => q.box), ...titles, ...hanging]);
   }
+}
+
+/**
+ * W-1411: tick labels set at a slant or upright under (or over) a figure's axis: turned runs
+ * whose middle lies across the figure, reaching to within ROTATED_LABEL_REACH_EM × B of its
+ * bottom (or top) edge or into it, with no text line between, and no other figure on the page
+ * nearer. Their boxes, as drawn.
+ */
+function hangingLabels(
+  page: PageLines,
+  f: FloatRegion,
+  boxes: Map<FloatRegion, Box>,
+  B: number,
+): Box[] {
+  const reach = ROTATED_LABEL_REACH_EM * B;
+  const own = boxes.get(f) ?? f.box;
+  const gapTo = (g: Box, b: Box) => {
+    const mid = b.x + b.width / 2;
+    if (mid <= g.x || mid >= right(g)) return Number.POSITIVE_INFINITY;
+    if (b.y >= g.y + g.height / 2) return b.y - bottom(g);
+    if (bottom(b) <= g.y + g.height / 2) return g.y - bottom(b);
+    return Number.POSITIVE_INFINITY;
+  };
+  const out: Box[] = [];
+  for (const r of page.rotated) {
+    if (r.angle === undefined || !r.text.trim()) continue;
+    const b = turnedBox(r);
+    const gap = gapTo(own, b);
+    if (gap > reach) continue;
+    const under = b.y >= own.y + own.height / 2;
+    // Another float nearer takes it; one it hangs under, within reach, before one it sits over
+    // (tick labels hang from their axis, and may reach into the top of the chart below).
+    const hangsUnder = (g: Box) => b.y >= g.y + g.height / 2;
+    const beats = (g: Box) => {
+      const d = gapTo(g, b);
+      if (d > reach) return false;
+      if (hangsUnder(g) !== under) return hangsUnder(g);
+      return d < gap;
+    };
+    if ([...boxes].some(([g, box]) => g !== f && beats(box))) continue;
+    const between = under
+      ? { x: b.x, y: bottom(own), width: b.width, height: b.y - bottom(own) }
+      : { x: b.x, y: bottom(b), width: b.width, height: own.y - bottom(b) };
+    const across = (l: Line, box: Box) => xOverlap(l.box, box) > 0 && yOverlap(l.box, box) > 0;
+    if (
+      page.lines.some(
+        (l) =>
+          l.float !== f.id &&
+          l.text.trim() &&
+          (across(l, b) || (between.height > 0 && across(l, between))),
+      )
+    )
+      continue;
+    out.push(b);
+  }
+  return out;
+}
+
+/**
+ * W-1411: the page box of a run set aside as turned (W-04). Its box is the unturned one at its
+ * origin (left end of the baseline), so it is turned about that point by its angle.
+ */
+export function turnedBox(r: Run): Box {
+  if (r.angle === undefined) return { x: r.x, y: r.y, width: r.height, height: r.width };
+  const t = (r.angle * Math.PI) / 180;
+  const along = { x: Math.cos(t), y: -Math.sin(t) };
+  const down = { x: Math.sin(t), y: Math.cos(t) };
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const u of [0, r.width])
+    for (const v of [r.y - r.baseline, r.y + r.height - r.baseline]) {
+      xs.push(r.x + u * along.x + v * down.x);
+      ys.push(r.baseline + u * along.y + v * down.y);
+    }
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/**
+ * W-1411: a figure's axis titles drawn as glyph outlines in a row just under (or over) it: filled
+ * shapes smaller than 2 B, across the figure's width, within ROTATED_LABEL_REACH_EM × B of its
+ * edge, with no text between. Each word they make (glyphs closer than B) is narrower than
+ * AXIS_TITLE_MAX_SHARE of the figure, and nothing more of the kind follows within B beyond
+ * them: a caption or paragraph drawn as outlines is not a title.
+ */
+function axisTitleShapes(page: PageLines, f: FloatRegion, B: number): Box[] {
+  const reach = ROTATED_LABEL_REACH_EM * B;
+  const small = (q: PathBox) =>
+    !q.furniture && q.fill && !q.stroke && q.box.width < 2 * B && q.box.height < 2 * B;
+  const textAt = (b: Box) =>
+    page.lines.some((l) => l.float !== f.id && xOverlap(l.box, b) > 0 && yOverlap(l.box, b) > 0);
+  const out: Box[] = [];
+  for (const under of [true, false]) {
+    const gapOf = (b: Box) => (under ? b.y - bottom(f.box) : f.box.y - bottom(b));
+    const across = (b: Box) => {
+      const mid = b.x + b.width / 2;
+      return mid > f.box.x && mid < right(f.box);
+    };
+    const row = (page.paths ?? []).filter(
+      (q) => small(q) && across(q.box) && gapOf(q.box) > 0 && gapOf(q.box) <= reach,
+    );
+    if (!row.length) continue;
+    const band = union(row.map((q) => q.box));
+    const between = under
+      ? { x: f.box.x, y: bottom(f.box), width: f.box.width, height: band.y - bottom(f.box) }
+      : { x: f.box.x, y: bottom(band), width: f.box.width, height: f.box.y - bottom(band) };
+    if (row.some((q) => textAt(q.box)) || (between.height > 0 && textAt(between))) continue;
+    // Nothing more of the kind just beyond the row: outlined text runs on in lines.
+    const beyond = (page.paths ?? []).some(
+      (q) =>
+        small(q) &&
+        !row.includes(q) &&
+        xOverlap(q.box, f.box) > 0 &&
+        (under
+          ? q.box.y >= bottom(band) - 0.1 * B && q.box.y < bottom(band) + B
+          : bottom(q.box) <= band.y + 0.1 * B && bottom(q.box) > band.y - B),
+    );
+    if (beyond) continue;
+    const sorted = [...row].sort((a, b) => a.box.x - b.box.x);
+    let wide = false;
+    let start = sorted[0]?.box.x ?? 0;
+    let end = start;
+    for (const q of sorted) {
+      if (q.box.x > end + B) {
+        start = q.box.x;
+        end = right(q.box);
+      } else end = Math.max(end, right(q.box));
+      if (end - start > AXIS_TITLE_MAX_SHARE * f.box.width) wide = true;
+    }
+    if (!wide) out.push(...row.map((q) => q.box));
+  }
+  return out;
 }
 
 /**

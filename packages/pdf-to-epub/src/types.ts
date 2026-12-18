@@ -343,6 +343,13 @@ export interface Run {
   fakeBold?: boolean;
   /** W-270: a limit stacked over or under a big operator (S3); never its line's reference. */
   stackedLimit?: boolean;
+  /**
+   * W-1410: where a run moved for reading order (W-270's limit, set at its sign's end) is
+   * drawn: the left of its ink. What masks or keeps a picture's ink goes by this.
+   */
+  drawnX?: number;
+  /** W-1411: a run set aside as turned (W-04): its writing angle, degrees counter-clockwise. */
+  angle?: number;
   artifact?: boolean;
   mcid?: string;
   /** W-109: a small-caps run counts at this size (its capitals' or B), not its own. */

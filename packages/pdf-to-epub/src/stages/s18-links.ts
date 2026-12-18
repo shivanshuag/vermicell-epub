@@ -459,7 +459,7 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
         ? undefined
         : captionedFloat(blocks, link.target.pageIndex, kind, eq[1] as string);
       if (hit) href = `#${hit.id}`;
-    } else if (eq && link.target) {
+    } else if (eq && link.target && !namesOther(anchor as Anchor, eq[1] as string, href, byId)) {
       const pageIndex = link.target.pageIndex;
       const hit = blocks.find(
         (b) =>
@@ -496,6 +496,37 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
   if (dropped) warnings.push(`link-dropped: ${dropped} PDF links were not kept`);
   return { blocks, internal, external, dropped, warnings };
 }
+
+/**
+ * W-1412: a kind word other than an equation's just before a link ("Section ", "Theorem ",
+ * "Appendix "): its number names that, not an equation.
+ */
+const OTHER_KIND_WORD =
+  /(?:§|\b(?:sec(?:t(?:ion)?)?s?|chap(?:ter)?s?|ch|parts?|app(?:endix|endices)?|theorems?|thm|lemmas?|propositions?|prop|corollar(?:y|ies)|cor|definitions?|def|remarks?|examples?|ex|assumptions?|conditions?|claims?|conjectures?|hypothes[ie]s|problems?|exercises?|questions?|algorithms?|alg|steps?|lines?|pages?|pp?|footnotes?|notes?|items?|cases?|stages?|phases?|rules?|axioms?|properties|property|observations?|facts?|tasks?|experiments?|setting))\.?\s*$/iu;
+
+/**
+ * W-1412 (new in this round): a bare number links to an equation only when nothing says it names
+ * something else. Not when a kind word other than an equation's comes just before it ("Section
+ * 2"), nor when the link's own destination lands on a block that is not an equation and opens
+ * with that number as its label (the heading "2. Setup", "Theorem 2."): the destination names it.
+ */
+function namesOther(
+  anchor: Anchor,
+  number: string,
+  href: string | undefined,
+  byId: Map<string, Block>,
+): boolean {
+  if (/^\(/.test(anchor.text.trim())) return false;
+  if (EQUATION_WORD.test(anchor.before)) return false;
+  if (OTHER_KIND_WORD.test(anchor.before)) return true;
+  const landed = href?.startsWith("#") ? byId.get(href.slice(1)) : undefined;
+  if (!landed || (landed.kind === "figure" && landed.float === "equation")) return false;
+  const lead = LEADING.exec(fold(blockText(landed)).slice(0, NAME_HEAD_CHARS))?.[1];
+  return lead === number.toLowerCase();
+}
+
+/** W-1412: an equation's kind word just before a link ("Eq. ", "equation ", "Formula "). */
+const EQUATION_WORD = /\b(?:eqn?s?|equations?|formulae?|formulas)\.?\s*$/iu;
 
 /** W-1332: a float's kind word just before a link ("Figure ", "Fig. ", "Table "). */
 const FLOAT_WORD = /\b(fig(?:ure)?s?|tab(?:le)?s?)\.?\s*$/i;
