@@ -878,3 +878,61 @@ describe("S5 a folio that sets the body's bottom edge (W-18, changed in WP-BM)",
     expect(numbers(pages)).toEqual(["none", "none", "none"]);
   });
 });
+
+describe("S5 a footnote at the page's foot (W-1360, new in WP-DK)", () => {
+  /** A book page with no folio at its foot (or one tagged Artifact) whose last body line cites
+   * note `n`, the note set at the foot: its number a tab before its text, in small type, citing
+   * the same minutes as the other pages' notes. */
+  const notePage = (i: number, n: number) => {
+    const lines: Line[] = [line("A Book Title", 60, 40, { size: 9 })];
+    for (let k = 0; k < 19; k++) lines.push(line(bodyText(i, k), 60, 80 + 14 * k));
+    const y = 80 + 14 * 19;
+    lines.push(
+      line("", 60, y, {
+        runs: [
+          run(bodyText(i, 19, 40), 60, y),
+          run(String(n), 260, y - 4, { size: 6, script: "sup" }),
+        ],
+      }),
+    );
+    lines.push(line(String(n), 60, 380, { size: 8, row: 380 }));
+    lines.push({
+      ...line(`Council minutes, ${10 + i} May 2008.`, 80, 380, { size: 8, row: 380 }),
+      tabBefore: true,
+    });
+    return page(i, lines);
+  };
+
+  it("keeps the note's number and text, which repeat from page to page", () => {
+    const r = detectFurniture(Array.from({ length: 8 }, (_, i) => notePage(i, 20 + 3 * i)));
+    for (const p of r.pages) {
+      const note = p.lines.filter((l) => l.baseline === 380);
+      expect(note.map((l) => l.furniture)).toEqual([undefined, undefined]);
+      expect(p.lines.find((l) => l.baseline === 40)?.furniture).toBe("running-head");
+    }
+  });
+
+  it("leaves a folio a tab before the authors at the top a running head, whatever the page cites", () => {
+    /** A paper's page: folio, tab, authors at the top; an exponent equal to the folio below. */
+    const paperPage = (i: number) => {
+      const y = 80;
+      const lines: Line[] = [
+        line(String(i + 1), 60, 40, { size: 8, row: 40 }),
+        { ...line("A. AUTHOR AND B. AUTHOR", 200, 40, { size: 8, row: 40 }), tabBefore: true },
+        line("", 60, y, {
+          runs: [
+            run(bodyText(i, 0, 40), 60, y),
+            run(String(i + 1), 260, y - 4, { size: 6, script: "sup" }),
+          ],
+        }),
+      ];
+      for (let k = 1; k < 20; k++) lines.push(line(bodyText(i, k), 60, 80 + 14 * k));
+      return page(i, lines);
+    };
+    const r = detectFurniture(Array.from({ length: 8 }, (_, i) => paperPage(i)));
+    for (const p of r.pages) {
+      const head = p.lines.filter((l) => l.baseline === 40);
+      expect(head.every((l) => l.furniture !== undefined)).toBe(true);
+    }
+  });
+});

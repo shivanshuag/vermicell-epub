@@ -8334,6 +8334,26 @@ text. *Origin:* new. *Why:* with W-1388 and W-1385, three numbered displays of a
 number to a right-set paragraph before the picture; one had lost it before this round too. *How it
 could go wrong:* a display holding pieces of two numbered rows takes the first number; the second
 stays text, as before.
+**W-1360 A footnote at a page's foot is no folio and no running head.** *(New in WP-DK; S5,
+`citedMarks` and `noteRow` in `src/stages/s5-furniture.ts`, before W-18 and W-19.)* A bottom row
+that `findCandidates` would take as a furniture candidate stays in the text when it is a note:
+its first piece (left to right) is a number of 1 to 3 digits that the same page cites as a
+superscript run (S3's `script` "sup"), and its second piece opens with a letter and has at least
+two words ("9 ⇥ This monograph includes …"). *Origin:* new. *Why:* books that set their notes at
+the page's foot with no folio under them, the number a tab before the note, had the last note
+of a page taken as furniture: bare numbers at one place on many pages look like folios (W-18),
+and a note that cites the same source again ("Council minutes, 15 May 2008") repeats once its
+digits become "#" (W-19). The notes were dropped, or their text joined the note above without
+its number, and the drop ledger flagged them as "furniture printed on one page only". On two
+open sets of typeset books and press publications (316 PDFs from 70 publishers), 17 PDFs from
+10 publishers changed, all by keeping notes: words the checker misses in them fell from 6,159
+to 4,276, none went missing (two hyphen halves now joined aside), and 2 more books read well. *How it could go wrong:* a page
+whose folio line is a number the same page cites as a superscript, followed by two or more
+words ("9 ⇥ Book Title" on a page that cites note 9), keeps that line as text; a folio line on
+a page that cites no such number is untouched. Top rows are never asked: notes go at the foot,
+and a paper's running head ("2 ⇥ A. AUTHOR AND B. AUTHOR") on a page whose mathematics has an
+exponent 2 would pass as a note. A kept note is placed as S8 and S15 find it: where
+S8 does not take it into the page's note zone, it stays as small text in place.
 
 **W-1410 A limit moved for reading order is masked and kept where it is drawn.** *(New in WP-DU;
 S3 `stackedLimit`, S16 `tightBox`; changes W-270.)* When W-270 moves a limit stacked under or

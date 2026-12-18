@@ -841,6 +841,7 @@ function findCandidates(pages: PageLines[]): Candidate[] {
     const bodyBottom = bottom(i);
     const n = rows.length;
     const seen = new Set<Row>();
+    const cited = citedMarks(pages[i] as PageLines);
     for (let k = 0; k < edgeRows(rows, "top"); k++) {
       const row = rows[k] as Row;
       if (bodyTop === undefined || row.baseline >= bodyTop) break;
@@ -853,10 +854,42 @@ function findCandidates(pages: PageLines[]): Candidate[] {
       if (seen.has(row)) continue;
       if (bodyBottom === undefined || row.top <= bodyBottom) break;
       if (!separated(shape, k, "bottom")) continue;
+      if (noteRow(row, cited)) continue;
       for (const line of row.lines) out.push({ line, page: i, edge: "bottom" });
     }
   });
   return out;
+}
+
+/**
+ * W-1360 (new in WP-DK): the note numbers a page cites in its text, as superscripts ("… in the
+ * local newspapers.⁹").
+ */
+function citedMarks(page: PageLines): Set<string> {
+  const out = new Set<string>();
+  for (const l of page.lines)
+    for (const r of l.runs) {
+      const t = r.text.trim();
+      if (r.script === "sup" && /^\d{1,3}$/.test(t)) out.add(t);
+    }
+  return out;
+}
+
+/**
+ * W-1360 (new in WP-DK): a footnote set at a page's foot, its number in the note's own size a tab
+ * before its text ("9 ⇥ This monograph includes …"), where the page's text cites that number as a
+ * superscript. Its number is no folio and its text no running head, though bare numbers at one
+ * slot repeat from page to page and a note that cites a source again ("Minutes, 15 May 2008")
+ * repeats with its digits; such rows were dropped as furniture. Only bottom rows are asked: a
+ * folio a tab before the authors' names at the top ("2 ⇥ A. AUTHOR AND B. AUTHOR") is a running
+ * head even on a page whose mathematics has an exponent 2.
+ */
+function noteRow(row: Row, cited: Set<string>): boolean {
+  if (!cited.size || row.lines.length < 2) return false;
+  const pieces = [...row.lines].sort((a, b) => a.box.x - b.box.x);
+  const mark = (pieces[0] as Line).text.trim();
+  const text = (pieces[1] as Line).text.trim();
+  return cited.has(mark) && /^\p{L}/u.test(text) && wordCount(text) >= 2;
 }
 
 /**
