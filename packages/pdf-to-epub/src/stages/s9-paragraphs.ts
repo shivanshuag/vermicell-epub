@@ -1642,9 +1642,27 @@ function capitalOnto(a: LineInfo, b: LineInfo): boolean {
   return /^[“‘"«„‚(]?[\p{Lu}\p{N}]/u.test(next) && !NUMBERED_START.test(next);
 }
 
+/** W-1453: a line that ends on a binary operator or a relation sign. */
+const OPERATOR_END = /[+−\-×·=≤≥<>≈]\s*$/u;
+
+/** W-1452: a relation sign between spaces, as a formula in running text sets it. */
+const RELATION_IN_TEXT = /\s[=≤≥≈≠<>]\s/u;
+/** W-1452: an English word that sentences carry and formulas do not. */
+const PROSE_WORD =
+  /(?:^|\s)(?:where|that|the|and|of|is|are|we|for|with|on|by|only|since|then|which|so|thus|hence)(?=\s|[,.;:]|$)/iu;
+
 function isVerse(seg: LineInfo[], frame: Frame): boolean {
   if (seg.length < VERSE_MIN_LINES) return false;
   if (seg.every((s) => s.ends)) return false;
+  // W-1452 (new in WP-DW): text with formulas in it is prose: half its lines or more carry a
+  // relation sign set between spaces ("where c̃ = ẽ1 + ẽ2 …"), which a poem's lines do not, and
+  // its lines carry a sentence's small words ("where", "that", "on"). Equations set one to a
+  // line, with no such word, keep their lines (W-1103).
+  if (
+    seg.filter((s) => RELATION_IN_TEXT.test(s.line.text)).length >= seg.length / 2 &&
+    seg.some((s) => PROSE_WORD.test(s.line.text))
+  )
+    return false;
   // W-461 (WP-W2): a word broken over a line end ("strik-" / "ing") is text wrapped to a
   // measure; verse sets its lines whole.
   if (seg.some((s, k) => k + 1 < seg.length && brokenWord(s.line, (seg[k + 1] as LineInfo).line)))
@@ -1947,7 +1965,10 @@ function attributes(
     else if (
       infos.every((i) => i.left - frame.left >= BLOCKQUOTE_MIN_EM * B) &&
       (rg > frame.edgeTol || !frame.justified) &&
-      !(infos.length === 1 && near(first.left, frame.indent))
+      !(infos.length === 1 && near(first.left, frame.indent)) &&
+      // W-1453 (new in WP-DW): nor a lone line that ends on an operator ("… y +"): a display's
+      // first row, set in to its formula's place, goes on in the next block.
+      !(infos.length === 1 && OPERATOR_END.test(first.line.text))
     )
       attrs.blockquote = true;
   }

@@ -837,6 +837,8 @@ export interface ParagraphAttrs {
   small?: boolean;
   /** Starts after a blank gap (W-70); set when it is not a full scene gap. */
   gapBefore?: boolean;
+  /** W-1448/W-1449: starts after a gap as wide as a scene break's, kept no break in a statement. */
+  statementGap?: boolean;
   /** Indented first line, as printed (used by the joins; never emitted as CSS). */
   indented?: boolean;
   /** Visually a heading but not in the nav (W-55), or title-page text (W-56). */

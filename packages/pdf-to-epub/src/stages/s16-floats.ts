@@ -117,6 +117,8 @@ const PANEL_LABEL_LINES = 2;
 const COLUMN_START_TOL = 2;
 /** W-940: a caption's next line within this many body line pitches (LP) is on the body's grid. */
 const CAPTION_GRID_SLACK = 1.05;
+/** W-1457: a caption's run-on line (lower case after a mid-sentence end) within this many sizes. */
+const CAPTION_RUN_ON_STEP = 2;
 /** W-940: only a caption in type at most this share of the body size runs on at the body's pitch. */
 const CAPTION_GRID_SMALL = 0.9;
 /** W-941: tiled cell fills cover at least this share of their grid's area. */
@@ -573,7 +575,16 @@ function findCaptions(lines: Line[], m: FloatMetrics, rules: Box[] = []): Captio
         Math.max(last.size, n.size) <= CAPTION_GRID_SMALL * m.bodySize
           ? CAPTION_GRID_SLACK * m.linePitch
           : 0;
-      if (step > Math.max(1.6 * Math.max(last.size, n.size), grid)) break;
+      // W-1457 (new in WP-DW): a caption line that stops mid-sentence and a next line that opens
+      // in lower case, at the same start, are one sentence pushed apart by a raised or lowered
+      // piece of maths (a fraction, a subscript): it reaches CAPTION_RUN_ON_STEP sizes.
+      const runOn =
+        !sentenceEnd(last.text) &&
+        /^\p{Ll}/u.test(n.text.trim()) &&
+        Math.abs(n.box.x - ref.box.x) < 0.5 * ref.size
+          ? CAPTION_RUN_ON_STEP * Math.max(last.size, n.size)
+          : 0;
+      if (step > Math.max(1.6 * Math.max(last.size, n.size), grid, runOn)) break;
       if (
         Math.abs(n.size - ref.size) > 0.6 ||
         xOverlap(n.box, ref.box) < 0.3 * Math.min(n.box.width, ref.box.width)
@@ -3481,6 +3492,16 @@ export function detectPageFloats(
         c.box = grown;
       }
     }
+    // W-1440 (new in WP-DW): a figure reaches its caption past its panels' labels ("(a) …"
+    // under each plot) too: the labels put a caption that sits a line under them out of reach.
+    // The box stays as it was; the labels go to the caption (W-1337).
+    if (!cap && c.kind === "figure") {
+      const under = panelLabelsUnder(c.box, lines, captionLines, m);
+      const fig = under.length
+        ? nearestCaption(union([c.box, ...under.map((l) => l.box)]), captions, m)
+        : undefined;
+      if (fig?.kind === "figure") cap = fig;
+    }
     if (cap) {
       c.caption = cap;
       cap.used = true;
@@ -3497,8 +3518,12 @@ export function detectPageFloats(
     changed = false;
     for (const c of cands) {
       if (c.caption || !(c.kind === "figure" || (c.kind === "table" && c.guessed))) continue;
+      // W-1440 (new in WP-DW): a row of panel labels ("(a) …") under the panel does not part
+      // it from the panel below: the labels are the panels', as in the row above.
+      const labels = c.kind === "figure" ? panelLabelsUnder(c.box, lines, captionLines, m) : [];
+      const reachBox = union([c.box, ...labels.map((l) => l.box)]);
       const d = cands.find(
-        (o) => o !== c && o.kind === "figure" && near(o.box, c.box, 3 * B, 1.5 * m.linePitch),
+        (o) => o !== c && o.kind === "figure" && near(o.box, reachBox, 3 * B, 1.5 * m.linePitch),
       );
       if (!d) continue;
       const box = union([c.box, d.box]);
@@ -3507,7 +3532,8 @@ export function detectPageFloats(
           centreIn(l.box, box) &&
           !centreIn(l.box, c.box) &&
           !centreIn(l.box, d.box) &&
-          !captionLines.has(l),
+          !captionLines.has(l) &&
+          !labels.includes(l),
       );
       if (proseLines(between, box.width / 2, m).length) continue;
       d.box = c.kind === "figure" ? box : growOverLabels(box, lines, captionLines, m);
@@ -5073,6 +5099,38 @@ function verseAsParagraph(v: VerseBlock): ParagraphBlock {
   };
 }
 
+/**
+ * W-1440: the panel labels set just under a figure: lines that open with "(a)", within the
+ * figure's width, starting within CAPTION_MAX_GAP_LP line pitches of its foot, each within that
+ * reach of the one above (a second row of labels).
+ */
+function panelLabelsUnder(
+  box: Box,
+  lines: Line[],
+  captionLines: Set<Line>,
+  m: FloatMetrics,
+): Line[] {
+  const reach = CAPTION_MAX_GAP_LP * m.linePitch;
+  const out: Line[] = [];
+  let foot = bottom(box);
+  const sorted = lines
+    .filter(
+      (l) =>
+        !captionLines.has(l) &&
+        PANEL_LABEL.test(l.text) &&
+        l.size <= m.bodySize + 0.5 &&
+        xOverlap(l.box, box) > 0.5 * l.box.width,
+    )
+    .sort((a, b) => a.box.y - b.box.y);
+  for (const l of sorted) {
+    if (l.box.y < foot - 1) continue;
+    if (l.box.y - foot > reach) break;
+    out.push(l);
+    foot = Math.max(foot, bottom(l.box));
+  }
+  return out;
+}
+
 /** W-1337: a short block under a float and above its caption's first line, across the float. */
 export function panelLabel(b: Block, f: FloatRegion, captionTop: number): boolean {
   if (b.kind !== "paragraph" && b.kind !== "list") return false;
@@ -5493,7 +5551,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
             (a.box as Box).x - (b.box as Box).x,
         );
       at = from;
-      // They go into the caption, a line above it, so they stay under the picture.
+      // They go into the caption, on a line of their own.
       if (labels.length && figure.caption) {
         const head: Inline[] = [];
         for (const l of labels) {
@@ -5509,13 +5567,15 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
           if (head.length) head.push({ kind: "text", text: "; " });
           head.push(...parts.filter((i) => i.kind !== "page"));
         }
-        figure.caption = [...head, { kind: "break" }, ...figure.caption];
+        // W-1441 (new in WP-DW): after the caption's own words, so "Figure 3." opens it.
+        figure.caption = [...figure.caption, { kind: "break" }, ...head];
         labels = [];
       }
     }
     blocks = [...blocks.slice(0, at), figure, ...labels, ...blocks.slice(at)];
     result.placed++;
   }
+  blocks = floatsAfterSentence(blocks);
   // W-70 (changed in X4 round): a gap scene break next to a placed float was the float's space
   // (in this column or the one it was moved from), not a break in the story.
   const isFloat = (b: Block | undefined) => b?.kind === "figure" && b.float !== undefined;
@@ -5524,6 +5584,49 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
   );
   result.blocks = blocks;
   return result;
+}
+
+/** W-1456: the most blocks a float steps over to reach its sentence's end. */
+const FLOAT_SENTENCE_MAX_BLOCKS = 3;
+
+/**
+ * W-1456 (new in WP-DW): a figure, table or algorithm placed right after running text that
+ * stops mid-sentence ("… as in Geman et al. (1992)") cut the sentence in two: its rest (a
+ * display, then "where …") came after the picture. The float moves on past the blocks that
+ * carry on the sentence (a display equation, a centred display row, a paragraph that opens in
+ * lower case) to the first that ends one, at most FLOAT_SENTENCE_MAX_BLOCKS of them.
+ */
+export function floatsAfterSentence(blocks: Block[]): Block[] {
+  const out = blocks.slice();
+  const text = (b: Block) => (b.kind === "paragraph" ? inlineText(b.content).trim() : "");
+  const endsHere = (t: string) => /[.!?…:;]$/u.test(t.replace(/[”’"'»)\]}]+$/u, ""));
+  for (let i = 1; i < out.length; i++) {
+    const f = out[i] as Block;
+    if (f.kind !== "figure" || !f.float || f.float === "equation" || f.fullPage) continue;
+    const prev = out[i - 1] as Block;
+    const t = text(prev);
+    if (prev.kind !== "paragraph" || prev.align === "center" || (prev.lines?.length ?? 0) < 2)
+      continue;
+    if (!t || endsHere(t)) continue;
+    let end = -1;
+    for (let j = i + 1; j < out.length && j <= i + FLOAT_SENTENCE_MAX_BLOCKS; j++) {
+      const b = out[j] as Block;
+      const bt = text(b);
+      const goesOn =
+        (b.kind === "figure" && b.float === "equation") ||
+        (b.kind === "paragraph" && (b.align === "center" || /^\p{Ll}/u.test(bt)));
+      if (!goesOn) break;
+      if (b.kind === "paragraph" && b.align !== "center" && endsHere(bt)) {
+        end = j;
+        break;
+      }
+    }
+    if (end < 0) continue;
+    out.splice(i, 1);
+    out.splice(end, 0, f);
+    i = end;
+  }
+  return out;
 }
 
 type RgbaPixels = { data: Uint8ClampedArray; width: number; height: number };

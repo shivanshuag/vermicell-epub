@@ -11,6 +11,7 @@ import {
   HEADING_MAX_LINES,
   HEADING_MAX_WORDS,
   HEADING_SIZE_RATIO,
+  MATHS_STATEMENTS_MIN,
   MIN_IMAGE_AREA,
   MIN_IMAGE_PX,
   ORNAMENT_MAX_EM,
@@ -158,6 +159,11 @@ function flowOf(p: Paragraph): BlockFlow {
   return flow;
 }
 
+/** W-1454: a sign only formulas use. */
+const MATHS_SIGN = /[=≤≥≈≠∈∉⊂⊆→↦∑∏∫√]/u;
+/** W-1454: an English word that never ends a title: the sentence goes on after it. */
+const RUNS_ON_WORD = /\s(?:by|of|the|a|an|to|and|or|with|for|that|as|is|are|we|where|if|then)$/iu;
+
 /** W-42 heading candidate test, before the page-level veto. */
 function headingCandidate(
   p: Paragraph,
@@ -226,6 +232,14 @@ function headingCandidate(
     first &&
     ctx.previousMidSentence &&
     cues.every((c) => c === "centred" || c === "after-short-page")
+  )
+    return undefined;
+  // W-1454 (new in WP-DW): nor, on weak cues alone, a line of running text: one with a maths
+  // sign in it ("For any z ∈ C, we define … by") or ending in a word that carries on ("by",
+  // "of", "the"). A title is a name, not a clause leading into a formula.
+  if (
+    cues.every((c) => c === "centred" || c === "after-short-page") &&
+    (MATHS_SIGN.test(text) || RUNS_ON_WORD.test(text.trimEnd()))
   )
     return undefined;
   const cand: HeadingCandidate = { cues, sizeRatio, bold, italic, allCaps, smallCaps, centred };
@@ -618,7 +632,10 @@ export function classifyBlocks(
       const items = [p];
       while (sameList(items, paragraphs[i + items.length]))
         items.push(paragraphs[i + items.length] as Paragraph);
-      if (items.length > 1 || p.item.family !== "roman") {
+      if (
+        (items.length > 1 || p.item.family !== "roman") &&
+        !(items.length === 1 && loneAmongParagraphs(p, paragraphs))
+      ) {
         push(listBlock(items, id, pageIndex, stats));
         i += items.length - 1;
         continue;
@@ -807,6 +824,30 @@ function romanValue(s: string): number {
 }
 
 const markerCore = (m: string) => m.replace(/[().[\]]/g, "");
+
+/**
+ * W-1451 (new in WP-DW): a numbered item alone ("(3) Using the bound …") whose neighbour number
+ * ("(2)", "(4)") opens a paragraph on the page that is no list item stays a paragraph like it:
+ * the points of a proof typeset as paragraphs, of which the one-line ones S9 took for items and
+ * each made a list of one.
+ */
+function loneAmongParagraphs(p: Paragraph, paragraphs: Paragraph[]): boolean {
+  const item = p.item;
+  if (item?.family !== "digit") return false;
+  const m = /^(\D*)(\d{1,3})(\D*)$/u.exec(item.marker.trim());
+  if (!m) return false;
+  const n = Number(m[2]);
+  const forms = [n - 1, n + 1].filter((k) => k > 0).map((k) => `${m[1]}${k}${m[3]}`);
+  return paragraphs.some(
+    (q) =>
+      q !== p &&
+      !q.item &&
+      forms.some((f) => {
+        const t = (q.lines[0]?.text ?? "").trimStart();
+        return t.startsWith(f) && /^\s/u.test(t.slice(f.length));
+      }),
+  );
+}
 
 function sameList(items: Paragraph[], next: Paragraph | undefined): boolean {
   const first = items[0] as Paragraph;
@@ -1068,6 +1109,69 @@ function ornaments(
   }
 }
 
+/** W-1448: a statement's or a proof's label opening a paragraph ("Theorem 2.1.", "Proof."). */
+const STATEMENT_OPENER =
+  /^\s*(?:(?:theorem|lemma|proposition|corollary|definition|remark|assumption|claim|conjecture|example)\s+(?:\p{Lu}|\d{1,2})(?:\.\d{1,2}){0,3}\b|proof\b\s*[.:(])/iu;
+
+/**
+ * W-1448 (new in WP-DW): a gap between two blocks is no scene break when the text runs on
+ * across it or it sets a part apart: the block before ends mid-sentence ("Thus,", a display's
+ * lead-in), the block after opens in lower case ("where …"), either is a list, a verse block, a
+ * centred line or small type (a caption, a display set as text), or the block after opens with
+ * a statement's label ("Theorem 2.", "Proof."). A paper's space around its displays, lists and
+ * statements was read as a story's break.
+ */
+function gapInStatement(a: Block, b: Block): boolean {
+  if (a.flow?.endsSentence === false) return true;
+  const start = b.lines?.[0]?.text ?? "";
+  if (/^\s*\p{Ll}/u.test(start)) return true;
+  if (STATEMENT_OPENER.test(start)) return true;
+  const apart = (x: Block) =>
+    x.kind === "list" ||
+    x.kind === "verse" ||
+    (x.kind === "paragraph" &&
+      (x.small === true || (x.align === "center" && (x.lines?.length ?? 0) <= 1)));
+  return apart(a) || apart(b);
+}
+
+/**
+ * W-1449 (new in WP-DW): in a book of statements and proofs (MATHS_STATEMENTS_MIN numbered
+ * statement labels or more, and a proof), a gap is the space a paper sets around its parts,
+ * never a story's scene break: each gap becomes the next paragraph's space before.
+ */
+export function statementBookGaps(pages: Array<{ blocks: Block[] }>): number {
+  let labels = 0;
+  let proofs = 0;
+  for (const p of pages)
+    for (const b of p.blocks) {
+      if (b.kind !== "paragraph") continue;
+      const start = b.lines?.[0]?.text ?? "";
+      if (!STATEMENT_OPENER.test(start)) continue;
+      if (/^\s*proof\b/iu.test(start)) proofs++;
+      else labels++;
+    }
+  if (labels < MATHS_STATEMENTS_MIN || proofs === 0) return 0;
+  let n = 0;
+  for (const p of pages) {
+    const out: Block[] = [];
+    for (let i = 0; i < p.blocks.length; i++) {
+      const b = p.blocks[i] as Block;
+      if (b.kind !== "scene-gap") {
+        out.push(b);
+        continue;
+      }
+      const next = p.blocks[i + 1];
+      if (next?.kind === "paragraph") {
+        next.gapBefore = true;
+        next.statementGap = true;
+      }
+      n++;
+    }
+    p.blocks = out;
+  }
+  return n;
+}
+
 function sceneGaps(
   blocks: Block[],
   zones: PageZones,
@@ -1101,7 +1205,10 @@ function sceneGaps(
       if (floats.some((f) => f.y < end && f.y + f.height > top && across(f))) continue;
     }
     // The note zone counts as touching only for the page's last block, which is never between.
-    const scene = step > sceneStep && i < blocks.length - 1 + (zones.notes.length ? 0 : 1);
+    const wide = step > sceneStep && i < blocks.length - 1 + (zones.notes.length ? 0 : 1);
+    const scene = wide && !gapInStatement(a, b);
+    // W-1448: the gap kept no break, but S14 still reads the paragraph as after one (W-42).
+    if (wide && !scene && b.kind === "paragraph") b.statementGap = true;
     if (scene) {
       blocks.splice(i, 0, {
         kind: "scene-gap",

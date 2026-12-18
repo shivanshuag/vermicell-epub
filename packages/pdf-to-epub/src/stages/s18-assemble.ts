@@ -24,6 +24,7 @@ import type {
   Inline,
   NoteBlock,
 } from "../types.ts";
+import { deepSectionEntry } from "./s14-headings.ts";
 import { isContentsTitle, isScriptContentsTitle } from "./s16-contents.ts";
 import { checkLinks, type LinkCheck } from "./s17-quality.ts";
 import { blockText, gridLists, inlineLists, inlineText } from "./s18-inlines.ts";
@@ -561,7 +562,16 @@ export function assemble(input: AssembleInput): AssembleResult {
   const toPoints = (entries: NavInput[], depth: number): NavPoint[] =>
     entries.flatMap((e) => {
       const to = href(safeId(e.target)) ?? href(e.target);
-      const children = depth < NAV_MAX_DEPTH ? toPoints(e.children, depth + 1) : [];
+      // W-1447: a numbered entry one level deeper stays (S14 kept only those there).
+      const children =
+        depth < NAV_MAX_DEPTH
+          ? toPoints(e.children, depth + 1)
+          : depth === NAV_MAX_DEPTH
+            ? toPoints(
+                e.children.filter((c) => deepSectionEntry(c.label)),
+                depth + 1,
+              )
+            : [];
       if (!to) {
         warnings.push(`nav-dropped: "${e.label}" has no target in the book`);
         return children; // children move up a level

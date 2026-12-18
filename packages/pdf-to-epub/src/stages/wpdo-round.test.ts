@@ -86,16 +86,18 @@ describe("W-1304 marks after the names of a title page's author line", () => {
     return { ...line(`${marker}${words}`, 61, 700, { runs, pageIndex: 0 }) };
   };
 
-  it("gives the author line's marks no note link, and counts their notes as no notes", () => {
+  it("gives the body's marks no note link, and counts their notes as no notes", () => {
     const out = linkFootnotes({
       blocks: [title, authors, text],
       zones: [{ pageIndex: 0, lines: [zone("2", " Department of Examples, Some University.")] }],
     });
-    expect(out.blocks.some((b) => b.kind === "note")).toBe(false);
     expect(out.found).toBe(0);
     const body = out.blocks.find((b) => b.id === "p1-b3") as ParagraphBlock;
     expect(body.content.some((x) => x.kind === "noteref")).toBe(false);
-    expect(out.blocks.some((b) => b.kind === "paragraph" && b.small)).toBe(true);
+    // (Changed in WP-DW, W-1455) the affiliation is the author line's note, linked from its mark.
+    const byline = out.blocks.find((b) => b.id === "p1-b2") as ParagraphBlock;
+    expect(byline.content.filter((x) => x.kind === "noteref")).toHaveLength(1);
+    expect(out.blocks.some((b) => b.kind === "note")).toBe(true);
   });
 
   it("still links a note whose marker is no author mark (should fire W-72, not W-1304)", () => {

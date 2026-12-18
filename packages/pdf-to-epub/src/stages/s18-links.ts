@@ -251,6 +251,8 @@ export interface Anchor {
   text: string;
   /** The text of the anchor's first line before it, to find the right occurrence. */
   before: string;
+  /** W-1458: that line's own text before it, when `before` took the line above too. */
+  own?: string;
 }
 
 /**
@@ -335,8 +337,16 @@ export function anchorInBox(lines: Line[], box: Box): Anchor | undefined {
   let before = first.before;
   const previous = lineAbove(lines, first.line);
   if (before.trim().length < LINE_START_CONTEXT && previous) before = `${previous.text} ${before}`;
-  return { text: pieces.map((p) => p.text).join(" "), before };
+  // W-1444 (new in WP-DW): a reference's number does not take the small word after it ("4.1
+  // is"): a rectangle a little wider than its number reaches the next word's first letters.
+  let text = pieces.map((p) => p.text).join(" ");
+  const tail = REF_NUMBER_TAIL.exec(text);
+  if (tail && (OTHER_KIND_WORD.test(before) || FLOAT_WORD.test(before))) text = tail[1] as string;
+  return before === first.before ? { text, before } : { text, before, own: first.before };
 }
+
+/** W-1444: a reference number ("4.1", "C.16", "3b") with a short lower-case word after it. */
+const REF_NUMBER_TAIL = /^([A-Z]?\d+(?:\.\d+)*[a-z]?)\s+\p{Ll}{1,3}$/u;
 
 /** W-103 (link round): [start, end) of `s` grown or shrunk to whole words and balanced brackets. */
 export function snapAnchor(s: string, start: number, end: number): [number, number] | undefined {
@@ -576,7 +586,12 @@ function pageBlocks(blocks: Block[]): (page: number) => number[] {
   blocks.forEach((block, b) => {
     if (block.kind === "note") return;
     const span = blockPages(block);
-    for (let p = span.first; p <= span.last; p++) {
+    const pages = new Set<number>();
+    for (let p = span.first; p <= span.last; p++) pages.add(p);
+    // W-1442: and the pages its source lines are on (a paragraph run on past a figure at the
+    // next page's top, whose page marker went with the figure).
+    for (const l of block.lines ?? []) pages.add(l.pageIndex);
+    for (const p of pages) {
       const list = byPage.get(p);
       if (list) list.push(b);
       else byPage.set(p, [b]);
@@ -599,8 +614,11 @@ function wrapText(
   if (!target) return false;
   // W-103 (link round): the occurrence the link is on is the one after the same line text;
   // with less and less of that text, then none (only at a word edge), as a fallback.
+  // W-1458 (new in WP-DW): then the words of the link's own line alone ("Fig. " opening a
+  // paragraph, whose line above ends the paragraph before), before none.
+  const own = keep(anchor.own ?? "");
   const contexts = [
-    ...new Set([before, before.slice(-24), before.slice(-12), before.slice(-6), ""]),
+    ...new Set([before, before.slice(-24), before.slice(-12), before.slice(-6), own, ""]),
   ];
   for (const ctx of contexts)
     if (wrapAt(blocks, candidates, cloned, page, ctx, target, href)) return true;
@@ -623,16 +641,33 @@ function wrapAt(
 ): boolean {
   for (const b of candidates) {
     const block = blocks[b] as Block;
+    // W-1443 (new in WP-DW): a float's caption never links to the float itself. Found there
+    // after its line text, the link wraps nothing, so that it is not set on the same number in
+    // the text around ("§3.4" taking the link of "Figure 3"); by its words alone, the caption is
+    // passed over for the body's mention ("see Figure 3").
+    const self = block.kind === "figure" && href === `#${block.id}`;
+    if (self && !ctx) continue;
     const lists = linkLists(block);
+    // W-1442 (new in WP-DW): a block with source lines on the page but no marker of it (the
+    // marker went with a float placed after the block) is read whole, and only after the
+    // link's own line text, never by the number alone.
+    const loose =
+      block.pageIndex !== page &&
+      !lists.some((list) => list.some((i) => i.kind === "page" && i.pageIndex === page)) &&
+      (block.lines ?? []).some((l) => l.pageIndex === page);
+    if (loose && !ctx) continue;
+    // W-1442 (new in WP-DW): the page runs on from one list to the next (a list's items, a
+    // table's cells): an item after the page turn has no marker of its own, the turn being in
+    // an item before it. Read from the block's first page, its links were never found.
+    let current = block.pageIndex;
     for (let l = 0; l < lists.length; l++) {
       const list = lists[l] as Inline[];
       // Map each kept character to (inline, offset), only for text on `page`.
       const chars: Array<{ i: number; o: number; c: string; space: boolean }> = [];
       let space = true;
-      let current = block.pageIndex;
       list.forEach((inline, i) => {
         if (inline.kind === "page") current = inline.pageIndex;
-        if (inline.kind !== "text" || current !== page) return;
+        if (inline.kind !== "text" || (!loose && current !== page)) return;
         // One entry per UTF-16 unit, so that indices into `flat` (a UTF-16 string) index
         // `chars` too: a maths letter such as U+1D465 is two units (a past crash).
         [...inline.text].forEach((c, o) => {
@@ -669,6 +704,7 @@ function wrapAt(
         const end = chars[s1 - 1] as { i: number; o: number };
         const range = list.slice(start.i, end.i + 1);
         if (range.some((x) => x.kind === "text" && x.href)) continue;
+        if (self) return true;
         if (!cloned.has(b)) {
           const { lines, ...rest } = block;
           blocks[b] = { ...structuredClone(rest), lines } as Block;

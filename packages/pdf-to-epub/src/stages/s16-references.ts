@@ -7,6 +7,7 @@
 
 import { REFERENCE_MIN_ENTRIES } from "../constants.ts";
 import type { Block, Inline, Line, ListBlock, ParagraphBlock } from "../types.ts";
+import { urlContinues } from "./s11-inline-styles.ts";
 import { blockText, inlineText } from "./s18-inlines.ts";
 
 export const REFERENCE_HEADING =
@@ -267,6 +268,8 @@ function glue(a: Inline[], b: Inline[]): Inline[] {
     out[lastIndex] = { ...last, text: end.replace(/[-‐]$/, "") };
   } else if (last && /[/_.]$/.test(end) && /\S*:\/\/\S*$|\/$/.test(end)) {
     // A URL broken at a slash or dot runs on with no space.
+  } else if (last && urlContinues(end, start)) {
+    // W-1445: or at its scheme ("http:" + "//…").
   } else out.push({ kind: "text", text: " " });
   return [...out, ...b];
 }

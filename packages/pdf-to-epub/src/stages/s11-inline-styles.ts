@@ -163,10 +163,19 @@ export function inlineContent(lines: Line[], stats: BookStats): Inline[] {
   return out;
 }
 
-/** W-40: no space after a line-final "/" when the joined text looks like a URL. */
-function urlContinues(end: string, start: string): boolean {
+/**
+ * W-40: no space after a line-final "/" when the joined text looks like a URL.
+ * W-1445 (new in WP-DW): nor inside a URL's scheme ("http:" then "//arxiv.org/…"), nor after a
+ * URL's line-final "." when the next line's first word goes on with a "/" ("https://doi.org/10."
+ * then "1214/17-AOS1549"): a sentence after a URL opens with no slash.
+ */
+export function urlContinues(end: string, start: string): boolean {
   const e = end.trimEnd();
-  return e.endsWith("/") && /(https?:\/\/|www\.)\S*$/i.test(e) && !/^\s/.test(start);
+  if (/^\s/.test(start)) return false;
+  if (/(?:^|\s)https?:$/i.test(e)) return start.startsWith("//");
+  if (!/(https?:\/\/|www\.)\S*$/i.test(e)) return false;
+  if (e.endsWith("/")) return true;
+  return e.endsWith(".") && /^[^\s/]+\/\S/.test(start);
 }
 
 /** S11 for verse (W-38): one span list per printed line. */

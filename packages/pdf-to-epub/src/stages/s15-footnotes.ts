@@ -439,7 +439,70 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
   let small = 0;
   // Apply splits from the end of each inline list, so earlier spots keep their offsets.
   const refs: Array<{ spot: Spot; noteId: string; marker: string }> = [];
+  // W-1455 (new in WP-DW, changes W-1304): the affiliations are the author line's notes. Each
+  // part of the page's foot that opens with one of the line's marks ("*Equal contribution
+  // ¹Chair of …", one run of text in the zone) becomes a note set just after the author line,
+  // linked from the mark's first place in it.
+  const authorList = [...authors].sort((a, b) => a - b);
+  const lastAuthor = authorList.at(-1);
+  const marks = new Set(authorList.flatMap((b) => [...authorMarks(blocks[b] as Block)]));
+  const authorPage = lastAuthor === undefined ? -1 : (blocks[lastAuthor] as Block).pageIndex;
+  const linkedMarks = new Set<string>();
+  const affiliationNotes = (note: RawNote): boolean => {
+    if (lastAuthor === undefined || note.pageIndex !== authorPage) return false;
+    const inlines = note.paragraphs.flatMap((lines, k) =>
+      noteInlines(lines, k === 0 ? note : undefined),
+    );
+    const parts: Array<{ mark: string; content: Inline[] }> = [];
+    let current: { mark: string; content: Inline[] } = { mark: note.marker, content: [] };
+    for (const x of inlines) {
+      const t = x.kind === "text" && x.style?.sup ? x.text.trim() : "";
+      if (t && marks.has(t) && !linkedMarks.has(t)) {
+        if (current.mark || current.content.length) parts.push(current);
+        current = { mark: t, content: [] };
+        continue;
+      }
+      current.content.push(x);
+    }
+    parts.push(current);
+    // Only text that opens with an author mark: a real note on the page keeps its own marker.
+    if (!(parts[0]?.mark && marks.has(parts[0].mark))) return false;
+    for (const part of parts) {
+      const spot =
+        part.mark && marks.has(part.mark) ? markSpot(blocks, authorList, part.mark) : undefined;
+      const first = note.paragraphs[0]?.[0] as Line;
+      const content = trimStart(part.content);
+      if (!spot) {
+        if (!content.length && !part.mark) continue;
+        insertAfter(lastBlockOfPage(note.pageIndex), {
+          kind: "paragraph",
+          id: `fnz-${note.pageIndex + 1}-${++small}`,
+          pageIndex: note.pageIndex,
+          small: true,
+          content: part.mark ? [{ kind: "text", text: `${part.mark} ` }, ...content] : content,
+          box: first.box,
+          lines: note.paragraphs.flat(),
+        });
+        continue;
+      }
+      linkedMarks.add(part.mark);
+      const noteId = `fn-${counter++}`;
+      refs.push({ spot, noteId, marker: part.mark });
+      insertAfter(lastAuthor as number, {
+        kind: "note",
+        id: noteId,
+        noteId,
+        pageIndex: note.pageIndex,
+        marker: part.mark,
+        content,
+        box: first.box,
+        lines: note.paragraphs.flat(),
+      });
+    }
+    return true;
+  };
   for (const note of notes) {
+    if (affiliationNotes(note)) continue;
     const spot = trusted ? matches.get(note) : undefined;
     const paragraphs = note.paragraphs.map((lines, k) =>
       noteInlines(lines, k === 0 ? note : undefined),
@@ -488,6 +551,31 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
     result.push(...(after.get(i) ?? []));
   });
   return { blocks: result, found, linked: trusted ? linked : 0, trusted, usedLinks, warnings };
+}
+
+/** W-1455: inlines with the spaces at their start dropped. */
+function trimStart(list: Inline[]): Inline[] {
+  const out = [...list];
+  while (out[0]?.kind === "text" && !out[0].text.trim()) out.shift();
+  const head = out[0];
+  if (head?.kind === "text") out[0] = { ...head, text: head.text.trimStart() };
+  return out;
+}
+
+/** W-1455: the first place of an author mark in the author lines' raised text. */
+function markSpot(blocks: Block[], authors: number[], mark: string): Spot | undefined {
+  for (const b of authors) {
+    const block = blocks[b] as Block;
+    if (block.kind !== "paragraph") continue;
+    for (let i = 0; i < block.content.length; i++) {
+      const x = block.content[i] as Inline;
+      if (x.kind !== "text" || !x.style?.sup) continue;
+      for (const m of x.text.matchAll(/\p{Nd}+|[*†‡§¶‖∗]|\p{L}/gu))
+        if (m[0] === mark)
+          return { block: b, list: 0, inline: i, start: m.index, end: m.index + mark.length };
+    }
+  }
+  return undefined;
 }
 
 function noteInlines(lines: Line[], first: RawNote | undefined): Inline[] {

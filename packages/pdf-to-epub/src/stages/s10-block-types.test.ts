@@ -167,7 +167,8 @@ describe("S10 block types", () => {
       { c: "* * *", s: { x: 185 } },
       first(words(56)),
       short("ended."),
-      first(words(56), { y: 100 + 5 * 12 + 50 }),
+      // W-1448 (WP-DW): a scene opens with a capital, not in lower case.
+      first(`It ${words(53)}`, { y: 100 + 5 * 12 + 50 }),
       short("again."),
     ]);
     const kinds = pb.blocks.map((b) => b.kind);
@@ -177,8 +178,9 @@ describe("S10 block types", () => {
   it("the space a float took is not a gap scene break (W-70, changed in X4 round)", () => {
     const items: Item[] = [
       full(words(60)),
-      short("formally given by"),
-      first(words(56), { y: 100 + 2 * 12 + 50 }),
+      // W-1448 (WP-DW): a sentence's end before the gap, a capital after it.
+      short("formally given."),
+      first(`It ${words(53)}`, { y: 100 + 2 * 12 + 50 }),
       short("again."),
     ];
     const kinds = (floats?: Array<{ x: number; y: number; width: number; height: number }>) =>

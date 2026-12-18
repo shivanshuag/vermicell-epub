@@ -2175,6 +2175,8 @@ A part cut off this way is a block quote like the block, not centred or set righ
 law's article title ran into its first clause ("Art. 32 Strafverfahren 1 Jede Person …"), and so did
 other set-in lists of one item a line.
 
+*(Changed in WP-DW, W-1452.)* Lines with formulas in running text are never verse.
+
 **W-39 Paragraph attributes.**
 - **Centred:** both side gaps match within `CENTER_TOL`, the left is not at a common margin or
   indent, and for multi-line paragraphs the first line is centred too.
@@ -2198,6 +2200,8 @@ other set-in lists of one item a line.
 Do not emit text-indent, justification or font-size; the reader's settings control those.
 *Why:* e-readers should own the body typography.
 
+*(Changed in WP-DW, W-1453; W-1450.)* A lone line set in that ends on an operator is no quotation, nor is an abstract.
+
 **W-40 Lines that join.** When no break signal fires, append L2 to the paragraph with one space.
 At a line-end hyphen, W-50 decides. At an em dash, W-53 decides. Never insert a space after a
 line-final `/` when L2 starts without a space and the joined text looks like a URL.
@@ -2205,6 +2209,8 @@ line-final `/` when L2 starts without a space and the joined text looks like a U
 *(Changed in language round.)* The join puts no space when the last character of L1 and the
 first of L2 are both unspaced-script letters (W-08), or when either is CJK punctuation. The same
 holds for the joins of S11 (inline runs) and S12 (across pages and columns).
+
+*(Changed in WP-DW, W-1445.)* The URL test also joins after a dot before a path and after a bare scheme, and the reference list uses it.
 
 **W-41 Monospace code blocks.** A run of two or more consecutive mono-font lines (W-59), in a book
 whose body is not mono, becomes `<pre>`. Each line keeps its leading spaces, calculated as
@@ -2262,6 +2268,10 @@ at, the commonest cause was this (sections and subsections in their own faces), 
 headings and numbered headings set as lists.
 
 *(Changed in WP-AP.)* W-841: a display title under a bare chapter word may run past HEADING_MAX_LINES; W-846: a bold numbered section head is not held to HEADING_MAX_WORDS; W-842: a lead-in with only figures after it gives no all-caps cue.
+
+*(Changed in WP-DW, W-1454.)* On weak cues alone, a line with a maths sign or a run-on last word is no candidate.
+
+*(Changed in WP-DW, W-1448.)* The face cue reads a paragraph after a statement's wide gap as after a break.
 
 **W-43 Chapter patterns.** The whole paragraph, with case ignored, matches one of:
 - a chapter word followed by a number, Roman numeral or number word (one … ninety-nine), with
@@ -2885,6 +2895,8 @@ up directly before or after a placed float (one moved from another column or pag
 entry whose block is gone after S16 (a heading drawn inside a float, a dropped gap) points at the
 next block still there.
 
+*(Changed in WP-DW, W-1448, W-1449.)* No gap break inside a statement, and none at all in a book of statements and proofs.
+
 ### Footnotes (S15, whole book)
 
 **W-71 Split notes.** Inside each note zone (W-33), a new note starts at a line whose marker sits
@@ -3192,6 +3204,8 @@ lines drawn far past them.
 
 *(Changed in WP-AH, W-681.)* A figure's cluster and its label growth leave out a filled panel of
 the page's own text beside it (body-size running text or a row of table cells); see W-681.
+
+*(Changed in WP-DW, W-1440, W-1457.)* A figure reaches its caption past its panel labels, and a caption line runs on past a tall line.
 
 **W-139 Tables found by their geometry.** *(New in WP-T, round 2; S16, step 3b of W-114.)* A
 table with no caption the pattern knows ("Table 4 Baseline characteristics", with no stop after
@@ -6532,6 +6546,8 @@ notes (the `#id` hrefs in cells are rewritten to files like any other). *Why:* a
 table of milestones lost every link in it (33 of the page's 129 dropped links). Links over a
 float drawn as a picture are still dropped, and so are links over pictures S16 left out.
 
+*(Changed in WP-DW, W-1442, W-1443, W-1444, W-1458.)* Links are looked for on every page a block's text is on, never in the caption of the figure they point to, a reference number drops the small word after it, and a link opening a line falls back on its own line's words.
+
 **W-104 Page list.** *(S12 for placement, S18 for output; replaces the markup in W-88.)*
 - **Marker:** at the start of each PDF page's first block (W-48), emit an empty
   `<span epub:type="pagebreak" role="doc-pagebreak" id="page-N" aria-label="L"/>`, where N is the
@@ -7786,6 +7802,10 @@ out a bold centred paragraph, and one mark was linked as a note reference (the n
 to the next "2" in the text, an exponent, once the author line was skipped). *How it could go
 wrong:* a real footnote on a title page whose number is also an author's mark stays unlinked.
 
+*(Changed in WP-DW, W-1455.)* The affiliations are no longer left as small text: each part of the
+page's foot that opens with an author mark becomes a note after the author line, linked from the
+mark's first place in it.
+
 **W-1305 Run-in heads shown run in.** *(New in WP-DO; S14 W-138, W-141, W-54's run-in cut;
 EPUB writer.)* A head cut off the start of its paragraph keeps its heading (the contents and its
 level), with the class `run-in`; the stylesheet of a book that has one sets such heads
@@ -7840,6 +7860,8 @@ al., 2018; …;" / "Belkin et al., 2019…": the second line's link had no conte
 first "Belkin et al." in the block, and the first line's link then took the second: the two
 links were swapped. *How it could go wrong:* a line above in another block gives a context the
 block lacks; the shorter contexts W-103 tries next are as before.
+
+*(Changed in WP-DW, W-1458.)* Before no context at all, the words of the link's own line are tried.
 
 **W-1332 A figure or table number goes to the float.** *(New in WP-DQ; S18 `captionedFloat`.)*
 A link whose text is a number (with an optional letter, in brackets or not) after "Figure",
@@ -8399,6 +8421,165 @@ section's first page, not to the head "2. Setup" its destination named. *How it 
 a paper whose equations are cited as bare numbers and whose destinations land on a numbered head
 of the same number ("see 2", landing on "2. Setup" while meaning display 2) keeps the head.
 
+**W-1440 An uncaptioned figure reaches its caption past its panel labels.** *(New in WP-DW; S16
+`panelLabelsUnder`; changes W-114 and W-1337.)* Rows of panel labels ("(a) Ridgeless", "(b)
+Variance": W-300's form, body size or smaller, most of each over the figure) that start within
+`CAPTION_MAX_GAP_LP` line pitches of the figure's foot, row after row, count as part of the
+figure when it looks for its caption, and when a figure with no caption looks for the panels
+above it to merge with. *Origin:* new. *Why:* in a maths paper three figures whose labels sat
+between picture and caption found no caption: the caption was two line pitches below the labels,
+not the picture, so the figures came out with empty alt text and the caption as a loose
+paragraph; two rows of panels with labels under each came out as two figures. *How it could go
+wrong:* a figure over a numbered list set in small type ("(a) …") under it reaches the next
+figure's caption below the list.
+
+**W-1441 Panel labels come after the caption's words.** *(New in WP-DW; S16; changes W-1337.)*
+The panel labels W-1337 joins into a caption go after its own words, on a line of their own, so
+the caption opens with its label ("Figure 3."). *Origin:* new. *Why:* they went first, so the
+caption read "(a) Ridgeless (b) Variance Figure 3. …". *How it could go wrong:* a caption that
+refers to its panels by position only ("left", "right") reads them last.
+
+**W-1442 A link is looked for on every page a block's text is on.** *(New in WP-DW; S18
+`pageBlocks`, `wrapAt`; changes W-103.)* (1) The page carried by page markers runs on from one
+inline list of a block to the next (a list's items, a table's cells): an item after a page turn
+is on the page the turn set. (2) A block with source lines on a page but no marker of it (the
+paragraph ran on past a figure at the next page's top, whose marker went with the figure) is a
+candidate for that page's links too; it is searched whole, and only with the words around the
+link, never by the link's text alone. *Origin:* new. *Why:* seven links in a maths paper were
+dropped: list items after a page turn were read as on the list's first page, and a paragraph
+that ran on past a figure had lost its page marker. *How it could go wrong:* a link whose words
+and surroundings occur in the loose block and on its page too lands in the first of the two.
+
+**W-1443 A caption never links to its own figure.** *(New in WP-DW; S18 `wrapAt`; changes
+W-103.)* A link to a figure is not placed in that figure's caption. Found in the caption after its
+line's own text (a PDF link set in the caption itself), the link wraps nothing; found by its words
+alone, the caption is passed over for the body's mention. *Origin:* new. *Why:* the body's
+"Figure 3" link was found in the caption's "Figure 3." first, so the caption linked to itself and
+the body's mention had none; and a caption's own link, passed over, then landed on the same
+number in the text around ("§3.4"). *How it could go wrong:* none known: a figure that links to
+itself is never useful.
+
+**W-1444 A reference number does not take the small word after it.** *(New in WP-DW; S18
+`anchorInBox`.)* A link's text that is a reference number ("4.1", "C.16", "3b") followed by a
+lower-case word of one to three letters, after a kind word ("Section", "Theorem", "Figure"), is
+the number alone. *Origin:* new. *Why:* a link rectangle a little wider than its number reached
+the next word's first letters, and "4.1 is" became the link text. *How it could go wrong:* a
+link that really covers the number and a short word ("4.1 of") loses the word from its text;
+the word stays in the paragraph.
+
+**W-1445 A URL broken over a line end joins without a space in a reference too.** *(New in
+WP-DW; S11 `urlContinues`, S16 `glue`; changes W-40.)* W-40's test is shared with the reference
+list's own line joins, and also joins a URL whose line ends at a dot when the next line goes on
+to a path ("www.example." + "org/x"), and a scheme alone at a line end ("https:" + "//…").
+*Origin:* new. *Why:* the references of a maths paper set URLs with spaces inside, so the links
+read "https://example. org/ abs". *How it could go wrong:* a URL that ends a sentence with a
+dot, followed by a line that starts with a word and a slash ("and/or"), is joined to it.
+
+**W-1446 A numbered head set whole in its own line is a heading.** *(New in WP-DW; S14
+`numberedWholeHeads`.)* In a book with no outline, a paragraph that is a section number with at
+least two parts ("2.1", "B.2", "C.3.4"), then a short title (within `HEADING_MAX_WORDS` and
+`HEADING_MAX_LINES`, no sentence inside it, ending in nothing, "." or ":"), all set in bold,
+italic, small caps or capitals (its Latin letters; maths runs in it do not count), is a heading
+when a heading with the number it continues ("C.3" for "C.3.4") or a sibling's number ("B.1"
+for "B.2") came before it: one level under the parent, or the sibling's level. *Origin:* new.
+*Why:* conference papers set their subsections in body size, bold or capitals, with the number
+before them; without a size cue or a run-in, eight heads of a maths paper were read as
+paragraphs and were missing from the contents. *How it could go wrong:* a numbered bold line
+that is a statement or a list point ("2.1 Results are bold") becomes a heading.
+
+**W-1447 The contents go one level deeper for numbered sections.** *(New in WP-DW; S14
+`buildNav`, S18 `toPoints`; changes `NAV_MAX_DEPTH`.)* An entry one level under
+`NAV_MAX_DEPTH` stays in the nav when its label opens with a section number of three or four
+parts ("C.3.1 …"). *Origin:* new. *Why:* the deepest numbered sections of a paper's appendix
+were left out of its contents. *How it could go wrong:* a deep contents tree in a long manual is
+harder to page through on a small screen.
+
+**W-1448 A gap inside a statement is no scene break.** *(New in WP-DW; S10 `gapInStatement`;
+changes W-70.)* A gap between two blocks is not a scene break when the block before stops
+mid-sentence, the block after opens in lower case or with a statement's label ("Theorem 2.",
+"Proof."), or either block is a list, a verse block, small type or a centred one-line paragraph.
+*Origin:* new. *Why:* the space a paper leaves around displays, lists and statements was read
+as a story's break: 40 rules in one paper. *How it could go wrong:* a novel's scene break after
+a line ending in a comma, or before a one-line centred paragraph, is missed. The paragraph after such a gap is marked (`statementGap`), and W-42's face cue reads it as
+after a break, as it did when the gap was one: a short line before it introduces no text.
+
+**W-1449 A book of statements and proofs has no scene breaks.** *(New in WP-DW; S10
+`statementBookGaps`; changes W-70.)* When at least `MATHS_STATEMENTS_MIN` paragraphs open with a
+numbered statement's label (theorem, lemma, proposition, corollary, definition, remark,
+assumption, claim, conjecture, example) and at least one with "Proof", every gap scene break
+becomes the next paragraph's space before. Screenplays keep their own rule. *Origin:* new.
+*Why:* a paper's gaps between its parts are layout, not breaks in a story. *How it could go
+wrong:* a novel that quotes three numbered theorems and a proof loses its gap scene breaks
+(ornament breaks stay).
+
+**W-1450 An abstract is not a quotation.** *(New in WP-DW; S14 `abstractUnquoted`.)* The
+paragraphs after a heading named Abstract (or Summary, Résumé, Resumen, Resumo, Zusammenfassung,
+Sommario, Riassunto), up to the next heading, are never block quotations. *Origin:* new.
+*Why:* a two-column paper sets its abstract indented on both sides, which W-39 read as a
+quotation. *How it could go wrong:* a real quotation inside an abstract is set as body text.
+
+**W-1451 A lone numbered point among numbered paragraphs is a paragraph.** *(New in WP-DW; S10
+`loneAmongParagraphs`; changes the list rules.)* A list of one item numbered in digits ("(3)")
+becomes a paragraph when another paragraph on the page, not a list item, opens with the number
+before or after it in the same form ("(2) …", "(4) …"). *Origin:* new. *Why:* the steps of a
+proof typeset as paragraphs came out as one-item numbered lists where a step was short. *How it
+could go wrong:* a real one-item list next to a paragraph that happens to open with the
+neighbour number ("(2) was shown …") loses its list.
+
+**W-1452 Lines with formulas are not verse.** *(New in WP-DW; S9 `isVerse`; changes W-38.)* A
+run of lines of which half or more carry a relation sign between spaces ("=", "≤", "<"), and
+that carries a sentence's small English word ("where", "that", "on", …), is never verse;
+equations set one to a line, with no such word, keep W-1103's reading. *Origin:* new. *Why:* a two-line "where c̃ = …" after a display came out as a poem. *How
+it could go wrong:* a poem about arithmetic ("one and one = two") on every second line is set
+as prose.
+
+**W-1453 A display's first row is not a quotation.** *(New in WP-DW; S9 `attributes`; changes
+W-39.)* A one-line block set in from the margin that ends on an operator or relation sign
+("… y +") is not a block quotation. *Origin:* new. *Why:* the first row of a display set as text
+came out as a quotation. *How it could go wrong:* a one-line quotation ending in "+" or "=" is
+set as body text.
+
+**W-1454 Running text is no heading on weak cues.** *(New in WP-DW; S10 `headingCandidate`;
+changes W-42.)* A paragraph whose only heading cues are "centred" and "after a short page" is no
+candidate when it holds a maths sign ("=", "∈", "→", "≤") or ends with a word that never ends a
+title ("by", "of", "the", "where", …, English only). *Origin:* new. *Why:* "For any z ∈ C \ R⁺,
+we define … by" at the top of a page after a short one came out heading-like. *How it could go
+wrong:* a centred title holding an arrow ("Paris → Rome") after a short page stays a
+paragraph.
+
+**W-1455 A title page's affiliations are the author line's notes.** *(New in WP-DW; S15;
+changes W-1304.)* The text at a title page's foot that opens with one of the author line's marks
+("*Equal contribution ¹Chair of …") is cut at each of those marks into notes, set after the
+author line and linked from the mark's first place in it. Text with no mark stays small text at
+the page's foot. *Origin:* new. *Why:* the affiliations came after the paper's first section's
+list as small text, with nothing linking them from the authors' marks. *How it could go wrong:*
+a mark that is also an exponent in the affiliation text ("37th" set raised) splits the note
+there when the author line uses that mark.
+
+**W-1456 A float waits for its sentence's end.** *(New in WP-DW; S16 `floatsAfterSentence`.)*
+A figure, table or algorithm placed right after running text (two lines or more) that stops
+mid-sentence moves past the blocks that carry the sentence on (a display, a centred row, a
+paragraph opening in lower case), at most `FLOAT_SENTENCE_MAX_BLOCKS`, to just after the first
+that ends a sentence. When none does within reach it stays. *Origin:* new. *Why:* a figure at a
+page's top came between "… as in Geman et al. (1992)", its display and "where …". *How it could
+go wrong:* a float whose text before it was cut by a lost line moves after the next sentence
+too.
+
+**W-1457 A caption line runs on past a tall line.** *(New in WP-DW; S16 `findCaptions`; changes
+W-114.)* A caption line that stops mid-sentence takes the next line when it opens in lower case
+at the same start, up to `CAPTION_RUN_ON_STEP` sizes below (the usual reach is 1.6). *Origin:*
+new. *Why:* a fraction in a caption's first line pushed the second line down, and the caption's
+rest came out as a small paragraph after the figure. *How it could go wrong:* a caption that
+stops mid-sentence over a body paragraph opening in lower case at the same start takes it.
+
+**W-1458 A link opening a paragraph is found by its own line's words.** *(New in WP-DW; S18
+`wrapText`; changes W-103, W-1331.)* A link at the start of its line takes the line above as its
+context (W-1331); when that context is not found, the words of the link's own line before it
+("Fig. ") are tried before none. *Origin:* new. *Why:* a "Fig. 3" opening a paragraph had the
+paragraph before as its context, found nowhere, and with no context at all the link took the
+first bare "3" on the page ("§3.4"). *How it could go wrong:* a short line start ("Fig. ") seen
+twice on the page links the first one; before, the same happened with no context at all.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).
@@ -8490,6 +8671,9 @@ Sizes are in points unless marked "em" (× B unless marked "local", meaning the 
 | SCENE_SYMBOL_MAX | 10 | W-68 | |
 | ORNAMENT_MAX_EM | 6 | W-69 | |
 | SCENE_GAP_PP | 1.3 | W-70 | |
+| MATHS_STATEMENTS_MIN | 3 | W-1449 | new in WP-DW |
+| FLOAT_SENTENCE_MAX_BLOCKS | 3 | W-1456 | new in WP-DW |
+| CAPTION_RUN_ON_STEP | 2 × size | W-1457 | new in WP-DW |
 | NOTE_MATCH_MIN | 0.6 | W-73 | |
 | TOC_MIN_ENTRIES / TOC_MIN_FRACTION | 5 / 0.5 | W-77 | |
 | CONTENTS_MATCH_MIN | 0.6 of entries | W-77, W-102 | |

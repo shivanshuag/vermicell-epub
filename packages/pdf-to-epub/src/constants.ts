@@ -141,6 +141,8 @@ export const TABLE_RENDER_DPI = 200;
 export const SCENE_SYMBOL_MAX = 10;
 export const ORNAMENT_MAX_EM = 6;
 export const SCENE_GAP_PP = 1.3;
+/** W-1449: numbered statement labels ("Theorem 2.1") that, with a proof, make a book of statements. */
+export const MATHS_STATEMENTS_MIN = 3;
 export const NOTE_MATCH_MIN = 0.6;
 export const TOC_MIN_ENTRIES = 5;
 export const TOC_MIN_FRACTION = 0.5;

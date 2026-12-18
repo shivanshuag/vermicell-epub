@@ -429,10 +429,12 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     source = "style";
     rankStyles(blocks, keys, fire, stats.bodySize, pieces);
     numberedRunIns(blocks, fire);
+    numberedWholeHeads(blocks, stats, fire);
     styledRunIns(blocks, fire);
     navFlat = headingNav(blocks);
   }
 
+  abstractUnquoted(blocks, fire);
   const chapterStarts = markChapters(blocks, source, navFlat, input.shortPages, input.blocks, fire);
   if (!blocks.some((b) => b.kind === "heading")) source = source === "outline" ? source : "none";
   return {
@@ -446,6 +448,29 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
 }
 
 type Fire = (rule: string, n?: number) => void;
+
+/** W-1450: an abstract's heading, in the languages S16's title rules know. */
+const ABSTRACT_HEAD =
+  /^\s*(?:abstract|summary|résumé|resumen|resumo|zusammenfassung|sommario|riassunto)\s*[.:]?\s*$/iu;
+
+/**
+ * W-1450 (new in WP-DW): the paragraphs under an abstract's heading, up to the next heading,
+ * are no quotation: a paper sets its abstract inset from both sides of the column (W-32 made
+ * it a blockquote), and an e-reader showed the paper's own summary as a quote.
+ */
+function abstractUnquoted(blocks: Block[], fire: Fire): void {
+  let inside = false;
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i] as Block;
+    if (b.kind === "heading") {
+      inside = ABSTRACT_HEAD.test(b.navLabel || inlinesText(b.content));
+      continue;
+    }
+    if (!inside || b.kind !== "paragraph" || !b.blockquote) continue;
+    blocks[i] = { ...b, blockquote: false };
+    fire("W-1450");
+  }
+}
 
 /**
  * W-768 (WP-AL): a title of two or more centred lines can read as a verse block to S9. A verse
@@ -695,6 +720,78 @@ function numberedRunIns(blocks: Block[], fire: Fire): void {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// W-1446 (new in WP-DW): numbered subsection heads set as a paragraph of their own
+
+/** "2.1. Bias-Variance Decomposition.", "C.3.4. AVERAGE LOSS:": a number of two or more parts. */
+const WHOLE_HEAD_NUMBER = /^\s*((?:\p{Lu}|\d{1,2})(?:\.\d{1,2}){1,3})\.?\s+(?=[\p{Lu}\d])/u;
+/** A heading's section number, a lettered one too ("2.", "A.1", "C.3"). */
+const ANY_HEAD_NUMBER = /^\s*((?:\p{Lu}|\d{1,2})(?:\.\d{1,2}){0,3})\.?\s+\S/u;
+
+/**
+ * W-1446 (new in WP-DW). With no outline, a paragraph that is only a subsection number of two
+ * or more parts ("2.1.", "C.3.4.") and a short title, on at most HEADING_MAX_LINES lines and in
+ * HEADING_MAX_WORDS words, ending in no stop or in a full stop or colon, set apart from the body
+ * (bold, italic or small capitals throughout, or in capitals), is a heading when a heading with
+ * its parent number ("2. Setup", "C.3 Ridge") or a sibling's number ("B.1 …" for "B.2 …") comes
+ * before it: one level below the parent, or the sibling's level. W-138 wants a paragraph after
+ * the head; W-56.4 turns heads of a fourth style into bold text; S10 rejects a whole line ending
+ * in a full stop. Numbered list items are not set apart in a head's style, theorem labels open
+ * with a word, and an unknown parent number makes nothing.
+ */
+function numberedWholeHeads(blocks: Block[], stats: HeadingsInput["stats"], fire: Fire): void {
+  const levels = new Map<string, number>();
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i] as Block;
+    if (b.kind === "heading") {
+      const n = ANY_HEAD_NUMBER.exec(b.navLabel || inlinesText(b.content))?.[1];
+      if (n) levels.set(n, b.level);
+      continue;
+    }
+    if (b.kind !== "paragraph" || (b.className && b.className !== "bold")) continue;
+    const text = inlinesText(b.content).replace(/\s+/gu, " ").trim();
+    const num = WHOLE_HEAD_NUMBER.exec(text);
+    if (!num) continue;
+    const n = num[1] as string;
+    const title = text.slice(num[0].length).replace(/[.:]$/u, "");
+    if (!title || /[.!?;]$/u.test(title) || /[.:]\s/u.test(title)) continue;
+    if (title.split(" ").length > HEADING_MAX_WORDS) continue;
+    if ((b.lines?.length ?? 1) > HEADING_MAX_LINES) continue;
+    if (b.lines?.some((l) => l.size > stats.bodySize * HEADING_SIZE_RATIO * 2)) continue;
+    // The pieces with words: a maths letter in the title ("λ̃", "Aλ") is set in its own face.
+    const runs = b.content.filter(
+      (x): x is Extract<Inline, { kind: "text" }> =>
+        x.kind === "text" && /\p{Script=Latin}{2}/u.test(x.text),
+    );
+    // Capitals are read in Latin letters: a maths symbol in the title ("λ-RF") is lower case.
+    const letters = title.replace(/[^\p{Script=Latin}]/gu, "");
+    const styled =
+      b.className === "bold" ||
+      (b.lines?.length ? b.lines.every(allBold) : false) ||
+      (runs.length > 0 &&
+        (runs.every((x) => x.style?.bold) ||
+          runs.every((x) => x.style?.italic) ||
+          runs.every((x) => x.style?.smallCaps))) ||
+      (letters.length >= 4 && isAllCaps(letters));
+    if (!styled) continue;
+    const parentNumber = n.replace(/\.\d{1,2}$/u, "");
+    const parent = levels.get(parentNumber);
+    const depth = n.split(".").length;
+    const sibling = [...levels].find(
+      ([k]) =>
+        k !== n && k.split(".").length === depth && k.replace(/\.\d{1,2}$/u, "") === parentNumber,
+    )?.[1];
+    const level = parent !== undefined ? Math.min(parent + 1, 6) : sibling;
+    if (level === undefined) continue;
+    const heading = promote(b, level, "pattern");
+    heading.navLabel = text.replace(/[.:]$/u, "");
+    heading.className = undefined;
+    blocks[i] = heading;
+    levels.set(n, level);
+    fire("W-1446");
+  }
+}
+
 /** W-141: a bold lead-in that labels a statement or a figure, not a section. */
 const STATEMENT_HEAD =
   /^(?:theorem|lemma|proof|definition|corollary|proposition|remark|example|claim|conjecture|exercise|problem|solution|step|case|note|notes|figure|fig|table|key\s*words?|abbreviations?)\b/iu;
@@ -823,7 +920,12 @@ function faceHeads(
     whole.set(f, (whole.get(f) ?? 0) + 1);
     const text = inlinesText(b.content).trim();
     const next = blocks[i + 1];
-    const nextRuns = next?.kind === "paragraph" ? (next.lines ?? []).flatMap((l) => l.runs) : [];
+    // W-1448 (WP-DW): a paragraph after a statement's wide gap is read as after a break, as
+    // when the gap was one: no text the line introduces.
+    const nextRuns =
+      next?.kind === "paragraph" && !next.statementGap
+        ? (next.lines ?? []).flatMap((l) => l.runs)
+        : [];
     if (
       (b.lines?.length ?? 0) > HEADING_MAX_LINES ||
       !/\p{L}/u.test(text) ||
@@ -3224,6 +3326,16 @@ function markChapters(
 // ---------------------------------------------------------------------------------------------
 // W-101: nesting
 
+/**
+ * W-1447 (new in WP-DW): a nav entry one level below NAV_MAX_DEPTH stays when its label opens
+ * with a section number of three or more parts ("C.3.1.", "2.4.1"): a paper's numbered
+ * subsubsections, which its own contents lists, are found by their numbers. Unnumbered heads
+ * at that depth (run-in heads, a fourth style) stay out.
+ */
+export function deepSectionEntry(label: string): boolean {
+  return /^\s*(?:\p{Lu}|\d{1,2})(?:\.\d{1,2}){2,3}\.?\s+\S/u.test(label);
+}
+
 function buildNav(flat: FlatNav[], blocks: Block[], warnings: string[]): NavEntry[] {
   const ids = new Set(blocks.map((b) => b.id));
   const roots: NavEntry[] = [];
@@ -3235,7 +3347,7 @@ function buildNav(flat: FlatNav[], blocks: Block[], warnings: string[]): NavEntr
     // Levels never skip; an entry deeper than its parent + 1 moves up.
     while (stack.length > 0 && (stack.at(-1) as NavEntry).level >= e.depth) stack.pop();
     const level = stack.length + 1;
-    if (level > NAV_MAX_DEPTH) {
+    if (level > NAV_MAX_DEPTH && !(level === NAV_MAX_DEPTH + 1 && deepSectionEntry(e.label))) {
       dropped++;
       continue;
     }

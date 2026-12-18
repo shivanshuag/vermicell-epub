@@ -48,7 +48,7 @@ import {
   mergeScriptBlocks,
   screenplayBlocks,
 } from "./stages/s9-screenplay.ts";
-import { classifyBlocks } from "./stages/s10-block-types.ts";
+import { classifyBlocks, statementBookGaps } from "./stages/s10-block-types.ts";
 import { inlineText } from "./stages/s11-inline-styles.ts";
 import { joinPages } from "./stages/s12-joins.ts";
 import { resolveHyphens } from "./stages/s13-hyphenation.ts";
@@ -640,6 +640,11 @@ async function convertOnce(
 
     // W-1233: a speech broken by the page reads as one.
     if (script) addRules(joinSpeeches(pageBlocks, script, pageLabel));
+    // W-1449: a book of statements and proofs has no scene breaks made of gaps.
+    else {
+      const gaps = statementBookGaps(pageBlocks);
+      if (gaps) addRules({ "W-1449": gaps });
+    }
     inspect?.("pageBlocks", pageBlocks);
 
     // Pass F, whole book. S12 cross-page joins.
