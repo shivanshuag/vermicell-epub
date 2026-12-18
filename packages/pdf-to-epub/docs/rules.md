@@ -2772,6 +2772,10 @@ a line-end join, which also merges the neighbours of one style ("appar" + "ently
 ligature or symbol drawn from a side font that reads as bold or mono gave
 "identi<code>fi</code>ed"; no author styles half a word.
 
+*(Changed in WP-DV.)* `linesToInlines` merges the neighbours of one style after that vote too,
+as S11 and S13 do: a bold maths letter outvoted by the plain one beside it (W-1424 reads a bold
+maths italic font as bold) left "<i>u</i><i>c</i>" in a note, one word in two spans.
+
 **W-61 Text rewriting we do not do.** We do **not** italicise abbreviations (etc., i.e.) or
 convert `*word*` / `/word/` markers, and we do not inject nbsp indents. *Why:* we have real font
 information, and a `/w/` pattern damages "and/or" and paths.
@@ -8579,6 +8583,137 @@ context (W-1331); when that context is not found, the words of the link's own li
 paragraph before as its context, found nowhere, and with no context at all the link took the
 first bare "3" on the page ("§3.4"). *How it could go wrong:* a short line start ("Fig. ") seen
 twice on the page links the first one; before, the same happened with no context at all.
+
+**W-1420 A row of maths set off from the text is a display.** *(New in WP-DV; S16 `equations`,
+`setOffRow`, `leadInLine`; changes W-270.)* A row of a page that W-92's display test turned down
+for its inset or its width is still a display when it is set off as one: at least
+`SET_OFF_MIN_CHARS` characters, at least `SET_OFF_MATH_SHARE` of them in maths fonts or signs, a
+relation or operator sign among them, no word of three letters or more as prose writes it, its
+baselines within half a body size of each other, inside its column, and with a line of text over
+it (and one under it, unless the column ends) at least `SET_OFF_LP` line pitches away, the pitch
+measured on that column's own text lines. A word of prose alone at its column's left edge (one or
+two words, one of three letters or more: the "and" between two displays) is never a piece of a
+display, nor is a row that opens with a list label ("d)", "ii.", "3."): that is an item of a
+list (a solution manual's "d) V = xXY :"). W-270's frame check takes a row out of a frame it
+sticks out of on either side, not only on both. *Origin:* new. *Why:* a maths paper set nine
+displays flush with the column or wider than 0.9 of it (an inline-sized maths row on a line of
+its own, set off by display skips): they stayed lines of text with literal scripts, and one display that stuck out of a narrow frame
+made by a stack of displays on one side only was half text in a blockquote and half picture.
+*How it could go wrong:* a short line of formulas in a list of definitions set with display
+spacing becomes a picture (its text stays in the picture's alt text); a line of code with "=" and
+no English words, set off by blank space and mostly in a maths font, could too (code fonts are
+not maths fonts, so it would need its signs to carry the share). Taking the display's lines out
+of the text flow changes the book's paragraph statistics a little: the steps into and out of a
+display written as text counted as paragraph spacing, so a book near `SPACED_MIN_FRACTION` can
+fall under it (in the paper, two short lines between two displays then read as a verse block).
+
+*(Changed in WP-DV.)* Rows that are displays only by W-1420 (set off, or W-92's only against the
+frame they stick out of on one side) never go into a picture that the standard EPUB would shrink
+below a legible size: a picture's width in body ems (with the `FLOAT_PAD_PT` it is cut with)
+against `STANDARD_COLUMN_EM` (the 6-inch screen's characters per line at half an em each) gives
+the scale it would be shown at, and when that is below `SET_OFF_LEGIBLE_SCALE` the W-1420 rows
+in it are no longer displays and stay lines of text, and the pictures are made again without
+them (up to three times; S3's scripts go back on their lines only once, on the last). The width
+is the whole picture's, since an aligned derivation's rows, each narrow enough, can be too wide
+together, as can a row and the display it runs into on its line or is joined to side by side
+(W-92, WP-Q). What W-92 takes in, as a display's row or a line its picture reaches, it still
+takes, as wide as before. As text such a row wraps at the reader's size with its scripts
+written out; as a picture a 40 em row showed at about two thirds of the body size. *How it could
+go wrong:* a wide row W-92 would not take stays as text with its scripts written out, and a
+standard screen narrower than the 6-inch one shows a row just under the limit smaller still.
+
+**W-1421 A lone mark by its display, and a lone stop, are dropped.** *(New in WP-DV; S16
+`equations`, S9 `loneStop`, index.ts; changes W-1247.)* (1) A lone mark with no letter or digit
+(")∣") that W-92 leaves out of every display as too small goes into a display beside it: its
+middle within the display's height, at most B from its left or right edge. (2) A paragraph that
+is one sentence stop (".", ",", ";" or ":") and nothing else, at least two line pitches from the
+text over and under it and from any picture, is dropped to the drop ledger ("lone-stop"), as
+W-1247 drops pieces of signs. *Origin:* new. *Why:* in a maths paper the ")∣" closing a row of a
+display was left as a paragraph of its own after it, and a "." left invisible on a figure's page
+(no ink) became a centred paragraph after the figure that W-68 then took for a scene break.
+*How it could go wrong:* a mark that is a display's neighbour but not its own (an ellipsis or a
+dash set beside it) joins its picture, still read in the alt text; a real one-character paragraph
+standing alone ("." as a section ornament) is dropped and counted in the ledger rather than
+written as a scene break.
+
+**W-1422 A display's picture keeps its own ink and none of its neighbours'.** *(New in WP-DV; S16
+`neighbourBands`, `inkBox`, `cropBox`; changes W-92.)* (1) Over an equation's own first row and
+under its last, the strip of its crop that a neighbouring line reaches into is masked: from the
+crop's edge to where the neighbour's ink ends (its line box, its runs' ink, and
+`NEIGHBOUR_REACH_EM` of its size past them for scripts and a big sign's foot), but never into the
+display's own ink (its own runs' boxes and ink, and any rule drawn within 0.15 B of them, as an
+overline, each widened by 0.1 B for the stroke). A strip no neighbour reaches is left alone.
+(2) A neighbour's ink box, where W-92's crop stops, takes a hanging big sign from the top of
+its box (its baseline is the top of its glyph, so 0.76 em over it is too high); its foot, which
+the box does not tell (a TeX extension font's box is 4 em tall for an inline "\big[" too), is
+taken 0.22 em under its line's baseline. (3) A display holding a hanging big sign is drawn with
+`HANG_PAD_EM` under its box, not 0.6 B, since such a sign draws down past its own box; across
+the rest of the display (outside the signs' own columns, 0.5 B to each side) the strip past
+0.6 B is masked, as the crop stood before (a proof's square drawn under the display's end).
+*Origin:* new. *Why:* in a maths paper four display pictures carried a speck at an edge (a tick
+of the line over it, a bracket's foot, a radical's bar of the next display), and one display had
+its brackets' feet cut off by the radical under it. *How it could go wrong:* a display's own ink
+that lies past all its own runs' boxes and is drawn with no rule (a big glyph with no box of its
+own) can be masked where a neighbour comes close; a display with a hanging sign whose next line
+is close takes a little more of it, which (1) then masks. A bracket's foot drawn further under
+an inline big sign than a descender, in the line over a display, can still show in the
+picture's top edge, as before.
+The bleed check (`checkBleed` in `test/checks/checks.ts`) measures a run whose box starts less
+than 0.25 em over its baseline, a sign hanging from it, from its box's top, as (2) does: from
+0.85 em over a hanging sum's baseline it took the line under a display for prose inside a
+picture that stops above the line's letters.
+
+**W-1423 An end-of-proof square drawn as rules is written.** *(New in WP-DV; S2
+`drawnProofMarks`.)* A square (sides within `PROOF_MARK_SQUARE` of each other, up to 20 pt) drawn
+as one path or as four (two level rules a side apart and two upright ones at both ends), with a
+side of `PROOF_MARK_MIN` to `PROOF_MARK_MAX` of the size of the text it stands by, its foot on
+that text's baseline and no text after it for `PROOF_MARK_CLEAR` em on that baseline, becomes the
+last character of that line: "□" for an open box, "■" for a filled one, set just after the text.
+*Origin:* new. *Why:* TeX's amsthm draws its end-of-proof box as rules, which have no glyph in
+the text layer, so every proof in a maths paper ended without its mark. Set where it is drawn
+(flush right), the mark made a proof's short last line look full and the next head joined the
+proof. *How it could go wrong:* a box drawn as rules after the last word of a line for another
+use (a form's tick box after its label) is written as "□"; a drawn square over a column's text
+at its baseline by chance (a small diagram) adds a mark to that line.
+
+**W-1424 TeX's maths alphabets are written as Unicode's.** *(New in WP-DV; S2 `mathAlphabet`,
+fonts.ts.)* A run in Computer Modern's symbol font (OMS: CMSY, Latin Modern's maths symbols),
+EUSM or RSFS writes its capitals as script letters (𝒜…𝒵), in CMBSY as bold script; MSBM's
+capitals and BBM's or DSROM's capitals and digits as double-struck (𝔸…ℤ, 𝟘…𝟡); EUFM's letters as
+fraktur. Unicode's letters of those alphabets that live in Letterlike Symbols (ℋ, ℝ, ℭ…) are
+used. CMMIB and CMBSY are bold. *Origin:* new. *Why:* the text layer gives these fonts' glyphs
+as the plain letters of their codes, so a paper's script 𝒩(λ) read as the sample count N, its
+expectations 𝔼 as E and its reals ℝ as R, and its bold 𝑷 as P. KOReader's default fonts draw
+the script, double-struck and fraktur letters (checked on a screen shot); W-123 still writes bold
+and italic maths letters as plain ones in markup. *How it could go wrong:* a document that set
+plain capitals in one of these fonts (none was seen) gets maths letters; a reader without a font
+for the block shows boxes, as for any maths letter the PDF itself names.
+
+**W-1425 An operator's name split by italic correction is one word.** *(New in WP-DV; S2
+`operatorNames`.)* In a TeX maths-italic run, a capital and the lowercase letters after it,
+split only by spaces, that spell one of `OPERATOR_NAMES` (Tr, Var, Cov, Corr, Pr) are written as
+the one word. *Origin:* new. *Why:* "$Tr(K)$" is set with the capital's italic correction after
+it and the text layer reads that gap as a space: "1/N T r(K)" in two papers. *How it could go
+wrong:* the product of a capital and a lowercase letter that spells one of the names ("T r" for
+T times r) is written as the name; TeX sets it the same way.
+
+**W-1426 A fraction set with a slash between small terms is one fraction.** *(New in WP-DV; S3
+`slashFractions`.)* Small raised runs (scripts of W-12), a run that is only a slash ("/" or
+"⁄") and small runs after it on or under the baseline, each within `SLASH_FRACTION_GAP` em of
+the next, become one run on the line's baseline: "numerator/denominator", a term of more than
+one word or sign in brackets (as W-1301). *Origin:* new. *Why:* \nicefrac, \sfrac and xfrac
+set a fraction's numerator raised and small, then a slash, then its denominator small; W-12 took
+the numerator for a superscript of what stood before it: "γ = ^P/N", "λ̃ = ^1/m̃(−λ)". *How it
+could go wrong:* a superscript followed by a slash and a small subscript-like term that is not a
+fraction ("x² / ₙ", rare) is written as a fraction.
+
+**W-1427 A fraction in a script runs on from the script before it.** *(New in WP-DV; S3, after
+W-1301 and W-1426.)* In a script, a run holding a fraction ("m/2") whose gap to the run before
+it, a script of the same kind, is at most `NULL_DELIMITER_EM` of the line's size, has no space
+before it. *Origin:* new. *Why:* TeX sets a fraction with its null delimiter space (1.2 pt) on
+each side, wider than the space the text layer reads at a script's size, so "γ^{−m/2}" was
+written as two scripts with a space between ("γ^{−} ^{m/2}"), and "K^{− 1/2}". *How it could go
+wrong:* two scripts that a thin space truly separated, the second a fraction, are run together.
 
 ## 3. Constants
 

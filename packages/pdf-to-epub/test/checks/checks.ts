@@ -1707,6 +1707,7 @@ export interface BleedPage {
     runs: Array<{
       baseline: number;
       size: number;
+      y?: number;
       text?: string;
       script?: "sup" | "sub";
       style?: { math?: boolean };
@@ -1728,7 +1729,9 @@ export interface BleedPage {
 /**
  * A prose line's ink (each run from 0.85 em above its baseline to 0.25 em below) that falls
  * inside a float's crop, and that the crop's mask does not white out, is prose bleeding into
- * the picture.
+ * the picture. A run whose box starts less than 0.25 em above its baseline hangs from it (a big
+ * sign from TeX's extension font draws under its baseline, inside its box): it is measured from
+ * its box's top.
  */
 export function checkBleed(pages: BleedPage[]): Finding[] {
   const out: Finding[] = [];
@@ -1738,7 +1741,9 @@ export function checkBleed(pages: BleedPage[]): Finding[] {
       for (const l of page.lines) {
         if (l.furniture && !l.floatTail) continue;
         if (!l.runs.length) continue;
-        const ys = l.runs.map((r) => r.baseline - 0.85 * r.size);
+        const ys = l.runs.map((r) =>
+          r.y !== undefined && r.y > r.baseline - 0.25 * r.size ? r.y : r.baseline - 0.85 * r.size,
+        );
         const ye = l.runs.map((r) => r.baseline + 0.25 * r.size);
         const lb = {
           x: l.box.x,

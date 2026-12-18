@@ -12,6 +12,7 @@
 // The lines inside a region are marked `furniture: "float"` so no later stage reads them as
 // body text; the caption stays body text and S16 (s16-images.ts) attaches it to the picture.
 
+import { SIX_INCH_CHARS } from "@vermicell/epub-narrow/fit";
 import {
   CAPTION_MAX_GAP_LP,
   DISPLAY_TYPE_RATIO,
@@ -2063,13 +2064,33 @@ const BAR_REACH_EM = 0.5;
 const HANG_BOX_EM = 1.5;
 /** W-1358: the most room, × B, between a paragraph's last line and the full line over it. */
 const PARAGRAPH_END_GAP_EM = 0.3;
+/** W-1422: how far past its font box a neighbouring line's ink may reach, × its size. */
+const NEIGHBOUR_REACH_EM = 0.3;
+/** W-1422: the room drawn under an equation holding a hanging big sign, × B. */
+const HANG_PAD_EM = 1.2;
+/** W-1420: the least room, × the line pitch, between a set-off maths row and the text by it. */
+const SET_OFF_LP = 1.35;
+/** W-1420: the least share of a set-off row's characters in maths fonts or signs. */
+const SET_OFF_MATH_SHARE = 0.5;
+/** W-1420: the fewest characters of a set-off row (shorter ones are W-92's to judge). */
+const SET_OFF_MIN_CHARS = 8;
+/**
+ * W-1420 (changed in WP-DV): the standard EPUB's text column in em of body text, the 6-inch
+ * screen's characters per line at half an em each; a picture wider than this is shrunk to fit.
+ */
+const STANDARD_COLUMN_EM = SIX_INCH_CHARS * 0.5;
+/** W-1420 (changed in WP-DV): the least scale, × body size, of a picture holding W-1420 rows. */
+const SET_OFF_LEGIBLE_SCALE = 0.7;
+
+type EqDisplay = { box: Box; lines: Line[]; number?: string; numberLine?: Line };
 
 function equations(
   page: PageLines,
   lines: Line[],
   m: FloatMetrics,
   taken: Set<Line>,
-): Array<{ box: Box; lines: Line[]; number?: string; numberLine?: Line }> {
+  sideBySide: (a: EqDisplay, b: EqDisplay) => boolean = () => false,
+): EqDisplay[] {
   const B = m.bodySize;
   const free = lines.filter((l) => !taken.has(l));
   const fs = frames(lines, m);
@@ -2109,45 +2130,6 @@ function equations(
     if (right(over.box) < frameRight - B) return false;
     return over.text.split(/\s+/u).filter((w) => /^\p{Ll}{2,}[,.;:]?$/u.test(w)).length >= 3;
   };
-  const display = (s: Segment) => {
-    if (!s.body.length || s.chars === 0) return false;
-    const box = union(s.body.map((l) => l.box));
-    // W-270: a row that sticks out of the frame at its middle on both sides is not in that
-    // frame (a stack of displays of body size can make a frame of its own); it is measured
-    // against the narrowest frame that holds it whole.
-    const at = frameAt(box.x + box.width / 2, fs, lines);
-    const f =
-      box.x < at.left - B && right(box) > at.right + B ? (frameAround(box, fs, lines) ?? at) : at;
-    const width = f.right - f.left;
-    if (width <= 0) return false;
-    const inset = box.x >= f.left + EQUATION_MIN_INSET_EM * B;
-    const narrow = box.width <= 0.9 * width;
-    const share = s.math / s.chars;
-    if (!narrow) return false;
-    // W-92 (changed in fix round): a number on its own row level with the display (beside a
-    // fraction, "ð14Þ" a few points under "fsw < fr < 5fsw/6") counts as its number here too.
-    const numbered =
-      s.number ||
-      free.some(
-        (l) =>
-          EQ_NUMBER.test(l.text.trim()) &&
-          l.row !== first(s).row &&
-          l.box.x > right(box) + B &&
-          right(l.box) <= f.right + B &&
-          l.box.y + l.box.height / 2 >= box.y - 0.5 * B &&
-          l.box.y + l.box.height / 2 <= bottom(box) + 0.5 * B,
-      );
-    if (numbered && (share >= 0.1 || /[=<>≤≥∈]/.test(s.body.map((l) => l.text).join(" "))))
-      return inset || box.x >= f.left + 0.5 * B;
-    if (s.body.length === 1 && paragraphEnd(s.body[0] as Line, f.right)) return false;
-    return (
-      inset && share > EQUATION_MATH_FRACTION && words(s.body.map((l) => l.text).join(" ")) <= 25
-    );
-  };
-  const displays = segs.filter(display);
-  // W-92 (changed in X4 round): words of running text ("is the limit of"), or a piece of a row
-  // that runs on as prose, are never drawn into a display's picture; nor is a tall inline sign
-  // (an integral in the line "for any K, where ∫ :u²: dx is …") that stands in a prose row.
   // W-92: a word as prose writes it, lower case after at most a capital ("RiRm" is maths), and
   // not in Greek letters ("ρi" is a variable).
   const plainWords = (l: Line, least = 2) =>
@@ -2159,6 +2141,103 @@ function equations(
           !/\p{Script=Greek}/u.test(w) &&
           !MATH_WORDS.test(w.replace(/[^\p{L}]/gu, "")),
       ).length;
+  // W-1420 (new in WP-DV): a row of maths set off from the text over and under it is a
+  // display, however wide and however many symbols it has: TeX sets a display a display skip
+  // (about half a line or more) away from its paragraph, and a long formula fills the column or
+  // nearly so, flush or barely inset, where W-92's inset and width tests miss it. The row is one
+  // baseline, at least half maths, has a relation or operator sign, no word of prose (three
+  // letters or more, not a maths word such as Var or log), stays within its column, and the
+  // lines just over and under it in that column are each at least SET_OFF_LP line pitches away
+  // by baseline (a column's last line needs only the room over it).
+  // Rows that are displays only since WP-DV (W-1420): set off, or W-92's only against the frame
+  // they stick out of on one side.
+  const newRows = new Set<Segment>();
+  const setOffRow = (s: Segment, f: { left: number; right: number }) => {
+    if (s.number || s.chars < SET_OFF_MIN_CHARS || s.math < SET_OFF_MATH_SHARE * s.chars)
+      return false;
+    const text = s.body.map((l) => l.text).join(" ");
+    if (!/[=<>≤≥≈∼≡∈⊂⊆→+−×∑∏∫]/u.test(text)) return false;
+    // A row that opens with a list label ("d)", "ii.", "3.") is an item of a list, not a display.
+    if (/^\s*(?:\(?[a-z]\)|\(?[ivx]{1,4}[.)]|\d{1,2}[.)])\s/u.test(text)) return false;
+    if (s.body.some((l) => plainWords(l, 3) > 0)) return false;
+    const box = union(s.body.map((l) => l.box));
+    if (box.x < f.left - B || right(box) > f.right + B) return false;
+    const base = Math.max(...s.body.map((l) => l.baseline));
+    const top = Math.min(...s.body.map((l) => l.baseline));
+    if (base - top > 0.5 * B) return false;
+    const column = lines.filter(
+      (o) =>
+        !s.pieces.includes(o) &&
+        nonSpace(o.text) > 0 &&
+        xOverlap(o.box, box) > 0 &&
+        o.box.x >= f.left - B &&
+        right(o.box) <= f.right + B,
+    );
+    // Measured to the nearest lines of text (body size, a word of prose): a display's own
+    // scripts and limits, or the pieces of the display before it, bring the text no nearer.
+    const text2 = column
+      .filter((o) => Math.abs(o.size - B) < 1 && plainWords(o, 2) > 0)
+      .sort((a, b) => a.baseline - b.baseline);
+    const above = text2.filter((o) => o.baseline < top - 0.5 * B).at(-1);
+    const below = text2.find((o) => o.baseline > base + 0.5 * B);
+    // The column's own line pitch here (the median step between its lines of text that follow
+    // one another), else the book's: two-column and one-column pages of a paper differ.
+    const steps = text2
+      .slice(1)
+      .map((o, i) => o.baseline - (text2[i] as Line).baseline)
+      .filter((d) => d > 0.8 * B && d < 1.8 * B)
+      .sort((x, y) => x - y);
+    const pitch = steps.length >= 3 ? (steps[Math.floor(steps.length / 2)] as number) : m.linePitch;
+    if (!above || top - above.baseline < SET_OFF_LP * pitch) return false;
+    return !below || below.baseline - base >= SET_OFF_LP * pitch;
+  };
+  const display = (s: Segment) => {
+    if (!s.body.length || s.chars === 0) return false;
+    const box = union(s.body.map((l) => l.box));
+    // W-270: a row that sticks out of the frame at its middle is not in that frame (a stack of
+    // displays of body size can make a frame of its own); it is measured against the narrowest
+    // frame that holds it whole. (Changed in WP-DV, W-1420: on either side, not both.)
+    const at = frameAt(box.x + box.width / 2, fs, lines);
+    const out = box.x < at.left - B || right(box) > at.right + B;
+    const f = out ? (frameAround(box, fs, lines) ?? at) : at;
+    const byW92 = (f: { left: number; right: number }) => {
+      const width = f.right - f.left;
+      if (width <= 0) return false;
+      const inset = box.x >= f.left + EQUATION_MIN_INSET_EM * B;
+      const narrow = box.width <= 0.9 * width;
+      const share = s.math / s.chars;
+      if (!narrow) return false;
+      // W-92 (changed in fix round): a number on its own row level with the display (beside a
+      // fraction, "ð14Þ" a few points under "fsw < fr < 5fsw/6") counts as its number here too.
+      const numbered =
+        s.number ||
+        free.some(
+          (l) =>
+            EQ_NUMBER.test(l.text.trim()) &&
+            l.row !== first(s).row &&
+            l.box.x > right(box) + B &&
+            right(l.box) <= f.right + B &&
+            l.box.y + l.box.height / 2 >= box.y - 0.5 * B &&
+            l.box.y + l.box.height / 2 <= bottom(box) + 0.5 * B,
+        );
+      if (numbered && (share >= 0.1 || /[=<>≤≥∈]/.test(s.body.map((l) => l.text).join(" "))))
+        return inset || box.x >= f.left + 0.5 * B;
+      if (s.body.length === 1 && paragraphEnd(s.body[0] as Line, f.right)) return false;
+      return (
+        inset && share > EQUATION_MATH_FRACTION && words(s.body.map((l) => l.text).join(" ")) <= 25
+      );
+    };
+    // Rows a display only since WP-DV (W-1420: set off, or measured against the frame it
+    // sticks out of on one side) are marked for the legibility test below.
+    if (byW92(out && box.x < at.left - B && right(box) > at.right + B ? f : at)) return true;
+    if (f.right - f.left <= 0 || (!(out && byW92(f)) && !setOffRow(s, f))) return false;
+    newRows.add(s);
+    return true;
+  };
+  const displays = segs.filter(display);
+  // W-92 (changed in X4 round): words of running text ("is the limit of"), or a piece of a row
+  // that runs on as prose, are never drawn into a display's picture; nor is a tall inline sign
+  // (an integral in the line "for any K, where ∫ :u²: dx is …") that stands in a prose row.
   const proseWords = (l: Line) => {
     const ws = l.text.split(/\s+/u).filter(Boolean).length;
     const plain = plainWords(l);
@@ -2236,365 +2315,443 @@ function equations(
     s.chars = s.body.reduce((n, l) => n + nonSpace(l.text), 0);
     s.math = s.body.reduce((n, l) => n + mathChars(l, page.fonts), 0);
   }
-  const cand = displays.filter((s) => !s.pieces.some((p) => inProseRow(p, s.pieces)));
-  const small = (s: Segment) =>
-    !cand.includes(s) &&
-    !s.pieces.some((p) => inProseRow(p, s.pieces)) &&
-    s.chars > 0 &&
-    s.chars <= 24 &&
-    (s.box.height < 0.95 * B || s.math / s.chars >= 0.5 || s.pieces.every((p) => p.size < 0.9 * B));
-  const joinGap = (EQUATION_JOIN_LP - 1) * m.linePitch + 0.35 * B;
-  const vGap = (a: Box, b: Box) => Math.max(a.y - bottom(b), b.y - bottom(a));
-  // W-92 (changed in X4 round, fourth pass): a numbered row flush with the column, a short
-  // left-hand side ("PairAcc(p, S)  (1)"), directly over a display that opens with a relation
-  // ("= 1/|S| Σ …") starts that display: its number and its left-hand side go with the picture.
-  for (const s of segs) {
-    if (!s.number || cand.includes(s) || s.chars > 24) continue;
-    if (s.body.some((p) => plainWords(p, 3) > 0)) continue;
-    const opens = cand.some((c) => {
-      if (c.number || c.box.y < bottom(s.box) - 0.2 * B || c.box.y - bottom(s.box) > joinGap)
-        return false;
-      // Its first piece: the leftmost one level with it (the "=" may sit on the fraction bar,
-      // below the numerator's row).
-      const lead = free
-        .filter((l) => {
-          const cy = l.box.y + l.box.height / 2;
-          return cy >= c.box.y && cy <= bottom(c.box) + 1.5 * B && xOverlap(l.box, c.box) > -B;
-        })
-        .sort((a, b) => a.box.x - b.box.x)[0];
-      return !!lead && lead.box.x > s.box.x && /^[=<>≤≥≈∼≡]/u.test(lead.text.trim());
-    });
-    if (opens) cand.push(s);
-  }
-  // W-92 (changed in X4 round): a row of short maths fragments between two display rows (a
-  // MathType numerator, "1 b1 1  Li þ Lg  2Migþ Ls", above the bar of eq. 13) is not "small"
-  // by size or font, yet belongs to the display: inset, narrow, a few words and no prose word,
-  // and touching another display row the group has not reached yet.
-  const bridge = (o: Segment, g: Segment[]) => {
-    if (o.chars === 0 || o.number) return false;
-    const text = o.body.map((l) => l.text).join(" ");
-    if (words(text) > 12 || /\p{Ll}{5,}/u.test(text)) return false;
-    const f = frameAt(o.box.x + o.box.width / 2, fs, lines);
-    if (o.box.x < f.left + EQUATION_MIN_INSET_EM * B || o.box.width > 0.9 * (f.right - f.left))
-      return false;
-    return cand.some(
-      (c) =>
-        !g.includes(c) && c !== o && vGap(c.box, o.box) <= joinGap && xOverlap(c.box, o.box) > 0,
-    );
-  };
-  // W-92 (changed in X4 round, third pass): a maths row next to a display, even one set in less
-  // than the display inset (the rows of a multi-line derivation start at the "=" sign), is part
-  // of it: mostly maths, no prose word, off the column's left and narrower than the column
-  // (or reached into by the display's rows: then it may fill the column, flush left).
-  const mathRow = (o: Segment, box: Box, g: Segment[]) => {
-    if (o.chars === 0 || o.number || o.math / o.chars <= EQUATION_MATH_FRACTION) return false;
-    if (o.pieces.some((p) => proseWords(p) || inProseRow(p, o.pieces))) return false;
-    if (words(o.body.map((l) => l.text).join(" ")) > 25) return false;
-    const f = frameAt(o.box.x + o.box.width / 2, fs, lines);
-    // A row the display's own rows reach into (its limits, its fractions) may fill the column.
-    // (Changed in X4 round, fourth pass: measured against each row of the group, not their
-    // union, which a left-hand side over the display made taller.)
-    const into = [box, ...g.map((x) => x.box)].some(
-      (b) =>
-        Math.min(bottom(o.box), bottom(b)) - Math.max(o.box.y, b.y) >=
-        0.3 * Math.min(o.box.height, b.height),
-    );
-    if (into) return true;
-    return o.box.x >= f.left + 0.5 * B && o.box.width <= 0.9 * (f.right - f.left);
-  };
-  // Group display rows with the limits, fraction parts and continuation rows next to them.
-  // W-1349: a group's box takes in the fraction bars drawn just under or over it, so the row on
-  // the bar's other side (a denominator under a long numerator) is measured from the bar.
-  const rules = (page.paths ?? []).filter(
-    (p) => !(p.box.height > RULE_MAX_THICK_PT * 2 && p.box.width > RULE_MAX_THICK_PT * 2),
-  );
-  const withBars = (box: Box) => {
-    let out = box;
-    for (const p of rules)
-      if (near(p.box, box, 0, BAR_REACH_EM * B) && xOverlap(p.box, box) > 0.5 * p.box.width)
-        out = union([out, p.box]);
-    return out;
-  };
-  const RELATION_START = /^[=<>≤≥≈∼≡≲≳≪≫≺≻⪯⪰]/u;
-  const BRACKET_PIECES = /^[⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭\s]+$/u;
-  const groups: Segment[][] = [];
-  const used = new Set<Segment>();
-  const sorted = [...cand].sort((a, b) => a.box.y - b.box.y);
-  for (const s of sorted) {
-    if (used.has(s)) continue;
-    const g = [s];
-    used.add(s);
-    let box = withBars(s.box);
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const o of segs) {
-        if (used.has(o)) continue;
-        // A short piece under or over the display, within its width (a denominator, a limit).
-        const gapV = Math.max(o.box.y - bottom(box), box.y - bottom(o.box));
-        // W-92 (changed in X4 round, third pass): or a longer one touching it (a numerator in a
-        // text font, "ig(s)  a2s2 + 1"), when it has no word of prose.
-        const tucked =
-          o.chars > 0 &&
-          (o.chars <= 6 ||
-            (gapV <= 0.2 * B &&
-              words(o.body.map((l) => l.text).join(" ")) <= 6 &&
-              o.pieces.every((p) => plainWords(p, 3) === 0))) &&
-          o.box.x >= box.x - B &&
-          right(o.box) <= right(box) + B &&
-          !o.pieces.some((p) => inProseRow(p, o.pieces));
-        // W-1351: a display row that opens with a relation ("≤ K (…)²", the next step of an
-        // aligned derivation) under the group, starting within it, continues it across up to a
-        // line pitch: tall sums and brackets in both rows leave a wide gap between their boxes.
-        const continues =
-          cand.includes(o) &&
-          o.box.y > box.y &&
-          gapV <= m.linePitch &&
-          o.box.x >= box.x - B &&
-          RELATION_START.test(
-            ([...o.body].sort((x, y) => x.box.x - y.box.x)[0]?.text ?? "").trim(),
-          );
-        // W-1351: so does a row of nothing but a built-up bracket's pieces ("⎡ ⎤" over the rows
-        // the bracket holds), within a line pitch.
-        const piecesOnly = (x: Segment[]) =>
-          BRACKET_PIECES.test(x.flatMap((t) => t.body.map((l) => l.text)).join(""));
-        const within = (a: Box, b: Box) => a.x >= b.x - B && right(a) <= right(b) + B;
-        const pieces =
-          gapV <= m.linePitch &&
-          ((piecesOnly([o]) && within(o.box, box)) || (piecesOnly(g) && within(box, o.box)));
-        if (gapV > joinGap && !continues && !pieces) continue;
-        if (
-          !(cand.includes(o) || small(o) || tucked || pieces || bridge(o, g) || mathRow(o, box, g))
-        )
-          continue;
-        if (xOverlap(o.box, box) <= 0) continue;
-        g.push(o);
-        used.add(o);
-        box = withBars(union([box, o.box]));
-        grew = true;
-      }
+  // The displays' pictures from the rows taken as displays (`dry`: S3's scripts are not yet
+  // put back on their lines).
+  const build = (shown: Segment[], dry: boolean) => {
+    const cand = shown.filter((s) => !s.pieces.some((p) => inProseRow(p, s.pieces)));
+    const small = (s: Segment) =>
+      !cand.includes(s) &&
+      !s.pieces.some((p) => inProseRow(p, s.pieces)) &&
+      s.chars > 0 &&
+      s.chars <= 24 &&
+      (s.box.height < 0.95 * B ||
+        s.math / s.chars >= 0.5 ||
+        s.pieces.every((p) => p.size < 0.9 * B));
+    const joinGap = (EQUATION_JOIN_LP - 1) * m.linePitch + 0.35 * B;
+    const vGap = (a: Box, b: Box) => Math.max(a.y - bottom(b), b.y - bottom(a));
+    // W-92 (changed in X4 round, fourth pass): a numbered row flush with the column, a short
+    // left-hand side ("PairAcc(p, S)  (1)"), directly over a display that opens with a relation
+    // ("= 1/|S| Σ …") starts that display: its number and its left-hand side go with the picture.
+    for (const s of segs) {
+      if (!s.number || cand.includes(s) || s.chars > 24) continue;
+      if (s.body.some((p) => plainWords(p, 3) > 0)) continue;
+      const opens = cand.some((c) => {
+        if (c.number || c.box.y < bottom(s.box) - 0.2 * B || c.box.y - bottom(s.box) > joinGap)
+          return false;
+        // Its first piece: the leftmost one level with it (the "=" may sit on the fraction bar,
+        // below the numerator's row).
+        const lead = free
+          .filter((l) => {
+            const cy = l.box.y + l.box.height / 2;
+            return cy >= c.box.y && cy <= bottom(c.box) + 1.5 * B && xOverlap(l.box, c.box) > -B;
+          })
+          .sort((a, b) => a.box.x - b.box.x)[0];
+        return !!lead && lead.box.x > s.box.x && /^[=<>≤≥≈∼≡]/u.test(lead.text.trim());
+      });
+      if (opens) cand.push(s);
     }
-    groups.push(g);
-  }
-  const out: Array<{ box: Box; lines: Line[]; number?: string; numberLine?: Line }> = [];
-  // Lines a display already holds (W-92, changed in WP-E: one may reach into the next group).
-  const claimed = new Set<Line>();
-  for (const g of groups) {
-    g.sort((a, b) => a.box.y - b.box.y);
-    const numbered = g.filter((s) => s.number);
-    const parts: Segment[][] =
-      numbered.length <= 1
-        ? [g]
-        : numbered.map((n) =>
-            g.filter((s) => {
-              const cy = s.box.y + s.box.height / 2;
-              const dist = (x: Segment) => Math.abs(x.box.y + x.box.height / 2 - cy);
-              return numbered.reduce((best, x) => (dist(x) < dist(best) ? x : best)) === n;
-            }),
-          );
-    for (const part of parts) {
-      const body = part.flatMap((s) => s.body).filter((l) => !claimed.has(l));
-      if (!body.length) {
-        // W-1391 (new in WP-DS): a numbered row whose pieces an earlier display already took
-        // (the last row "= δ.  (42)", taken by the row above it as the next piece of that row)
-        // gives that display its number, which would otherwise be left as a line of text.
-        const n = part.find((s) => s.number)?.number;
-        const host =
-          n &&
-          out.find(
-            (e) => !e.numberLine && part.some((s) => s.body.some((l) => e.lines.includes(l))),
-          );
-        if (n && host && !claimed.has(n)) {
-          host.lines.push(n);
-          host.number = EQ_NUMBER.exec(n.text.trim())?.[1];
-          host.numberLine = n;
-          claimed.add(n);
-        }
-        continue;
-      }
-      let box = union(body.map((l) => l.box));
-      // Fraction bars and big delimiters drawn as paths inside the display.
-      for (const p of page.paths ?? []) {
-        if (p.box.height > RULE_MAX_THICK_PT * 2 && p.box.width > RULE_MAX_THICK_PT * 2) continue;
-        if (near(p.box, box, 0, 0.3 * B) && xOverlap(p.box, box) > 0.5 * p.box.width)
-          box = union([box, p.box]);
-      }
-      let num = part.find((s) => s.number)?.number;
-      // A number set on its own baseline beside a fraction ("(1)" level with the bar) is the
-      // display's number too: alone on its row, to the right, level with the display.
-      if (!num) {
-        const f = frameAt(box.x + box.width / 2, fs, lines);
-        num = free.find(
-          (l) =>
-            EQ_NUMBER.test(l.text.trim()) &&
-            l.box.x > right(box) + B &&
-            right(l.box) <= f.right + B &&
-            l.box.y + l.box.height / 2 >= box.y - 0.3 * B &&
-            l.box.y + l.box.height / 2 <= bottom(box) + 0.3 * B &&
-            !free.some(
-              (o) =>
-                o !== l &&
-                o.row === l.row &&
-                o.box.x < f.right &&
-                right(o.box) > f.left &&
-                !centreIn(o.box, box, 0.5),
-            ),
-        );
-      }
-      // Every other piece drawn inside the display (big brackets, limits) is part of it.
-      // W-92 (changed in X4 round): so is a lone sign just beside it, level with it (a big
-      // integral S3 kept apart).
-      const beside = (l: Line) =>
-        nonSpace(l.text) <= 2 &&
-        !/\p{L}{2}/u.test(l.text) &&
-        Math.min(bottom(l.box), bottom(box)) - Math.max(l.box.y, box.y) >= 0.5 * l.box.height &&
-        l.box.x < box.x &&
-        box.x - right(l.box) <= 1.5 * B;
-      // And a last row that hangs half out of it (the denominator under the bottom row).
-      const hangs = (l: Line) =>
-        l.box.x >= box.x - 0.5 * B &&
-        right(l.box) <= right(box) + 0.5 * B &&
-        l.box.y > box.y &&
-        l.box.y < bottom(box) - 0.2 * l.box.height;
-      // W-92 (changed in X4 round, third pass): punctuation set right after a line of text
-      // outside the display (the full stop of "for any N ≥ M.") ends that line.
-      const closes = (l: Line, own: Line[]) =>
-        /^\p{P}+$/u.test(l.text.trim()) &&
-        free.some(
-          (o) =>
-            o !== l &&
-            !own.includes(o) &&
-            !centreIn(o.box, box, 0.5) &&
-            Math.abs(o.baseline - l.baseline) < 0.2 * B &&
-            Math.abs(l.box.x - right(o.box)) < 0.3 * B,
-        );
-      for (const l of free)
-        if (
-          !body.includes(l) &&
-          l !== num &&
-          (centreIn(l.box, box, 0.5) || beside(l) || hangs(l)) &&
-          !EQ_NUMBER.test(l.text.trim()) &&
-          !proseWords(l) &&
-          !inProseRow(l, body) &&
-          !closes(l, body)
-        )
-          body.push(l);
-      if (body.length) box = union([box, ...body.map((l) => l.box)]);
-      // W-92 (changed in WP-E): a line whose ink overlaps the display's own ink (the glyph boxes
-      // the crop clips by, 0.76 em above to 0.22 em below each run's baseline) is drawn with it.
-      // A piece with no text in it is the display's: a row S4 cut in three ("(1.3) mdt + …",
-      // the display, "∂Ω x × …") is one picture, not a picture cut off at a neighbour's middle.
-      // A line of text there means the "display" is the scripts of an inline formula (a
-      // subscript "q,R" under "∥F∥" in "where 1 < q < ∞ and that ∥F∥"): without a number it
-      // stays text, as no crop can show it without the words.
-      // W-92 (changed in WP-M): for a line of text (`text`), the display's hanging signs (W-11:
-      // a big bracket or operator, whose ink is not where 0.76 em over its baseline puts it)
-      // are left out: such a sign is the display's own, never an inline formula's script.
-      // Before WP-M S5 took most of them for marks, and they joined the picture after this test.
-      // W-1347 (new in WP-DR): so are the line of text's own: a tall bar drawn in pieces and
-      // made one sign (W-1345) hangs from its top piece's baseline, and 0.76 em over that is
-      // above its ink.
-      // W-1352 (changed in WP-DR, later the same round): so is a big sign known by its box
-      // (hangsByBox).
-      const hanging = (r: LineRun) => hangingSign(r) || hangsByBox(r);
-      const touches = (l: Line, own: Line[], row = false, text = false) => {
-        const a = [
-          text
-            ? union(
-                l.runs.map((r) =>
-                  hanging(r)
-                    ? { x: r.x, y: r.y, width: r.width, height: r.height }
-                    : {
-                        x: r.x,
-                        y: r.baseline - 0.76 * r.size,
-                        width: r.width,
-                        height: 0.98 * r.size,
-                      },
-                ),
-              )
-            : tightBox(l, 0.76, 0.22),
-        ];
-        const hair = 0.05 * l.size;
-        return own.some(
-          (o) =>
-            // The next piece of the same row, within a space of 1 em (the row went on past a
-            // big sign S3 set on a baseline of its own).
-            (row &&
-              Math.max(l.box.x - right(o.box), o.box.x - right(l.box)) < l.size &&
-              (Math.abs(o.baseline - l.baseline) < 0.3 * l.size ||
-                // W-1388 (new in WP-DS): or on the baseline of the piece's scripts: the start
-                // of a sum's lower limit ("p ∈ P₂(2k):") that S3 left off the sum's line, now
-                // that the line stands on the sum's baseline (W-1385).
-                o.runs.some(
-                  (r) => r.script !== undefined && Math.abs(r.baseline - l.baseline) < 0.3 * l.size,
-                ))) ||
-            o.runs.some((r) => {
-              if (text && hanging(r)) return false;
-              const b = tightBox({ ...o, runs: [r] }, 0.76, 0.22);
-              return a.some((c) => xOverlap(b, c) > hair && yOverlap(b, c) > hair);
-            }),
-        );
-      };
-      const isText = (l: Line) => proseWords(l) || inProseRow(l, body) || closes(l, body);
+    // W-92 (changed in X4 round): a row of short maths fragments between two display rows (a
+    // MathType numerator, "1 b1 1  Li þ Lg  2Migþ Ls", above the bar of eq. 13) is not "small"
+    // by size or font, yet belongs to the display: inset, narrow, a few words and no prose word,
+    // and touching another display row the group has not reached yet.
+    const bridge = (o: Segment, g: Segment[]) => {
+      if (o.chars === 0 || o.number) return false;
+      const text = o.body.map((l) => l.text).join(" ");
+      if (words(text) > 12 || /\p{Ll}{5,}/u.test(text)) return false;
+      const f = frameAt(o.box.x + o.box.width / 2, fs, lines);
+      if (o.box.x < f.left + EQUATION_MIN_INSET_EM * B || o.box.width > 0.9 * (f.right - f.left))
+        return false;
+      return cand.some(
+        (c) =>
+          !g.includes(c) && c !== o && vGap(c.box, o.box) <= joinGap && xOverlap(c.box, o.box) > 0,
+      );
+    };
+    // W-92 (changed in X4 round, third pass): a maths row next to a display, even one set in less
+    // than the display inset (the rows of a multi-line derivation start at the "=" sign), is part
+    // of it: mostly maths, no prose word, off the column's left and narrower than the column
+    // (or reached into by the display's rows: then it may fill the column, flush left).
+    const mathRow = (o: Segment, box: Box, g: Segment[]) => {
+      if (o.chars === 0 || o.number || o.math / o.chars <= EQUATION_MATH_FRACTION) return false;
+      if (o.pieces.some((p) => proseWords(p) || inProseRow(p, o.pieces))) return false;
+      if (words(o.body.map((l) => l.text).join(" ")) > 25) return false;
+      const f = frameAt(o.box.x + o.box.width / 2, fs, lines);
+      // A row the display's own rows reach into (its limits, its fractions) may fill the column.
+      // (Changed in X4 round, fourth pass: measured against each row of the group, not their
+      // union, which a left-hand side over the display made taller.)
+      const into = [box, ...g.map((x) => x.box)].some(
+        (b) =>
+          Math.min(bottom(o.box), bottom(b)) - Math.max(o.box.y, b.y) >=
+          0.3 * Math.min(o.box.height, b.height),
+      );
+      if (into) return true;
+      return o.box.x >= f.left + 0.5 * B && o.box.width <= 0.9 * (f.right - f.left);
+    };
+    // Group display rows with the limits, fraction parts and continuation rows next to them.
+    // W-1349: a group's box takes in the fraction bars drawn just under or over it, so the row on
+    // the bar's other side (a denominator under a long numerator) is measured from the bar.
+    const rules = (page.paths ?? []).filter(
+      (p) => !(p.box.height > RULE_MAX_THICK_PT * 2 && p.box.width > RULE_MAX_THICK_PT * 2),
+    );
+    const withBars = (box: Box) => {
+      let out = box;
+      for (const p of rules)
+        if (near(p.box, box, 0, BAR_REACH_EM * B) && xOverlap(p.box, box) > 0.5 * p.box.width)
+          out = union([out, p.box]);
+      return out;
+    };
+    // W-1420 (new in WP-DV): a word of prose alone at its column's left edge ("and" between two
+    // displays) is a line of text that leads into the next display, never a piece of one: it
+    // stays text, however short.
+    const leadInLine = (l: Line) => {
+      if (plainWords(l, 3) === 0 || words(l.text) > 2) return false;
+      const f = frameAt(l.box.x + l.box.width / 2, fs, lines);
+      return l.box.x <= f.left + 0.5 * B;
+    };
+    const leadIn = (o: Segment) =>
+      !o.number && o.body.length === 1 && leadInLine(o.body[0] as Line);
+    const RELATION_START = /^[=<>≤≥≈∼≡≲≳≪≫≺≻⪯⪰]/u;
+    const BRACKET_PIECES = /^[⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭\s]+$/u;
+    const groups: Segment[][] = [];
+    const used = new Set<Segment>();
+    const sorted = [...cand].sort((a, b) => a.box.y - b.box.y);
+    for (const s of sorted) {
+      if (used.has(s)) continue;
+      const g = [s];
+      used.add(s);
+      let box = withBars(s.box);
       for (let grew = true; grew; ) {
         grew = false;
-        for (const l of free) {
-          if (body.includes(l) || l === num || claimed.has(l)) continue;
-          if (EQ_NUMBER.test(l.text.trim()) || isText(l)) continue;
-          if (!touches(l, body, true) && !rowMate(l, body, box, B)) continue;
-          body.push(l);
-          box = union([box, l.box]);
+        for (const o of segs) {
+          if (used.has(o)) continue;
+          // A short piece under or over the display, within its width (a denominator, a limit).
+          const gapV = Math.max(o.box.y - bottom(box), box.y - bottom(o.box));
+          // W-92 (changed in X4 round, third pass): or a longer one touching it (a numerator in a
+          // text font, "ig(s)  a2s2 + 1"), when it has no word of prose.
+          const tucked =
+            o.chars > 0 &&
+            (o.chars <= 6 ||
+              (gapV <= 0.2 * B &&
+                words(o.body.map((l) => l.text).join(" ")) <= 6 &&
+                o.pieces.every((p) => plainWords(p, 3) === 0))) &&
+            o.box.x >= box.x - B &&
+            right(o.box) <= right(box) + B &&
+            !o.pieces.some((p) => inProseRow(p, o.pieces));
+          // W-1351: a display row that opens with a relation ("≤ K (…)²", the next step of an
+          // aligned derivation) under the group, starting within it, continues it across up to a
+          // line pitch: tall sums and brackets in both rows leave a wide gap between their boxes.
+          const continues =
+            cand.includes(o) &&
+            o.box.y > box.y &&
+            gapV <= m.linePitch &&
+            o.box.x >= box.x - B &&
+            RELATION_START.test(
+              ([...o.body].sort((x, y) => x.box.x - y.box.x)[0]?.text ?? "").trim(),
+            );
+          // W-1351: so does a row of nothing but a built-up bracket's pieces ("⎡ ⎤" over the rows
+          // the bracket holds), within a line pitch.
+          const piecesOnly = (x: Segment[]) =>
+            BRACKET_PIECES.test(x.flatMap((t) => t.body.map((l) => l.text)).join(""));
+          const within = (a: Box, b: Box) => a.x >= b.x - B && right(a) <= right(b) + B;
+          const pieces =
+            gapV <= m.linePitch &&
+            ((piecesOnly([o]) && within(o.box, box)) || (piecesOnly(g) && within(box, o.box)));
+          if (gapV > joinGap && !continues && !pieces) continue;
+          if (leadIn(o)) continue;
+          if (
+            !(
+              cand.includes(o) ||
+              small(o) ||
+              tucked ||
+              pieces ||
+              bridge(o, g) ||
+              mathRow(o, box, g)
+            )
+          )
+            continue;
+          if (xOverlap(o.box, box) <= 0) continue;
+          g.push(o);
+          used.add(o);
+          box = withBars(union([box, o.box]));
           grew = true;
         }
       }
-      const words3 = (l: Line) =>
-        !l.furniture && !lines.includes(l) && !taken.has(l) && plainWords(l, 3) >= 2;
-      if (
-        !num &&
-        [...free, ...page.lines.filter(words3)].some(
-          (l) =>
-            !body.includes(l) &&
-            !claimed.has(l) &&
-            (words3(l) || isText(l)) &&
-            touches(l, body, false, true),
-        )
-      ) {
-        // WP-E: its scripts set on lines of their own (the "2" of ∆i², over the ∆i piece) go
-        // back onto the line they sit on, so the text keeps them in place.
-        attachScripts(page, body, m);
-        continue;
-      }
-      // A lone small mark (a footnote's superscript, a stray symbol) is not a display.
-      if (!num && box.width < 2 * B && box.height < 1.5 * B) continue;
-      // W-92 (changed in X4 round, third pass): nor is a sliver of scripts alone (the exponents
-      // over a footnote's line, a limit whose operator stayed in the text): it stays text.
-      // (Changed in WP-M: was 0.8 × B.) Scripts are smaller than body type.
-      if (!num && box.height < B && body.every((l) => isSmallType(l.size, m))) continue;
-      // Pieces S5 took for marks (a big integral read as a watermark) belong in the picture.
-      for (const w of page.lines)
-        if (
-          w.furniture === "watermark" &&
-          near(w.box, box, 0.5 * B, 0) &&
-          w.box.width < 4 * B &&
-          // W-92 (changed in X4 round): level with this display, not the one below it.
-          w.box.y + w.box.height / 2 >= box.y - 0.5 * B &&
-          w.box.y + w.box.height / 2 <= bottom(box) + 0.5 * B
-        ) {
-          box = union([box, w.box]);
-          // (Changed in X4 round, third pass.) It is drawn by this display: another display's
-          // picture masks it out.
-          body.push(w);
-        }
-      const numText = num ? EQ_NUMBER.exec(num.text.trim())?.[1] : undefined;
-      for (const l of body) claimed.add(l);
-      out.push({
-        box,
-        lines: [...body, ...(num ? [num] : [])],
-        number: numText,
-        numberLine: num,
-      });
+      groups.push(g);
     }
+    const out: Array<{ box: Box; lines: Line[]; number?: string; numberLine?: Line }> = [];
+    // Lines a display already holds (W-92, changed in WP-E: one may reach into the next group).
+    const claimed = new Set<Line>();
+    const marks: Line[][] = [];
+    for (const g of groups) {
+      g.sort((a, b) => a.box.y - b.box.y);
+      const numbered = g.filter((s) => s.number);
+      const parts: Segment[][] =
+        numbered.length <= 1
+          ? [g]
+          : numbered.map((n) =>
+              g.filter((s) => {
+                const cy = s.box.y + s.box.height / 2;
+                const dist = (x: Segment) => Math.abs(x.box.y + x.box.height / 2 - cy);
+                return numbered.reduce((best, x) => (dist(x) < dist(best) ? x : best)) === n;
+              }),
+            );
+      for (const part of parts) {
+        const body = part.flatMap((s) => s.body).filter((l) => !claimed.has(l));
+        if (!body.length) {
+          // W-1391 (new in WP-DS): a numbered row whose pieces an earlier display already took
+          // (the last row "= δ.  (42)", taken by the row above it as the next piece of that row)
+          // gives that display its number, which would otherwise be left as a line of text.
+          const n = part.find((s) => s.number)?.number;
+          const host =
+            n &&
+            out.find(
+              (e) => !e.numberLine && part.some((s) => s.body.some((l) => e.lines.includes(l))),
+            );
+          if (n && host && !claimed.has(n)) {
+            host.lines.push(n);
+            host.number = EQ_NUMBER.exec(n.text.trim())?.[1];
+            host.numberLine = n;
+            claimed.add(n);
+          }
+          continue;
+        }
+        let box = union(body.map((l) => l.box));
+        // Fraction bars and big delimiters drawn as paths inside the display.
+        for (const p of page.paths ?? []) {
+          if (p.box.height > RULE_MAX_THICK_PT * 2 && p.box.width > RULE_MAX_THICK_PT * 2) continue;
+          if (near(p.box, box, 0, 0.3 * B) && xOverlap(p.box, box) > 0.5 * p.box.width)
+            box = union([box, p.box]);
+        }
+        let num = part.find((s) => s.number)?.number;
+        // A number set on its own baseline beside a fraction ("(1)" level with the bar) is the
+        // display's number too: alone on its row, to the right, level with the display.
+        if (!num) {
+          const f = frameAt(box.x + box.width / 2, fs, lines);
+          num = free.find(
+            (l) =>
+              EQ_NUMBER.test(l.text.trim()) &&
+              l.box.x > right(box) + B &&
+              right(l.box) <= f.right + B &&
+              l.box.y + l.box.height / 2 >= box.y - 0.3 * B &&
+              l.box.y + l.box.height / 2 <= bottom(box) + 0.3 * B &&
+              !free.some(
+                (o) =>
+                  o !== l &&
+                  o.row === l.row &&
+                  o.box.x < f.right &&
+                  right(o.box) > f.left &&
+                  !centreIn(o.box, box, 0.5),
+              ),
+          );
+        }
+        // Every other piece drawn inside the display (big brackets, limits) is part of it.
+        // W-92 (changed in X4 round): so is a lone sign just beside it, level with it (a big
+        // integral S3 kept apart).
+        const beside = (l: Line) =>
+          nonSpace(l.text) <= 2 &&
+          !/\p{L}{2}/u.test(l.text) &&
+          Math.min(bottom(l.box), bottom(box)) - Math.max(l.box.y, box.y) >= 0.5 * l.box.height &&
+          l.box.x < box.x &&
+          box.x - right(l.box) <= 1.5 * B;
+        // And a last row that hangs half out of it (the denominator under the bottom row).
+        const hangs = (l: Line) =>
+          l.box.x >= box.x - 0.5 * B &&
+          right(l.box) <= right(box) + 0.5 * B &&
+          l.box.y > box.y &&
+          l.box.y < bottom(box) - 0.2 * l.box.height;
+        // W-92 (changed in X4 round, third pass): punctuation set right after a line of text
+        // outside the display (the full stop of "for any N ≥ M.") ends that line.
+        const closes = (l: Line, own: Line[]) =>
+          /^\p{P}+$/u.test(l.text.trim()) &&
+          free.some(
+            (o) =>
+              o !== l &&
+              !own.includes(o) &&
+              !centreIn(o.box, box, 0.5) &&
+              Math.abs(o.baseline - l.baseline) < 0.2 * B &&
+              Math.abs(l.box.x - right(o.box)) < 0.3 * B,
+          );
+        for (const l of free)
+          if (
+            !body.includes(l) &&
+            l !== num &&
+            (centreIn(l.box, box, 0.5) || beside(l) || hangs(l)) &&
+            !EQ_NUMBER.test(l.text.trim()) &&
+            !proseWords(l) &&
+            !leadInLine(l) &&
+            !inProseRow(l, body) &&
+            !closes(l, body)
+          )
+            body.push(l);
+        if (body.length) box = union([box, ...body.map((l) => l.box)]);
+        // W-92 (changed in WP-E): a line whose ink overlaps the display's own ink (the glyph boxes
+        // the crop clips by, 0.76 em above to 0.22 em below each run's baseline) is drawn with it.
+        // A piece with no text in it is the display's: a row S4 cut in three ("(1.3) mdt + …",
+        // the display, "∂Ω x × …") is one picture, not a picture cut off at a neighbour's middle.
+        // A line of text there means the "display" is the scripts of an inline formula (a
+        // subscript "q,R" under "∥F∥" in "where 1 < q < ∞ and that ∥F∥"): without a number it
+        // stays text, as no crop can show it without the words.
+        // W-92 (changed in WP-M): for a line of text (`text`), the display's hanging signs (W-11:
+        // a big bracket or operator, whose ink is not where 0.76 em over its baseline puts it)
+        // are left out: such a sign is the display's own, never an inline formula's script.
+        // Before WP-M S5 took most of them for marks, and they joined the picture after this test.
+        // W-1347 (new in WP-DR): so are the line of text's own: a tall bar drawn in pieces and
+        // made one sign (W-1345) hangs from its top piece's baseline, and 0.76 em over that is
+        // above its ink.
+        // W-1352 (changed in WP-DR, later the same round): so is a big sign known by its box
+        // (hangsByBox).
+        const hanging = (r: LineRun) => hangingSign(r) || hangsByBox(r);
+        const touches = (l: Line, own: Line[], row = false, text = false) => {
+          const a = [
+            text
+              ? union(
+                  l.runs.map((r) =>
+                    hanging(r)
+                      ? { x: r.x, y: r.y, width: r.width, height: r.height }
+                      : {
+                          x: r.x,
+                          y: r.baseline - 0.76 * r.size,
+                          width: r.width,
+                          height: 0.98 * r.size,
+                        },
+                  ),
+                )
+              : tightBox(l, 0.76, 0.22),
+          ];
+          const hair = 0.05 * l.size;
+          return own.some(
+            (o) =>
+              // The next piece of the same row, within a space of 1 em (the row went on past a
+              // big sign S3 set on a baseline of its own).
+              (row &&
+                Math.max(l.box.x - right(o.box), o.box.x - right(l.box)) < l.size &&
+                (Math.abs(o.baseline - l.baseline) < 0.3 * l.size ||
+                  // W-1388 (new in WP-DS): or on the baseline of the piece's scripts: the start
+                  // of a sum's lower limit ("p ∈ P₂(2k):") that S3 left off the sum's line, now
+                  // that the line stands on the sum's baseline (W-1385).
+                  o.runs.some(
+                    (r) =>
+                      r.script !== undefined && Math.abs(r.baseline - l.baseline) < 0.3 * l.size,
+                  ))) ||
+              o.runs.some((r) => {
+                if (text && hanging(r)) return false;
+                const b = tightBox({ ...o, runs: [r] }, 0.76, 0.22);
+                return a.some((c) => xOverlap(b, c) > hair && yOverlap(b, c) > hair);
+              }),
+          );
+        };
+        const isText = (l: Line) => proseWords(l) || inProseRow(l, body) || closes(l, body);
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const l of free) {
+            if (body.includes(l) || l === num || claimed.has(l)) continue;
+            if (EQ_NUMBER.test(l.text.trim()) || isText(l) || leadInLine(l)) continue;
+            if (!touches(l, body, true) && !rowMate(l, body, box, B)) continue;
+            body.push(l);
+            box = union([box, l.box]);
+            grew = true;
+          }
+        }
+        const words3 = (l: Line) =>
+          !l.furniture && !lines.includes(l) && !taken.has(l) && plainWords(l, 3) >= 2;
+        if (
+          !num &&
+          [...free, ...page.lines.filter(words3)].some(
+            (l) =>
+              !body.includes(l) &&
+              !claimed.has(l) &&
+              (words3(l) || isText(l)) &&
+              touches(l, body, false, true),
+          )
+        ) {
+          // WP-E: its scripts set on lines of their own (the "2" of ∆i², over the ∆i piece) go
+          // back onto the line they sit on, so the text keeps them in place.
+          if (!dry) attachScripts(page, body, m);
+          continue;
+        }
+        // A lone small mark (a footnote's superscript, a stray symbol) is not a display.
+        if (!num && box.width < 2 * B && box.height < 1.5 * B) {
+          if (body.every((l) => !/[\p{L}\p{N}]/u.test(l.text))) marks.push(body);
+          continue;
+        }
+        // W-92 (changed in X4 round, third pass): nor is a sliver of scripts alone (the exponents
+        // over a footnote's line, a limit whose operator stayed in the text): it stays text.
+        // (Changed in WP-M: was 0.8 × B.) Scripts are smaller than body type.
+        if (!num && box.height < B && body.every((l) => isSmallType(l.size, m))) continue;
+        // Pieces S5 took for marks (a big integral read as a watermark) belong in the picture.
+        for (const w of page.lines)
+          if (
+            w.furniture === "watermark" &&
+            near(w.box, box, 0.5 * B, 0) &&
+            w.box.width < 4 * B &&
+            // W-92 (changed in X4 round): level with this display, not the one below it.
+            w.box.y + w.box.height / 2 >= box.y - 0.5 * B &&
+            w.box.y + w.box.height / 2 <= bottom(box) + 0.5 * B
+          ) {
+            box = union([box, w.box]);
+            // (Changed in X4 round, third pass.) It is drawn by this display: another display's
+            // picture masks it out.
+            body.push(w);
+          }
+        const numText = num ? EQ_NUMBER.exec(num.text.trim())?.[1] : undefined;
+        for (const l of body) claimed.add(l);
+        out.push({
+          box,
+          lines: [...body, ...(num ? [num] : [])],
+          number: numText,
+          numberLine: num,
+        });
+      }
+    }
+    // W-1421 (new in WP-DV): a lone mark with no letter or digit (the ")∣" that closes a row of a
+    // tall display, set just past the row's last piece) that W-92 does not take as a display of
+    // its own goes with the display it stands beside: level with it (its middle inside the
+    // display's height) and within an em of its left or right edge. Else it stays text.
+    for (const mk of marks) {
+      const mb = union(mk.map((l) => l.box));
+      const cy = mb.y + mb.height / 2;
+      const host = out.find(
+        (e) =>
+          cy > e.box.y &&
+          cy < bottom(e.box) &&
+          Math.max(mb.x - right(e.box), e.box.x - right(mb)) <= B &&
+          mk.every((l) => !claimed.has(l)),
+      );
+      if (!host) continue;
+      host.lines.push(...mk);
+      host.box = union([host.box, mb]);
+      for (const l of mk) claimed.add(l);
+    }
+    return out;
+  };
+  // W-1420 (changed in WP-DV): rows that are displays only since WP-DV never go into a picture
+  // that the standard column would shrink below a legible size; they stay text, which wraps at
+  // the reader's size. Measured on the whole picture: an aligned derivation's rows, each narrow
+  // enough, can be too wide together, as can a row and the display beside it. Such rows are
+  // no longer displays and the pictures are made again (what W-92 takes in, as a display's
+  // piece or a line its picture reaches, it still takes, as it did before WP-DV).
+  let shown = displays;
+  for (let pass = 0; newRows.size && pass < 3; pass++) {
+    const fresh = new Set([...newRows].filter((x) => shown.includes(x)).flatMap((x) => x.pieces));
+    const dry = build(shown, true);
+    // A picture is as wide as the display it is joined to side by side, too (W-92, WP-Q), and
+    // is cut with FLOAT_PAD_PT round its ink.
+    const width = (e: EqDisplay) =>
+      2 * FLOAT_PAD_PT +
+      Math.max(
+        e.box.width,
+        ...dry.filter((o) => o !== e && sideBySide(e, o)).map((o) => union([e.box, o.box]).width),
+      );
+    const wide = dry.filter(
+      (e) =>
+        e.lines.some((l) => fresh.has(l)) &&
+        STANDARD_COLUMN_EM / (width(e) / B) < SET_OFF_LEGIBLE_SCALE,
+    );
+    if (!wide.length) break;
+    shown = shown.filter(
+      (x) => !newRows.has(x) || !x.pieces.some((p) => wide.some((e) => e.lines.includes(p))),
+    );
   }
-  return out;
+  return build(shown, false);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2850,6 +3007,25 @@ export function tightBox(l: Line, up = 0.85, down = 0.25): Box {
 }
 
 /**
+ * W-1422: a line's ink: tightBox (0.76 em up, 0.22 down), and a hanging big sign from the top
+ * of its box. Its foot is not known (its font's box is as tall as the tallest variant, 4 em for
+ * an inline "\big[" too), so it is taken a descender's depth under the line's baseline.
+ */
+function inkBox(l: Line): Box {
+  return union(
+    l.runs.map((r) => {
+      const tight = tightBox({ ...l, runs: [r] }, 0.76, 0.22);
+      if (!hangingSign(r) && !hangsByBox(r)) return tight;
+      const foot = Math.min(
+        r.y + r.height,
+        Math.max(bottom(tight), l.baseline + 0.22 * l.size, r.y),
+      );
+      return { x: r.drawnX ?? r.x, y: r.y, width: r.width, height: foot - r.y };
+    }),
+  );
+}
+
+/**
  * W-92 (X4 round, third pass): a lone big sign, an integral S3 kept apart: a character or two,
  * its line box far taller than its size, not a letter, nor a bracket or bar (those may span
  * rows).
@@ -2860,6 +3036,86 @@ function loneSign(l: Line): boolean {
     nonSpace(l.text) <= 2 &&
     !/[\p{L}\p{N}\p{Ps}\p{Pe}|∣‖⎛-⎿]/u.test(l.text)
   );
+}
+
+/**
+ * W-1422 (new in WP-DV): the strips of an equation's crop over its own first row and under its
+ * last, where a neighbouring line of text reaches in. TeX sets a display's rows close to the
+ * text around it, and a descender, a subscript, a stacked fraction or a big bracket's foot of
+ * the line over or under it reaches past the 0.22 em under its baseline that the crop stops at
+ * (W-92), leaving a speck at the picture's edge. The display's own ink runs over its own runs'
+ * boxes (a rebuilt fraction's ink too) and the rules drawn within reach of those (an overline,
+ * a fraction bar); a neighbour's reaches over its line box and its runs' ink, and
+ * NEIGHBOUR_REACH_EM of its size past them (a script or a big sign's foot). The strip from the
+ * crop's edge to where the neighbour's reach ends, outside the display's own ink, is masked;
+ * a strip no neighbour reaches into is left alone, and so is all the display's own ink.
+ */
+export function neighbourBands(f: FloatRegion, crop: Box, page: PageLines, B: number): Box[] {
+  const own = page.lines.filter((l) => l.float === f.id && !isOwnNumber(f, l));
+  if (!own.length) return [];
+  const runInk = (r: Run): Box => {
+    const top = Math.min(r.y, r.ink?.top ?? r.y);
+    const low = Math.max(r.y + r.height, r.ink?.bottom ?? r.y);
+    return { x: r.drawnX ?? r.x, y: top, width: r.width, height: low - top };
+  };
+  let ink = union(own.flatMap((l) => l.runs.map(runInk)));
+  // Rules (bars, overlines) within reach of the display's ink are its own.
+  const rules = (page.paths ?? []).filter(
+    (p) => !p.furniture && xOverlap(p.box, crop) > 0 && yOverlap(p.box, crop) >= 0,
+  );
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const p of rules) {
+      const b = p.box;
+      if (b.y >= ink.y && bottom(b) <= bottom(ink)) continue;
+      if (xOverlap(b, ink) <= 0) continue;
+      if (b.y > bottom(ink) + 0.15 * B || bottom(b) < ink.y - 0.15 * B) continue;
+      ink = union([ink, b]);
+      grew = true;
+    }
+  }
+  // A path's box is its centre line: its stroke, and the edge pixels' blend, lie by it.
+  ink = { x: ink.x, y: ink.y - 0.1 * B, width: ink.width, height: ink.height + 0.2 * B };
+  let over = crop.y;
+  let under = bottom(crop);
+  for (const l of page.lines) {
+    if (l.float === f.id || own.includes(l) || nonSpace(l.text) === 0) continue;
+    // (A big bracket S5 took for a mark and another display took back is that display's.)
+    if (l.furniture && l.float === undefined) continue;
+    if (xOverlap(l.box, crop) <= 0) continue;
+    const reach = NEIGHBOUR_REACH_EM * l.size;
+    const box = union([l.box, ...l.runs.map(runInk)]);
+    if (l.baseline < ink.y) over = Math.max(over, Math.min(ink.y, bottom(box) + reach));
+    else if (l.baseline - 0.6 * l.size > bottom(ink))
+      under = Math.min(under, Math.max(bottom(ink), box.y - reach));
+  }
+  const out: Box[] = [];
+  if (over > crop.y) out.push({ x: crop.x, y: crop.y, width: crop.width, height: over - crop.y });
+  if (under < bottom(crop))
+    out.push({ x: crop.x, y: under, width: crop.width, height: bottom(crop) - under });
+  // Under a display holding a hanging sign cropBox draws HANG_PAD_EM, not 0.6 em, so the
+  // sign's foot is kept; across the rest of the display that strip is left out as before (a
+  // proof's square drawn under the display's right end is not the display's).
+  const hangs = own.flatMap((l) => l.runs.filter((r) => hangingSign(r)));
+  const strip = hangs.length ? bottom(f.box) + 0.6 * B : bottom(crop);
+  if (strip < bottom(crop)) {
+    const cols = hangs
+      .map((r) => [(r.drawnX ?? r.x) - 0.5 * B, (r.drawnX ?? r.x) + r.width + 0.5 * B] as const)
+      .sort((a, b) => a[0] - b[0]);
+    let x = crop.x;
+    for (const [x0, x1] of [...cols, [right(crop), right(crop)] as const]) {
+      if (x0 > x)
+        out.push({
+          x,
+          y: strip,
+          width: Math.min(x0, right(crop)) - x,
+          height: bottom(crop) - strip,
+        });
+      x = Math.max(x, x1);
+      if (x >= right(crop)) break;
+    }
+  }
+  return out;
 }
 
 /** A box widened by `d` each side (a slanted big sign overhangs its advance). */
@@ -3108,18 +3364,23 @@ export function outsideCrop(f: FloatRegion, page: PageLines): Line[] {
 export function cropBox(f: FloatRegion, page: PageLines, B = 0): Box {
   // An equation is cut to its ink afterwards, so it is drawn with room around it: a big
   // bracket or a closing parenthesis drawn as a path can stand outside its lines' boxes.
+  // Its own glyphs' extent (line boxes are as tall as the font's tallest glyph, and the
+  // displays of one stack overlap by them): how far a neighbour may cut in.
+  const mine = page.lines.filter((l) => l.float === f.id);
+  // W-1422 (new in WP-DV): a big sign hanging from its baseline (W-11) has a box no taller
+  // than one line, while it draws down to its last row's feet and past: a display holding one
+  // is drawn with HANG_PAD_EM under its box, not 0.6 em, so its brackets keep their feet.
+  const hangs = mine.some((l) => l.runs.some((r) => hangingSign(r)));
+  const under = (hangs ? HANG_PAD_EM : 0.6) * B;
   const own =
     f.kind === "equation" && B > 0
       ? {
           x: f.box.x - 1.5 * B,
           y: f.box.y - 0.6 * B,
           width: f.box.width + 3 * B,
-          height: f.box.height + 1.2 * B,
+          height: f.box.height + 0.6 * B + under,
         }
       : padBox(f.box);
-  // Its own glyphs' extent (line boxes are as tall as the font's tallest glyph, and the
-  // displays of one stack overlap by them): how far a neighbour may cut in.
-  const mine = page.lines.filter((l) => l.float === f.id);
   const ink = f.kind === "equation" && mine.length ? union(mine.map((l) => tightBox(l))) : f.box;
   let top = own.y;
   let bot = bottom(own);
@@ -3137,7 +3398,11 @@ export function cropBox(f: FloatRegion, page: PageLines, B = 0): Box {
     if (SIDE_LINES.has(l)) continue;
     // From the baseline (a line's box is as tall as its font's tallest glyph): capitals and
     // ascenders reach about 0.75 em above it, descenders 0.22 em below.
-    const b = tightBox(l, 0.76, 0.22);
+    // W-1422 (new in WP-DV): a big sign that hangs from its baseline (a radical, a bracket or
+    // a sum from TeX's extension font, W-11) draws below that baseline, inside its own box:
+    // measured from its baseline, the next line's big radical reached up into the display
+    // over it and cut its brackets' feet off.
+    const b = inkBox(l);
     const xo = Math.min(right(b), rt) - Math.max(b.x, left);
     const yo = Math.min(bottom(b), bot) - Math.max(b.y, top);
     if (xo <= 0 || yo <= 0) continue;
@@ -3758,7 +4023,27 @@ export function detectPageFloats(
   // Step 4 (W-92): display equations among the lines left.
   const eqLines = lines.filter((l) => !taken.has(l) && !captionLines.has(l));
   const made = new Map<string, { lines: Line[]; numberLine?: Line }>();
-  const eqs = equations(page, eqLines, m, taken);
+  // W-92 (new in WP-Q): two displays side by side, sharing a row (overlapping over half the
+  // shorter's height) in one column with under 1.5 B between them, are one display: a
+  // left-hand side ("m(Fk(G)) =") found apart from the binomial and fraction on its right
+  // was drawn as its own picture, under the other one, so the equation read backwards. Two
+  // numbered displays stay apart.
+  const eqFrames = frames(lines, m);
+  const sameCol = (a: Box, b: Box) => {
+    const u = union([a, b]);
+    return [a, b].some((x) => {
+      const f = frameAt(x.x + x.width / 2, eqFrames, lines);
+      return u.x >= f.left - B && right(u) <= f.right + B;
+    });
+  };
+  const sideBySide = (a: EqDisplay, b: EqDisplay) => {
+    if (a.number && b.number) return false;
+    const overlap = Math.min(bottom(a.box), bottom(b.box)) - Math.max(a.box.y, b.box.y);
+    if (overlap < 0.5 * Math.min(a.box.height, b.box.height)) return false;
+    if (Math.max(a.box.x - right(b.box), b.box.x - right(a.box)) > 1.5 * B) return false;
+    return sameCol(a.box, b.box);
+  };
+  const eqs = equations(page, eqLines, m, taken, sideBySide);
   // W-92 (X4 round, third pass): a limit or subscript hanging below a display's last row (its
   // top above that display's bottom, under its extent) is that display's, not the next one's.
   for (const a of eqs)
@@ -3785,28 +4070,12 @@ export function detectPageFloats(
       a.box = union([a.box, ...hangs.map((l) => l.box)]);
       b.box = union(b.lines.filter((l) => l !== b.numberLine).map((l) => l.box));
     }
-  // W-92 (new in WP-Q): two displays side by side, sharing a row (overlapping over half the
-  // shorter's height) in one column with under 1.5 B between them, are one display: a
-  // left-hand side ("m(Fk(G)) =") found apart from the binomial and fraction on its right
-  // was drawn as its own picture, under the other one, so the equation read backwards. Two
-  // numbered displays stay apart.
-  const eqFrames = frames(lines, m);
-  const sameCol = (a: Box, b: Box) => {
-    const u = union([a, b]);
-    return [a, b].some((x) => {
-      const f = frameAt(x.x + x.width / 2, eqFrames, lines);
-      return u.x >= f.left - B && right(u) <= f.right + B;
-    });
-  };
+  // W-92 (new in WP-Q): displays side by side are one (`sideBySide` above).
   for (let i = 0; i < eqs.length; i++)
     for (let j = eqs.length - 1; j > i; j--) {
       const a = eqs[i] as (typeof eqs)[number];
       const b = eqs[j] as (typeof eqs)[number];
-      if (a.number && b.number) continue;
-      const overlap = Math.min(bottom(a.box), bottom(b.box)) - Math.max(a.box.y, b.box.y);
-      if (overlap < 0.5 * Math.min(a.box.height, b.box.height)) continue;
-      if (Math.max(a.box.x - right(b.box), b.box.x - right(a.box)) > 1.5 * B) continue;
-      if (!sameCol(a.box, b.box)) continue;
+      if (!sideBySide(a, b)) continue;
       a.lines.push(...b.lines);
       a.box = union([a.box, b.box]);
       if (b.number) {
@@ -3920,6 +4189,9 @@ export function detectPageFloats(
       }
     floatHints(f, page);
     const mask = proseInside(f, f.crop, page);
+    // W-1422: the neighbours' strays over and under an equation's own rows.
+    const strays = f.kind === "equation" ? neighbourBands(f, f.crop, page, B) : [];
+    mask.push(...strays);
     if (mask.length) {
       f.mask = mask;
       // A run's box is its font's full height (40 pt for a big delimiter's font); what it

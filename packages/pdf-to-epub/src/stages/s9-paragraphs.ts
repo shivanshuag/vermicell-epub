@@ -339,6 +339,27 @@ export function signPiecesOnly(p: Paragraph): boolean {
   return t !== "" && SIGN_PIECES.test(t);
 }
 
+/**
+ * W-1421 (new in WP-DV): a paragraph that is one sentence stop (".", ",", ";", ":") and nothing
+ * else, two line pitches or more from any other line of its region and from every float, says
+ * nothing: a stop no sentence and no display ends, left on a page by itself. It was a "." scene
+ * break. The drop ledger keeps it. A stop next to text or to a display stays.
+ */
+export function loneStop(p: Paragraph, linePitch: number, obstacles: Box[]): boolean {
+  if (p.lines.length !== 1) return false;
+  if (!/^[.,;:]$/u.test((p.lines[0] as Line).text.trim())) return false;
+  const far = (step: number | undefined) => step === undefined || step >= 2 * linePitch;
+  if (!far(p.stepBefore) || !far(p.stepAfter)) return false;
+  const reach = 2 * linePitch;
+  return !obstacles.some(
+    (o) =>
+      p.box.x < o.x + o.width + reach &&
+      o.x < p.box.x + p.box.width + reach &&
+      p.box.y < o.y + o.height + reach &&
+      o.y < p.box.y + p.box.height + reach,
+  );
+}
+
 /** W-68: the line is only 1 to SCENE_SYMBOL_MAX repeats of one non-letter symbol. */
 const CJK_LINE_PUNCT = /[、。，．！？；：」』）〉》】〕｝]/u;
 

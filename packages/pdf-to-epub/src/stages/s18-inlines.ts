@@ -168,8 +168,14 @@ export function linesToInlines(lines: Line[], skipRuns = 0, joins = false): Inli
   if (first?.kind === "text") first.text = first.text.trimStart();
   const last = out.at(-1);
   if (last?.kind === "text") last.text = last.text.trimEnd();
-  // W-60 (changed in WP-F): styles start and end at word edges.
-  return wordStyles(out.filter((i) => i.kind !== "text" || i.text !== ""));
+  // W-60 (changed in WP-F): styles start and end at word edges. (Changed in WP-DV) The pieces
+  // of a word that now share a style are one span again ("u" + "c", a bold maths letter
+  // outvoted by the plain one after it), as S11 merges them.
+  const merged: Inline[] = [];
+  for (const x of wordStyles(out.filter((i) => i.kind !== "text" || i.text !== "")))
+    if (x.kind === "text") pushText(merged, x.text, x.style, x.href);
+    else merged.push(x);
+  return merged;
 }
 
 /** Normalises text for fuzzy title matching: case, accents, punctuation and spacing. */

@@ -206,6 +206,35 @@ describe("bleed", () => {
     );
     expect(f).toHaveLength(1);
   });
+  it("measures a sign hanging from its baseline from its box's top", () => {
+    // A sum from an extension font, its baseline at the line's x-height, its box under it.
+    const hanging = (y: number) => [
+      {
+        index: 0,
+        lines: [
+          {
+            text: "prose with a sum",
+            box: { x: 72, y: 100, width: 400, height: 12 },
+            runs: [
+              { baseline: 110, size: 10 },
+              { baseline: 102, size: 10, y },
+            ],
+          },
+        ],
+        floats: [
+          {
+            id: "f1",
+            kind: "equation",
+            box: { x: 72, y: 50, width: 400, height: 40 },
+            crop: { x: 72, y: 50, width: 400, height: 51.5 },
+          },
+        ],
+      },
+    ];
+    expect(checkBleed(hanging(101.7))).toEqual([]);
+    // A run whose box starts well over its baseline is measured from 0.85 em over it.
+    expect(checkBleed(hanging(94))).toHaveLength(1);
+  });
   it("is quiet when the crop stops above the line, or the mask whites it out", () => {
     expect(
       checkBleed(

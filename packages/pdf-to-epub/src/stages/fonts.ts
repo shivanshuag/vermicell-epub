@@ -103,7 +103,8 @@ export function fontStyle(font: FontInfo | undefined): FontStyle {
 
   // TeX's Computer Modern and Latin Modern families encode the style in the name.
   const tex = name.toUpperCase();
-  if (/^CMBX|^CMB\d/.test(tex)) bold = true;
+  // W-1424: and their bold maths italic and bold symbols (CMMIB, CMBSY).
+  if (/^CMBX|^CMB\d|^CMMIB|^CMBSY/.test(tex)) bold = true;
   if (/^CM(BX)?(TI|SL|MI)/.test(tex)) italic = true;
   if (/^CMTT|^SFTT|^CMITT/.test(tex)) mono = true;
   if (/^CMCSC/.test(tex)) smallCaps = true;

@@ -780,6 +780,20 @@ function makeLine(
     if (script) run.script = script;
   }
   scriptFractions(runs, bars, baseline, size);
+  slashFractions(runs, baseline, size);
+  // W-1427: a fraction inside a script runs on from the script before it.
+  for (let i = 1; i < runs.length; i++) {
+    const run = runs[i] as LineRun;
+    const prev = runs[i - 1] as LineRun;
+    if (
+      run.script &&
+      prev.script === run.script &&
+      run.gapBefore === "space" &&
+      run.text.includes("/") &&
+      run.x - (prev.x + prev.width) <= NULL_DELIMITER_EM * size
+    )
+      run.gapBefore = "none";
+  }
   // W-1346: a script's own script joins it ("‖y‖_K" with "−1" over the "K").
   if (!rtl)
     runs.splice(
@@ -1240,6 +1254,71 @@ function scriptFractions(runs: LineRun[], bars: Box[], baseline: number, size: n
     i = Math.max(j, i + 1);
   }
 }
+
+/**
+ * W-1426 (new in WP-DV): a fraction set with a slash between small terms (\nicefrac, \sfrac,
+ * xfrac): its numerator raised, a slash, its denominator small on the line's baseline or under
+ * it. W-12 took the numerator for a superscript of what stood before it ("γ = ^P/N"). Small
+ * raised runs, a run that is only a slash, and small runs after it on or under the baseline,
+ * each within SLASH_FRACTION_GAP em of the next, become one run on the baseline:
+ * "numerator/denominator", a term of more than one word or sign in brackets (as W-1301).
+ */
+function slashFractions(runs: LineRun[], baseline: number, size: number): void {
+  const small = (r: LineRun) => r.size <= SUPSUB_SIZE_RATIO * size + 0.01;
+  const near = (a: LineRun, b: LineRun) =>
+    b.x - (a.x + a.width) <= SLASH_FRACTION_GAP * size && b.x - (a.x + a.width) >= -0.5 * size;
+  for (let k = 1; k < runs.length - 1; k++) {
+    const slash = runs[k] as LineRun;
+    if (!/^[/⁄]$/u.test(slash.text.trim()) || slash.script) continue;
+    let i = k;
+    while (
+      i > 0 &&
+      (runs[i - 1] as LineRun).script === "sup" &&
+      small(runs[i - 1] as LineRun) &&
+      near(runs[i - 1] as LineRun, runs[i] as LineRun)
+    )
+      i--;
+    if (i === k) continue;
+    let j = k + 1;
+    while (
+      j < runs.length &&
+      small(runs[j] as LineRun) &&
+      (runs[j] as LineRun).script !== "sup" &&
+      (runs[j] as LineRun).baseline >= baseline - 0.1 * size &&
+      near(runs[j - 1] as LineRun, runs[j] as LineRun)
+    )
+      j++;
+    if (j === k + 1) continue;
+    const ups = runs.slice(i, k);
+    const downs = runs.slice(k + 1, j);
+    const first = ups[0] as LineRun;
+    const last = downs.at(-1) as LineRun;
+    const top = Math.min(...[...ups, slash, ...downs].map((r) => r.y));
+    const low = Math.max(...[...ups, slash, ...downs].map((r) => r.y + r.height));
+    const run: LineRun = {
+      ...first,
+      text: `${bracketTerm(termText(ups))}/${bracketTerm(termText(downs))}`,
+      x: first.x,
+      width: last.x + last.width - first.x,
+      y: top,
+      height: low - top,
+      baseline,
+      size,
+      gapBefore: first.gapBefore,
+    };
+    delete run.script;
+    runs.splice(i, j - i, run);
+    k = i;
+  }
+}
+const SLASH_FRACTION_GAP = 0.3;
+/**
+ * W-1427 (new in WP-DV): TeX sets a fraction with its null delimiter space (1.2 pt) on each
+ * side, and in a script that gap is wider than the space the text layer reads at the script's
+ * size: "γ^{−m/2}" was written "γ^{−} ^{m/2}", two scripts with a space between. A fraction in
+ * a script whose gap to the script before it is at most this, × the line's size, runs on.
+ */
+const NULL_DELIMITER_EM = 0.15;
 
 /**
  * W-1301, W-1343: within a run of scripts, the stretch a level rule spans with runs just over

@@ -30,6 +30,7 @@ import type {
   ItemsPage,
   LineRun,
   LinesPage,
+  PathBox,
   Run,
 } from "../types.ts";
 import { fontStyle } from "./fonts.ts";
@@ -71,7 +72,9 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     let text = cleanText(raw);
     // W-1300: TeX symbol and maths-italic glyphs the text layer gave as their codes.
     if (TEX_SYMBOL_FONT.test(fontName) && /[67<=]/.test(text)) text = texSymbols(text);
-    else if (TEX_MATH_ITALIC_FONT.test(fontName)) text = text.replace(/`/g, "ℓ");
+    else if (TEX_MATH_ITALIC_FONT.test(fontName)) text = operatorNames(text.replace(/`/g, "ℓ"));
+    // W-1424: a TeX maths alphabet's letters given as plain ones.
+    text = mathAlphabet(text, fontName);
     // W-116: TeX's spacing accents ("Schr¨odinger") become the accented letter, outside maths.
     if (
       SPACING_ACCENT.test(text) &&
@@ -199,6 +202,8 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     widenOver(run, next);
     runs.splice(i + 1, 1);
   }
+  // W-1423: an end-of-proof square drawn as rules is the line's last character.
+  runs.push(...drawnProofMarks(page.paths ?? [], runs));
   const overprints: Run[] = [];
   // W-1301: level rules, for fraction bars between stacked scripts (S3).
   const bars = (page.paths ?? [])
@@ -267,6 +272,173 @@ const TEX_MATH_ITALIC_FONT = /(?:^|\+)(?:CMMIB?\d+|LMMathItalic\d+(?:-\w+)?)$/i;
  */
 function texSymbols(text: string): string {
   return text.replace(/[67<=]/g, (c) => ({ "6": "\u0338", "7": "↦", "<": "ℜ", "=": "ℑ" })[c] ?? c);
+}
+
+/**
+ * W-1423 (new in WP-DV): an end-of-proof mark TeX draws as rules (amsthm's \qedsymbol, an
+ * open box of four rules, or a filled one) is no glyph, so the text layer has none: every proof
+ * ended without its mark. A square (sides within PROOF_MARK_SQUARE of each other) drawn as one
+ * path or as four (two level rules, two upright ones meeting at its corners), whose side is
+ * PROOF_MARK_MIN to PROOF_MARK_MAX of the size of the text it sits on, with its foot on that
+ * text's baseline and nothing after it on that baseline for PROOF_MARK_CLEAR em, is the line's
+ * last character: "□" for an open box, "■" for a filled one. A box drawn before words (a check
+ * box, a bullet) has words after it and is left alone.
+ */
+const PROOF_MARK_SQUARE = 0.2;
+const PROOF_MARK_MIN = 0.3;
+const PROOF_MARK_MAX = 1.0;
+const PROOF_MARK_CLEAR = 2;
+function drawnProofMarks(paths: PathBox[], runs: Run[]): Run[] {
+  const out: Run[] = [];
+  const near = (a: number, b: number, d: number) => Math.abs(a - b) <= d;
+  const squares: Array<{ box: Box; filled: boolean }> = [];
+  for (const p of paths) {
+    const b = p.box;
+    const side = Math.max(b.width, b.height);
+    if (side > 0 && side <= 20 && near(b.width, b.height, PROOF_MARK_SQUARE * side))
+      squares.push({ box: b, filled: p.fill });
+  }
+  // Four rules: a level one on top, one under it a side apart, upright ones at both ends.
+  const level = paths.filter(
+    (p) => p.box.width > 0 && p.box.width <= 20 && p.box.height <= 0.15 * p.box.width,
+  );
+  const upright = paths.filter(
+    (p) => p.box.height > 0 && p.box.height <= 20 && p.box.width <= 0.15 * p.box.height,
+  );
+  for (const top of level) {
+    const t = top.box;
+    const d = PROOF_MARK_SQUARE * t.width;
+    const foot = level.find(
+      (q) =>
+        q !== top &&
+        near(q.box.x, t.x, d) &&
+        near(q.box.width, t.width, d) &&
+        near(q.box.y - t.y, t.width, d),
+    );
+    if (!foot) continue;
+    const sides = upright.filter(
+      (q) =>
+        near(q.box.y, t.y, d) &&
+        near(q.box.height, foot.box.y - t.y, d) &&
+        (near(q.box.x, t.x, d) || near(q.box.x, t.x + t.width, d)),
+    );
+    if (
+      !sides.some((q) => near(q.box.x, t.x, d)) ||
+      !sides.some((q) => near(q.box.x, t.x + t.width, d))
+    )
+      continue;
+    squares.push({
+      box: { x: t.x, y: t.y, width: t.width, height: foot.box.y + foot.box.height - t.y },
+      filled: false,
+    });
+  }
+  for (const { box, filled } of squares) {
+    const side = Math.max(box.width, box.height);
+    const foot = box.y + box.height;
+    const on = runs.filter((r) => near(r.baseline, foot, 0.25 * r.size) && !r.style.math);
+    const before = on
+      .filter((r) => r.x + r.width <= box.x + 0.1 * side)
+      .sort((a, b) => b.x + b.width - (a.x + a.width))[0];
+    if (!before || side < PROOF_MARK_MIN * before.size || side > PROOF_MARK_MAX * before.size)
+      continue;
+    if (
+      runs.some(
+        (r) =>
+          near(r.baseline, foot, r.size) &&
+          r.x >= box.x - 0.1 * side &&
+          r.x < box.x + box.width + PROOF_MARK_CLEAR * before.size,
+      )
+    )
+      continue;
+    if (out.some((o) => near(o.x, box.x, 1) && near(o.baseline, before.baseline, 1))) continue;
+    // Set after the text it ends, not where it is drawn: a mark set flush right would make
+    // the paragraph's short last line look full, and the next paragraph run on (S9).
+    out.push({
+      ...before,
+      text: filled ? "■" : "□",
+      x: before.x + before.width + 0.25 * before.size,
+      width: box.width,
+      style: { ...before.style, bold: false, italic: false },
+      artifact: undefined,
+      mcid: undefined,
+    });
+  }
+  return out;
+}
+
+/**
+ * W-1425 (new in WP-DV): an operator's name typed as maths letters ("$Tr(K)$", "$Var$") is set
+ * with each capital's italic correction after it, and the text layer reads that gap as a space:
+ * "1/N T r(K)". In a TeX maths-italic run, a capital and the lowercase letters after it, split
+ * only by such spaces, that spell one of OPERATOR_NAMES are written as the one word.
+ */
+const OPERATOR_NAMES = ["Tr", "Var", "Cov", "Corr", "Pr"];
+const OPERATOR_SPLIT = new RegExp(
+  `(?<!\\p{L})(${OPERATOR_NAMES.map((w) => [...w].join(" ?")).join("|")})(?!\\p{L})`,
+  "gu",
+);
+function operatorNames(text: string): string {
+  return text.includes(" ") ? text.replace(OPERATOR_SPLIT, (m) => m.replace(/ /g, "")) : text;
+}
+
+/**
+ * W-1424 (new in WP-DV): TeX's maths alphabet fonts draw letters of their own shape, which a
+ * text layer gives as the plain letters of the font's codes: \mathcal{N} in Computer Modern's
+ * symbol font (OMS) is "N", \mathbb{E} in the AMS font MSBM is "E", \mathfrak{g} in EUFM is
+ * "g". The letters become Unicode's mathematical letters of that alphabet (𝒩, 𝔼, 𝔤), with its
+ * letters that live in the Letterlike Symbols block (ℋ, ℝ, ℭ): the script N of an "effective
+ * dimension 𝒩(λ)" read as the sample count N. Only the letters each font draws as that
+ * alphabet: OMS's and EUSM's and RSFS's capitals (script; OMS bold, bold script), MSBM's
+ * capitals and BBM's capitals and digits (double-struck), EUFM's letters (fraktur).
+ */
+const MATH_ALPHABETS: Array<{ font: RegExp; letters: RegExp; base: number; digits?: number }> = [
+  { font: /(?:^|\+)CMBSY\d+$/i, letters: /[A-Z]/g, base: 0x1d4d0 },
+  {
+    font: /(?:^|\+)(?:CMSY\d+|LMMathSymbols\d+(?:-Regular)?|EUSM\d+|RSFS\d+)$/i,
+    letters: /[A-Z]/g,
+    base: 0x1d49c,
+  },
+  { font: /(?:^|\+)(?:MSBM\d+)$/i, letters: /[A-Z]/g, base: 0x1d538 },
+  { font: /(?:^|\+)(?:BBM\w*|DSROM\d+)$/i, letters: /[A-Z0-9]/g, base: 0x1d538, digits: 0x1d7d8 },
+  { font: /(?:^|\+)EUFM\d+$/i, letters: /[A-Za-z]/g, base: 0x1d504 },
+];
+/** The letters of the mathematical alphabets that Unicode keeps in Letterlike Symbols. */
+const LETTERLIKE: Record<number, string> = {
+  119965: "ℬ",
+  119968: "ℰ",
+  119969: "ℱ",
+  119971: "ℋ",
+  119972: "ℐ",
+  119975: "ℒ",
+  119976: "ℳ",
+  119981: "ℛ",
+  119994: "ℯ",
+  119996: "ℊ",
+  120004: "ℴ",
+  120070: "ℭ",
+  120075: "ℌ",
+  120076: "ℑ",
+  120085: "ℜ",
+  120093: "ℨ",
+  120122: "ℂ",
+  120127: "ℍ",
+  120133: "ℕ",
+  120135: "ℙ",
+  120136: "ℚ",
+  120137: "ℝ",
+  120145: "ℤ",
+};
+export function mathAlphabet(text: string, fontName: string): string {
+  const a = MATH_ALPHABETS.find((m) => m.font.test(fontName));
+  if (!a) return text;
+  return text.replace(a.letters, (c) => {
+    const code = c.charCodeAt(0);
+    const cp =
+      code <= 0x39
+        ? (a.digits ?? 0) + code - 0x30
+        : a.base + (code <= 0x5a ? code - 0x41 : 26 + code - 0x61);
+    return LETTERLIKE[cp] ?? String.fromCodePoint(cp);
+  });
 }
 
 /** W-157: a run takes in the extent of an item whose text was all a repeat. */

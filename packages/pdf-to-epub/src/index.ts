@@ -41,7 +41,7 @@ import { detectFurniture } from "./stages/s5-furniture.ts";
 import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
 import { computeBookStats } from "./stages/s7-statistics.ts";
 import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
-import { buildParagraphs, signPiecesOnly } from "./stages/s9-paragraphs.ts";
+import { buildParagraphs, loneStop, signPiecesOnly } from "./stages/s9-paragraphs.ts";
 import {
   findScreenplay,
   joinSpeeches,
@@ -608,11 +608,13 @@ async function convertOnce(
       const built = timed("s9", () => buildParagraphs(zones, stats, obstacles));
       // W-1247: a paragraph of big-sign pieces alone says nothing; the ledger keeps it.
       const paragraphs = built.filter((p) => {
-        if (!signPiecesOnly(p)) return true;
+        // W-1421: a lone stop no sentence and no display ends says nothing either.
+        const stop = loneStop(p, stats.linePitch, obstacles);
+        if (!stop && !signPiecesOnly(p)) return true;
         const text = p.lines.map((l) => l.text).join("\n");
         drops.push({
-          rule: "W-1247",
-          kind: "sign-piece",
+          rule: stop ? "W-1421" : "W-1247",
+          kind: stop ? "lone-stop" : "sign-piece",
           pageIndex: page.index,
           text,
           size: p.size,
