@@ -24,7 +24,8 @@ describe("W-1303 (changed) a fraction's terms with their own scripts", () => {
     ]);
     p.paths = [bar];
     const got = buildLines(cleanRuns(p), 0).map((l) => l.text);
-    expect(got).toEqual(["We then have the bound", "so x = 1/wi and then more words."]);
+    // The term's own subscript is written as one (W-1346).
+    expect(got).toEqual(["We then have the bound", "so x = 1/wᵢ and then more words."]);
   });
 
   it("sits on the line of the letter beside it, not a big bracket's high baseline", () => {

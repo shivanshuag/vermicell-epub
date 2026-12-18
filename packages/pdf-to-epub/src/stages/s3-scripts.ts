@@ -1,0 +1,290 @@
+// S3 helpers for maths set in a line (W-1342, W-1346): the text of a fraction's term, with its
+// own scripts kept as scripts, and a bracketed term not bracketed twice.
+
+import { SUPSUB_MIN_SHIFT_EM, SUPSUB_SIZE_RATIO } from "../constants.ts";
+import type { Run } from "../types.ts";
+
+const SUPER: Record<string, string> = {
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  "+": "⁺",
+  "−": "⁻",
+  "-": "⁻",
+  "=": "⁼",
+  "(": "⁽",
+  ")": "⁾",
+  a: "ᵃ",
+  b: "ᵇ",
+  c: "ᶜ",
+  d: "ᵈ",
+  e: "ᵉ",
+  f: "ᶠ",
+  g: "ᵍ",
+  h: "ʰ",
+  i: "ⁱ",
+  j: "ʲ",
+  k: "ᵏ",
+  l: "ˡ",
+  m: "ᵐ",
+  n: "ⁿ",
+  o: "ᵒ",
+  p: "ᵖ",
+  r: "ʳ",
+  s: "ˢ",
+  t: "ᵗ",
+  u: "ᵘ",
+  v: "ᵛ",
+  w: "ʷ",
+  x: "ˣ",
+  y: "ʸ",
+  z: "ᶻ",
+  A: "ᴬ",
+  B: "ᴮ",
+  D: "ᴰ",
+  E: "ᴱ",
+  G: "ᴳ",
+  H: "ᴴ",
+  I: "ᴵ",
+  J: "ᴶ",
+  K: "ᴷ",
+  L: "ᴸ",
+  M: "ᴹ",
+  N: "ᴺ",
+  O: "ᴼ",
+  P: "ᴾ",
+  R: "ᴿ",
+  T: "ᵀ",
+  U: "ᵁ",
+  V: "ⱽ",
+  W: "ᵂ",
+  α: "ᵅ",
+  β: "ᵝ",
+  γ: "ᵞ",
+  δ: "ᵟ",
+  θ: "ᶿ",
+  φ: "ᵠ",
+  χ: "ᵡ",
+};
+const SUB: Record<string, string> = {
+  "0": "₀",
+  "1": "₁",
+  "2": "₂",
+  "3": "₃",
+  "4": "₄",
+  "5": "₅",
+  "6": "₆",
+  "7": "₇",
+  "8": "₈",
+  "9": "₉",
+  "+": "₊",
+  "−": "₋",
+  "-": "₋",
+  "=": "₌",
+  "(": "₍",
+  ")": "₎",
+  a: "ₐ",
+  e: "ₑ",
+  h: "ₕ",
+  i: "ᵢ",
+  j: "ⱼ",
+  k: "ₖ",
+  l: "ₗ",
+  m: "ₘ",
+  n: "ₙ",
+  o: "ₒ",
+  p: "ₚ",
+  r: "ᵣ",
+  s: "ₛ",
+  t: "ₜ",
+  u: "ᵤ",
+  v: "ᵥ",
+  x: "ₓ",
+  β: "ᵦ",
+  γ: "ᵧ",
+  ρ: "ᵨ",
+  φ: "ᵩ",
+  χ: "ᵪ",
+};
+/** Characters that read the same at any height (primes, stars, commas). */
+const LEVEL = /^[′″‴*∗,.\s]$/u;
+
+/**
+ * W-1346 (new in WP-DR): a script written in Unicode's raised or lowered characters ("²",
+ * "⁻¹", "ᵢ"), when it has one for every character; otherwise in the plain "^(…)" / "_(…)"
+ * form, so the level is never lost ("P 2" read as P times 2).
+ */
+export function scriptText(text: string, kind: "sup" | "sub"): string {
+  const t = text.trim();
+  if (!t) return "";
+  const map = kind === "sup" ? SUPER : SUB;
+  let out = "";
+  for (const ch of t) {
+    const m = map[ch] ?? (LEVEL.test(ch) ? ch : undefined);
+    if (m === undefined) {
+      const mark = kind === "sup" ? "^" : "_";
+      return [...t].length === 1 ? `${mark}${t}` : `${mark}(${t})`;
+    }
+    out += m;
+  }
+  return out;
+}
+
+/** A run of brackets and bars only. */
+export const DELIMITER_ONLY = /^[\s()[\]{}|∣‖∥⟨⟩〈〉⌊⌋⌈⌉]+$/u;
+
+/**
+ * W-1346 (new in WP-DR): the text of runs on one level of a fraction (one term), left to
+ * right, a space where they stand apart; a run smaller than the term's own letters and set
+ * off its baseline is a script of the run before it, written as one ("P²", "dᵢ⁴",
+ * "(B₍ᵢ₎(z))⁻¹"). The term's size is its largest letters' (brackets set larger don't count).
+ */
+export function termText(rs: Run[]): string {
+  const all = [...rs].sort((a, b) => a.x - b.x);
+  const letters = all.filter((r) => !DELIMITER_ONLY.test(r.text));
+  const pool = letters.length ? letters : all;
+  const size = Math.max(...pool.map((r) => r.size));
+  const main = pool.filter((r) => r.size > SUPSUB_SIZE_RATIO * size);
+  // The term's baseline: the one its main-size runs share most (by characters).
+  const counts = new Map<number, number>();
+  for (const r of main) {
+    const k = Math.round(r.baseline * 2) / 2;
+    counts.set(k, (counts.get(k) ?? 0) + [...r.text].length);
+  }
+  const baseline = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (all[0] as Run).baseline;
+  const sorted = nestScripts(all, (r) => r.size <= SUPSUB_SIZE_RATIO * size, baseline);
+  const kindOf = (r: Run): "sup" | "sub" | undefined => {
+    const shift = baseline - r.baseline;
+    if (r.size > SUPSUB_SIZE_RATIO * size || Math.abs(shift) <= SUPSUB_MIN_SHIFT_EM * size)
+      return undefined;
+    return shift > 0 ? "sup" : "sub";
+  };
+  // A subscript and a superscript stacked on one letter read sub first (as W-12 does).
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j < sorted.length && kindOf(sorted[j] as Run)) j++;
+    const group = sorted.slice(i, j);
+    const subs = group.filter((r) => kindOf(r) === "sub");
+    const sups = group.filter((r) => kindOf(r) === "sup");
+    const sl = Math.min(...subs.map((r) => r.x));
+    const sr = Math.max(...subs.map((r) => r.x + r.width));
+    const stacked =
+      subs.length &&
+      sups.length &&
+      sups.some((r) => r.x < sr && r.x + r.width > sl) &&
+      Math.abs(sl - Math.min(...sups.map((r) => r.x))) < 0.5 * size;
+    if (stacked) sorted.splice(i, group.length, ...subs, ...sups);
+    i = Math.max(j, i + 1);
+  }
+  let text = "";
+  let end = Number.NEGATIVE_INFINITY;
+  for (const r of sorted) {
+    const t = r.text.trim();
+    const script = kindOf(r);
+    const gap = r.x - end;
+    if (!script && text && gap > 0.15 * r.size && !/\s$/u.test(text)) text += " ";
+    text += script ? scriptText(t, script) : t;
+    end = Math.max(end, r.x + r.width);
+  }
+  return text.replace(/\s+/gu, " ").trim();
+}
+
+const SCRIPT_CHARS = [...new Set([...Object.values(SUPER), ...Object.values(SUB)])].join("");
+/** One symbol: a number, or a word with its primes and scripts after it ("dᵢ", "c₁′", "d_N"). */
+const ATOM = new RegExp(
+  `^√?(?:\\p{Nd}+(?:\\.\\p{Nd}+)?|[\\p{Ll}\\p{Lu}\\p{Lt}\\p{Lo}\\p{M}]+[′″]*(?:[${SCRIPT_CHARS}′″]|[_^](?:[\\p{L}\\p{N}]|\\([^()]*\\)))*)$`,
+  "u",
+);
+
+const TRAILING_SCRIPTS = new RegExp(`[${SCRIPT_CHARS}′″]+$`, "u");
+
+/**
+ * W-1342 (new in WP-DR): a fraction's term, bracketed unless it is one symbol or already
+ * bracketed, so a product over a sum reads as one ("(P²dᵢ⁴)", not "P²dᵢ⁴" after the slash).
+ */
+export function bracketTerm(t: string): string {
+  if (ATOM.test(t)) return t;
+  // A bracketed group, with its own scripts after it ("(B₍ᵢ₎(z))⁻¹").
+  if (wrapped(t.replace(TRAILING_SCRIPTS, ""))) return t;
+  return `(${t})`;
+}
+
+const OPEN: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+
+/** The text is one bracketed group: its first bracket closes at its last character. */
+function wrapped(t: string): boolean {
+  const close = OPEN[t[0] ?? ""];
+  if (!close || !t.endsWith(close)) return false;
+  let depth = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i] as string;
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    if (depth === 0 && i < t.length - 1) return false;
+  }
+  return depth === 0;
+}
+
+/** W-1346: how far a script's script may start from its base's end, × the base's size. */
+const NEST_GAP_EM = 0.3;
+
+/**
+ * W-1346 (new in WP-DR): a script of a script ("K" under "‖y‖" with "−1" over it, "dᵢ" with
+ * "4"): a run starting within `NEST_GAP_EM` of a script's end and set off that script's
+ * baseline joins it, in raised or lowered characters ("K⁻¹"), when it is smaller than the
+ * script (by the script ratio) or, at the script's own size (TeX's smallest), set off it
+ * towards the main baseline but not past it (a subscript's superscript). Of scripts stacked before it, the
+ * one whose end it starts nearest is its base. Runs are in reading order; the result keeps it.
+ */
+export function nestScripts<R extends Run>(
+  runs: R[],
+  isScript: (r: R) => boolean,
+  baseline: number,
+): R[] {
+  const out = [...runs];
+  for (let k = 1; k < out.length; k++) {
+    const b = out[k] as R;
+    // A fraction made of scripts (W-1343) stays a run of its own.
+    if (!b.text.trim() || b.text.includes("/")) continue;
+    let base: R | undefined;
+    let best = Number.POSITIVE_INFINITY;
+    for (let m = k - 1; m >= 0 && m >= k - 3; m--) {
+      const a = out[m] as R;
+      if (!isScript(a) || DELIMITER_ONLY.test(a.text)) break;
+      const gap = Math.abs(b.x - (a.x + a.width));
+      if (gap > NEST_GAP_EM * a.size) continue;
+      const shift = a.baseline - b.baseline;
+      if (Math.abs(shift) <= SUPSUB_MIN_SHIFT_EM * a.size) continue;
+      const smaller = b.size <= SUPSUB_SIZE_RATIO * a.size;
+      // Towards the main baseline but not past it (a limit under a sum is no script of the
+      // one over it).
+      const side = (r: R) => Math.sign(r.baseline - baseline);
+      const towardsMain =
+        Math.sign(shift) === side(a) &&
+        (side(b) === side(a) || Math.abs(b.baseline - baseline) <= SUPSUB_MIN_SHIFT_EM * a.size);
+      if (!smaller && !(b.size <= a.size * 1.05 && towardsMain)) continue;
+      if (gap < best) {
+        best = gap;
+        base = a;
+      }
+    }
+    if (!base) continue;
+    const kind = base.baseline > b.baseline ? "sup" : "sub";
+    const at = out.indexOf(base);
+    out[at] = {
+      ...base,
+      text: base.text.trimEnd() + scriptText(b.text, kind),
+      width: Math.max(base.x + base.width, b.x + b.width) - base.x,
+    };
+    out.splice(k, 1);
+    k--;
+  }
+  return out;
+}

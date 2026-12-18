@@ -2029,6 +2029,13 @@ function segments(lines: Line[], fs: Box[], all: Line[]): Segment[] {
   return out;
 }
 
+/** W-1349: TeX sets a display fraction's numerator about 0.4 em over its bar (its box's foot). */
+const BAR_REACH_EM = 0.5;
+/** W-1352 (changed): the least height, × its size, of a lone glyph taken for a big sign. */
+const HANG_BOX_EM = 1.5;
+/** W-1358: the most room, × B, between a paragraph's last line and the full line over it. */
+const PARAGRAPH_END_GAP_EM = 0.3;
+
 function equations(
   page: PageLines,
   lines: Line[],
@@ -2053,6 +2060,27 @@ function equations(
     s.math = s.body.reduce((n, l) => n + mathChars(l, page.fonts), 0);
   }
   const first = (s: Segment) => s.pieces[0] as Line;
+  // W-1358 (new in WP-DR): a short maths-rich line that opens with a prose word and starts
+  // where the prose line just over it starts, a line pitch under it, while that line runs to
+  // the column's right, is the end of that line's paragraph ("ensure λ̃(λ) = λ∗." closing a
+  // list item set in from the column), not a display: a display sits off the text before it,
+  // by a display skip above and an inset or centring across.
+  const paragraphEnd = (l: Line, frameRight: number) => {
+    const head = l.text.trim().split(/\s+/u)[0] ?? "";
+    if (!/^\p{Ll}{3,}$/u.test(head) || MATH_WORDS.test(head)) return false;
+    const over = lines
+      .filter(
+        (o) =>
+          o !== l &&
+          bottom(o.box) <= l.box.y + 0.3 * B &&
+          Math.abs(o.box.x - l.box.x) <= 0.2 * B &&
+          xOverlap(o.box, l.box) > 0,
+      )
+      .sort((a, b) => bottom(b.box) - bottom(a.box))[0];
+    if (!over || l.box.y - bottom(over.box) > PARAGRAPH_END_GAP_EM * B) return false;
+    if (right(over.box) < frameRight - B) return false;
+    return over.text.split(/\s+/u).filter((w) => /^\p{Ll}{2,}[,.;:]?$/u.test(w)).length >= 3;
+  };
   const display = (s: Segment) => {
     if (!s.body.length || s.chars === 0) return false;
     const box = union(s.body.map((l) => l.box));
@@ -2083,6 +2111,7 @@ function equations(
       );
     if (numbered && (share >= 0.1 || /[=<>≤≥∈]/.test(s.body.map((l) => l.text).join(" "))))
       return inset || box.x >= f.left + 0.5 * B;
+    if (s.body.length === 1 && paragraphEnd(s.body[0] as Line, f.right)) return false;
     return (
       inset && share > EQUATION_MATH_FRACTION && words(s.body.map((l) => l.text).join(" ")) <= 25
     );
@@ -2246,6 +2275,20 @@ function equations(
     return o.box.x >= f.left + 0.5 * B && o.box.width <= 0.9 * (f.right - f.left);
   };
   // Group display rows with the limits, fraction parts and continuation rows next to them.
+  // W-1349: a group's box takes in the fraction bars drawn just under or over it, so the row on
+  // the bar's other side (a denominator under a long numerator) is measured from the bar.
+  const rules = (page.paths ?? []).filter(
+    (p) => !(p.box.height > RULE_MAX_THICK_PT * 2 && p.box.width > RULE_MAX_THICK_PT * 2),
+  );
+  const withBars = (box: Box) => {
+    let out = box;
+    for (const p of rules)
+      if (near(p.box, box, 0, BAR_REACH_EM * B) && xOverlap(p.box, box) > 0.5 * p.box.width)
+        out = union([out, p.box]);
+    return out;
+  };
+  const RELATION_START = /^[=<>≤≥≈∼≡≲≳≪≫≺≻⪯⪰]/u;
+  const BRACKET_PIECES = /^[⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭\s]+$/u;
   const groups: Segment[][] = [];
   const used = new Set<Segment>();
   const sorted = [...cand].sort((a, b) => a.box.y - b.box.y);
@@ -2253,7 +2296,7 @@ function equations(
     if (used.has(s)) continue;
     const g = [s];
     used.add(s);
-    let box = s.box;
+    let box = withBars(s.box);
     for (let grew = true; grew; ) {
       grew = false;
       for (const o of segs) {
@@ -2271,13 +2314,34 @@ function equations(
           o.box.x >= box.x - B &&
           right(o.box) <= right(box) + B &&
           !o.pieces.some((p) => inProseRow(p, o.pieces));
-        if (gapV > joinGap) continue;
-        if (!(cand.includes(o) || small(o) || tucked || bridge(o, g) || mathRow(o, box, g)))
+        // W-1351: a display row that opens with a relation ("≤ K (…)²", the next step of an
+        // aligned derivation) under the group, starting within it, continues it across up to a
+        // line pitch: tall sums and brackets in both rows leave a wide gap between their boxes.
+        const continues =
+          cand.includes(o) &&
+          o.box.y > box.y &&
+          gapV <= m.linePitch &&
+          o.box.x >= box.x - B &&
+          RELATION_START.test(
+            ([...o.body].sort((x, y) => x.box.x - y.box.x)[0]?.text ?? "").trim(),
+          );
+        // W-1351: so does a row of nothing but a built-up bracket's pieces ("⎡ ⎤" over the rows
+        // the bracket holds), within a line pitch.
+        const piecesOnly = (x: Segment[]) =>
+          BRACKET_PIECES.test(x.flatMap((t) => t.body.map((l) => l.text)).join(""));
+        const within = (a: Box, b: Box) => a.x >= b.x - B && right(a) <= right(b) + B;
+        const pieces =
+          gapV <= m.linePitch &&
+          ((piecesOnly([o]) && within(o.box, box)) || (piecesOnly(g) && within(box, o.box)));
+        if (gapV > joinGap && !continues && !pieces) continue;
+        if (
+          !(cand.includes(o) || small(o) || tucked || pieces || bridge(o, g) || mathRow(o, box, g))
+        )
           continue;
         if (xOverlap(o.box, box) <= 0) continue;
         g.push(o);
         used.add(o);
-        box = union([box, o.box]);
+        box = withBars(union([box, o.box]));
         grew = true;
       }
     }
@@ -2381,8 +2445,29 @@ function equations(
       // a big bracket or operator, whose ink is not where 0.76 em over its baseline puts it)
       // are left out: such a sign is the display's own, never an inline formula's script.
       // Before WP-M S5 took most of them for marks, and they joined the picture after this test.
+      // W-1347 (new in WP-DR): so are the line of text's own: a tall bar drawn in pieces and
+      // made one sign (W-1345) hangs from its top piece's baseline, and 0.76 em over that is
+      // above its ink.
+      // W-1352 (changed in WP-DR, later the same round): so is a big sign known by its box
+      // (hangsByBox).
+      const hanging = (r: LineRun) => hangingSign(r) || hangsByBox(r);
       const touches = (l: Line, own: Line[], row = false, text = false) => {
-        const a = [tightBox(l, 0.76, 0.22)];
+        const a = [
+          text
+            ? union(
+                l.runs.map((r) =>
+                  hanging(r)
+                    ? { x: r.x, y: r.y, width: r.width, height: r.height }
+                    : {
+                        x: r.x,
+                        y: r.baseline - 0.76 * r.size,
+                        width: r.width,
+                        height: 0.98 * r.size,
+                      },
+                ),
+              )
+            : tightBox(l, 0.76, 0.22),
+        ];
         const hair = 0.05 * l.size;
         return own.some(
           (o) =>
@@ -2392,7 +2477,7 @@ function equations(
               Math.abs(o.baseline - l.baseline) < 0.3 * l.size &&
               Math.max(l.box.x - right(o.box), o.box.x - right(l.box)) < l.size) ||
             o.runs.some((r) => {
-              if (text && hangingSign(r)) return false;
+              if (text && hanging(r)) return false;
               const b = tightBox({ ...o, runs: [r] }, 0.76, 0.22);
               return a.some((c) => xOverlap(b, c) > hair && yOverlap(b, c) > hair);
             }),
@@ -2546,6 +2631,50 @@ function splitCitation(page: PageLines, e: { lines: Line[]; numberLine?: Line })
     tails.push(cut.right);
   }
   return tails;
+}
+
+/**
+ * W-1352 (changed in WP-DR, later the same round): a big sign from a font with no Unicode
+ * map, which no pattern names: one character, no letter or digit, at least `HANG_BOX_EM` em
+ * tall, its box hanging under its baseline (an integral read as "ˆ", its limit made one line
+ * with it). A modifier letter ("ˆ", "ˇ") is a spacing mark, not a letter.
+ */
+export function hangsByBox(r: LineRun): boolean {
+  return (
+    [...r.text.trim()].length === 1 &&
+    !/[\p{Lu}\p{Ll}\p{Lt}\p{Lo}\p{N}]/u.test(r.text) &&
+    r.height >= HANG_BOX_EM * r.size &&
+    r.y + r.height - r.baseline > 0.75 * r.height
+  );
+}
+
+/**
+ * W-1352 (changed in WP-DR, later the same round): a piece two displays both hold (a big sign
+ * S5 took for a mark, reached from the row above and the row below) is drawn by the one whose
+ * other lines lie nearest its middle; the other display's box shrinks back to its own lines,
+ * so it is not read before the display that sign opens.
+ */
+export function shareOutPieces(eqs: { box: Box; lines: Line[]; numberLine?: Line }[]): void {
+  for (const a of eqs)
+    for (const l of [...a.lines]) {
+      if (l === a.numberLine) continue;
+      const holders = eqs.filter((e) => e.lines.includes(l));
+      if (holders.length < 2) continue;
+      const mid = l.box.y + l.box.height / 2;
+      const reach = (e: (typeof eqs)[number]) => {
+        const own = e.lines.filter((o) => o !== l && o !== e.numberLine);
+        if (!own.length) return Number.POSITIVE_INFINITY;
+        const u = union(own.map((o) => o.box));
+        return Math.max(0, u.y - mid, mid - bottom(u));
+      };
+      const keep = [...holders].sort((x, y) => reach(x) - reach(y))[0];
+      for (const e of holders) {
+        if (e === keep) continue;
+        e.lines = e.lines.filter((o) => o !== l);
+        const own = e.lines.filter((o) => o !== e.numberLine);
+        if (own.length) e.box = union(own.map((o) => o.box));
+      }
+    }
 }
 
 /**
@@ -2728,6 +2857,44 @@ export function proseInside(f: FloatRegion, c: Box, page: PageLines): Box[] {
     if (w > 0.5 && h > 0.5) out.push({ x, y, width: w, height: h });
   }
   return out;
+}
+
+/** W-1355: a pixel this dark (0-255 grey) is ink; one this light is paper. */
+const STROKE_INK = 128;
+const STROKE_PAPER = 192;
+
+/**
+ * W-1355: draws every level stroke one pixel thick (a minus, the bars of "=" and "≤", a fraction
+ * bar) two pixels thick, copying it onto the pixel under it. A reader that shrinks a wide equation
+ * picks rows of pixels; a one-pixel stroke falls between them and is lost, a two-pixel one is
+ * kept at any scale from one half up. Changes the pixels in place; returns how many it darkened.
+ */
+export function thickenHairlines(px: RgbaPixels): number {
+  const { data, width, height } = px;
+  // A clear pixel is paper whatever its colour.
+  const grey = (i: number) =>
+    (data[i + 3] as number) <= 16
+      ? 255
+      : ((data[i] as number) * 299 +
+          (data[i + 1] as number) * 587 +
+          (data[i + 2] as number) * 114) /
+        1000;
+  const marks: number[] = [];
+  for (let y = 1; y + 1 < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (grey(i) >= STROKE_INK) continue;
+      if (grey(i - width * 4) < STROKE_PAPER || grey(i + width * 4) < STROKE_PAPER) continue;
+      marks.push(i);
+    }
+  }
+  for (const i of marks) {
+    const j = i + width * 4;
+    for (let c = 0; c < 3; c++)
+      data[j + c] = Math.min(data[j + c] as number, data[i + c] as number);
+    data[j + 3] = Math.max(data[j + 3] as number, data[i + 3] as number);
+  }
+  return marks.length;
 }
 
 /**
@@ -3581,6 +3748,7 @@ export function detectPageFloats(
       }
       eqs.splice(j, 1);
     }
+  shareOutPieces(eqs);
   for (const e of eqs) {
     // A box narrower than two em holds a stray mark, not a display: its lines stay text.
     if (e.box.width < 2 * m.bodySize) continue;
@@ -4918,7 +5086,10 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
       }
       let cut = crop(area.pixels, area.box, box);
       if (cut && f.mask) applyMask(cut, box, f.mask, f.keep ?? []);
-      if (cut && f.kind === "equation") ({ px: cut, box } = trimWhite(cut, box, FLOAT_PAD_PT));
+      if (cut && f.kind === "equation") {
+        ({ px: cut, box } = trimWhite(cut, box, FLOAT_PAD_PT));
+        thickenHairlines(cut);
+      }
       if (cut)
         encoded = {
           bytes: encodePng(cut.data, cut.width, cut.height),
@@ -4932,7 +5103,10 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
       if (raw?.rgba?.width) {
         let px: RgbaPixels = raw.rgba;
         if (f.mask) applyMask(px, box, f.mask, f.keep ?? []);
-        if (f.kind === "equation") ({ px, box } = trimWhite(px, box, FLOAT_PAD_PT));
+        if (f.kind === "equation") {
+          ({ px, box } = trimWhite(px, box, FLOAT_PAD_PT));
+          thickenHairlines(px);
+        }
         encoded = {
           bytes: encodePng(px.data, px.width, px.height),
           mediaType: "image/png",

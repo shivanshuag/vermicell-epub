@@ -23,6 +23,7 @@ import {
   lineText,
   spaceInGap,
 } from "./s2-characters.ts";
+import { bracketTerm, DELIMITER_ONLY, nestScripts, termText } from "./s3-scripts.ts";
 
 /** A neighbouring run is horizontally "near" a line when within this many em (W-11 step 2). */
 const ATTACH_REACH_EM = 2;
@@ -42,7 +43,9 @@ interface Cluster {
 }
 
 export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
-  const runs = stackedFractions(clean.runs.map(wideAccent), clean.bars ?? []);
+  // W-1345: a tall bar drawn in pieces is one sign; W-1344: a radical sits on its radicand.
+  const rooted = radicals(stackedBars(negations(clean.runs.map(wideAccent))), clean.bars ?? []);
+  const runs = stackedFractions(rooted.runs, rooted.bars);
   if (runs.length === 0) return [];
   const pageSize = modeBy(runs, (r) => round(r.size, 0.5), charCount) ?? 10;
 
@@ -121,14 +124,17 @@ export function hangs(r: Run): boolean {
   return (
     r.height > 0 &&
     t.length >= 1 &&
-    t.length <= HANG_MAX_CHARS &&
+    // W-1350: a run of big brackets and bars only ("\big)\big]\big)" closing a nested
+    // formula, which pdf.js gives as one run) hangs whatever its length.
+    (t.length <= HANG_MAX_CHARS || HANG_BRACKETS.test(t)) &&
     (HANG_SIGN.test(t) || HANG_PIECE.test(t) || (r.style?.math === true && HANG_TEX.test(t))) &&
     r.y + r.height - r.baseline > HANG_MIN_BELOW * r.height
   );
 }
 const HANG_MAX_CHARS = 2;
+const HANG_BRACKETS = /^[()[\]{}⟨⟩|∣‖∥]+$/u;
 const HANG_MIN_BELOW = 0.75;
-const HANG_SIGN = /^[∑∏∐∫∬∭∮⋃⋂⋁⋀⨀⨁⨂⨄⨆()[\]{}⟨⟩|‖√⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭]+$/u;
+const HANG_SIGN = /^[∑∏∐∫∬∭∮⋃⋂⋁⋀⨀⨁⨂⨄⨆()[\]{}⟨⟩|∣‖∥√⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭]+$/u;
 /** The letters a TeX extension font with no Unicode map gives its sums, products, integrals,
  * unions and the like (P–Z); its wide accents ("b", "e") sit over a letter, not on the axis. */
 const HANG_TEX = /^[P-Z]$/;
@@ -155,6 +161,52 @@ const TEX_WIDE_ACCENT: Record<string, string> = {
   s: "\u221A",
   t: "\u221A",
 };
+/**
+ * W-1353 (new in WP-DR): TeX's \not is a slash drawn over the relation after it ("l /" then
+ * "∈ I", the slash's box over the "∈"). A run ending in "/" whose end lies over the start of a
+ * run on its baseline that opens with a relation is that relation negated: the slash goes and
+ * the relation reads "∉", "≠", "≰" and so on (W-12's `NEGATED`). Overlapping runs otherwise
+ * split the row.
+ */
+export function negations(runs: Run[]): Run[] {
+  if (!runs.some((r) => /\/\s*$/u.test(r.text))) return runs;
+  const out = [...runs];
+  const drop = new Set<number>();
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i] as Run;
+    if (!/\/\s*$/u.test(a.text)) continue;
+    const end = a.x + a.width;
+    const j = out.findIndex(
+      (b, k) =>
+        k !== i &&
+        !drop.has(k) &&
+        NEGATED[[...b.text.trimStart()][0] ?? ""] !== undefined &&
+        Math.abs(b.baseline - a.baseline) <= 0.2 * a.size &&
+        b.x > a.x &&
+        b.x < end - 0.1 * a.size &&
+        b.x + b.width > end,
+    );
+    if (j < 0) continue;
+    const b = out[j] as Run;
+    const t = b.text.trimStart();
+    const first = [...t][0] as string;
+    out[j] = { ...b, text: (NEGATED[first] as string) + t.slice(first.length) };
+    // A space before the slash stays: it is the space before the relation.
+    const rest = a.text.replace(/\/\s*$/u, "");
+    if (!rest.trim()) drop.add(i);
+    else
+      out[i] = {
+        ...a,
+        text: rest,
+        width: Math.min(
+          Math.max(0, b.x - a.x),
+          (a.width * [...rest.trimEnd()].length) / [...a.text].length,
+        ),
+      };
+  }
+  return drop.size ? out.filter((_, k) => !drop.has(k)) : out;
+}
+
 export function wideAccent(r: Run): Run {
   const accent = TEX_WIDE_ACCENT[r.text];
   if (!accent || r.style?.math !== true || r.height <= 0) return r;
@@ -178,9 +230,11 @@ const TEX_SIGN: Record<string, string> = {
 /** W-11 (changed in WP-M): a glyph with no Unicode value (private use), drawn hanging: the
  * pieces of a big brace or bracket ("" over a cases system), which joined the line above. */
 const HANG_PIECE = /^[\u{E000}-\u{F8FF}]+$/u;
-/** Where the row's maths axis may lie under a hanging sign's top, in its size. */
+/** Where the row's maths axis may lie under a hanging sign's top, in its size. W-1348 (changed
+ * in WP-DR): up to 1.6 em, so TeX's largest fixed bracket (\Bigg, 3 em tall, centred on the
+ * axis) still hangs on its row; was 1.4. */
 const HANG_AXIS_MIN_EM = 0.2;
-const HANG_AXIS_MAX_EM = 1.4;
+const HANG_AXIS_MAX_EM = 1.6;
 /** The axis of a row, over its baseline, in its size. */
 const AXIS_EM = 0.25;
 
@@ -217,6 +271,24 @@ function clusterWithHanging(main: Run[], small: Run[] = []): Cluster[] {
       }
     }
     if (best) target.set(sign, best.runs[0] as Run);
+  }
+  // W-1352: a sign beside a placed sign on its baseline (∑∑, each with its own limits) goes
+  // where that one goes.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const sign of hanging) {
+      if (target.has(sign)) continue;
+      const run = withLimits(sign, small);
+      const reach = ATTACH_REACH_EM * sign.size;
+      const mate = [...target.keys()].find(
+        (o) =>
+          Math.abs(o.baseline - sign.baseline) <= 0.1 * sign.size &&
+          horizontalGap(withLimits(o, small), run) <= reach,
+      );
+      if (!mate) continue;
+      target.set(sign, target.get(mate) as Run);
+      grew = true;
+    }
   }
   // W-11 (changed in WP-M): an extension font's unmapped sign attached to a row reads as the
   // sign it draws ("P" as ∑), not a capital letter in the sentence ("Pnf i=1 Φ(ki)").
@@ -276,9 +348,42 @@ function withLimits(sign: Run, small: Run[]): Run {
       grew = true;
     }
   }
-  return end > sign.x + sign.width ? { ...sign, width: end - sign.x } : sign;
+  // W-1352: limits set under a display-style sign (centred under it, their top within
+  // `UNDER_LIMIT_EM` under its top) are as wide as the sign's room in its row: a long limit
+  // ("p ∈ P₂(2k), p ≤ Ker(i)") puts the next term out of a bare sign's reach.
+  // A limit set in pieces is followed along its line from the piece under the sign.
+  let start = sign.x;
+  const centre = sign.x + sign.width / 2;
+  const under = small.filter(
+    (r) => r.y >= sign.y + sign.height && r.y <= sign.baseline + UNDER_LIMIT_EM * sign.size,
+  );
+  const taken = new Set(
+    under.filter((r) => Math.abs(r.x + r.width / 2 - centre) <= 0.5 * sign.size + sign.width / 2),
+  );
+  for (let grew = taken.size > 0; grew; ) {
+    grew = false;
+    for (const r of under) {
+      if (taken.has(r)) continue;
+      const touch = [...taken].some(
+        (t) =>
+          Math.abs(t.baseline - r.baseline) <= 0.3 * t.size &&
+          Math.max(r.x - (t.x + t.width), t.x - (r.x + r.width)) <= LIMIT_CHAIN_EM * sign.size,
+      );
+      if (!touch) continue;
+      taken.add(r);
+      grew = true;
+    }
+  }
+  for (const r of taken) {
+    start = Math.min(start, r.x);
+    end = Math.max(end, r.x + r.width);
+  }
+  return end > sign.x + sign.width || start < sign.x
+    ? { ...sign, x: start, width: end - start }
+    : sign;
 }
 const LIMIT_CHAIN_EM = 0.3;
+const UNDER_LIMIT_EM = 2;
 
 /**
  * W-270 (new in WP-J): a TeX extension font set as a Type 3 font has no glyph boxes pdf.js
@@ -348,6 +453,10 @@ function stackedLimit(clusters: Cluster[], run: Run): { cluster: Cluster; run: R
   const mid = run.x + run.width / 2;
   for (const c of clusters) {
     if (!c.ink) continue;
+    // W-1341 (new in WP-DR): a small run set straight after a larger letter of another row,
+    // level with it, is that letter's script ("f̂" with "λ" under it, over a sum in the line
+    // below), not the sum's limit.
+    if (scriptOfOtherRow(clusters, c, run)) continue;
     for (const [sign, ink] of c.ink) {
       if (!LIMIT_SIGN.test(sign.text.trim())) continue;
       if (mid < sign.x || mid > sign.x + sign.width) continue;
@@ -367,6 +476,23 @@ function stackedLimit(clusters: Cluster[], run: Run): { cluster: Cluster; run: R
   return undefined;
 }
 const LIMIT_STACK_GAP_EM = 0.6;
+/** W-1341: how far a script may start from the end of its letter, in the letter's size. */
+const SCRIPT_TOUCH_EM = 0.15;
+
+/** W-1341: a larger run in a row other than `home` ends where `run` starts, level with it. */
+function scriptOfOtherRow(clusters: Cluster[], home: Cluster, run: Run): boolean {
+  return clusters.some(
+    (c) =>
+      c !== home &&
+      c.runs.some(
+        (r) =>
+          r.size * SUPSUB_SIZE_RATIO >= run.size &&
+          Math.abs(run.x - (r.x + r.width)) <= SCRIPT_TOUCH_EM * r.size &&
+          run.y < r.y + r.height &&
+          run.y + run.height > r.y,
+      ),
+  );
+}
 const LIMIT_STACK_OVERLAP_EM = 0.3;
 
 const CJK_PUNCT_RUN = /^[\u3000-\u303F\uFF00-\uFF60\uFE30-\uFE4F・…]{1,2}$/u;
@@ -632,6 +758,17 @@ function makeLine(
     if (script) run.script = script;
   }
   scriptFractions(runs, bars, baseline, size);
+  // W-1346: a script's own script joins it ("‖y‖_K" with "−1" over the "K").
+  if (!rtl)
+    runs.splice(
+      0,
+      runs.length,
+      ...nestScripts(
+        runs,
+        (r) => r.script !== undefined && r.size <= SUPSUB_SIZE_RATIO * size,
+        baseline,
+      ),
+    );
   stackScripts(runs);
   overAccents(runs);
   notSigns(runs);
@@ -674,8 +811,214 @@ const TERM_GAP_EM = 0.5;
 const STACKED_MAX_CHARS = 40;
 /** How far, in the terms' size, a term's own script may hang past the terms' band. */
 const SCRIPT_REACH_EM = 0.5;
-/** A run of brackets and bars only (W-1303's host). */
-const DELIMITER_ONLY = /^[\s()[\]{}|∣‖⟨⟩〈〉⌊⌋⌈⌉]+$/u;
+/** W-1345: the pieces a tall bar is drawn in. */
+const BAR_PIECE = /^[|∣‖∥]$/u;
+/** W-1345: the most a bar's next piece may start under the end of the one over it, × size. */
+const PIECE_GAP_EM = 0.15;
+
+/**
+ * W-1345 (new in WP-DR): a tall bar (TeX's \left| or \big|) is drawn as a glyph and its
+ * pieces stacked under it, each a "∣" of its own with its own baseline, so each made a line of
+ * its own ("∣" over and under the sentence it encloses). Pieces of the same bar, one under
+ * the next at the same x (within `PIECE_GAP_EM` of each other), become one run as tall as
+ * them all, on the top piece's baseline, which W-11 hangs on the row it is drawn across. A
+ * piece under the last character of a run ending in the same bar (")∣") goes into it.
+ */
+export function stackedBars(runs: Run[]): Run[] {
+  const pieces = runs
+    .filter((r) => BAR_PIECE.test(r.text.trim()))
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+  if (!pieces.length) return runs;
+  const gone = new Set<Run>();
+  const grown = new Map<Run, Run>();
+  const below = (top: Run, p: Run) =>
+    p.y > top.y + 0.3 * top.height && p.y <= top.y + top.height + PIECE_GAP_EM * top.size;
+  for (const p of pieces) {
+    if (gone.has(p)) continue;
+    const ch = p.text.trim();
+    let cur: Run = grown.get(p) ?? p;
+    for (let more = true; more; ) {
+      more = false;
+      for (const q of pieces) {
+        if (q === p || gone.has(q) || q.text.trim() !== ch) continue;
+        if (Math.abs(q.x - cur.x) > 0.1 * q.size || !below(cur, q)) continue;
+        cur = { ...cur, height: Math.max(cur.height, q.y + q.height - cur.y) };
+        gone.add(q);
+        more = true;
+      }
+    }
+    if (cur !== p) grown.set(p, cur);
+  }
+  // A piece under a run whose last character is that bar.
+  for (const p of pieces) {
+    if (gone.has(p)) continue;
+    const ch = p.text.trim();
+    for (const r of runs) {
+      if (r === p || gone.has(r) || BAR_PIECE.test(r.text.trim())) continue;
+      const t = r.text.trimEnd();
+      if (!t.endsWith(ch) || t.length < 2) continue;
+      if (p.x < r.x || p.x + p.width > r.x + r.width + 0.1 * r.size) continue;
+      if (!below(grown.get(r) ?? r, p)) continue;
+      const base = grown.get(r) ?? r;
+      grown.set(r, { ...base, height: Math.max(base.height, p.y + p.height - base.y) });
+      gone.add(p);
+      break;
+    }
+  }
+  if (!gone.size && !grown.size) return runs;
+  return runs.filter((r) => !gone.has(r)).map((r) => grown.get(r) ?? r);
+}
+
+/** W-1344: how far a radical's overbar may start from its sign's end, × the sign's size. */
+const ROOT_BAR_EM = 0.3;
+
+/**
+ * W-1344 (new in WP-DR): TeX's radical sign hangs from its baseline like the big signs (its
+ * box from the text layer lies over its radicand), and the radicand is the text under the
+ * level rule drawn from the sign's top: "√" made a line of its own or a superscript before
+ * the radicand ("O(^√1/N)"). A "√" with a rule starting at its end, at the height of its
+ * baseline, is moved onto the baseline of the largest run under that rule; a radicand of more
+ * than one word or sign is put in brackets ("√(N log N)"). The rule is no fraction bar.
+ */
+export function radicals(runs: Run[], bars: Box[]): { runs: Run[]; bars: Box[] } {
+  if (!bars.length || !runs.some((r) => r.text.trim() === "√")) return { runs, bars };
+  const used = new Set<Box>();
+  const out = [...runs];
+  for (let i = 0; i < out.length; i++) {
+    const sign = out[i] as Run;
+    // A big radical from an extension font already hangs on its row (W-11).
+    if (sign.text.trim() !== "√" || hangs(sign)) continue;
+    const end = sign.x + sign.width;
+    const bar = bars.find(
+      (b) =>
+        !used.has(b) &&
+        Math.abs(b.x - end) <= ROOT_BAR_EM * sign.size &&
+        b.width > 0.3 * sign.size &&
+        b.y >= sign.y - ROOT_BAR_EM * sign.size &&
+        b.y <= sign.baseline + 0.4 * sign.size,
+    );
+    if (!bar) continue;
+    const under = out.filter((r) => {
+      if (r === sign || !r.text.trim()) return false;
+      const mid = r.x + r.width / 2;
+      return (
+        mid > bar.x &&
+        mid < bar.x + bar.width &&
+        r.y >= bar.y - 0.2 * r.size &&
+        r.y <= bar.y + 0.8 * sign.size
+      );
+    });
+    // W-1357: a comma or stop at the radicand's end is not under the root ("max{√(t+1),
+    // √(T−t)}"), whether a run of its own or the end of the last run past the rule's end: it
+    // comes after the closing bracket.
+    const barEnd = bar.x + bar.width;
+    const ends = (r: Run) => r.x + r.width;
+    // W-1357 (changed later in WP-DR): a radicand that is the head of a longer run ("2, which
+    // puts it …" under a rule over the "2") is split off at the rule's end, by the run's mean
+    // character width, when that cut falls after a character that is no space.
+    if (!under.length) {
+      const host = out.find(
+        (r) =>
+          r !== sign &&
+          Math.abs(r.x - bar.x) <= ROOT_BAR_EM * sign.size &&
+          ends(r) > barEnd + 0.5 * r.size &&
+          r.y >= bar.y - 0.2 * r.size &&
+          r.y <= bar.y + 0.8 * sign.size,
+      );
+      const chars = host ? [...host.text] : [];
+      const cw = host && chars.length ? host.width / chars.length : 0;
+      const n = cw > 0 ? Math.round((barEnd - (host as Run).x) / cw) : 0;
+      if (host && n >= 1 && n < chars.length && /\S/u.test(chars[n - 1] as string)) {
+        const k = out.indexOf(host);
+        const head = { ...host, text: chars.slice(0, n).join(""), width: n * cw };
+        const tail = {
+          ...host,
+          text: chars.slice(n).join(""),
+          x: host.x + n * cw,
+          width: host.width - n * cw,
+          order: host.order + 0.75,
+          gapBefore: "none" as const,
+        };
+        out[k] = head;
+        out.push(tail);
+        under.push(head);
+      }
+    }
+    for (let more = true; more && under.length > 1; ) {
+      const lastRun = under.reduce((a, b) => (ends(b) > ends(a) ? b : a));
+      more = /^[,;.]$/u.test(lastRun.text.trim());
+      if (more) under.splice(under.indexOf(lastRun), 1);
+    }
+    if (!under.length) continue;
+    const last = under.reduce((a, b) => (b.x + b.width > a.x + a.width ? b : a));
+    const stop = /^(.*\S)\s*([,;.])$/su.exec(last.text);
+    if (stop && last.x + last.width > barEnd + 0.1 * last.size) {
+      const k = out.indexOf(last);
+      const keep = Math.max(barEnd - last.x, 0.5 * last.width);
+      const head = { ...last, text: stop[1] as string, width: keep };
+      const tail = {
+        ...last,
+        text: stop[2] as string,
+        x: last.x + keep,
+        width: last.width - keep,
+        order: last.order + 0.75,
+        gapBefore: "none" as const,
+      };
+      out[k] = head;
+      out.push(tail);
+      under[under.indexOf(last)] = head;
+    }
+    // The radicand's baseline is its letters', not that of a big sign hanging in it.
+    const plain = under.filter((r) => !hangs(r) && !DELIMITER_ONLY.test(r.text));
+    const big = (plain.length ? plain : under).reduce((a, b) =>
+      b.size > a.size || (b.size === a.size && b.text.length > a.text.length) ? b : a,
+    );
+    used.add(bar);
+    const baseline = big.baseline;
+    out[i] = {
+      ...sign,
+      y: bar.y,
+      height: Math.max(sign.height, baseline - bar.y + 0.2 * sign.size),
+      baseline,
+    };
+    // Brackets when the radicand's letters (its scripts aside) are more than one word.
+    const text = termText(under.filter((r) => r.size > SUPSUB_SIZE_RATIO * big.size));
+    // Not when a run under the rule carries on past its end ("P F" under a rule over "P"):
+    // the bracket could only close after the whole run.
+    const past = under.some((r) => r.x + r.width > bar.x + bar.width + 0.2 * r.size);
+    if (!past && bracketTerm(text) !== text) {
+      out[i] = { ...(out[i] as Run), text: "√(" };
+      // The closing bracket takes no width, so no run it touches is pushed to another line;
+      // W-1357: it stands a hair inside the radicand's end, before a comma set right after it.
+      const right = Math.max(...under.map((r) => r.x + r.width)) - 0.01;
+      out.push({
+        ...big,
+        text: ")",
+        x: right,
+        width: 0,
+        order: Math.max(...under.map((r) => r.order)) + 0.5,
+      });
+    }
+  }
+  return { runs: out, bars: bars.filter((b) => !used.has(b)) };
+}
+
+/** W-1342: a run touching the end of a larger run that is in neither term is that run's script. */
+function scriptOfOutsider(runs: Run[], r: Run, ups: Run[], downs: Run[]): boolean {
+  return runs.some(
+    (o) =>
+      o !== r &&
+      !ups.includes(o) &&
+      !downs.includes(o) &&
+      o.size * SUPSUB_SIZE_RATIO >= r.size &&
+      Math.abs(r.x - (o.x + o.width)) <= SCRIPT_TOUCH_EM * o.size &&
+      r.y < o.y + o.height &&
+      r.y + r.height > o.y,
+  );
+}
+
+/** W-1342: how far over (or under) its line's maths axis a bar sets a raised fraction, × size. */
+const RAISED_FRACTION_EM = 0.15;
 
 /**
  * W-1303 (new in WP-DO): a fraction set in a line whose terms are small and stacked around a
@@ -713,12 +1056,18 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
     const downFoot = Math.max(...downs.map((r) => r.y + r.height));
     for (const r of out) {
       if (!within(r) || r.size >= termEm || ups.includes(r) || downs.includes(r)) continue;
+      // W-1342 (new in WP-DR): not a script of a letter outside the terms (a subscript of the
+      // line over the fraction).
+      if (scriptOfOutsider(out, r, ups, downs)) continue;
       if (r.y >= mid && r.y < downFoot + SCRIPT_REACH_EM * termEm) downs.push(r);
       else if (r.y + r.height <= mid && r.y + r.height > upTop - SCRIPT_REACH_EM * termEm)
         ups.push(r);
     }
     const terms = [...ups, ...downs];
-    const em = Math.max(...terms.map((r) => r.size));
+    // W-1342 (new in WP-DR): the terms' size is their letters', not that of a bracket set at
+    // text size round a small term ("(B₍ᵢ₎(z))⁻¹" over "P").
+    const lettered = terms.filter((r) => !DELIMITER_ONLY.test(r.text));
+    const em = Math.max(...(lettered.length ? lettered : terms).map((r) => r.size));
     const left = Math.min(...terms.map((r) => r.x));
     const right = Math.max(...terms.map((r) => r.x + r.width));
     if (Math.abs(left - bar.x) > BAR_END_EM * em) continue;
@@ -735,25 +1084,29 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
     );
     // A big bracket's glyph sits on a baseline of its own (TeX sets it high): a letter or sign
     // beside the bar gives the line, a bracket only when nothing else stands there.
+    // W-1342 (new in WP-DR): so does a sign hanging from a baseline of its own (a sum).
+    const odd = (r: Run) => DELIMITER_ONLY.test(r.text) || hangs(r);
     const gap = (r: Run) =>
-      Math.min(Math.abs(r.x + r.width - left), Math.abs(r.x - right)) +
-      (DELIMITER_ONLY.test(r.text) ? 1000 : 0);
+      Math.min(Math.abs(r.x + r.width - left), Math.abs(r.x - right)) + (odd(r) ? 1000 : 0);
     const host = besides.sort((a, b) => gap(a) - gap(b))[0];
     if (!host) continue;
-    const term = (rs: Run[]) => {
-      const t = flatText(rs);
-      return /^[\p{L}\p{N}.]+$/u.test(t) ? t : `(${t})`;
-    };
     const first = [...terms].sort((a, b) => a.x - b.x)[0] as Run;
+    // W-1342: a bar sits on its line's maths axis. With only a hanging sign or bracket beside
+    // it, the line's baseline is found from the bar; a bar well over (under) the host's axis
+    // is a fraction in a script ("K^{1/2}"), which keeps its terms' size and its height.
+    const axis = host.baseline - AXIS_EM * host.size;
+    const raised = odd(host) ? 0 : axis - mid;
+    const script = Math.abs(raised) > RAISED_FRACTION_EM * host.size;
+    const baseline = odd(host) ? mid + AXIS_EM * host.size : host.baseline - (script ? raised : 0);
     const run: Run = {
       ...first,
-      text: `${term(ups)}/${term(downs)}`,
+      text: `${bracketTerm(termText(ups))}/${bracketTerm(termText(downs))}`,
       x: left,
       width: right - left,
-      y: host.y,
+      y: baseline - (host.baseline - host.y),
       height: host.height,
-      baseline: host.baseline,
-      size: host.size,
+      baseline,
+      size: script ? em : host.size,
       order: Math.min(...terms.map((r) => r.order)),
     };
     delete run.stackedLimit;
@@ -762,21 +1115,6 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
     out = [...out.filter((r) => !gone.has(r)), run];
   }
   return out;
-}
-
-/** Runs on one level read left to right, a space where they stand apart (W-1303). */
-function flatText(rs: Run[]): string {
-  const sorted = [...rs].sort((a, b) => a.x - b.x);
-  let text = "";
-  let end = Number.NEGATIVE_INFINITY;
-  for (const r of sorted) {
-    const gap = r.x - end;
-    const t = r.text.trim();
-    if (text && gap > 0.15 * r.size && !/\s$/u.test(text)) text += " ";
-    text += t;
-    end = r.x + r.width;
-  }
-  return text.replace(/\s+/gu, " ").trim();
 }
 
 /**
@@ -793,50 +1131,71 @@ function scriptFractions(runs: LineRun[], bars: Box[], baseline: number, size: n
     let j = i;
     while (j < runs.length && (runs[j] as LineRun).script) j++;
     const group = runs.slice(i, j);
-    const ups = group.filter((r) => r.script === "sup");
-    const downs = group.filter((r) => r.script === "sub");
-    if (ups.length && downs.length) {
-      const left = Math.min(...group.map((r) => r.x));
-      const right = Math.max(...group.map((r) => r.x + r.width));
-      const em = Math.max(...group.map((r) => r.size));
-      const upFoot = Math.max(...ups.map((r) => r.y + r.height));
-      const downTop = Math.min(...downs.map((r) => r.y));
-      const bar = bars.find((b) => {
-        const mid = b.y + b.height / 2;
-        return (
-          Math.abs(b.x - left) <= BAR_END_EM * em &&
-          Math.abs(b.x + b.width - right) <= BAR_END_EM * em &&
-          mid >= Math.min(...ups.map((r) => r.baseline)) &&
-          mid <= Math.max(...downs.map((r) => r.baseline)) &&
-          mid >= upFoot - 0.25 * em &&
-          mid <= downTop + 0.25 * em
-        );
-      });
-      if (bar) {
-        const term = (rs: LineRun[]) => {
-          const t = lineText([...rs].sort((a, b) => a.x - b.x)).trim();
-          return /^[\p{L}\p{N}.]+$/u.test(t) ? t : `(${t})`;
-        };
-        const first = group[0] as LineRun;
-        const box = unionBox(group);
-        const run: LineRun = {
-          ...first,
-          text: `${term(ups)}/${term(downs)}`,
-          x: box.x,
-          width: box.width,
-          y: box.y,
-          height: box.height,
-          baseline,
-          size,
-          gapBefore: first.gapBefore,
-        };
-        delete run.script;
-        runs.splice(i, j - i, run);
-        j = i + 1;
-      }
+    const found = group.length >= 2 ? fractionInGroup(group, bars) : undefined;
+    if (found) {
+      const { from, to, ups, downs } = found;
+      const parts = group.slice(from, to);
+      const first = parts[0] as LineRun;
+      const box = unionBox(parts);
+      // Terms raised and lowered round the line's baseline make a fraction on it (W-1301);
+      // terms all on one side are a fraction inside a script (W-1343), which stays one.
+      const kinds = new Set(parts.map((r) => r.script));
+      const onLine = kinds.size > 1;
+      const run: LineRun = {
+        ...first,
+        text: `${bracketTerm(termText(ups))}/${bracketTerm(termText(downs))}`,
+        x: box.x,
+        width: box.width,
+        y: box.y,
+        height: box.height,
+        baseline: onLine ? baseline : first.baseline,
+        size: onLine ? size : Math.max(...parts.map((r) => r.size)),
+        gapBefore: first.gapBefore,
+      };
+      if (onLine) delete run.script;
+      runs.splice(i + from, to - from, run);
+      j = i + group.length - (to - from) + 1;
     }
     i = Math.max(j, i + 1);
   }
+}
+
+/**
+ * W-1301, W-1343: within a run of scripts, the stretch a level rule spans with runs just over
+ * it and runs just under it, and nothing else across it. The bar must sit between the
+ * raised runs' baselines and the lowered runs', its ends within `BAR_END_EM` of theirs.
+ */
+function fractionInGroup(
+  group: LineRun[],
+  bars: Box[],
+): { from: number; to: number; ups: LineRun[]; downs: LineRun[] } | undefined {
+  const em = Math.max(...group.map((r) => r.size));
+  const left = Math.min(...group.map((r) => r.x));
+  const right = Math.max(...group.map((r) => r.x + r.width));
+  for (const b of bars) {
+    if (b.x + b.width < left - BAR_END_EM * em || b.x > right + BAR_END_EM * em) continue;
+    const mid = b.y + b.height / 2;
+    const inside = (r: LineRun) =>
+      r.x >= b.x - BAR_END_EM * r.size && r.x + r.width <= b.x + b.width + BAR_END_EM * r.size;
+    const from = group.findIndex(inside);
+    if (from < 0) continue;
+    let to = from;
+    while (to < group.length && inside(group[to] as LineRun)) to++;
+    const parts = group.slice(from, to);
+    if (group.slice(to).some(inside)) continue;
+    const pe = Math.max(...parts.map((r) => r.size));
+    const ups = parts.filter((r) => r.y + r.height <= mid + 0.25 * pe);
+    const downs = parts.filter((r) => !ups.includes(r) && r.y >= mid - 0.25 * pe);
+    if (!ups.length || !downs.length || ups.length + downs.length !== parts.length) continue;
+    const pl = Math.min(...parts.map((r) => r.x));
+    const pr = Math.max(...parts.map((r) => r.x + r.width));
+    if (Math.abs(b.x - pl) > BAR_END_EM * pe || Math.abs(b.x + b.width - pr) > BAR_END_EM * pe)
+      continue;
+    if (mid < Math.min(...ups.map((r) => r.baseline))) continue;
+    if (mid > Math.max(...downs.map((r) => r.baseline))) continue;
+    return { from, to, ups, downs };
+  }
+  return undefined;
 }
 
 /**
@@ -855,6 +1214,7 @@ function stackScripts(runs: LineRun[]): void {
       group.some((r) => r.script === "sup") &&
       group.some((a, k) => group.slice(k + 1).some((b) => horizontalOverlap(a, b) > 0)) &&
       // Only index text: a big delimiter piece ("⎛") set low is not a subscript to move.
+      // W-1354: index text includes arrows and relations ("λ↘0", "n→∞", "i≤N").
       group.every((r) => SCRIPT_TEXT.test(r.text));
     if (stacked) {
       const lead = (group[0] as LineRun).gapBefore;
@@ -870,7 +1230,7 @@ function stackScripts(runs: LineRun[]): void {
   }
 }
 
-const SCRIPT_TEXT = /^[\p{L}\p{N}\p{M}\s\u2212+\-=*,.'\u2032()]+$/u;
+const SCRIPT_TEXT = /^[\p{L}\p{N}\p{M}\s\u2212+\-=*,.'\u2032()\u2190-\u21ff<>≤≥≠∈∉⊂⊆∞]+$/u;
 
 /** Spacing accents and the combining marks they stand for over a symbol (W-12). */
 const SPACING_ACCENT: Record<string, string> = {

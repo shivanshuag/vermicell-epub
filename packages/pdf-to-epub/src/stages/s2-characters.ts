@@ -64,9 +64,12 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
         carried = { order: order + 1, text: split[1] };
       }
     }
+    const fontName = page.fonts[item.font]?.name ?? "";
+    // W-1340: a symbol font's codes under 32 are its relations and operators (OMS), not
+    // control characters to strip.
+    if (TEX_SYMBOL_FONT.test(fontName) && hasLowCodes(raw)) raw = omsLowCodes(raw);
     let text = cleanText(raw);
     // W-1300: TeX symbol and maths-italic glyphs the text layer gave as their codes.
-    const fontName = page.fonts[item.font]?.name ?? "";
     if (TEX_SYMBOL_FONT.test(fontName) && /[67<=]/.test(text)) text = texSymbols(text);
     else if (TEX_MATH_ITALIC_FONT.test(fontName)) text = text.replace(/`/g, "ℓ");
     // W-116: TeX's spacing accents ("Schr¨odinger") become the accented letter, outside maths.
@@ -227,9 +230,32 @@ function hangingAccent(
   return text.slice(1).replace(/^ (?=\p{Ll})/u, "");
 }
 
-/** W-1300: Computer Modern's symbol fonts (TeX's OMS encoding) and maths italic (OML). */
-const TEX_SYMBOL_FONT = /(?:^|\+)CMB?SY\d+$/i;
-const TEX_MATH_ITALIC_FONT = /(?:^|\+)CMMIB?\d+$/i;
+/**
+ * W-1340 (new in WP-DR): the first 32 codes of TeX's OMS encoding (Computer Modern's symbol
+ * fonts), which a text layer with no Unicode map for the glyph gives as control characters:
+ * "∂λλ̃ \u001d 1" is "∂λλ̃ ≫ 1".
+ */
+const OMS_LOW = "−·×∗÷⋄±∓⊕⊖⊗⊘⊙◯∘•≍≡⊆⊇≤≥⪯⪰∼≈⊂⊃≪≫≺≻";
+const OMS_LOW_CHARS = [...OMS_LOW];
+function hasLowCodes(text: string): boolean {
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 0x20) return true;
+  return false;
+}
+function omsLowCodes(text: string): string {
+  let out = "";
+  for (const c of text) {
+    const code = c.charCodeAt(0);
+    out += code < 0x20 ? (OMS_LOW_CHARS[code] ?? c) : c;
+  }
+  return out;
+}
+
+/**
+ * W-1300: Computer Modern's symbol fonts (TeX's OMS encoding) and maths italic (OML). W-1356:
+ * Latin Modern's ("LMMathSymbols10-Regular", "LMMathItalic7-Bold") use the same encodings.
+ */
+const TEX_SYMBOL_FONT = /(?:^|\+)(?:CMB?SY\d+|LMMathSymbols\d+(?:-\w+)?)$/i;
+const TEX_MATH_ITALIC_FONT = /(?:^|\+)(?:CMMIB?\d+|LMMathItalic\d+(?:-\w+)?)$/i;
 /**
  * W-1300 (new in WP-DN): in an OMS font the codes of "6", "7", "<" and "=" are the negation
  * slash (\not), the maps-to stem (\mapsto is it and a right arrow), ℜ and ℑ; the font has

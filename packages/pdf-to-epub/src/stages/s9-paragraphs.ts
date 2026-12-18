@@ -907,6 +907,9 @@ function gapAbove(
 
 const bottomOf = (l: Line) => l.box.y + l.box.height;
 
+/** W-1359: a line ending on a relation or operator sign, which ends no sentence. */
+const OPEN_RELATION_END = /\s[=<>≤≥≈≠≡+−×]\s*$/u;
+
 function sizeChange(a: number, b: number): boolean {
   return Math.abs(a - b) >= SIZE_CHANGE_RATIO * Math.min(a, b);
 }
@@ -984,7 +987,10 @@ function boundarySignal(
   const b = infos[k] as LineInfo;
   const first = infos[segStart ?? k - 1] as LineInfo;
   // (a) gap
-  const inSentence = !a.ends && /^\p{Ll}/u.test(b.line.text.trimStart());
+  // W-1359 (new in WP-DR): so does a line ending on a relation or operator sign ("E[L(f̂)] ="),
+  // whatever L2 starts with: the expression goes on in L2 ("L(f̂) + O(P⁻¹) as …").
+  const inSentence =
+    !a.ends && (/^\p{Ll}/u.test(b.line.text.trimStart()) || OPEN_RELATION_END.test(a.line.text));
   const wrapped = inSentence && !hadRoom(a.line, b.line, frameAt(frame, a));
   if (gapAbove(a.line, b.line, stats, inSentence, wrapped)) return "a";
   // W-81 (changed in paper round): a float's caption (W-114) is a paragraph of its own.

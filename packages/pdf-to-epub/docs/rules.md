@@ -7994,6 +7994,228 @@ goes. *Origin:* new. *Why:* a news site's "join our
 channel" card was kept in the text. *How it could go wrong:* a portrait linked to its subject's
 profile goes when it has no caption.
 
+**W-1340 A TeX symbol font's low codes.** *(New in WP-DR; S2 `cleanRuns`.)* A run in a TeX
+symbol font (CMSY, CMBSY) whose text holds control characters (U+0000–U+001F) is read through
+the font's own table for those codes (OMS: "−", "·", "×", "∗", … "≪", "≫", "≺", "≻") before
+control characters are stripped. *Origin:* new. *Why:* pdf.js gives such a font's glyphs their
+codes when the font has no Unicode map; "≫" (code 0x1D) was taken for a control character and
+dropped ("∂λ̃ 1 around γ = 1"). *How it could go wrong:* a symbol font named like TeX's whose
+low codes draw other glyphs reads them as TeX's; W-1300 already maps its higher codes the same way.
+
+**W-1341 A script of another row is no limit.** *(New in WP-DR; S3 `stackedLimit`.)* A small run
+over or under a big operator is not taken as its limit when it touches the end of a run at least
+a script's ratio larger in another row (within `SCRIPT_TOUCH_EM` of its end, overlapping it
+vertically): it is that run's script. *Origin:* new. *Why:* "f̂_λ^(RF) only depends on … 1/P ∑ⱼ₌₁ᴾ"
+set the λ under "f̂" just over the ∑ of the next line, which read "∑ⱼ₌₁^λP". *How it could go
+wrong:* a limit set right after a larger letter of the line above stays out of the operator.
+
+**W-1342 A fraction's line, its height and its terms.** *(New in WP-DR; S3 `stackedFractions`,
+changes W-1303.)* Four changes. (1) A hanging sign (W-11: a sum, an integral, a big bracket) beside
+the bar is taken as the host only when nothing else stands there, like a run of brackets; with
+such a host the fraction's baseline comes from its bar (the bar sits on the maths axis, `AXIS_EM`
+over the baseline), not from the sign's high glyph baseline. (2) A bar more than
+`RAISED_FRACTION_EM` × the host's size over or under the host's axis is a fraction set in a
+script ("K^{1/2}"): it keeps its terms' size and its height, so W-12 makes it a superscript. (3)
+The terms' size is that of their letters, not of brackets set larger round a small term. (4) A term
+is written with its own scripts as scripts (W-1346) and bracketed unless it is one symbol (a
+number, or a word with its primes and scripts after it, "dᵢ", "c₁′") or already one bracketed
+group, scripts after it allowed ("(B₍ᵢ₎(z))⁻¹"); a small run that is a script of a letter outside
+the terms (touching its end) is not taken into a term. *Origin:* new. *Why:* "1/P ∑ …" beside a
+hanging ∑ took the ∑'s baseline and joined the line above as a subscript; "K^{1/2}" read "K 1/2";
+"(B₍ᵢ₎(z))⁻¹/P" was dropped (the 10 pt brackets set the term size, and no host was large enough);
+"ẽ₂/(P²dᵢ⁴)" read "ẽ2/(P 2d4i)". *How it could go wrong:* a fraction set a little off its axis in a
+font with an unusual axis is read as a script; a product of one letter and its scripts before a
+second letter ("dᵢgᵢ") is bracketed, which is never wrong but is more brackets than print.
+
+**W-1343 A fraction inside a script.** *(New in WP-DR; S3 `scriptFractions`, changes W-1301.)* In
+a run of scripts, the stretch a level rule spans with runs just over it and runs just under it
+(and nothing else across it) is a fraction. When those terms are raised and lowered round the
+line's baseline it is a fraction on the line, as W-1301 had it; when they are all on one side (a
+fraction in an exponent, "e^{−(i−1)/2}") it stays a script of that side, its terms written as
+W-1342 writes them. *Origin:* new. *Why:* "e^{−(i−1)/2}" read "e^{−(i−21)}" (the 2 under the bar
+read into the term); "d_i = e^{−((i−1))/2}" doubled the brackets. *How it could go wrong:* a rule
+drawn under a group of scripts that is no fraction bar (an underline in an index) reads as one
+when runs sit just over and under it.
+
+**W-1344 A radical on its radicand.** *(New in WP-DR; S3 `radicals`.)* A "√" from a symbol font
+whose box lies over its radicand, with a level rule starting within `ROOT_BAR_EM` of its end,
+between its top and just under its baseline, is a radical: it is moved onto the baseline of the
+largest letters under the rule (hanging signs and brackets aside), so it joins the radicand's
+line in place; when the radicand's letters are more than one symbol and no run under the rule
+carries on past its end, it is written "√(…)". The rule is then no fraction bar. A big radical
+from an extension font already hangs on its row (W-11) and is left alone. *Origin:* new. *Why:*
+TeX's text-size √ is drawn above its radicand, so the "√" made a line of its own or a superscript
+before the next run: "O(^√1/N)", "O( N log N)" under a lone "√", "(1− γ)/γ√". *How it could go
+wrong:* a rule that starts at a "√" but belongs to something else (an overline after a root)
+pulls the "√" onto that line's baseline, which is where it stands anyway.
+
+**W-1345 A tall bar drawn in pieces is one sign.** *(New in WP-DR; S3 `stackedBars`, W-11.)*
+Pieces of a vertical bar ("|", "∣", "‖", "∥") stacked at the same x, each starting under the end of
+the one over it (within `PIECE_GAP_EM`), become one run as tall as them all, on the top piece's
+baseline; a piece under a run that ends in the same bar (")∣") goes into that run. "∣" and "∥"
+now hang (W-11's signs) like "|" and "‖". The bar then hangs on the row it is drawn across.
+*Origin:* new. *Why:* TeX draws \big| and taller bars as a glyph and pieces under it; each piece
+made a line of its own, so "|Tr(B⁻¹) − Tr(B₍ᵢ₎⁻¹)| ≤ 1/d" came out as "∣" over "∣" over the sentence
+with its bars missing, and the sentence was cut at the gap they left. *How it could go wrong:*
+two separate bars set one right under the other at the same x (a column of "|" in a table drawn
+as text) become one tall bar; its text is kept either way.
+*(Changed in WP-DR, later the same round.)* `PIECE_GAP_EM` went from 0.3 to 0.15: the norm
+bars opening two rows of a display, one under the other ("‖Du‖ … ≤ C ‖u − η‖ …" in a cases
+brace), lie about 0.26 em apart and were made one bar, which pulled the rows' text out of the
+display; TeX's own pieces lie within 0.07 em.
+
+**W-1346 A script's own script.** *(New in WP-DR; S3 `nestScripts`, `termText`, `scriptText`.)* A
+run that starts within `NEST_GAP_EM` of a script's end and is set off that script's baseline is
+that script's script when it is smaller than it (by the script ratio) or, at its size (TeX's
+smallest), set off it towards the main baseline and not past it (a subscript's superscript); of
+scripts stacked before it, the one whose end it starts nearest is its base. It is written into the
+base in Unicode's raised or lowered characters ("‖y‖_{K⁻¹}"), or in "^(…)" / "_(…)" when one of
+its characters has none. Inside a fraction's term the same goes for the term's own scripts
+("P²", "dᵢ⁴", "B₍ᵢ₎⁻¹"), a subscript and superscript stacked on one letter reading subscript first.
+Right-to-left lines are left alone. *Origin:* new. *Why:* "‖y‖_{K⁻¹}" read "‖y‖_K−1" (the −1 on the
+line); "ẽ₂/(P²dᵢ⁴)" read "ẽ2/(P 2d4i)" and "c₂‖y‖²_{K⁻¹}/P" read "(c2‖y‖K2 −1)/P". *How it could go
+wrong:* a run of scripts that are siblings (two limits side by side at different heights) can
+read as nested; the text is the same characters either way.
+
+**W-1347 A line of text touches a display by its ink.** *(New in WP-DR; S16 `equations`,
+changes W-92.)* In W-92's test of whether a line of text touches a display (which keeps the
+display as text), the line's hanging signs (a tall bar made one by W-1345) are measured by their
+own boxes, not 0.76 em over their baseline, which for a sign hanging from its top lies above its
+ink. *Origin:* new. *Why:* the bars of "|Tr(B⁻¹) − …| ≤ 1/d" made one, the line under a display
+"E[gᵢ(z)] = 1/P E[…]" reached into it, and the display was left as loose text. *How it could go
+wrong:* none known: the sign's box is where its ink is.
+
+**W-1348 TeX's largest bracket hangs on its row.** *(New in WP-DR; S3 W-11's
+`HANG_AXIS_MAX_EM`.)* The row's axis may now lie up to 1.6 em under a hanging sign's top (was
+1.4): TeX's \Bigg brackets are 3 em tall, centred on the axis. *Origin:* new. *Why:* "E[(Tr[…])²]"
+set with \Bigg brackets left "[" and "]²" on a line of their own over the display. *How it could
+go wrong:* a sign with no row of its own reaches a row further down; the nearest row under its top
+is still taken first.
+
+**W-1349 A display's group reaches across its fraction bars.** *(New in WP-DR; S16 `equations`,
+changes W-92.)* While display rows are grouped into one picture, the group's box takes in each
+level rule drawn within `BAR_REACH_EM` of it (above or below) and lying at least half within its
+width, as the picture's own box already did: the row on the bar's other side is then measured
+from the bar. *Origin:* new. *Why:* a display "Tr(B⁻¹) − Tr(B₍ᵢ₎⁻¹) = −(dᵢ/P Tr(…))/(1 + dᵢgᵢ(z))
+= −dᵢgᵢ′/(1 + dᵢgᵢ)" with a long numerator sat 0.4 em over its bar, and the denominator 0.3 em
+under it: the two were more than the join gap apart and the display came out in four pictures,
+the fraction cut through. *How it could go wrong:* a rule under a display that belongs to the
+text under it (a table's top rule) pulls the display's group down by its gap; the rule must lie
+at least half inside the display's width.
+
+**W-1350 A run of big brackets hangs whatever its length.** *(New in WP-DR; S3 W-11's `hangs`.)*
+A run made only of brackets and bars that passes the hanging test (its box under its baseline)
+hangs however many characters it has: TeX closes nested big brackets one after another
+("\big)\big]\big)"), and pdf.js gives them as one run. *Origin:* new. *Why:* the closing ")])"
+of "((E_{N−i} − E_{N−i+1})[Tr(…) − Tr(B₍N−i+1₎(z)⁻¹)])_{i=1,…,N}" was three characters, over
+`HANG_MAX_CHARS`, so it made a line of its own with the "−1" before it and the "i=1,…,N" after
+it, which stood alone between the display and the sentence. *How it could go wrong:* none
+known: text brackets have most of their box over their baseline.
+
+**W-1351 The next row of a derivation, and a big bracket's top pieces.** *(New in WP-DR; S16
+`equations`, changes W-92.)* A display row under a group that opens with a relation ("=", "≤",
+"≈", …; its leftmost piece) and starts within the group's width joins it across up to a line
+pitch, not only the join gap; so does a row of nothing but a built-up bracket's pieces ("⎡ ⎤")
+within the width of the rows it joins (either above or below). A numbered row may so join a row
+over it: the group keeps the number. *Origin:* new. *Why:* "E[|m_P − E m_P|^m] ≤ K_m … ≤ K_m
+γ^{−m/2}(…)^m P^{−m/2}", "E[(gᵢ − E gᵢ)⁴] = E[(…)⁴] ≤ 8E[…] + 8E[…]" and "E[(wᵀA⁽¹⁾w − Tr A⁽¹⁾)…]
+= ∑ … (13)" each came out in two pictures, cut between their rows (tall sums and brackets leave
+more than the join gap between the rows' boxes); a bracket's top pieces made a picture of their
+own. *How it could go wrong:* two displays one under the other, the second opening with "=" and
+less than a line pitch away with no text between, become one picture; they are read together
+either way.
+
+**W-1352 A display sum with wide limits under it.** *(New in WP-DR; S3 W-213's `withLimits`,
+W-11.)* A hanging sign's reach includes the limits set under it: the small runs whose top lies
+under the sign's box and within `UNDER_LIMIT_EM` of its top, starting with those centred under
+it and followed along their line (pieces within `LIMIT_CHAIN_EM` of each other). A hanging
+sign that found no row of its own goes where a placed sign beside it on its baseline goes (∑∑,
+each with its own limits). *Origin:* new. *Why:* in "∑_{p ∈ P₂(2k), p ≤ Ker(i)} ∑_{i₁,…,i₂ₖ ∈
+{1,…,P}} E[…]" the limits are wider than the signs, so "E" stood 2 em from the second ∑ and the
+two sums made a row of their own: the display came out as three pictures (the sums, the limits,
+"E[…]"). *How it could go wrong:* a limit line under a sign that also runs under the next
+sign's limits widens both; both belong to the row anyway.
+
+*(Changed in WP-DR, later the same round; S16 W-92.)* A sign that took its limits onto its line
+still hangs when S16 asks whether a display touches the sentence above it, and so does a big
+sign known only by its box (`hangsByBox`: one character, no letter or digit, at least
+`HANG_BOX_EM` em tall, hanging from a baseline at its top; an integral from a font with no
+Unicode map, read as the modifier letter "ˆ"). A piece two displays both hold goes to the one
+whose other lines lie nearest its middle, and the other's box shrinks back to its own lines
+(`shareOutPieces`). *Why:* an integral joined with its lower limit was no longer one of S5's
+marks, its ascent box reached 1.3 pt over the sentence line above, and the display "∫ :u²: dx =
+lim ∫ :(π_N u)²: dx," fell back to text; under it, the integral of one numbered display was
+also taken by the display below, which then began higher and was read first. *How it could go
+wrong:* a tall lone symbol of a picture's label hanging from its top is taken for a sign; it
+only stops a display touching text, so the label stays where it was.
+
+**W-1353 A slash over a relation is its negation.** *(New in WP-DR; S3 `negations`, W-12.)* A
+run ending in "/" whose end lies over the start of a run on its baseline that opens with a
+relation (W-12's table: "∈", "=", "≤", "⊂", …) is TeX's \not: the slash goes and the relation is
+written negated ("∉", "≠", "≰", "⊄"). A space before the slash stays. *Origin:* new. *Why:* "with
+l ∉ I and the rest" came out as "with l /" and "∈ I and the rest", two paragraphs: the slash's
+run overlapped the "∈", and overlapping runs split the row. *How it could go wrong:* a fraction
+slash set so tight that it overlaps a following "=" ("a/=b" in code) reads "a≠b"; TeX sets "/"
+and "=" a thin space apart, not over each other.
+
+**W-1354 Arrows and relations in stacked scripts.** *(New in WP-DR; S3 W-12's `stackScripts`.)*
+Index text that W-12 orders (subscripts first, then superscripts, when the two are stacked over
+one place) may hold arrows and relations ("λ↘0", "n→∞", "i≤N") as well as letters, digits and
+signs. *Origin:* new. *Why:* "f̂^{(RF)}_{λ↘0,γ}" read "f̂_λ^(_{RF}↘0^)_,γ" with the scripts
+interleaved: "↘" was no index text, so the stack was left in x order. *How it could go wrong:*
+none known: a big delimiter's piece is still not index text.
+
+**W-1355 Hairlines in equation pictures are drawn two pixels thick.** *(New in WP-DR; S16 float
+pictures, W-92.)* In an equation's picture, every pixel of ink (darker than `STROKE_INK`) with
+paper (lighter than `STROKE_PAPER`) right above and right under it, the ink of a level stroke
+one pixel thick, is copied onto the pixel under it. *Origin:* new. *Why:* at 3 pixels a point a
+minus sign, the bars of "=" and "≤" and a thin fraction bar are one pixel thick; a reader that
+shrinks a wide equation to a small screen picks rows of pixels, and on a 480-pixel screen
+"E[(gᵢ(z) − E[gᵢ(z)])⁴]" lost its minus and "≤" read as "<". A two-pixel stroke is kept at any
+scale from one half up. *How it could go wrong:* letters' level hairlines (serifs, the bar of
+"e") get a little heavier; two strokes one pixel apart merge (they are far apart at 3 pixels a
+point). A picture shown at under half its size still loses strokes.
+
+**W-1356 Latin Modern's maths fonts.** *(New in WP-DR; S2, changes W-1300 and W-1340.)* The
+symbol and maths-italic fonts W-1300 and W-1340 read by their codes include Latin Modern's
+("LMMathSymbols10-Regular", "LMMathItalic7-Bold"), which use TeX's OMS and OML encodings as
+Computer Modern's do. *Origin:* new. *Why:* across 234 maths papers every symbol code left after
+W-1300 ("x 7→ y", "λ 6= 0", "`(w)" for ℓ(w)) was in a Latin Modern font; one paper had 58.
+*How it could go wrong:* none known: the names are Latin Modern's own maths fonts.
+
+**W-1357 A comma after a radicand.** *(New in WP-DR; S3 W-1344.)* A comma, semicolon or full
+stop at a radicand's end is not under the root, whether it is a run of its own under the end of
+the rule or the end of the radicand's last run past the rule; the closing bracket stands before
+it. *Origin:* new. *Why:* "K/max{√(t+1), √(T−t)}" read "max{√(t+1,)√(T−t)}". *How it could go
+wrong:* a radicand that truly ends in a stop (none in maths).
+
+*(W-1357, changed later in WP-DR.)* When nothing lies under a radical's rule but a run starts
+at the rule's start and goes on past its end ("2, which puts it …" under a rule over the "2"),
+the run's head is cut off at the rule's end by the run's mean character width, when the cut
+falls after a character that is no space, and is the radicand. *Why:* a producer that writes
+the radicand and the rest of the sentence as one run left the "√" a line of its own over
+"z = 4 2, which …". *How it could go wrong:* a run with very uneven character widths is cut a
+character off; the text is kept either way.
+
+**W-1358 A paragraph's last line is no display.** *(New in WP-DR; S16 `equations`, changes W-92.)*
+A short line rich in maths is not a display when it opens with a prose word (lower case, three
+letters or more, not a maths word), starts where the line just over it starts (within 0.2 × B),
+lies within `PARAGRAPH_END_GAP_EM` of it, and that line is prose (three lower-case words or
+more) running to the column's right. *Origin:* new. *Why:* a list item's body is set in from
+the column, so the last line of an item, "ensure λ̃(λ) = λ∗.", was inset and over 30 % maths,
+and was drawn as a picture after the list, cutting the item at "to". *How it could go wrong:* a
+display set flush with the text and with no skip over it, opening with a word ("and x = 1"),
+stays in the text (its characters are kept).
+
+**W-1359 A line ending on a relation runs on.** *(New in WP-DR; S9 `boundarySignal`, changes
+W-36 (a).)* A line that ends no sentence and ends on a relation or operator sign (" =", " ≤",
+" +", …) is inside a sentence whatever the next line starts with, so the step to the next line
+is measured less the room its tall ink takes (W-36 (a), WP-M). *Origin:* new. *Why:* "this
+yields E[L(f̂)] =" was followed by "L(f̂) + O(P⁻¹) as N, P → ∞ …", whose scripts widened the step;
+the capital L made it a new paragraph, which left the list and took the page's notes before it.
+*How it could go wrong:* a paragraph that truly ends on a sign (a code fragment) runs into the
+next when the step between them is small.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).
