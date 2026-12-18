@@ -5,7 +5,7 @@ import type { InlineStyle } from "../types.ts";
 
 export const KEYS = ["bold", "italic", "mono", "smallCaps", "sup", "sub"] as const;
 export const sameStyle = (a: InlineStyle = {}, b: InlineStyle = {}) =>
-  KEYS.every((k) => Boolean(a[k]) === Boolean(b[k]));
+  KEYS.every((k) => Boolean(a[k]) === Boolean(b[k])) && a.inner === b.inner;
 export const hasStyle = (s: InlineStyle = {}) => KEYS.some((k) => s[k]);
 
 /** A letter (or its mark) of a script written with spaces: CJK and Thai text has no words. */

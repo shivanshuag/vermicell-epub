@@ -534,7 +534,9 @@ function clusterByBaseline(runs: Run[]): Cluster[] {
         (run.x > r.x + 0.5 * r.width ||
           r.x > run.x + 0.5 * run.width ||
           endsInAccent(r.text) ||
-          endsInAccent(run.text));
+          endsInAccent(run.text) ||
+          overlay(r) ||
+          overlay(run));
       if (
         !squeezed &&
         c.runs.some(
@@ -550,6 +552,17 @@ function clusterByBaseline(runs: Run[]): Cluster[] {
     else clusters.push(newCluster(run));
   }
   return clusters;
+}
+
+/**
+ * W-1389 (new in WP-DS): a lone mark (one glyph, no letter or digit: the dots TeX draws over
+ * or beside a letter to decorate it, ":" over a "P") on the same baseline as the run it
+ * overlaps is drawn on that run, not on another line: split off, it cut its sentence in three
+ * ("p ∈ :" / "P₂(2k), interchanging …" / ":") and S9 set the pieces as paragraphs.
+ */
+function overlay(r: Run): boolean {
+  const t = r.text.trim();
+  return [...t].length === 1 && !/[\p{L}\p{N}]/u.test(t);
 }
 
 /**
@@ -726,7 +739,12 @@ function makeLine(
   }
   // W-12: reference baseline and size are the ones carrying the most characters.
   // W-270: a stacked limit never sets it (a long "k=1" under a sum outweighed "bkδk").
-  const refRuns = runs.some((r) => !r.stackedLimit) ? runs.filter((r) => !r.stackedLimit) : runs;
+  // W-1385 (new in WP-DS): nor does a hanging sign (W-11) while a run of the line's own type
+  // stands on a baseline: a piece of a display's row cut off at a tab (")²] ," closing the
+  // row, its big brackets hanging from their tops) took the brackets' baseline, its comma
+  // became a subscript and the piece a line of its own, outside the display's picture.
+  const unlimited = runs.some((r) => !r.stackedLimit) ? runs.filter((r) => !r.stackedLimit) : runs;
+  const refRuns = standingRuns(unlimited);
   let baseline = modeBy(refRuns, (r) => round(r.baseline, 0.5), charCount) ?? first.baseline;
   let onBaseline = runs.filter((r) => Math.abs(r.baseline - baseline) <= 0.5);
   let size =
@@ -783,6 +801,19 @@ function makeLine(
     row,
     tabBefore,
   };
+}
+
+/**
+ * W-1385: the runs that may set a line's baseline: all of them, or, in a line with a hanging
+ * sign, the others of full size (at least the script ratio of the largest), when it has any.
+ */
+function standingRuns(runs: LineRun[]): LineRun[] {
+  if (!runs.some(hangs)) return runs;
+  const rest = runs.filter((r) => !hangs(r));
+  const top = Math.max(0, ...rest.map((r) => r.size));
+  const hung = Math.max(...runs.filter(hangs).map((r) => r.size));
+  const full = rest.filter((r) => r.size >= SUPSUB_SIZE_RATIO * Math.max(top, hung));
+  return full.length ? full : runs;
 }
 
 /**
@@ -886,8 +917,10 @@ export function radicals(runs: Run[], bars: Box[]): { runs: Run[]; bars: Box[] }
   const out = [...runs];
   for (let i = 0; i < out.length; i++) {
     const sign = out[i] as Run;
-    // A big radical from an extension font already hangs on its row (W-11).
-    if (sign.text.trim() !== "√" || hangs(sign)) continue;
+    if (sign.text.trim() !== "√") continue;
+    // A big radical from an extension font already hangs on its row (W-11): it stays where it
+    // is, but W-1380 still brackets its radicand.
+    const hanging = hangs(sign);
     const end = sign.x + sign.width;
     const bar = bars.find(
       (b) =>
@@ -975,24 +1008,42 @@ export function radicals(runs: Run[], bars: Box[]): { runs: Run[]; bars: Box[] }
     );
     used.add(bar);
     const baseline = big.baseline;
-    out[i] = {
-      ...sign,
-      y: bar.y,
-      height: Math.max(sign.height, baseline - bar.y + 0.2 * sign.size),
-      baseline,
-    };
+    if (!hanging)
+      out[i] = {
+        ...sign,
+        y: bar.y,
+        height: Math.max(sign.height, baseline - bar.y + 0.2 * sign.size),
+        baseline,
+      };
     // Brackets when the radicand's letters (its scripts aside) are more than one word.
     const text = termText(under.filter((r) => r.size > SUPSUB_SIZE_RATIO * big.size));
     // Not when a run under the rule carries on past its end ("P F" under a rule over "P"):
     // the bracket could only close after the whole run.
     const past = under.some((r) => r.x + r.width > bar.x + bar.width + 0.2 * r.size);
-    if (!past && bracketTerm(text) !== text) {
+    // W-1380: the overbar spans a fraction's bar too ("√(2/P)" set with a stacked fraction):
+    // a level rule under the radical's, within its span, makes the radicand more than one atom.
+    const inner = bars.filter(
+      (b) =>
+        b !== bar &&
+        b.y > bar.y + 0.2 * sign.size &&
+        b.y < bar.y + 1.5 * sign.size &&
+        b.x >= bar.x - 0.1 * sign.size &&
+        b.x + b.width <= bar.x + bar.width + 0.1 * sign.size,
+    );
+    const stacked = inner.length > 0;
+    if (!past && (stacked || bracketTerm(text) !== text)) {
       out[i] = { ...(out[i] as Run), text: "√(" };
       // The closing bracket takes no width, so no run it touches is pushed to another line;
       // W-1357: it stands a hair inside the radicand's end, before a comma set right after it.
-      const right = Math.max(...under.map((r) => r.x + r.width)) - 0.01;
+      // W-1380: past a stacked fraction's terms or its bar, whichever reaches further.
+      const right =
+        Math.max(...under.map((r) => r.x + r.width), ...inner.map((b) => b.x + b.width)) - 0.01;
+      // W-1380: a hanging radical's radicand may begin with small runs (a fraction's terms, a
+      // sum's limits): the bracket closes on the line of the full-size text beside the sign.
+      const host =
+        hanging && (stacked || big.size < 0.9 * sign.size) ? lineHost(out, sign, under) : undefined;
       out.push({
-        ...big,
+        ...(host ?? big),
         text: ")",
         x: right,
         width: 0,
@@ -1001,6 +1052,27 @@ export function radicals(runs: Run[], bars: Box[]): { runs: Run[]; bars: Box[] }
     }
   }
   return { runs: out, bars: bars.filter((b) => !used.has(b)) };
+}
+
+/**
+ * W-1380: the full-size run nearest a hanging radical on its line (beside it, its baseline
+ * under the sign's top), whose baseline the radicand's closing bracket takes.
+ */
+function lineHost(runs: Run[], sign: Run, under: Run[]): Run | undefined {
+  let best: Run | undefined;
+  let bestGap = Number.POSITIVE_INFINITY;
+  for (const r of runs) {
+    if (r === sign || under.includes(r) || !r.text.trim() || hangs(r)) continue;
+    if (r.size < 0.9 * sign.size || r.baseline <= sign.baseline) continue;
+    if (r.baseline > sign.baseline + 2.5 * sign.size) continue;
+    const gap = r.x + r.width <= sign.x ? sign.x - (r.x + r.width) : r.x - sign.x;
+    if (gap < 0 || gap > 20 * sign.size) continue;
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = r;
+    }
+  }
+  return best;
 }
 
 /** W-1342: a run touching the end of a larger run that is in neither term is that run's script. */
@@ -1108,6 +1180,11 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
       baseline,
       size: script ? em : host.size,
       order: Math.min(...terms.map((r) => r.order)),
+      // W-1382: the terms' ink, over and under the line, for S9's step between lines.
+      ink: {
+        top: Math.min(...terms.map((r) => r.ink?.top ?? r.y)),
+        bottom: Math.max(...terms.map((r) => r.ink?.bottom ?? r.y + r.height)),
+      },
     };
     delete run.stackedLimit;
     delete run.capSize;

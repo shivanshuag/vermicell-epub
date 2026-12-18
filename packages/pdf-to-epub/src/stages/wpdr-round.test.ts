@@ -10,7 +10,7 @@ import { full, region, stack, stats, words } from "../../test/synthetic-lines.ts
 import type { ItemsPage, Line, PageLines, PathBox } from "../types.ts";
 import { cleanRuns } from "./s2-characters.ts";
 import { buildLines, hangs, stackedBars } from "./s3-lines.ts";
-import { bracketTerm, nestScripts, scriptText, termText } from "./s3-scripts.ts";
+import { bracketTerm, nestScripts, plainScripts, scriptText, termText } from "./s3-scripts.ts";
 import { buildParagraphs } from "./s9-paragraphs.ts";
 import {
   detectPageFloats,
@@ -284,7 +284,8 @@ describe("W-1346 a script's own script", () => {
     // biome-ignore lint/suspicious/noExplicitAny: hand-made runs
     const t = termText([run("P", 10, 7, 100), run("2", 14, 5, 97), run("d", 18, 7, 100)] as any);
     expect(t).toBe("P²d");
-    expect(scriptText("K", "sub")).toBe("_K");
+    // (Changed in WP-DS, W-1381: a script with no Unicode form is marked, written as markup.)
+    expect(plainScripts(scriptText("K", "sub"))).toBe("_K");
     expect(scriptText("−1", "sup")).toBe("⁻¹");
   });
 });
@@ -552,7 +553,12 @@ describe("W-1359 a line ending on a relation runs on", () => {
     const l = ls[2];
     if (l) {
       l.baseline += 7;
-      for (const r of l.runs) r.baseline += 7;
+      // (Changed in WP-DS: the letters move down with their baseline; W-1382 measures their
+      // own reach, so only the line's box reaches up.)
+      for (const r of l.runs) {
+        r.baseline += 7;
+        r.y += 7;
+      }
       l.box.height += 7;
     }
     return buildParagraphs(
@@ -565,8 +571,10 @@ describe("W-1359 a line ending on a relation runs on", () => {
     expect(build(" =")).toHaveLength(1);
   });
 
-  it("still splits after a line ending in a word (should not fire)", () => {
-    expect(build(" sed")).toHaveLength(2);
+  // (Changed in WP-DS: a full line ending in a word runs on too, W-1384; a sentence's end
+  // still splits.)
+  it("still splits after a line ending a sentence (should not fire)", () => {
+    expect(build(" sed.")).toHaveLength(2);
   });
 });
 

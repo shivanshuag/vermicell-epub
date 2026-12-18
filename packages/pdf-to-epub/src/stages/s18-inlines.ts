@@ -2,6 +2,7 @@
 // plain text, which PDF pages a block spans, and turning line runs into inline content.
 
 import type { Block, Inline, InlineStyle, Line } from "../types.ts";
+import { pieceStyle, scriptPieces } from "./s3-scripts.ts";
 import { wordStyles } from "./s11-word-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpaceInLine } from "./scripts.ts";
@@ -88,7 +89,7 @@ export function blockPages(block: Block): { first: number; last: number } {
 
 function sameStyle(a: InlineStyle | undefined, b: InlineStyle | undefined): boolean {
   const k = (s: InlineStyle | undefined) =>
-    `${!!s?.bold}${!!s?.italic}${!!s?.mono}${!!s?.smallCaps}${!!s?.sup}${!!s?.sub}`;
+    `${!!s?.bold}${!!s?.italic}${!!s?.mono}${!!s?.smallCaps}${!!s?.sup}${!!s?.sub}${s?.inner}`;
   return k(a) === k(b);
 }
 
@@ -155,7 +156,12 @@ export function linesToInlines(lines: Line[], skipRuns = 0, joins = false): Inli
     }
     runs.forEach((run, ri) => {
       const gap = ri > 0 && run.gapBefore !== "none" ? " " : "";
-      pushText(out, gap + run.text, styleOf(run));
+      pushText(out, gap, styleOf(run));
+      // W-1381: a script held in the run's text between marks becomes a span of its own.
+      for (const p of scriptPieces(run.text)) {
+        const style = styleOf(run);
+        pushText(out, p.text, p.script ? pieceStyle(style ?? {}, p) : style);
+      }
     });
   });
   const first = out[0];

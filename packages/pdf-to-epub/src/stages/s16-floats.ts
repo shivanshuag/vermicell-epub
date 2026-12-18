@@ -61,6 +61,7 @@ import type {
   Inline,
   Line,
   LineRun,
+  ListBlock,
   PageLines,
   PageRenderer,
   ParagraphBlock,
@@ -346,9 +347,16 @@ export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false)
 export function frames(lines: Line[], m: FloatMetrics, tabs = false): Box[] {
   // W-1265: `tabs` counts lines after a tab gap too (a column whose baselines S3 joined to
   // the column beside it starts every line after a tab).
+  // W-1387 (new in WP-DS): a display row with a big sign hanging in it (a sum over limits set
+  // in script type) is no line of a column, however wide: since W-1385 it stands at body size
+  // on its own baseline, and three centred sums made a frame of their own, the displays'
+  // inset measured from it.
   const prose = lines.filter(
     (l) =>
-      Math.abs(l.size - m.bodySize) < 1 && l.box.width >= 12 * m.bodySize && (tabs || !l.tabBefore),
+      Math.abs(l.size - m.bodySize) < 1 &&
+      l.box.width >= 12 * m.bodySize &&
+      (tabs || !l.tabBefore) &&
+      !displayRow(l),
   );
   const out: Array<{ box: Box; n: number; ls: Line[] }> = [];
   for (const l of prose) {
@@ -387,6 +395,12 @@ export function frames(lines: Line[], m: FloatMetrics, tabs = false): Box[] {
         ) || kept.some((h) => h !== f && xOverlap(h.box, f.box) <= 0 && level(h.ls, f.ls)),
     )
     .map((o) => o.box);
+}
+
+/** W-1387: a row holding a hanging big sign and fewer than three words of prose. */
+function displayRow(l: Line): boolean {
+  if (!l.runs.some((r) => hangingSign(r) || hangsByBox(r))) return false;
+  return (l.text.match(/(?:^|\s)[(“"‘']?\p{Ll}{3,}[)”"’',.;:]*(?=\s|$)/gu) ?? []).length < 3;
 }
 
 /** The narrowest frame (column) holding x; else the page's text extent. */
@@ -2365,7 +2379,24 @@ function equations(
           );
     for (const part of parts) {
       const body = part.flatMap((s) => s.body).filter((l) => !claimed.has(l));
-      if (!body.length) continue;
+      if (!body.length) {
+        // W-1391 (new in WP-DS): a numbered row whose pieces an earlier display already took
+        // (the last row "= δ.  (42)", taken by the row above it as the next piece of that row)
+        // gives that display its number, which would otherwise be left as a line of text.
+        const n = part.find((s) => s.number)?.number;
+        const host =
+          n &&
+          out.find(
+            (e) => !e.numberLine && part.some((s) => s.body.some((l) => e.lines.includes(l))),
+          );
+        if (n && host && !claimed.has(n)) {
+          host.lines.push(n);
+          host.number = EQ_NUMBER.exec(n.text.trim())?.[1];
+          host.numberLine = n;
+          claimed.add(n);
+        }
+        continue;
+      }
       let box = union(body.map((l) => l.box));
       // Fraction bars and big delimiters drawn as paths inside the display.
       for (const p of page.paths ?? []) {
@@ -2474,8 +2505,14 @@ function equations(
             // The next piece of the same row, within a space of 1 em (the row went on past a
             // big sign S3 set on a baseline of its own).
             (row &&
-              Math.abs(o.baseline - l.baseline) < 0.3 * l.size &&
-              Math.max(l.box.x - right(o.box), o.box.x - right(l.box)) < l.size) ||
+              Math.max(l.box.x - right(o.box), o.box.x - right(l.box)) < l.size &&
+              (Math.abs(o.baseline - l.baseline) < 0.3 * l.size ||
+                // W-1388 (new in WP-DS): or on the baseline of the piece's scripts: the start
+                // of a sum's lower limit ("p ∈ P₂(2k):") that S3 left off the sum's line, now
+                // that the line stands on the sum's baseline (W-1385).
+                o.runs.some(
+                  (r) => r.script !== undefined && Math.abs(r.baseline - l.baseline) < 0.3 * l.size,
+                ))) ||
             o.runs.some((r) => {
               if (text && hanging(r)) return false;
               const b = tightBox({ ...o, runs: [r] }, 0.76, 0.22);
@@ -4999,6 +5036,52 @@ export function insertAt(blocks: Block[], f: FloatRegion): number {
   return after;
 }
 
+/**
+ * W-1390 (new in WP-DS): a float set between two items of a list (a display that ends the
+ * first item, "… lies in the Minkowski sum" over "−1/z[1, 1 − 1/γ] + (−R₊) which is …")
+ * splits the list there, so it is read after the first item, not after the whole list and
+ * the second item's opening words. Between means: the earlier item's last line on the page
+ * ends above the float's middle and the later item's first line starts below it, level with
+ * the float across.
+ */
+export function splitListAt(blocks: Block[], f: FloatRegion): Block[] {
+  const mid = f.box.y + f.box.height / 2;
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i] as Block;
+    if (b.kind !== "list" || b.pageIndex > f.pageIndex || b.items.length < 2) continue;
+    const onPage = (it: ListBlock["items"][number]) =>
+      (it.lines ?? []).filter((l) => l.pageIndex === f.pageIndex);
+    for (let k = 1; k < b.items.length; k++) {
+      const before = onPage(b.items[k - 1] as ListBlock["items"][number]);
+      const after = onPage(b.items[k] as ListBlock["items"][number]);
+      const last = before.at(-1);
+      const first = after[0];
+      if (!last || !first || after.length !== (b.items[k]?.lines ?? []).length) continue;
+      if (bottom(last.box) > mid || first.box.y < mid) continue;
+      if (xOverlap(first.box, f.box) <= 0 || xOverlap(last.box, f.box) <= 0) continue;
+      const head = b.items.slice(0, k);
+      const tail = b.items.slice(k);
+      const linesOf = (its: typeof head) => its.flatMap((it) => it.lines ?? []);
+      const boxOf = (its: typeof head) => {
+        const ls = linesOf(its).filter((l) => l.pageIndex === b.pageIndex);
+        return ls.length ? union(ls.map((l) => l.box)) : b.box;
+      };
+      const tailLines = linesOf(tail);
+      const one: ListBlock = { ...b, items: head, lines: linesOf(head), box: boxOf(head) };
+      const two: ListBlock = {
+        ...b,
+        id: `${b.id}-${k}`,
+        pageIndex: f.pageIndex,
+        items: tail,
+        lines: tailLines,
+        box: union(tailLines.filter((l) => l.pageIndex === f.pageIndex).map((l) => l.box)),
+      };
+      return [...blocks.slice(0, i), one, two, ...blocks.slice(i + 1)];
+    }
+  }
+  return blocks;
+}
+
 export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsResult> {
   const result: PlaceFloatsResult = {
     blocks: input.blocks,
@@ -5246,8 +5329,10 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
       }
     }
     let labels: Block[] = [];
-    if (at < 0) at = insertAt(blocks, f);
-    else if (first) {
+    if (at < 0) {
+      blocks = splitListAt(blocks, f);
+      at = insertAt(blocks, f);
+    } else if (first) {
       // W-1337 (WP-DQ): short blocks read just before the caption that sit under the picture and
       // above the caption ("(a) Ridgeless", "(b) Variance") are its panels' labels: they follow
       // the picture, row by row and left to right, not precede it out of order.
@@ -5327,9 +5412,16 @@ const SECTION_HEAD = /^\s*(?:[A-Z]|\d{1,2})(?:\.\d{1,2}){0,3}\.?\s+\p{Lu}/u;
  * from the term before it. Left out, it stayed text inside the picture's crop.
  */
 export function rowMate(l: Line, own: Line[], b: Box, B: number): boolean {
+  // W-1386 (new in WP-DS): a piece with no letter in it (the brackets, exponent and comma that
+  // close a row: ")²] ,") that starts within an em past the display's right edge, or ends
+  // within an em before its left, is that row's end or start however far it reaches out.
+  const inside = l.box.x >= b.x - B && right(l.box) <= right(b) + B;
+  const edge =
+    !/\p{L}/u.test(l.text) &&
+    ((l.box.x >= right(b) - B && l.box.x <= right(b) + B) ||
+      (right(l.box) <= b.x + B && right(l.box) >= b.x - B));
   return (
-    l.box.x >= b.x - B &&
-    right(l.box) <= right(b) + B &&
+    (inside || edge) &&
     own.some(
       (o) =>
         o.size >= 0.8 * B &&

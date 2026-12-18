@@ -895,7 +895,11 @@ function listBlock(
       stack.push({ list: child, left });
       top = stack.at(-1) as { list: ListBlock; left: number };
     }
-    top.list.items.push({ marker, content: itemContent(p, stats) } satisfies ListItem);
+    top.list.items.push({
+      marker,
+      content: itemContent(p, stats),
+      lines: p.lines,
+    } satisfies ListItem);
   }
   return root;
 }

@@ -37,6 +37,7 @@ import type {
   Region,
 } from "../types.ts";
 import { baseFontName, fontStyle } from "./fonts.ts";
+import { hangs } from "./s3-lines.ts";
 import { isSmallType } from "./s7-statistics.ts";
 import { isUnspaced, joinsWithoutSpace, UNSPACED_CHAR } from "./scripts.ts";
 
@@ -896,8 +897,7 @@ function gapAbove(
   // limits ("λ ∫₀ᵈ cosh(ϕ)dx"); the gap between the lines' ink stays a line gap.
   let inked = step;
   if (midSentence) {
-    const over = l2.baseline - l2.box.y - (l1.baseline - l1.box.y);
-    const under = bottomOf(l1) - l1.baseline - (bottomOf(l2) - l2.baseline);
+    const { over, under } = inkReach(l1, l2);
     inked = step - Math.max(0, over) - Math.max(0, under);
   }
   if (midSentence && pp > (1 + LINE_STEP_TOL) * lp) return inked > (wrapped ? pp : mid);
@@ -905,7 +905,48 @@ function gapAbove(
   return stats.spaced && inked > mid;
 }
 
-const bottomOf = (l: Line) => l.box.y + l.box.height;
+/**
+ * W-1384: either line's ink reaches past the other's by more than `TALL_INK_EM` × its size,
+ * over its baseline (L2) or under it (L1): the step between them was opened for it.
+ */
+function tallInk(l1: Line, l2: Line): boolean {
+  const { over, under } = inkReach(l1, l2);
+  return Math.max(over, under) > TALL_INK_EM * Math.min(l1.size, l2.size);
+}
+const TALL_INK_EM = 0.2;
+
+/**
+ * W-36 (a) (WP-M), W-1382: how far L2's ink reaches over its baseline past a plain line's, and
+ * L1's under its baseline. A plain line's reach is that of the line's own letters at its size
+ * (no script, no hanging sign, no stacked terms); with none, the other line's reach stands in
+ * (WP-M's measure). Measured on each line's own letters, a step between two lines both tall
+ * with maths (a fraction under L1's baseline, another over L2's) loses both reaches.
+ */
+function inkReach(l1: Line, l2: Line): { over: number; under: number } {
+  const p1 = plainReach(l1);
+  const p2 = plainReach(l2);
+  const over = l2.baseline - topOf(l2) - (p2?.over ?? l1.baseline - topOf(l1));
+  const under = bottomOf(l1) - l1.baseline - (p1?.under ?? bottomOf(l2) - l2.baseline);
+  return { over, under };
+}
+
+function plainReach(l: Line): { over: number; under: number } | undefined {
+  let over = Number.NEGATIVE_INFINITY;
+  let under = Number.NEGATIVE_INFINITY;
+  for (const r of l.runs) {
+    if (r.script || r.ink || hangs(r) || Math.abs(r.size - l.size) > SAME_SIZE_TOL * l.size)
+      continue;
+    if (Math.abs(r.baseline - l.baseline) > 0.1 * l.size || !/\p{L}/u.test(r.text)) continue;
+    over = Math.max(over, r.baseline - r.y);
+    under = Math.max(under, r.y + r.height - r.baseline);
+  }
+  return Number.isFinite(over) ? { over, under } : undefined;
+}
+
+/** W-1382 (new in WP-DS): a line's ink reaches as far as its fractions' terms do. */
+const topOf = (l: Line) => Math.min(l.box.y, ...l.runs.map((r) => r.ink?.top ?? r.y));
+const bottomOf = (l: Line) =>
+  Math.max(l.box.y + l.box.height, ...l.runs.map((r) => r.ink?.bottom ?? r.y + r.height));
 
 /** W-1359: a line ending on a relation or operator sign, which ends no sentence. */
 const OPEN_RELATION_END = /\s[=<>≤≥≈≠≡+−×]\s*$/u;
@@ -989,9 +1030,16 @@ function boundarySignal(
   // (a) gap
   // W-1359 (new in WP-DR): so does a line ending on a relation or operator sign ("E[L(f̂)] ="),
   // whatever L2 starts with: the expression goes on in L2 ("L(f̂) + O(P⁻¹) as …").
+  const noRoom = !hadRoom(a.line, b.line, frameAt(frame, a));
+  // W-1384 (new in WP-DS): and so does a line that ran out of room, ending no sentence, when
+  // the lines hold tall ink (a fraction, a sum's limits): the step is wide because of it, and
+  // L2 opens with maths or a name ("… when the right hand side" / "(cK(x,x)‖y‖)/P is small").
   const inSentence =
-    !a.ends && (/^\p{Ll}/u.test(b.line.text.trimStart()) || OPEN_RELATION_END.test(a.line.text));
-  const wrapped = inSentence && !hadRoom(a.line, b.line, frameAt(frame, a));
+    !a.ends &&
+    (/^\p{Ll}/u.test(b.line.text.trimStart()) ||
+      OPEN_RELATION_END.test(a.line.text) ||
+      (noRoom && tallInk(a.line, b.line)));
+  const wrapped = inSentence && noRoom;
   if (gapAbove(a.line, b.line, stats, inSentence, wrapped)) return "a";
   // W-81 (changed in paper round): a float's caption (W-114) is a paragraph of its own.
   if (a.line.caption !== b.line.caption) return "a";
@@ -1214,6 +1262,16 @@ function segmentEnd(
     const tol = item ? hangTol(b.line) : SAME_LEFT_TOL;
     if (lefts.some((x) => near(b.left, x, tol))) continue;
     if (underRow(a, b, stats)) continue;
+    // W-1383 (new in WP-DS): a line set a hair in from a left of the segment (TeX puts a null
+    // delimiter's space, 1.2 pt, before a fraction opening the line) after a line that ran
+    // out of room ending no sentence goes on: a paragraph's indent is an em or more.
+    if (
+      !a.ends &&
+      !b.item &&
+      !hadRoom(a.line, b.line, frameAt(frame, a)) &&
+      lefts.some((x) => b.left > x && near(b.left, x, tol + NUDGE_EM * b.line.size))
+    )
+      continue;
     // W-740 (WP-AK): a sentence that wraps onto a new left goes on.
     if (wrapsOnto(a, b)) {
       lefts.push(b.left);
@@ -1239,6 +1297,9 @@ function segmentEnd(
   }
   return k;
 }
+
+/** W-1383: how much further in than a left of its segment a wrapped line may start, × its size. */
+const NUDGE_EM = 0.25;
 
 /** W-740: marks that end a sentence or a clause before a new start (not a dash). */
 const STRONG_END = /[.!?…:;。．！？；：」』।॥؟؛۔]$/u;

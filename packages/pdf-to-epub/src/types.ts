@@ -347,6 +347,11 @@ export interface Run {
   mcid?: string;
   /** W-109: a small-caps run counts at this size (its capitals' or B), not its own. */
   capSize?: number;
+  /**
+   * W-1382: the ink a run made of stacked terms covers (a fraction set on its line by W-1303),
+   * when it reaches past the run's box.
+   */
+  ink?: { top: number; bottom: number };
 }
 
 export interface CleanRuns {
@@ -765,6 +770,8 @@ export interface InlineStyle {
   smallCaps?: boolean;
   sup?: boolean;
   sub?: boolean;
+  /** W-1381: a script inside the sup or sub (a subscript's own subscript, "p_{I}" under δ). */
+  inner?: "sup" | "sub";
 }
 
 export type Inline =
@@ -894,6 +901,8 @@ export interface ListItem {
   marker: string;
   content: Inline[];
   children?: ListBlock;
+  /** W-1390: the item's own source lines, kept until S16 so a float can split the list. */
+  lines?: Line[];
 }
 
 export interface ListBlock extends BlockBase {

@@ -2,6 +2,7 @@
 // reader's own settings decide fonts, sizes, indents and justification (W-39, W-60).
 
 import { blockMarkup } from "../script/registry.ts";
+import { plainScripts } from "../stages/s3-scripts.ts";
 import { breaksOnlyAtSpaces, RTL_LANGS } from "../stages/scripts.ts";
 import type {
   Block,
@@ -16,7 +17,8 @@ import type { EpubImage } from "./model.ts";
 
 export function escapeXml(text: string): string {
   return (
-    text
+    // W-1381: a script mark no stage wrote as markup is written in the plain form.
+    plainScripts(text)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -396,6 +398,8 @@ function wrapStyle(html: string, style: InlineStyle | undefined): string {
   if (style.smallCaps) out = `<span class="small-caps">${out}</span>`;
   if (style.italic) out = `<i>${out}</i>`;
   if (style.bold) out = `<b>${out}</b>`;
+  // W-1381: a script inside the script.
+  if (style.inner) out = `<${style.inner}>${out}</${style.inner}>`;
   if (style.sup) out = `<sup>${out}</sup>`;
   if (style.sub) out = `<sub>${out}</sub>`;
   return out;

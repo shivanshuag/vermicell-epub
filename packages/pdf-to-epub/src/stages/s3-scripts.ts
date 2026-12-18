@@ -117,9 +117,21 @@ const SUB: Record<string, string> = {
 const LEVEL = /^[′″‴*∗,.\s]$/u;
 
 /**
+ * W-1381 (new in WP-DS): a script inside a run's text that Unicode has no raised or lowered
+ * characters for is held between these marks (Unicode noncharacters, never in a PDF's text) until
+ * S11 and S18 make it a superscript or subscript span; anything else that writes text writes it
+ * in the plain "^(…)" / "_(…)" form (`plainScripts`).
+ */
+export const SUB_OPEN = "\uFDD0";
+export const SUP_OPEN = "\uFDD1";
+export const SCRIPT_CLOSE = "\uFDD2";
+const MARKS = /[\uFDD0-\uFDD2]/u;
+
+/**
  * W-1346 (new in WP-DR): a script written in Unicode's raised or lowered characters ("²",
- * "⁻¹", "ᵢ"), when it has one for every character; otherwise in the plain "^(…)" / "_(…)"
- * form, so the level is never lost ("P 2" read as P times 2).
+ * "⁻¹", "ᵢ"), when it has one for every character; otherwise (W-1381, changed in WP-DS)
+ * between script marks, which S11 and S18 write as markup, so the level is never lost ("P 2"
+ * read as P times 2) and no "_(…)" reaches the page.
  */
 export function scriptText(text: string, kind: "sup" | "sub"): string {
   const t = text.trim();
@@ -128,13 +140,83 @@ export function scriptText(text: string, kind: "sup" | "sub"): string {
   let out = "";
   for (const ch of t) {
     const m = map[ch] ?? (LEVEL.test(ch) ? ch : undefined);
-    if (m === undefined) {
-      const mark = kind === "sup" ? "^" : "_";
-      return [...t].length === 1 ? `${mark}${t}` : `${mark}(${t})`;
-    }
+    if (m === undefined) return `${kind === "sup" ? SUP_OPEN : SUB_OPEN}${t}${SCRIPT_CLOSE}`;
     out += m;
   }
   return out;
+}
+
+/**
+ * W-1381: a text with script marks, cut into pieces at them: each piece with the script it is
+ * in (the innermost), none outside. A close with nothing open is dropped; an open never closed
+ * runs to the end. A text with no marks is one piece.
+ */
+export function scriptPieces(text: string): ScriptPiece[] {
+  if (!MARKS.test(text)) return [{ text }];
+  const out: ScriptPiece[] = [];
+  const stack: Array<"sup" | "sub"> = [];
+  let cur = "";
+  const flush = () => {
+    if (!cur) return;
+    const script = stack.at(-1);
+    const outer = stack.at(-2);
+    out.push(script ? { text: cur, script, ...(outer ? { outer } : {}) } : { text: cur });
+    cur = "";
+  };
+  for (const ch of text) {
+    if (ch === SUB_OPEN || ch === SUP_OPEN) {
+      flush();
+      stack.push(ch === SUB_OPEN ? "sub" : "sup");
+    } else if (ch === SCRIPT_CLOSE) {
+      flush();
+      stack.pop();
+    } else cur += ch;
+  }
+  flush();
+  return out;
+}
+
+/** W-1381: a piece of marked text: its innermost script, and the one it sits in, if any. */
+export interface ScriptPiece {
+  text: string;
+  script?: "sup" | "sub";
+  outer?: "sup" | "sub";
+}
+
+/**
+ * W-1381: a piece's style: the run's style with the piece's scripts added. Two levels are
+ * written (a script, and a script inside it, `inner`); a deeper one is written at the second.
+ */
+export function pieceStyle<S extends { sup?: boolean; sub?: boolean; inner?: "sup" | "sub" }>(
+  style: S,
+  p: ScriptPiece,
+): S {
+  if (!p.script) return style;
+  const own: Array<"sup" | "sub"> = style.sup ? ["sup"] : style.sub ? ["sub"] : [];
+  const levels = [...own, ...(p.outer ? [p.outer] : []), p.script];
+  const outer = levels.length > 1 ? levels.at(-2) : undefined;
+  const base = { ...style };
+  delete base.sup;
+  delete base.sub;
+  delete base.inner;
+  return outer ? { ...base, [outer]: true, inner: p.script } : ({ ...base, [p.script]: true } as S);
+}
+
+/** W-1381: script marks written in the plain form, for text that carries no markup (alt text). */
+export function plainScripts(text: string): string {
+  if (!MARKS.test(text)) return text;
+  return scriptPieces(text)
+    .map((p) =>
+      p.script
+        ? `${p.script === "sup" ? "^" : "_"}${[...p.text].length === 1 ? p.text : `(${p.text})`}`
+        : p.text,
+    )
+    .join("");
+}
+
+/** W-1381: the text with its script marks taken out (for tests of the words it holds). */
+export function unmarked(text: string): string {
+  return MARKS.test(text) ? text.replace(/[\uFDD0-\uFDD2]/gu, "") : text;
 }
 
 /** A run of brackets and bars only. */
@@ -199,11 +281,14 @@ export function termText(rs: Run[]): string {
 const SCRIPT_CHARS = [...new Set([...Object.values(SUPER), ...Object.values(SUB)])].join("");
 /** One symbol: a number, or a word with its primes and scripts after it ("dᵢ", "c₁′", "d_N"). */
 const ATOM = new RegExp(
-  `^√?(?:\\p{Nd}+(?:\\.\\p{Nd}+)?|[\\p{Ll}\\p{Lu}\\p{Lt}\\p{Lo}\\p{M}]+[′″]*(?:[${SCRIPT_CHARS}′″]|[_^](?:[\\p{L}\\p{N}]|\\([^()]*\\)))*)$`,
+  `^√?(?:\\p{Nd}+(?:\\.\\p{Nd}+)?|[\\p{Ll}\\p{Lu}\\p{Lt}\\p{Lo}\\p{M}]+[′″]*(?:[${SCRIPT_CHARS}′″]|[\uFDD0\uFDD1][^\uFDD0-\uFDD2]*\uFDD2)*)$`,
   "u",
 );
 
-const TRAILING_SCRIPTS = new RegExp(`[${SCRIPT_CHARS}′″]+$`, "u");
+const TRAILING_SCRIPTS = new RegExp(
+  `(?:[${SCRIPT_CHARS}′″]|[\uFDD0\uFDD1][^\uFDD0-\uFDD2]*\uFDD2)+$`,
+  "u",
+);
 
 /**
  * W-1342 (new in WP-DR): a fraction's term, bracketed unless it is one symbol or already

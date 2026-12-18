@@ -3,6 +3,7 @@
 // font name (W-59, fonts.ts, read in S2); here they become spans relative to the paragraph.
 
 import type { BookStats, Inline, InlineStyle, Line, LineRun } from "../types.ts";
+import { pieceStyle, scriptPieces } from "./s3-scripts.ts";
 import { hasStyle, sameStyle, wordStyles } from "./s11-word-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpace } from "./scripts.ts";
@@ -64,7 +65,8 @@ function piecesOf(line: Line, keep: Policy): Piece[] {
     if (!keep.bold) delete style.bold;
     if (!keep.mono) delete style.mono;
     if (out.length && run.gapBefore !== "none") out.push({ text: " ", style: {} });
-    out.push({ text: run.text, style });
+    // W-1381: a script held in the run's text between marks becomes a span of its own.
+    for (const p of scriptPieces(run.text)) out.push({ text: p.text, style: pieceStyle(style, p) });
   }
   return out;
 }

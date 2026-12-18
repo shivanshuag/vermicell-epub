@@ -8049,6 +8049,9 @@ before the next run: "O(^√1/N)", "O( N log N)" under a lone "√", "(1− γ)/
 wrong:* a rule that starts at a "√" but belongs to something else (an overline after a root)
 pulls the "√" onto that line's baseline, which is where it stands anyway.
 
+*(Changed in WP-DS, W-1380.)* A big radical that already hangs is bracketed too, and a stacked
+fraction under the rule makes the radicand more than one symbol.
+
 **W-1345 A tall bar drawn in pieces is one sign.** *(New in WP-DR; S3 `stackedBars`, W-11.)*
 Pieces of a vertical bar ("|", "∣", "‖", "∥") stacked at the same x, each starting under the end of
 the one over it (within `PIECE_GAP_EM`), become one run as tall as them all, on the top piece's
@@ -8076,6 +8079,9 @@ Right-to-left lines are left alone. *Origin:* new. *Why:* "‖y‖_{K⁻¹}" rea
 line); "ẽ₂/(P²dᵢ⁴)" read "ẽ2/(P 2d4i)" and "c₂‖y‖²_{K⁻¹}/P" read "(c2‖y‖K2 −1)/P". *How it could go
 wrong:* a run of scripts that are siblings (two limits side by side at different heights) can
 read as nested; the text is the same characters either way.
+
+*(Changed in WP-DS, W-1381.)* The plain "_(…)" / "^(…)" form is now written only where no markup
+can be (alt text); in the book's text such a script is a span.
 
 **W-1347 A line of text touches a display by its ink.** *(New in WP-DR; S16 `equations`,
 changes W-92.)* In W-92's test of whether a line of text touches a display (which keeps the
@@ -8215,6 +8221,119 @@ yields E[L(f̂)] =" was followed by "L(f̂) + O(P⁻¹) as N, P → ∞ …", wh
 the capital L made it a new paragraph, which left the list and took the page's notes before it.
 *How it could go wrong:* a paragraph that truly ends on a sign (a code fragment) runs into the
 next when the step between them is small.
+
+*(Changed in WP-DS, W-1384.)* So does a full line ending no sentence when tall ink opened the step.
+
+**W-1380 A big radical's radicand is bracketed.** *(New in WP-DS; S3 `radicals`, changes W-1344.)*
+A radical from an extension font, which already hangs on its row (W-11), stays where it is, but
+its radicand is bracketed by W-1344's test as a small radical's is. A level rule under the
+radical's own, within its span and less than 1.5 em under it (a stacked fraction's bar), makes
+the radicand more than one symbol, and the closing bracket stands past the inner rule's end when
+that reaches further than the terms. When the sign hangs and its radicand is stacked or in
+smaller type (a fraction's terms, a sum's limits), the closing bracket takes the line of the
+nearest full-size run beside the sign. *Origin:* new. *Why:* "√(2/ℓ)" and "√(2/P)" were set with
+a big radical over a stacked fraction and read "√2/P", the root over the numerator only; under
+"‖w‖" the root's extent was lost the same way. *How it could go wrong:* a rule under the radical
+that is no fraction bar (an overline inside the radicand) brackets a one-symbol radicand; the
+reading stays right.
+
+**W-1381 A script with no Unicode form is markup.** *(New in WP-DS; S3 `scriptText`, S11, S18,
+changes W-1346.)* A script that Unicode has no raised or lowered characters for is held in the
+run's text between script marks (three Unicode noncharacters, never in a PDF's text) instead
+of the plain "_(…)" / "^(…)" form; S11 and S18 cut a run at the marks and make each script a
+superscript or subscript span, nested as the marks nest: a script inside a script (a
+subscript run's own marked subscript, "p_I" under "δ") is a span inside the span, two levels
+at most. Any text written without markup (an
+equation picture's alt text, anything else `escapeXml` writes) gets the plain form. *Origin:*
+new. *Why:* subscripts nested in other scripts ("E_{D}", "d_{K}") reached the page as a literal
+underscore and brackets, 16 times in one paper. *How it could go wrong:* a stage that compares
+run text with a pattern sees the marks; the atom and trailing-script patterns accept them.
+
+**W-1382 A fraction's terms are its line's ink.** *(New in WP-DS; S3 `stackedFractions`, S9.)* A
+run made of a stacked fraction's terms (W-1303) keeps the top and bottom of the terms' ink, and
+S9 measures a line's reach over and under its baseline from that ink as well as from its box.
+W-36 (a)'s allowance for tall ink between two lines inside a sentence is measured against each
+line's own plain letters (no scripts, no hanging signs, no stacked terms), with the other line's
+reach standing in when a line has none. *Origin:* new. *Why:* a fraction set in a line has the
+line's size and box, so the step it opened to the next line looked like a paragraph gap: eleven
+sentences broke before a line with a fraction or a sum's limits in it. *How it could go wrong:*
+two paragraphs whose lines both hold fractions, with a gap only as wide as the fractions'
+reach, read as one; the sentence-end test (W-36) still splits them.
+
+**W-1383 A wrapped line set a hair in goes on.** *(New in WP-DS; S9 `segmentEnd`, before
+W-740.)* A line that starts up to `NUDGE_EM` × its size further in than a left of its segment
+(past `SAME_LEFT_TOL`), after a line that ended no sentence and had no room for the next line's
+first word, stays in the segment. *Origin:* new. *Why:* TeX puts a null delimiter's space
+(1.2 pt) before a fraction that opens a line, so the line stood 1.5 to 2 pt in from the column's
+left and the paragraph broke there. *How it could go wrong:* a paragraph indented by less than
+a quarter em, after a full line ending in no stop, joins the paragraph above; indents are an
+em or more.
+
+**W-1384 A step opened by tall ink.** *(New in WP-DS; S9 `boundarySignal`, changes W-1359 and
+W-36 (a).)* A line that ends no sentence and had no room for the next line's first word is
+inside a sentence whatever the next line starts with when either line's ink reaches past the
+other's plain letters by more than `TALL_INK_EM` × the smaller size (W-1382): the step is then
+measured less that reach. *Origin:* new. *Why:* "… when the right hand side" was followed by
+"(cK(x,x)‖y‖)/P is small"; the line opening with a bracket or a capital was not in the
+sentence, so its fraction's step split the paragraph. *How it could go wrong:* a paragraph ending
+on a full line with no stop, followed by one opening with tall maths across a narrow gap, runs on.
+
+**W-1385 A line stands on its standing type.** *(New in WP-DS; S3 `makeLine`, changes W-12.)* In
+a line with a hanging sign (W-11), the reference baseline and size come from the other runs of
+full size (at least `SUPSUB_SIZE_RATIO` of the largest, hanging or not) when there are any, not
+from the hanging signs, whose baseline is at their top. *Origin:* new. *Why:* a display row's
+closing piece cut off at a tab (")²] ,") took its big brackets' baseline, so its comma became a
+subscript and the piece a line of its own outside the display's picture, and the rest of the
+row was cut at the picture's right edge. *How it could go wrong:* a line of hanging signs and a
+lone full-size run stands on that run; the signs keep their places.
+
+**W-1386 A display row's closing piece.** *(New in WP-DS; S16 `rowMate`, changes W-302.)* A piece
+with no letter in it on a display row's baseline that starts within B of the display's right
+edge, or ends within B of its left, is that row's, however far it reaches out. *Origin:* new.
+*Why:* the brackets, exponent and comma closing a row (")²] ,") reached past the display's
+width and were left as text after the picture. *How it could go wrong:* an equation number in
+brackets with no digits ("(*)") set close to the display joins it; numbers are taken first.
+
+**W-1387 A display row with a hanging sign is in no column.** *(New in WP-DS; S16 `frames`.)* A
+line holding a hanging sign (W-11, or known by its box) and fewer than three lower-case words of
+three letters or more is not counted when column frames are measured. *Origin:* new. *Why:*
+after W-1385 a sum's row stands at body size on its own baseline; three centred sums made a
+frame of their own, displays measured against it were no longer inset, and stayed text. *How it
+could go wrong:* a column of such rows (a table of sums) is no frame; its lines are measured
+against the page's text.
+
+**W-1388 A sum's lower limit begun beside its row.** *(New in WP-DS; S16 `equations`, changes
+W-92.)* The next piece of a display's row joins it within 1 em across when it stands on the
+row's baseline or on the baseline of one of the row's scripts. *Origin:* new. *Why:* with the
+sum's row on the sum's baseline (W-1385), the start of its lower limit ("p ∈" before "P₂(2k)")
+was no longer level with the row, and the display's picture lost it. *How it could go wrong:* a
+piece of text a script's depth under a display and within an em of it joins the picture; text
+with prose words never joins.
+
+**W-1389 A mark drawn over a letter.** *(New in WP-DS; S3 `clusterByBaseline`, changes W-11.)* A
+run of one glyph with no letter or digit (":" over "P", TeX's decorations) that overlaps another
+run on the same baseline stays on that run's line, as accents do. *Origin:* new. *Why:* "p ∈ :P:
+(2k)" was cut into three lines ("p ∈ :", "P (2k), interchanging …", ":"), which S9 set as a
+paragraph, a block quote and a lone ":". *How it could go wrong:* two glyphs printed over one
+another as a correction both stay; their text is kept either way.
+
+**W-1390 A display between two list items.** *(New in WP-DS; S16 `placeFloats`, changes W-302's
+placing.)* A float with no caption whose middle lies between two items of a list on its page
+(the earlier item's last line there ends above it, the later item's first line starts below
+it, both level with it across) splits the list there; the float is placed after the first part.
+S10 keeps each item's lines for this. *Origin:* new. *Why:* a display that ended a proof's first
+bullet was placed after the whole list, after the second bullet's opening words. *How it could go
+wrong:* a float beside a list, in another column, overlaps the items across; the split leaves
+the items in order.
+
+**W-1391 A number whose row an earlier display took.** *(New in WP-DS; S16 `equations`, changes
+W-92's numbering.)* When every piece of a numbered row already belongs to a display made before
+it (W-1388 takes a last step "= δ." set on the baseline of the row above's subscript, the number
+"(42)" on the step's row), the number goes to that display if it has none, not left as a line of
+text. *Origin:* new. *Why:* with W-1388 and W-1385, three numbered displays of a paper lost their
+number to a right-set paragraph before the picture; one had lost it before this round too. *How it
+could go wrong:* a display holding pieces of two numbered rows takes the first number; the second
+stays text, as before.
 
 ## 3. Constants
 
