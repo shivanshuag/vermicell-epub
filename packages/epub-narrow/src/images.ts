@@ -7,6 +7,7 @@ import { estimateGlyphs, greyOf } from "./glyphs.ts";
 import { turnJpeg } from "./jpeg.ts";
 import { type ImageInfo, imageInfo, turnPng } from "./png.ts";
 import { heightPt, type Screen, widthPt } from "./screen.ts";
+import { decodeRgb, encodeJpegRgb, encodeRgb, looksLineArt, shrinkLineArt } from "./shrink.ts";
 import {
   addClass,
   ancestors,
@@ -42,6 +43,15 @@ export interface ImageStats {
     /** Letter-like pieces found in the pixels (when they were read). */
     glyphs?: number;
   }>;
+  /** W-1400: line-art pictures wider than the text column, shrunk to its width. */
+  shrunk: number;
+  shrunkDetails: Array<{
+    where: string;
+    src: string;
+    fromPx: [number, number];
+    toPx: [number, number];
+    bytes: [number, number];
+  }>;
   /** Figures kept although small, and why. */
   keptDetails: Array<{
     where: string;
@@ -56,6 +66,8 @@ export const newImageStats = (): ImageStats => ({
   turned: 0,
   widened: 0,
   smallKept: 0,
+  shrunk: 0,
+  shrunkDetails: [],
   wideEquations: [],
   details: [],
   keptDetails: [],
@@ -189,6 +201,10 @@ export interface ImageContext {
   /** Paths never to touch (the cover). */
   skip: Set<string>;
   turnFigures: TurnFigures;
+  /** W-1400: line-art pictures wider than this many pixels are shrunk to it (0: never). */
+  pictureWidthPx: number;
+  /** Stores shrunk pixels (a PNG, or a JPEG for a JPEG); returns the src to use. */
+  storeShrunk: (path: string, bytes: Uint8Array, type: "png" | "jpeg") => string;
 }
 
 export function narrowImages(body: El, ctx: ImageContext, stats: ImageStats): boolean {
@@ -227,6 +243,7 @@ export function narrowImages(body: El, ctx: ImageContext, stats: ImageStats): bo
           widthPx: info.width,
           textPt: round(m.uprightPt),
         });
+      if (shrinkPicture(img, path, bytes, info.format, kind, ctx, stats, where)) changed = true;
       continue;
     }
     // What each turnFigures mode makes of this figure; only the chosen one is applied.
@@ -273,6 +290,7 @@ export function narrowImages(body: El, ctx: ImageContext, stats: ImageStats): bo
           why,
         });
       }
+      if (shrinkPicture(img, path, bytes, info.format, kind, ctx, stats, where)) changed = true;
       continue;
     }
     setAttr(img, "src", ctx.storeTurned(path, turned));
@@ -303,6 +321,69 @@ export function narrowImages(body: El, ctx: ImageContext, stats: ImageStats): bo
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * W-1400 to W-1403: a line-art picture (an equation, a converter's diagram, chart or table
+ * picture, or one that looks like a drawing) wider than ctx.pictureWidthPx is shrunk to it,
+ * keeping its strokes; its scale hints follow. Its shown size does not change: the reader fits it
+ * to the text column, narrower than the screen, either way. A photo is left as it is.
+ */
+function shrinkPicture(
+  img: El,
+  path: string,
+  bytes: Uint8Array,
+  format: string,
+  kind: Kind,
+  ctx: ImageContext,
+  stats: ImageStats,
+  where: string,
+): boolean {
+  const target = ctx.pictureWidthPx;
+  if (!target || (format !== "png" && format !== "jpeg")) return false;
+  const info = imageInfo(bytes);
+  if (!info || info.width <= target) return false;
+  const hint =
+    attr(img, "data-kind") ??
+    near(img, 3)
+      .map((e) => attr(e, "data-kind"))
+      .find(Boolean);
+  if (hint === "photo") return false;
+  const hinted = kind === "equation" || /^(diagram|chart|table|table-image)$/.test(hint ?? "");
+  const src = decodeRgb(bytes, format);
+  if (!src) return false;
+  if (!hinted && !looksLineArt(src)) return false;
+  const small = shrinkLineArt(src, target);
+  // A JPEG stays a JPEG (in its own file when used once: a PNG beside it would grow the book).
+  const type = format === "jpeg" ? "jpeg" : "png";
+  const out = type === "jpeg" ? encodeJpegRgb(small) : encodeRgb(small);
+  // A smaller picture is the point; one that comes out no smaller in bytes is left as it was.
+  if (out.length >= bytes.length) return false;
+  setAttr(img, "src", ctx.storeShrunk(path, out, type));
+  const scale = small.width / src.width;
+  const px = Number.parseFloat(attr(img, "data-px-per-pt") ?? "");
+  if (Number.isFinite(px) && px > 0)
+    setAttr(img, "data-px-per-pt", String(Math.round(px * scale * 100) / 100));
+  const breaks = attr(img, "data-breaks");
+  if (breaks)
+    setAttr(
+      img,
+      "data-breaks",
+      breaks
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((b) => String(Math.round(Number(b) * scale)))
+        .join(" "),
+    );
+  stats.shrunk++;
+  stats.shrunkDetails.push({
+    where,
+    src: path,
+    fromPx: [src.width, src.height],
+    toPx: [small.width, small.height],
+    bytes: [bytes.length, out.length],
+  });
+  return true;
+}
 
 interface Rule {
   turn: boolean;

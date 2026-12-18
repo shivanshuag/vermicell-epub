@@ -3,8 +3,9 @@ import { encode as encodeJpeg } from "jpeg-js";
 import { describe, expect, it } from "vitest";
 import { epubcheck, hasEpubcheck } from "../../html-to-epub/test/epubcheck.ts";
 import { MOVE, narrowEpub, PALMA } from "../src/index.ts";
-import { imageInfo, readPng, turnPng, writePng } from "../src/png.ts";
+import { imageInfo, readPng, readPngRgb, turnPng, writePng } from "../src/png.ts";
 import { charsPerLine } from "../src/screen.ts";
+import { looksLineArt, shrinkLineArt } from "../src/shrink.ts";
 import { attr, findAll, local, parseXml, serialize, textOf } from "../src/xml.ts";
 import { body, chapter, files, makeEpub, png } from "./helpers.ts";
 
@@ -219,6 +220,180 @@ describe("step 2: wide figures and equations", () => {
   });
 });
 
+describe("step 2: line art shrunk to the column (W-1400 to W-1403)", () => {
+  // 1308 px wide, as a PDF equation at 3 px a point; thin strokes one pixel thick.
+  const W = 1308;
+  const H = 104;
+  /** A white picture with one-pixel lines: ten across (minus signs), ten down (uprights). */
+  const thin = (fill = 255) => {
+    const data = new Uint8Array(W * H).fill(255);
+    for (let y = 60; y < 100; y++) for (let x = 700; x < 1200; x++) data[y * W + x] = fill;
+    for (let i = 0; i < 10; i++) {
+      const y = 5 + i * 9;
+      for (let x = 20 + i * 3; x < 300 + i * 3; x++) data[y * W + x] = 0;
+      const x = 400 + i * 23;
+      for (let yy = 4; yy < 100; yy++) data[yy * W + x] = 0;
+    }
+    return writePng({ width: W, height: H, bpp: 1, data }, 0);
+  };
+  /** What a reader showing it `width` pixels wide draws: the nearest source pixel to each. */
+  const shown = (bytes: Uint8Array, width: number) => {
+    const p = readPngRgb(bytes);
+    if (!p) throw new Error("unreadable");
+    const h = Math.max(1, Math.round((p.height * width) / p.width));
+    const out = new Uint8Array(width * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < width; x++) {
+        const sx = Math.min(p.width - 1, Math.floor(((x + 0.5) * p.width) / width));
+        const sy = Math.min(p.height - 1, Math.floor(((y + 0.5) * p.height) / h));
+        out[y * width + x] = p.rgb[(sy * p.width + sx) * 3] as number;
+      }
+    return { width, height: h, data: out };
+  };
+  /** How many of the ten lines across and the ten lines down still show some ink (< 160). */
+  const survivors = (img: { width: number; height: number; data: Uint8Array }) => {
+    const k = img.width / W;
+    let across = 0;
+    let down = 0;
+    for (let i = 0; i < 10; i++) {
+      const xMid = Math.round((160 + i * 3) * k);
+      let found = false;
+      for (let y = 0; y < img.height; y++)
+        if (Math.abs(y / k - (5 + i * 9)) < 3 && (img.data[y * img.width + xMid] as number) < 160)
+          found = true;
+      if (found) across++;
+      const yMid = Math.round(30 * k);
+      found = false;
+      for (let x = 0; x < img.width; x++)
+        if (
+          Math.abs(x / k - (400 + i * 23)) < 3 &&
+          (img.data[yMid * img.width + x] as number) < 160
+        )
+          found = true;
+      if (found) down++;
+    }
+    return { across, down };
+  };
+  const eqBook = (attrs = "", bytes = thin()) =>
+    makeEpub({
+      chapters: [
+        `<div class="equation"><img src="images/eq.png" alt="x - y" style="width:43.6em" data-kind="equation"${attrs}/></div>`,
+      ],
+      files: { "images/eq.png": bytes },
+    });
+
+  it("shrinks a wide equation to the column, every thin stroke kept on a screen half as wide", () => {
+    const before = thin();
+    // Shown at an X4's column (465 px) as it is, a reader drops most one-pixel lines.
+    const lost = survivors(shown(before, 465));
+    expect(lost.across + lost.down).toBeLessThan(16);
+    const { epub, report } = narrowEpub(eqBook());
+    expect(report.images.shrunk).toBe(1);
+    expect(report.unchanged).toBe(false);
+    const after = files(epub)["OEBPS/images/eq.png"] as Uint8Array;
+    expect(imageInfo(after)).toMatchObject({ width: 742, height: 59 });
+    expect(after.length).toBeLessThan(before.length);
+    for (const width of [742, 600, 465, 400])
+      expect(survivors(shown(after, width))).toEqual({ across: 10, down: 10 });
+    // Its em width stays: it scales with the text.
+    expect(chapter(epub)).toContain("width:43.6em");
+  });
+
+  it("keeps a flat fill's shade and the paper white", () => {
+    const { epub } = narrowEpub(eqBook("", thin(170)));
+    const p = readPngRgb(files(epub)["OEBPS/images/eq.png"] as Uint8Array);
+    const at = (x: number, y: number) => p?.rgb[(y * (p?.width ?? 0) + x) * 3];
+    // Inside the fill (source 700-1200 by 60-100), and on the paper.
+    expect(Math.abs((at(530, 45) as number) - 170)).toBeLessThanOrEqual(9);
+    expect(at(650, 20)).toBe(255);
+  });
+
+  it("scales the converter's pixel hints with the picture", () => {
+    const { epub } = narrowEpub(eqBook(' data-px-per-pt="3" data-breaks="230 654 1000"'));
+    const html = chapter(epub);
+    expect(html).toContain('data-px-per-pt="1.7"');
+    expect(html).toContain('data-breaks="130 371 567"');
+  });
+
+  it("leaves photos, pictures that fit, and every picture with pictureWidthPx 0, alone", () => {
+    // A photo by its hint, and one by its tones (a smooth gradient, no paper).
+    const grad = new Uint8Array(W * H);
+    for (let i = 0; i < grad.length; i++) grad[i] = 40 + ((i % W) * 180) / W;
+    const gradient = writePng({ width: W, height: H, bpp: 1, data: grad }, 0);
+    expect(looksLineArt({ width: W, height: H, rgb: grey3(grad) })).toBe(false);
+    const rgba = new Uint8Array(W * H * 4).fill(255);
+    const photoJpeg = encodeJpeg({ width: W, height: H, data: rgba }, 90).data;
+    const input = makeEpub({
+      chapters: [
+        '<figure><img src="images/a.png" alt="" data-kind="photo"/></figure>' +
+          '<figure><img src="images/b.png" alt=""/></figure>' +
+          '<figure><img src="images/c.png" alt=""/></figure>' +
+          '<figure><img src="images/d.jpg" alt="" data-kind="photo"/></figure>',
+      ],
+      files: {
+        "images/a.png": thin(),
+        "images/b.png": gradient,
+        "images/c.png": png(700, 60),
+        "images/d.jpg": new Uint8Array(photoJpeg),
+      },
+    });
+    const { report } = narrowEpub(input);
+    expect(report.images.shrunk).toBe(0);
+    expect(report.unchanged).toBe(true);
+    const off = narrowEpub(eqBook(), { pictureWidthPx: 0 });
+    expect(off.report.images.shrunk).toBe(0);
+    expect(off.report.unchanged).toBe(true);
+  });
+
+  it("keeps a JPEG chart a JPEG, in its own file: no second copy beside it", () => {
+    const rgba = new Uint8Array(W * 400 * 4).fill(255);
+    for (let y = 0; y < 400; y += 40)
+      for (let x = 0; x < W; x++) rgba.fill(0, (y * W + x) * 4, (y * W + x) * 4 + 3);
+    const chart = new Uint8Array(encodeJpeg({ width: W, height: 400, data: rgba }, 95).data);
+    const input = makeEpub({
+      chapters: ['<figure data-kind="chart"><img src="images/c.jpg" alt=""/></figure>'],
+      files: { "images/c.jpg": chart },
+    });
+    const { epub, report } = narrowEpub(input);
+    expect(report.images.shrunk).toBe(1);
+    expect(chapter(epub)).toContain('src="images/c.jpg"');
+    const out = files(epub);
+    expect(imageInfo(out["OEBPS/images/c.jpg"] as Uint8Array)).toMatchObject({
+      format: "jpeg",
+      width: 742,
+    });
+    expect(Object.keys(out).filter((p) => p.startsWith("OEBPS/images/"))).toHaveLength(1);
+    expect((out["OEBPS/images/c.jpg"] as Uint8Array).length).toBeLessThan(chart.length);
+  });
+
+  it("follows pictureWidthPx when given", () => {
+    const { epub } = narrowEpub(eqBook(), { pictureWidthPx: 465 });
+    expect(imageInfo(files(epub)["OEBPS/images/eq.png"] as Uint8Array)).toMatchObject({
+      width: 465,
+    });
+  });
+
+  it("keeps colour and averages evenly", () => {
+    // Red and blue stripes two pixels wide, halved: an even purple, darkened toward neither.
+    const w = 40;
+    const rgb = new Uint8Array(w * 4 * 3);
+    for (let i = 0; i < w * 4; i++) {
+      const red = (i % w) % 4 < 2;
+      rgb.set(red ? [255, 0, 0] : [0, 0, 255], i * 3);
+    }
+    const out = shrinkLineArt({ width: w, height: 4, rgb }, 20);
+    expect(out).toMatchObject({ width: 20, height: 2 });
+    expect([...out.rgb.subarray(0, 3)].every((v) => v >= 0 && v <= 255)).toBe(true);
+    expect(out.rgb[0]).toBeGreaterThan(out.rgb[1] as number);
+  });
+});
+
+const grey3 = (g: Uint8Array) => {
+  const out = new Uint8Array(g.length * 3);
+  for (let i = 0; i < g.length; i++) out.fill(g[i] as number, i * 3, i * 3 + 3);
+  return out;
+};
+
 describe("step 3: code and long words", () => {
   it("makes preformatted code and long words wrap", () => {
     const { epub, report } = narrowEpub(
@@ -350,6 +525,22 @@ describe("xml and png", () => {
     expect(tp).toMatchObject({ width: 1, height: 2 });
     expect([...(tp?.data ?? [])]).toEqual([1, 0]);
   });
+
+  it("reads any PNG as colour over white", () => {
+    const pal = writePng(
+      { width: 2, height: 1, bpp: 1, data: new Uint8Array([0, 1]) },
+      3,
+      new Uint8Array([255, 0, 0, 0, 0, 255]),
+    );
+    expect([...(readPngRgb(pal)?.rgb ?? [])]).toEqual([255, 0, 0, 0, 0, 255]);
+    // Grey with alpha, and colour with alpha: transparent is white.
+    const ga = writePng({ width: 2, height: 1, bpp: 2, data: new Uint8Array([0, 0, 0, 255]) }, 4);
+    expect([...(readPngRgb(ga)?.rgb ?? [])]).toEqual([255, 255, 255, 0, 0, 0]);
+    const rgba = writePng({ width: 1, height: 1, bpp: 4, data: new Uint8Array([0, 0, 0, 128]) }, 6);
+    const half = readPngRgb(rgba)?.rgb[0] as number;
+    expect(half).toBeGreaterThan(120);
+    expect(half).toBeLessThan(135);
+  });
 });
 
 describe("a book from the converters", () => {
@@ -437,8 +628,9 @@ describe("turnFigures", () => {
     expect(imageInfo(files(epub)["OEBPS/images/dense.png"] as Uint8Array)).toMatchObject({
       width: 536,
     });
+    // The upright one is line art wider than the column: shrunk to it (W-1400), not turned.
     expect(imageInfo(files(epub)["OEBPS/images/sparse.png"] as Uint8Array)).toMatchObject({
-      width: 1867,
+      width: 742,
     });
   });
 

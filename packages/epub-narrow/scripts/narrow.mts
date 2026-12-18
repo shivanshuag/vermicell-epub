@@ -23,7 +23,7 @@ else {
   const r = report;
   console.log(
     `${input}: tables kept ${r.tables.kept}, as rows ${r.tables.rows}, unwrapped ${r.tables.unwrapped}; ` +
-      `figures turned ${r.images.turned}, widened ${r.images.widened}, small kept ${r.images.smallKept}, wide equations ${r.images.wideEquations.length}; ` +
+      `figures turned ${r.images.turned}, widened ${r.images.widened}, small kept ${r.images.smallKept}, wide equations ${r.images.wideEquations.length}, line art shrunk ${r.images.shrunk}; ` +
       `pre ${r.code.pre}, code ${r.code.code}, long words ${r.code.longWords}; ` +
       `widths ${r.layout.widths}, floats ${r.layout.floats}, columns ${r.layout.columns}, stacked ${r.layout.stacked}; ` +
       `docs changed ${r.documentsChanged}${r.warnings.length ? `; warnings: ${r.warnings.join(" | ")}` : ""}`,

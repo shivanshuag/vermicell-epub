@@ -149,23 +149,30 @@ function unfilter(raw: Uint8Array, height: number, stride: number, bpp: number):
     const type = raw[y * (stride + 1)] as number;
     const src = y * (stride + 1) + 1;
     const dst = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const v = raw[src + x] as number;
-      const a = x >= bpp ? (out[dst + x - bpp] as number) : 0;
-      const b = y ? (out[dst - stride + x] as number) : 0;
-      const c = y && x >= bpp ? (out[dst - stride + x - bpp] as number) : 0;
-      const p =
-        type === 1
-          ? a
-          : type === 2
-            ? b
-            : type === 3
-              ? (a + b) >> 1
-              : type === 4
-                ? paeth(a, b, c)
-                : 0;
-      out[dst + x] = (v + p) & 0xff;
-    }
+    const up = dst - stride;
+    // One loop per filter type (a test per byte made reading large pictures slow).
+    if (type === 0 || (type === 2 && !y)) out.set(raw.subarray(src, src + stride), dst);
+    else if (type === 1)
+      for (let x = 0; x < stride; x++)
+        out[dst + x] =
+          ((raw[src + x] as number) + (x >= bpp ? (out[dst + x - bpp] as number) : 0)) & 0xff;
+    else if (type === 2)
+      for (let x = 0; x < stride; x++)
+        out[dst + x] = ((raw[src + x] as number) + (out[up + x] as number)) & 0xff;
+    else if (type === 3)
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? (out[dst + x - bpp] as number) : 0;
+        const b = y ? (out[up + x] as number) : 0;
+        out[dst + x] = ((raw[src + x] as number) + ((a + b) >> 1)) & 0xff;
+      }
+    else if (type === 4)
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? (out[dst + x - bpp] as number) : 0;
+        const b = y ? (out[up + x] as number) : 0;
+        const c = y && x >= bpp ? (out[up + x - bpp] as number) : 0;
+        out[dst + x] = ((raw[src + x] as number) + paeth(a, b, c)) & 0xff;
+      }
+    else out.set(raw.subarray(src, src + stride), dst);
   }
   return out;
 }
@@ -385,6 +392,12 @@ export function readPngGrey(
     const stride = Math.ceil((width * bitsPerPixel) / 8);
     const raw = unfilter(unzlibSync(joined), height, stride, Math.max(1, bitsPerPixel >> 3));
     const grey = new Uint8Array(width * height);
+    if (depth === 8 && colour === 0 && !trns) {
+      // The common case, row by row.
+      for (let y = 0; y < height; y++)
+        grey.set(raw.subarray(y * stride, y * stride + width), y * width);
+      return { width, height, grey };
+    }
     const bytesPerSample = depth === 16 ? 2 : 1;
     const lum = (r: number, g: number, bl: number) => (r * 77 + g * 150 + bl * 29) >> 8;
     const over = (v: number, a: number) => Math.round((v * a + 255 * (255 - a)) / 255);
@@ -419,6 +432,130 @@ export function readPngGrey(
       }
     }
     return { width, height, grey };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A PNG as three bytes (red, green, blue) per pixel: palette applied, low depths unpacked, 16
+ * bits cut to 8, transparency laid over white (a page's paper). Undefined for an interlaced or
+ * unreadable PNG.
+ */
+export function readPngRgb(
+  b: Uint8Array,
+): { width: number; height: number; rgb: Uint8Array } | undefined {
+  try {
+    const list = chunks(b);
+    const ihdr = list.find((c) => c.type === "IHDR")?.data;
+    if (!ihdr || ihdr.length < 13) return undefined;
+    const width = u32(ihdr, 0) >>> 0;
+    const height = u32(ihdr, 4) >>> 0;
+    const depth = ihdr[8] as number;
+    const colour = ihdr[9] as number;
+    const channels = CHANNELS[colour];
+    if (!channels || ihdr[12] !== 0 || !width || !height) return undefined;
+    const plte = list.find((c) => c.type === "PLTE")?.data;
+    const trns = list.find((c) => c.type === "tRNS")?.data;
+    const idat = list.filter((c) => c.type === "IDAT").map((c) => c.data);
+    const joined = new Uint8Array(idat.reduce((s, c) => s + c.length, 0));
+    let o = 0;
+    for (const c of idat) {
+      joined.set(c, o);
+      o += c.length;
+    }
+    const bitsPerPixel = channels * depth;
+    const stride = Math.ceil((width * bitsPerPixel) / 8);
+    const raw = unfilter(unzlibSync(joined), height, stride, Math.max(1, bitsPerPixel >> 3));
+    if (raw.length < height * stride) return undefined;
+    const rgb = new Uint8Array(width * height * 3);
+    const over = (v: number, a: number) => Math.round((v * a + 255 * (255 - a)) / 255);
+    if (depth === 8 && (colour === 2 || colour === 6) && !trns) {
+      // The common cases, without a call per sample.
+      for (let y = 0; y < height; y++) {
+        let at = y * stride;
+        let i = y * width * 3;
+        for (let x = 0; x < width; x++, i += 3) {
+          const r = raw[at] as number;
+          const g = raw[at + 1] as number;
+          const bl = raw[at + 2] as number;
+          const a = colour === 6 ? (raw[at + 3] as number) : 255;
+          at += channels;
+          if (a === 255) {
+            rgb[i] = r;
+            rgb[i + 1] = g;
+            rgb[i + 2] = bl;
+          } else {
+            rgb[i] = over(r, a);
+            rgb[i + 1] = over(g, a);
+            rgb[i + 2] = over(bl, a);
+          }
+        }
+      }
+      return { width, height, rgb };
+    }
+    const bytesPerSample = depth === 16 ? 2 : 1;
+    // A grey or truecolour image's single transparent colour (tRNS), as 8-bit samples.
+    const key =
+      trns && colour === 0 && trns.length >= 2
+        ? [u16be(trns, 0)]
+        : trns && colour === 2 && trns.length >= 6
+          ? [u16be(trns, 0), u16be(trns, 2), u16be(trns, 4)]
+          : undefined;
+    for (let y = 0; y < height; y++) {
+      const row = y * stride;
+      for (let x = 0; x < width; x++) {
+        let r: number;
+        let g: number;
+        let bl: number;
+        let a = 255;
+        if (depth < 8) {
+          const bit = x * depth;
+          const s =
+            ((raw[row + (bit >> 3)] as number) >> (8 - depth - (bit & 7))) & ((1 << depth) - 1);
+          if (colour === 3) {
+            const p = s * 3;
+            r = plte ? (plte[p] as number) : 0;
+            g = plte ? (plte[p + 1] as number) : 0;
+            bl = plte ? (plte[p + 2] as number) : 0;
+            if (trns && s < trns.length) a = trns[s] as number;
+          } else {
+            r = g = bl = Math.round((s * 255) / ((1 << depth) - 1));
+            if (key && s === key[0]) a = 0;
+          }
+        } else {
+          const at = row + x * channels * bytesPerSample;
+          const sample = (i: number) => raw[at + i * bytesPerSample] as number;
+          const full = (i: number) =>
+            depth === 16
+              ? ((raw[at + i * 2] as number) << 8) | (raw[at + i * 2 + 1] as number)
+              : (raw[at + i] as number);
+          if (colour === 0 || colour === 4) {
+            r = g = bl = sample(0);
+            if (colour === 4) a = sample(1);
+            else if (key && full(0) === key[0]) a = 0;
+          } else if (colour === 2 || colour === 6) {
+            r = sample(0);
+            g = sample(1);
+            bl = sample(2);
+            if (colour === 6) a = sample(3);
+            else if (key && full(0) === key[0] && full(1) === key[1] && full(2) === key[2]) a = 0;
+          } else {
+            const s = sample(0);
+            const p = s * 3;
+            r = plte ? (plte[p] as number) : 0;
+            g = plte ? (plte[p + 1] as number) : 0;
+            bl = plte ? (plte[p + 2] as number) : 0;
+            if (trns && s < trns.length) a = trns[s] as number;
+          }
+        }
+        const i = (y * width + x) * 3;
+        rgb[i] = a === 255 ? r : over(r, a);
+        rgb[i + 1] = a === 255 ? g : over(g, a);
+        rgb[i + 2] = a === 255 ? bl : over(bl, a);
+      }
+    }
+    return { width, height, rgb };
   } catch {
     return undefined;
   }

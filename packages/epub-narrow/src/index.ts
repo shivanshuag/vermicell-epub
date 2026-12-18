@@ -23,7 +23,7 @@ import {
   newLayoutStats,
   scanCode,
 } from "./layout.ts";
-import { charsPerLine, PALMA, type Screen } from "./screen.ts";
+import { charsPerLine, PALMA, type Screen, TEXT_WIDTH_SHARE } from "./screen.ts";
 import { diffStructure, type Snapshot, type StructureChange, snapshot } from "./structure.ts";
 import { narrowTables, newTableStats, type TableStats } from "./tables.ts";
 import { attr, type El, el, findAll, local, parseXml, writeXml } from "./xml.ts";
@@ -41,6 +41,14 @@ export interface NarrowOptions {
   labelSeparator?: string;
   /** Which figures turn a quarter turn onto their own page (default "never"; see TurnFigures). */
   turnFigures?: TurnFigures;
+  /**
+   * W-1400: line-art pictures (equations, diagrams, charts) wider than this many pixels are
+   * shrunk to it, keeping thin strokes, so that a reader that shrinks pictures by dropping pixels
+   * loses none on this screen or on one down to about half as wide. Default: the screen's text
+   * column (its width less the reader's margins, TEXT_WIDTH_SHARE); 0 leaves every picture as
+   * it is.
+   */
+  pictureWidthPx?: number;
 }
 
 export interface NarrowReport {
@@ -159,6 +167,32 @@ export function narrowEpub(bytes: Uint8Array, options: NarrowOptions = {}): Narr
 
   const need = { tables: false, turned: false, code: false, images: false };
   const added = new Map<string, string>();
+  // A picture's new pixels: in its own file when it is a PNG used once, else in a new PNG (the
+  // original kept: something other than an <img> may still point at it).
+  const store = (
+    path: string,
+    p: string,
+    data: Uint8Array,
+    suffix: string,
+    type: "png" | "jpeg" = "png",
+  ) => {
+    const ext = type === "png" ? /\.png$/i : /\.jpe?g$/i;
+    if ((uses.get(p) ?? 0) <= 1 && ext.test(p)) {
+      epub.files.set(p, data);
+      return relativeHref(path, p);
+    }
+    let to = added.get(`${p}|${suffix}`);
+    if (!to) {
+      to = p.replace(/(\.[a-z]+)?$/i, `-${suffix}.${type === "png" ? "png" : "jpg"}`);
+      addItem(epub, to, `image/${type}`, data);
+      added.set(`${p}|${suffix}`, to);
+    }
+    return relativeHref(path, to);
+  };
+  const pictureWidthPx = Math.max(
+    0,
+    Math.round(options.pictureWidthPx ?? screen.widthPx * TEXT_WIDTH_SHARE),
+  );
   for (const [path, { doc, body }] of docs) {
     let changed = false;
     if (!skip.has("images")) {
@@ -173,21 +207,9 @@ export function narrowEpub(bytes: Uint8Array, options: NarrowOptions = {}): Narr
             read: (p) => epub.files.get(p),
             skip: cover,
             turnFigures: options.turnFigures ?? "never",
-            storeTurned: (p, data) => {
-              // A turned JPEG comes back as a PNG: it goes in a file of its own, the original
-              // kept (something other than an <img> may still point at it).
-              if ((uses.get(p) ?? 0) <= 1 && /\.png$/i.test(p)) {
-                epub.files.set(p, data);
-                return relativeHref(path, p);
-              }
-              let to = added.get(p);
-              if (!to) {
-                to = p.replace(/(\.[a-z]+)?$/i, "-turned.png");
-                addItem(epub, to, "image/png", data);
-                added.set(p, to);
-              }
-              return relativeHref(path, to);
-            },
+            storeTurned: (p, data) => store(path, p, data, "turned"),
+            pictureWidthPx,
+            storeShrunk: (p, data, type) => store(path, p, data, "narrow", type),
           },
           report.images,
         ) || changed;
@@ -235,7 +257,7 @@ export function narrowEpub(bytes: Uint8Array, options: NarrowOptions = {}): Narr
     }
 
   const needed = need.tables || need.turned || need.code || need.images;
-  if (report.documentsChanged === 0 && !sheetsChanged && !needed) {
+  if (report.documentsChanged === 0 && !sheetsChanged && !needed && report.images.shrunk === 0) {
     report.unchanged = true;
     return { epub: bytes, report };
   }
