@@ -8,6 +8,9 @@ import { hasStyle, sameStyle, wordStyles } from "./s11-word-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpace } from "./scripts.ts";
 
+/** W-1470: a quarter-em word space measured at the base letter's size. */
+const MATH_SCRIPT_GAP_EM = 0.25;
+
 type Text = Extract<Inline, { kind: "text" }>;
 
 /** A piece of text with the raw style of the run it came from. */
@@ -59,12 +62,24 @@ function policy(lines: Line[], stats: BookStats): Policy {
 
 function piecesOf(line: Line, keep: Policy): Piece[] {
   const out: Piece[] = [];
-  for (const run of line.runs) {
+  for (const [i, run] of line.runs.entries()) {
     const style = runStyle(run);
     if (!keep.italic) delete style.italic;
     if (!keep.bold) delete style.bold;
     if (!keep.mono) delete style.mono;
-    if (out.length && run.gapBefore !== "none") out.push({ text: " ", style: {} });
+    if (out.length && run.gapBefore !== "none") {
+      // W-1470: italic correction can look like a word space at the script's smaller size.
+      const base = line.runs[i - 1];
+      const attached =
+        run.gapBefore === "space" &&
+        run.script &&
+        line.dir === "ltr" &&
+        base?.style.math &&
+        !base.script &&
+        /^\p{L}$/u.test(base.text) &&
+        run.x - (base.x + base.width) < MATH_SCRIPT_GAP_EM * base.size;
+      if (!attached) out.push({ text: " ", style: {} });
+    }
     // W-1381: a script held in the run's text between marks becomes a span of its own.
     for (const p of scriptPieces(run.text)) out.push({ text: p.text, style: pieceStyle(style, p) });
   }

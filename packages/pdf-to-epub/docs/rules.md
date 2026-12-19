@@ -2776,6 +2776,15 @@ ligature or symbol drawn from a side font that reads as bold or mono gave
 as S11 and S13 do: a bold maths letter outvoted by the plain one beside it (W-1424 reads a bold
 maths italic font as bold) left "<i>u</i><i>c</i>" in a note, one word in two spans.
 
+**W-1470 Keep a maths letter and its script together.** *(New in WP-DZ, S11
+`piecesOf`.)* When a single letter in a maths font is followed on the same left-to-right
+line by a subscript or superscript, skip the inferred word space if the gap is less than
+`MATH_SCRIPT_GAP_EM` times the letter's size. Keep tabs and explicit spaces.
+*Why:* the slant of a maths letter can leave a gap that W-08, measuring at the smaller
+script's size, reads as a word space. A reader could then wrap the power or index onto
+the next line. *How it could go wrong:* a separate raised symbol close to a variable,
+such as a note marker, can appear to be its exponent.
+
 **W-61 Text rewriting we do not do.** We do **not** italicise abbreviations (etc., i.e.) or
 convert `*word*` / `/word/` markers, and we do not inject nbsp indents. *Why:* we have real font
 information, and a `/w/` pattern damages "and/or" and paths.

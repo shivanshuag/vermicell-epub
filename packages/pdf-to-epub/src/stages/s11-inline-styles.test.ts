@@ -4,6 +4,34 @@ import { inlineContent, inlineRows, inlineText } from "./s11-inline-styles.ts";
 
 describe("S11 inline styles", () => {
   const s = stats();
+  describe("W-1470 a maths letter and its script", () => {
+    function sample(text: string, script: "sub" | "sup", math = true, gap = 1.5) {
+      const l = line([
+        { text, italic: true },
+        { text: "2", size: 7, script },
+      ]);
+      const [base, index] = l.runs;
+      if (!base || !index) throw new Error("missing runs");
+      base.style.math = math;
+      index.x = base.x + base.width + gap;
+      return inlineContent([l], s);
+    }
+    it("keeps the index or power attached across the italic correction", () => {
+      for (const script of ["sub", "sup"] as const) {
+        expect(sample("P", script)).toEqual([
+          { kind: "text", text: "P", style: { italic: true } },
+          { kind: "text", text: "2", style: { [script]: true } },
+        ]);
+      }
+    });
+    it("keeps spaces before note markers in prose and across a full word gap", () => {
+      expect(inlineText(sample("I", "sup", false))).toBe("I 2");
+      expect(inlineText(sample("word", "sup", false))).toBe("word 2");
+      expect(inlineText(sample("P", "sub", true, 2.5))).toBe("P 2");
+      expect(inlineText(sample("log", "sup"))).toBe("log 2");
+    });
+  });
+
   it("marks an italic phrase and merges across spaces", () => {
     const l = line([
       { text: "She was" },
