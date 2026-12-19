@@ -353,13 +353,15 @@ export function snapAnchor(s: string, start: number, end: number): [number, numb
   let a = start;
   let b = end;
   const trim = () => {
-    while (a < b && /[\s,.;:]/.test(s[a] as string)) a++;
+    // W-1460: a leading closer or trailing opener belongs to the neighbouring text.
+    while (a < b && (OPENER[s[a] as string] || /[\s,.;:]/.test(s[a] as string))) a++;
     // (Changed in check round) a full stop ends the sentence, not the link, unless it ends a
     // short abbreviation ("et al.", "Fig.", "p."): "Attention is all you need." and
     // "https://x.org/a." lose it, "6d." too.
     while (
       a < b &&
-      (/[\s,;:]/.test(s[b - 1] as string) ||
+      (CLOSER[s[b - 1] as string] ||
+        /[\s,;:]/.test(s[b - 1] as string) ||
         (s[b - 1] === "." && !/(?:^|[^\p{L}\p{N}])\p{L}{1,3}$/u.test(s.slice(a, b - 1))))
     )
       b--;

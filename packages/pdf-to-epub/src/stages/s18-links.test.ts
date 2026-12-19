@@ -84,6 +84,51 @@ describe("W-103 citation links (link round)", () => {
     const y = "in 1999 now";
     expect(y.slice(...(snapAnchor(y, 5, 7) as [number, number]))).toBe("1999"); // "99"
   });
+  it("leaves outward-facing brackets with the surrounding text (W-1460)", () => {
+    const snapped = (s: string, raw: string) => {
+      const start = s.indexOf(raw);
+      const span = snapAnchor(s, start, start + raw.length);
+      return span && s.slice(...span);
+    };
+    expect(snapped("Fig. 3(c)", "3(")).toBe("3");
+    expect(snapped("(year): Title", "): Title")).toBe("Title");
+    expect(snapped("(term) [32]", ") [32")).toBe("[32]");
+    expect(snapped("site (accessed today)", "site (")).toBe("site");
+    expect(snapped("Fig. 3(c)", "3(c)")).toBe("3(c)");
+    expect(snapped("(a)(b)", ")(")).toBeUndefined();
+  });
+
+  it("uses the figure number when a link overlaps a panel label (W-1460, W-1332)", () => {
+    const text = "Fig. 1(c)";
+    const runs = [run("Fig. ", 60, 150), run("1(", 85, 150), run("c)", 95, 150)];
+    const fig: Block = {
+      kind: "figure",
+      pageIndex: 0,
+      id: "fig",
+      imageId: "img",
+      width: 1,
+      alt: "",
+      caption: [{ kind: "text", text: "Figure 1. Results." }],
+    };
+    const out = placeLinks({
+      blocks: [para(text), fig],
+      pages: [
+        {
+          index: 0,
+          lines: [line(text, 60, 150, { runs, pageIndex: 0 })],
+          links: [
+            { box: { x: 85, y: 140, width: 10, height: 12 }, target: { pageIndex: 0, y: 140 } },
+          ],
+        },
+      ],
+    });
+    expect((out.blocks[0] as ParagraphBlock).content).toEqual([
+      { kind: "text", text: "Fig. " },
+      { kind: "text", text: "1", href: "#fig" },
+      { kind: "text", text: "(c)" },
+    ]);
+  });
+
   it("weights narrow and wide characters", () => {
     expect(charWeight(",")).toBeLessThan(charWeight("2"));
     expect(charWeight("W")).toBeGreaterThan(charWeight("i"));

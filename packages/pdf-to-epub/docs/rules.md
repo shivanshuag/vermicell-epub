@@ -8478,6 +8478,16 @@ the body's mention had none; and a caption's own link, passed over, then landed 
 number in the text around ("§3.4"). *How it could go wrong:* none known: a figure that links to
 itself is never useful.
 
+**W-1460 Brackets facing away from a link.** *(New in WP-EC, S18 `snapAnchor`, changes
+W-103.)* Before pairing brackets, trim a closing bracket at the start of a link or an
+opening bracket at its end along with stray punctuation. A PDF rectangle may reach back
+into a parenthesised year before a title or forward into a panel label after a figure
+number. Leave the marks in the paragraph. Doing this first lets the citation inside
+recover its own matching bracket. It also lets W-1332 recognise the figure number in
+"Fig. 1(c)" when the rectangle covers "1(". *How it could go wrong:* a link split across
+lines can have a bracket belonging to the other line. A shortened number may match another
+occurrence if the context is ambiguous.
+
 **W-1444 A reference number does not take the small word after it.** *(New in WP-DW; S18
 `anchorInBox`.)* A link's text that is a reference number ("4.1", "C.16", "3b") followed by a
 lower-case word of one to three letters, after a kind word ("Section", "Theorem", "Figure"), is
