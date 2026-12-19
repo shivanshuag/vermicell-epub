@@ -124,3 +124,32 @@ describe("S11 inline styles", () => {
     expect(rows[1]).toContainEqual({ kind: "text", text: "little", style: { italic: true } });
   });
 });
+
+describe("W-1490 mathematical ellipses", () => {
+  function read(text: string, math = true, mono = false) {
+    const l = line([{ text, mono }]);
+    const run = l.runs[0];
+    if (!run) throw new Error("missing run");
+    run.style.math = math;
+    const result = inlineText(inlineContent([l], stats()));
+    expect(run.text).toBe(text);
+    expect(l.text).toBe(text);
+    return result;
+  }
+
+  it("keeps each list ellipsis together with its comma", () => {
+    expect(read(", . . . , x, . . . , y")).toBe(", …, x, …, y");
+  });
+
+  it("keeps the dots of a product at operator height", () => {
+    expect(read("× · · · ×")).toBe("× ⋯ ×");
+  });
+
+  it("leaves prose, code, decimals, products and longer leaders alone", () => {
+    const text = "a, . . . , b · · · c";
+    expect(read(text, false)).toBe(text);
+    expect(read(text, true, true)).toBe(text);
+    const other = "1.25, . . . . , x · y · z · · · ·";
+    expect(read(other)).toBe(other);
+  });
+});

@@ -8737,6 +8737,16 @@ it and the text layer reads that gap as a space: "1/N T r(K)" in two papers. *Ho
 wrong:* the product of a capital and a lowercase letter that spells one of the names ("T r" for
 T times r) is written as the name; TeX sets it the same way.
 
+**W-1490 Mathematical ellipses stay together on a line.** *(New in WP-EB, S11
+`piecesOf`.)* Within one non-monospaced maths-font run, replace three spaced full stops
+between commas with “…” and three spaced middle dots with “⋯”. Keep the following comma
+against the ellipsis. Leave longer strings of dots alone. Only change the inline text
+so display selection still measures the original runs. *Why:* a PDF may draw each dot
+separately. The spaces in its text layer let a reader break a list or product in the middle
+of the sign or put the comma on the next line. *How it could go wrong:* three separate
+multiplication signs in a maths font could be intentional. Runs split across fonts or
+lines are left as drawn.
+
 **W-1426 A fraction set with a slash between small terms is one fraction.** *(New in WP-DV; S3
 `slashFractions`.)* Small raised runs (scripts of W-12), a run that is only a slash ("/" or
 "⁄") and small runs after it on or under the baseline, each within `SLASH_FRACTION_GAP` em of

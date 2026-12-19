@@ -80,8 +80,13 @@ function piecesOf(line: Line, keep: Policy): Piece[] {
         run.x - (base.x + base.width) < MATH_SCRIPT_GAP_EM * base.size;
       if (!attached) out.push({ text: " ", style: {} });
     }
+    // W-1490: join the dots for reading, leaving the source runs intact for display detection.
+    let text = run.text;
+    if (run.style.math && !run.style.mono && text.includes(" ")) {
+      text = text.replace(/, \. \. \. ,/g, ", …,").replace(/(?<!· ?)· · ·(?! ?·)/g, "⋯");
+    }
     // W-1381: a script held in the run's text between marks becomes a span of its own.
-    for (const p of scriptPieces(run.text)) out.push({ text: p.text, style: pieceStyle(style, p) });
+    for (const p of scriptPieces(text)) out.push({ text: p.text, style: pieceStyle(style, p) });
   }
   return out;
 }
