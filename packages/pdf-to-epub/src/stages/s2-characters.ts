@@ -275,19 +275,21 @@ function texSymbols(text: string): string {
 }
 
 /**
- * W-1423 (new in WP-DV): an end-of-proof mark TeX draws as rules (amsthm's \qedsymbol, an
+ * W-1423 (new in WP-DV, changed in WP-DX): an end-of-proof mark TeX draws as rules (amsthm's \qedsymbol, an
  * open box of four rules, or a filled one) is no glyph, so the text layer has none: every proof
  * ended without its mark. A square (sides within PROOF_MARK_SQUARE of each other) drawn as one
  * path or as four (two level rules, two upright ones meeting at its corners), whose side is
  * PROOF_MARK_MIN to PROOF_MARK_MAX of the size of the text it sits on, with its foot on that
- * text's baseline and nothing after it on that baseline for PROOF_MARK_CLEAR em, is the line's
- * last character: "□" for an open box, "■" for a filled one. A box drawn before words (a check
- * box, a bullet) has words after it and is left alone.
+ * text's baseline, nothing after it on that baseline for PROOF_MARK_CLEAR em and no drawn ink
+ * between the line's end and it, is the line's last character, after its maths: "□" for an
+ * open box, "■" for a filled one. A box drawn before words (a check box, a bullet) has words
+ * after it, and a chart's marker has the chart's ink beside it; both are left alone.
  */
 const PROOF_MARK_SQUARE = 0.2;
 const PROOF_MARK_MIN = 0.3;
 const PROOF_MARK_MAX = 1.0;
 const PROOF_MARK_CLEAR = 2;
+const PROOF_MARK_LINE = 0.7;
 function drawnProofMarks(paths: PathBox[], runs: Run[]): Run[] {
   const out: Run[] = [];
   const near = (a: number, b: number, d: number) => Math.abs(a - b) <= d;
@@ -335,11 +337,35 @@ function drawnProofMarks(paths: PathBox[], runs: Run[]): Run[] {
   for (const { box, filled } of squares) {
     const side = Math.max(box.width, box.height);
     const foot = box.y + box.height;
-    const on = runs.filter((r) => near(r.baseline, foot, 0.25 * r.size) && !r.style.math);
-    const before = on
-      .filter((r) => r.x + r.width <= box.x + 0.1 * side)
+    const left = runs.filter((r) => r.x + r.width <= box.x + 0.1 * side);
+    // The line's last glyph on its baseline, maths too: skipping maths set the mark after the
+    // last word, inside a formula that ends the line.
+    const before = left
+      .filter((r) => near(r.baseline, foot, 0.25 * r.size))
       .sort((a, b) => b.x + b.width - (a.x + a.width))[0];
     if (!before || side < PROOF_MARK_MIN * before.size || side > PROOF_MARK_MAX * before.size)
+      continue;
+    // The line's end: its last ink, scripts and a fraction's parts included.
+    const end = Math.max(
+      ...left
+        .filter((r) => near(r.baseline, before.baseline, PROOF_MARK_LINE * before.size))
+        .map((r) => r.x + r.width),
+    );
+    // Only space between the line's end and the mark: drawn ink there (a chart's axes, its
+    // other markers) makes the square part of a picture beside the text.
+    const x0 = end + 0.1 * side;
+    const x1 = box.x - 0.1 * side;
+    if (
+      paths.some(
+        (p) =>
+          p.box.x < x1 &&
+          p.box.x + p.box.width > x0 &&
+          p.box.y < foot &&
+          p.box.y + p.box.height > box.y &&
+          // A frame or a tint round the text and the mark both is no ink between them.
+          !(p.box.x <= x0 && p.box.x + p.box.width >= box.x + box.width),
+      )
+    )
       continue;
     if (
       runs.some(
@@ -356,9 +382,9 @@ function drawnProofMarks(paths: PathBox[], runs: Run[]): Run[] {
     out.push({
       ...before,
       text: filled ? "■" : "□",
-      x: before.x + before.width + 0.25 * before.size,
+      x: end + 0.25 * before.size,
       width: box.width,
-      style: { ...before.style, bold: false, italic: false },
+      style: { ...before.style, bold: false, italic: false, math: false },
       artifact: undefined,
       mcid: undefined,
     });

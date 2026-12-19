@@ -8663,18 +8663,24 @@ than 0.25 em over its baseline, a sign hanging from it, from its box's top, as (
 0.85 em over a hanging sum's baseline it took the line under a display for prose inside a
 picture that stops above the line's letters.
 
-**W-1423 An end-of-proof square drawn as rules is written.** *(New in WP-DV; S2
-`drawnProofMarks`.)* A square (sides within `PROOF_MARK_SQUARE` of each other, up to 20 pt) drawn
-as one path or as four (two level rules a side apart and two upright ones at both ends), with a
-side of `PROOF_MARK_MIN` to `PROOF_MARK_MAX` of the size of the text it stands by, its foot on
-that text's baseline and no text after it for `PROOF_MARK_CLEAR` em on that baseline, becomes the
-last character of that line: "□" for an open box, "■" for a filled one, set just after the text.
+**W-1423 An end-of-proof square drawn as rules is written.** *(New in WP-DV; changed in WP-DX;
+S2 `drawnProofMarks`.)* A square (sides within `PROOF_MARK_SQUARE` of each other, up to 20 pt)
+drawn as one path or as four (two level rules a side apart and two upright ones at both ends),
+with a side of `PROOF_MARK_MIN` to `PROOF_MARK_MAX` of the size of the text it stands by, its foot
+on that text's baseline, no text after it for `PROOF_MARK_CLEAR` em on that baseline, and no drawn
+ink between the line's end and it (a frame or tint round both does not count), becomes the last
+character of that line: "□" for an open box, "■" for a filled one, set just after the line's last
+ink, maths included (every run within `PROOF_MARK_LINE` em of the baseline: scripts and a
+fraction's parts). *Changed in WP-DX:* the text it stands by was the last run that was not maths,
+so a proof ending in a formula got its mark inside the formula ("≤□ e/P", "λ□ → ∞"); and a chart's
+square markers beside a prose line, on its baseline, were written as "■" in the prose.
 *Origin:* new. *Why:* TeX's amsthm draws its end-of-proof box as rules, which have no glyph in
 the text layer, so every proof in a maths paper ended without its mark. Set where it is drawn
 (flush right), the mark made a proof's short last line look full and the next head joined the
 proof. *How it could go wrong:* a box drawn as rules after the last word of a line for another
 use (a form's tick box after its label) is written as "□"; a drawn square over a column's text
-at its baseline by chance (a small diagram) adds a mark to that line.
+at its baseline by chance (a small diagram) adds a mark to that line, unless other ink of the
+diagram lies between them; a mark set after a leader or a rule drawn up to it is lost.
 
 **W-1424 TeX's maths alphabets are written as Unicode's.** *(New in WP-DV; S2 `mathAlphabet`,
 fonts.ts.)* A run in Computer Modern's symbol font (OMS: CMSY, Latin Modern's maths symbols),
