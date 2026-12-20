@@ -60,6 +60,16 @@ export const RUN_IN_CSS = `h1.run-in, h2.run-in, h3.run-in, h4.run-in, h5.run-in
 h1.run-in::after, h2.run-in::after, h3.run-in::after, h4.run-in::after, h5.run-in::after, h6.run-in::after { content: " "; }
 `;
 
+/** W-1530: the lower level is the cell and the superscript is its top caption. */
+const SCRIPT_STACK_CSS = `
+@supports (display: inline-table) {
+  .math-stack { display: inline-block; white-space: nowrap; vertical-align: baseline; }
+  .math-levels { display: inline-table; vertical-align: middle; }
+  .math-levels > sub { display: table-cell; font-size: .7em; vertical-align: baseline; }
+  .math-levels > sup { display: table-caption; caption-side: top; font-size: .7em; }
+}
+`;
+
 export function stylesheet(): string {
   // W-922 (WP-AU): headings are set ragged, never justified; before .center/.right so those win.
   // W-1124 (WP-BE): so are Thai, Lao, Khmer and Myanmar paragraphs (`.ragged`).
@@ -203,6 +213,7 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
 
   let script = false;
   let runIn = false;
+  let scriptStack = false;
   for (const chapter of book.chapters) {
     const href = `${chapter.id}.xhtml`;
     manifest.push({ id: chapter.id, href, mediaType: "application/xhtml+xml" });
@@ -212,6 +223,8 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
     if (xhtml.includes(' class="script-')) script = true;
     // W-1305: so is the look of run-in heads.
     if (xhtml.includes(' class="run-in"')) runIn = true;
+    // W-1530: keep markup and CSS byte-identical for books without an eligible stack.
+    if (xhtml.includes(' class="math-stack"')) scriptStack = true;
     text(`OEBPS/${href}`, xhtml);
   }
   // The nav is in the spine only as the toc landmark; a printed contents page replaces it.
@@ -230,7 +243,10 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
   text("OEBPS/toc.ncx", ncxXml({ metadata: book.metadata, toc, pageList: book.pageList }));
   text(
     `OEBPS/${STYLESHEET}`,
-    stylesheet() + (script ? SCRIPT_CSS : "") + (runIn ? RUN_IN_CSS : ""),
+    stylesheet() +
+      (script ? SCRIPT_CSS : "") +
+      (runIn ? RUN_IN_CSS : "") +
+      (scriptStack ? SCRIPT_STACK_CSS : ""),
   );
   text(
     OPF_PATH,

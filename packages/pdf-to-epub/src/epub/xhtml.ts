@@ -348,11 +348,65 @@ function renderList(list: ListBlock, id: string, ctx: RenderContext): string {
   return `<${tag}${id} class="marked hang hang-${hangOf(markers)}">${items}</${tag}>`;
 }
 
+/** W-1530: stack only intact, unlinked runs. Keep the base and both scripts in source order. */
+function renderScriptStack(inlines: Inline[], start: number) {
+  const base = inlines[start];
+  const next = inlines[start + 1];
+  if (
+    base?.kind !== "text" ||
+    base.href ||
+    base.style?.sub ||
+    base.style?.sup ||
+    next?.kind !== "text" ||
+    next.style?.scriptStack === undefined ||
+    !next.style.sub
+  )
+    return;
+  const letter = /\p{L}\p{M}*$/u.exec(base.text)?.[0];
+  if (!letter) return;
+  const id = next.style.scriptStack;
+  let end = start + 1;
+  let lower = "";
+  let upper = "";
+  while (end < inlines.length) {
+    const part = inlines[end];
+    if (part?.kind !== "text" || part.style?.scriptStack !== id) break;
+    const { sub, sup, ...style } = part.style;
+    if (part.href || Boolean(sub) === Boolean(sup) || (upper && sub)) return;
+    const html = wrapStyle(escapeXml(part.text), style);
+    if (sub) lower += html;
+    else upper += html;
+    end++;
+  }
+  if (!lower || !upper || inlines[end]?.kind === "noteref") return;
+  const prefix = wrapStyle(escapeXml(base.text.slice(0, -letter.length)), base.style);
+  const host = wrapStyle(escapeXml(letter), base.style);
+  return {
+    html:
+      prefix +
+      '<span class="math-stack">' +
+      host +
+      '<span class="math-levels"><sub>' +
+      lower +
+      "</sub><sup>" +
+      upper +
+      "</sup></span></span>",
+    end,
+  };
+}
+
 export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
   let out = "";
-  for (const inline of inlines) {
+  for (let i = 0; i < inlines.length; i++) {
+    const inline = inlines[i] as Inline;
     switch (inline.kind) {
       case "text": {
+        const stack = !ctx.inLink && renderScriptStack(inlines, i);
+        if (stack) {
+          out += stack.html;
+          i = stack.end - 1;
+          break;
+        }
         let html = wrapStyle(escapeXml(inline.text), inline.style);
         // An external address read from wrapped text can hold the line-break space; a URL never
         // has whitespace, so it is dropped (W-103; EPUBCheck RSC-020).

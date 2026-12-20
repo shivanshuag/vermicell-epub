@@ -1370,21 +1370,39 @@ function stackScripts(runs: LineRun[], rtl: boolean, spaces: Box[]): void {
     let j = i;
     while (j < runs.length && (runs[j] as LineRun).script) j++;
     const group = runs.slice(i, j);
-    const stacked =
+    const overlaps =
       group.some((r) => r.script === "sub") &&
       group.some((r) => r.script === "sup") &&
-      group.some((a, k) => group.slice(k + 1).some((b) => horizontalOverlap(a, b) > 0)) &&
-      // Only index text: a big delimiter piece ("⎛") set low is not a subscript to move.
-      // W-1354: index text includes arrows and relations ("λ↘0", "n→∞", "i≤N").
-      (group.every((r) => SCRIPT_TEXT.test(r.text)) || operatorStack(group, rtl, spaces));
-    if (stacked) {
+      group.some((a, k) => group.slice(k + 1).some((b) => horizontalOverlap(a, b) > 0));
+    // Only index text: a big delimiter piece ("⎛") set low is not a subscript to move.
+    // W-1354: index text includes arrows and relations ("λ↘0", "n→∞", "i≤N").
+    const simple = overlaps && group.every((r) => SCRIPT_TEXT.test(r.text));
+    const operators = overlaps && !simple && operatorStack(group, rtl, spaces);
+    if (simple || operators) {
       const lead = (group[0] as LineRun).gapBefore;
+      const base = runs[i - 1];
+      // W-1530: a geometric stack of an operator and index may share one place in EPUB.
+      // A star or dagger on its own might be a prose note, so it cannot identify a stack.
+      const canStack =
+        operators &&
+        !rtl &&
+        lead === "none" &&
+        base &&
+        /\p{L}\p{M}*$/u.test(base.text) &&
+        group.every(
+          (r) => r.x + r.width <= base.x + base.width + MATH_STACK_WIDTH_EM * base.size,
+        ) &&
+        group.some((r) => r.script === "sup" && [...r.text].some(stackSign));
       const order = [
         ...group.filter((r) => r.script === "sub"),
         ...group.filter((r) => r.script === "sup"),
       ];
       order.forEach((r, k) => {
-        runs[i + k] = { ...r, gapBefore: k === 0 ? lead : "none" };
+        runs[i + k] = {
+          ...r,
+          gapBefore: k === 0 ? lead : "none",
+          ...(canStack ? { scriptStack: base.order } : {}),
+        };
       });
     }
     i = Math.max(j, i + 1);
@@ -1396,6 +1414,12 @@ const SCRIPT_TEXT = /^[\p{L}\p{N}\p{M}\s\u2212+\-=*,.'\u2032()\u2190-\u21ff<>≤
 // W-1520: a symbol on one level can interrupt the other ("B_k^⊤_{+1}"). Require both
 // levels to start together and stop short of joining a separate index after a word space.
 const SCRIPT_OPERATOR = /[⊤⊥∥∗⋆†◦⋄•×⊗±∓/:[\]]/u;
+
+/** W-1530: only short indices fit together in an unbreakable box on a narrow reader. */
+const MATH_STACK_WIDTH_EM = 3;
+
+const stackSign = (ch: string) =>
+  SCRIPT_OPERATOR.test(ch) && /\p{Sm}/u.test(ch) && !/[∗⋆]/u.test(ch);
 
 function operatorStack(group: LineRun[], rtl: boolean, spaces: Box[]): boolean {
   const lower = group.filter((r) => r.script === "sub");

@@ -29,6 +29,7 @@ function runStyle(run: LineRun): InlineStyle {
   if (run.style.smallCaps) s.smallCaps = true;
   if (run.script === "sup") s.sup = true;
   if (run.script === "sub") s.sub = true;
+  if (run.scriptStack !== undefined) s.scriptStack = run.scriptStack;
   return s;
 }
 

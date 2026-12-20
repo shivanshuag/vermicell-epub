@@ -391,6 +391,8 @@ export type Gap = "none" | "space" | "tab";
 export interface LineRun extends Run {
   gapBefore: Gap;
   script?: "sup" | "sub";
+  /** W-1530: the source order of the base run this overlapping script belongs to. */
+  scriptStack?: number;
 }
 
 /** "float": inside a float region (W-114); its text is in the region's picture, not the flow. */
@@ -785,6 +787,8 @@ export interface InlineStyle {
   sub?: boolean;
   /** W-1381: a script inside the sup or sub (a subscript's own subscript, "p_{I}" under δ). */
   inner?: "sup" | "sub";
+  /** W-1530: the source order of the base run this overlapping script belongs to. */
+  scriptStack?: number;
 }
 
 export type Inline =

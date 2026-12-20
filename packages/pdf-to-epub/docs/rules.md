@@ -2823,6 +2823,20 @@ script's size, reads as a word space. A reader could then wrap the power or inde
 the next line. *How it could go wrong:* a separate raised symbol close to a variable,
 such as a note marker, can appear to be its exponent.
 
+**W-1530 Overlapping operator scripts share one place beside their base.** *(New in WP-EG,
+S3, S11 and S18.)* When W-1520 confirms the two compact levels of an operator stack in
+left-to-right text and the runs touch a base letter, retain that information through the
+inline styles. The upper level must contain a mathematical sign that is not a note mark,
+and both levels must end within `MATH_STACK_WIDTH_EM` of the base.
+The writer puts the letter and both levels in one inline box. The lower level is the
+cell and the upper level is a top caption, with every styled run kept in its own level.
+The XHTML keeps the letter, subscript and superscript in reading order. The stylesheet
+adds the inline layout only when the reader supports inline tables, and only in books
+using it. A link, note reference or interruption in the inlines leaves the ordinary
+markup in place. *Why:* successive scripts took up different positions, so the
+transpose of a matrix looked detached from its index. *How it could go wrong:* a
+misidentified stack would move a mark that actually belongs next to the formula.
+
 **W-61 Text rewriting we do not do.** We do **not** italicise abbreviations (etc., i.e.) or
 convert `*word*` / `/word/` markers, and we do not inject nbsp indents. *Why:* we have real font
 information, and a `/w/` pattern damages "and/or" and paths.
