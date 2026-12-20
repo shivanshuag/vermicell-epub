@@ -129,7 +129,8 @@ export interface ColumnGrid {
 
 /** W-23…W-26: one page's body lines (furniture skipped) as regions in reading order. */
 export function orderPage(page: PageLines, options: ReadingOrderOptions = {}): PageLayout {
-  const layout = withSideBoxes(page, options);
+  const initial = withSideBoxes(page, options);
+  const layout = options.nested ? initial : sourceColumns(page, initial);
   for (const r of layout.regions) r.lines = captionsWhole(r.lines, page.floats ?? []);
   if (!options.nested && page.index < FRONT_MATTER_PAGES) return sideBySideHeads(layout);
   return layout;
@@ -2324,4 +2325,170 @@ function unionBox(boxes: Box[]): Box {
     y1 = Math.max(y1, b.y + b.height);
   }
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+// W-1610. Three or more columns with at least two ordinary columns' worth
+// of rows each. A photo or a quote may interrupt their vertical flow.
+const PROSE_COLUMNS = 3;
+const PROSE_COLUMN_ROWS = 2 * COLUMN_MIN_ROWS;
+
+/** Recover narrow prose columns the layout has woven together. Drawing order
+ * alone is insufficient: require comparable justified edges, uninterrupted
+ * source order down each column and a split word carried across a gutter. */
+export function sourceColumns(page: PageLines, layout: PageLayout): PageLayout {
+  if (
+    page.lines.length < PROSE_COLUMNS * PROSE_COLUMN_ROWS ||
+    !page.lines.some((l) => /[-‐]$/u.test(l.text)) ||
+    !layout.regions.some((r) => r.lines.some((l) => l.runs.some((run) => run.gapBefore === "tab")))
+  )
+    return layout;
+  const body = page.lines.filter((l) => !l.furniture && l.text !== "");
+  if (
+    body.length < PROSE_COLUMNS * PROSE_COLUMN_ROWS ||
+    body.some((l) => l.dir !== "ltr" || !l.runs.length)
+  )
+    return layout;
+  const owner = new Map<number, Line>();
+  for (const l of body)
+    for (const r of l.runs) {
+      if (owner.has(r.order)) return layout;
+      owner.set(r.order, l);
+    }
+  const em = medianSize(body);
+  const strips: Line[][] = [];
+  let last = -1;
+  const order = (l: Line) => l.runs[0]?.order ?? -1;
+  for (const l of body.sort((a, b) => order(a) - order(b))) {
+    const strip = strips.at(-1),
+      prev = strip?.at(-1);
+    for (const r of l.runs) {
+      if (r.order <= last) return layout;
+      last = r.order;
+    }
+    if (
+      strip &&
+      prev &&
+      prev.baseline < l.baseline &&
+      Math.abs((strip[0] as Line).box.x - l.box.x) <= FLUSH_TOL_EM * em
+    )
+      strip.push(l);
+    else strips.push([l]);
+  }
+  // A wide headline at the same left edge is outside the narrow column.
+  for (const [i, strip] of strips.entries()) {
+    const next = strips[i + 1]?.[0];
+    if (!next || !strip[0] || next.box.x <= strip[0].box.x) continue;
+    const start = strip.findIndex((l) => l.box.x + l.box.width <= next.box.x);
+    if (start > 0) strip.splice(0, start);
+  }
+  const chains: Line[][][] = [];
+  let chain: Line[][] = [];
+  for (const strip of strips) {
+    if (
+      strip.length < PROSE_COLUMN_ROWS ||
+      strip.filter((l, i) => runsOn(l.text, strip[i + 1]?.text ?? "")).length < SIDE_RUN_ON_MIN
+    ) {
+      chain = [];
+      continue;
+    }
+    const prev = chain.at(-1);
+    if (prev) {
+      const a = unionBox(prev.map((l) => l.box)),
+        b = unionBox(strip.map((l) => l.box));
+      const gap = b.x - a.x - a.width;
+      if (
+        gap < COLUMN_NARROW_GUTTER_EM * em ||
+        gap > COLUMN_MIN_GUTTER_EM * em ||
+        Math.abs(a.width - b.width) > FLUSH_TOL_EM * em ||
+        Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) < COLUMN_MIN_ROWS * em
+      )
+        chain = [];
+    }
+    if (!chain.length) chains.push(chain);
+    chain.push(strip);
+  }
+  let out = layout;
+  for (const columns of chains) {
+    if (
+      columns.length < PROSE_COLUMNS ||
+      !columns.some((col, i) => {
+        const a = col.at(-1)?.text ?? "",
+          b = columns[i + 1]?.[0]?.text ?? "";
+        return /[-‐]$/u.test(a) && runsOn(a, b);
+      })
+    )
+      continue;
+    // A title across the full width between the proposed columns starts
+    // another section. Retain the original bands in that case.
+    const box = unionBox(columns.flat().map((l) => l.box));
+    if (
+      body.some(
+        (l) =>
+          l.baseline > box.y &&
+          l.baseline < box.y + box.height &&
+          l.box.x <= box.x + FLUSH_TOL_EM * em &&
+          l.box.x + l.box.width >= box.x + box.width - FLUSH_TOL_EM * em,
+      )
+    )
+      continue;
+    out = wholeColumns(out, columns, owner);
+  }
+  return out;
+}
+
+function wholeColumns(layout: PageLayout, columns: Line[][], owner: Map<number, Line>): PageLayout {
+  const selected = new Set(columns.flat());
+  const anchor = columns[0]?.[0];
+  const regions: Region[] = [];
+  let inserted = false,
+    mixed = false,
+    backwards = false,
+    last = -1;
+  const seen = new Set<number>();
+  for (const r of layout.regions) {
+    let rest: Line[] = [];
+    const flush = () => {
+      if (rest.length) regions.push(region(r.pageIndex, r.kind, r.band, r.column, rest));
+      rest = [];
+    };
+    for (const l of r.lines) {
+      const outside = new Set<Line>();
+      let affected = false;
+      const first = owner.get(l.runs[0]?.order ?? -1);
+      const joined = l.runs.some((q) => q.gapBefore === "tab" && owner.get(q.order) !== first);
+      for (const run of l.runs) {
+        const src = owner.get(run.order);
+        if (!src || seen.has(run.order)) return layout;
+        seen.add(run.order);
+        if (!selected.has(src)) {
+          outside.add(src);
+          continue;
+        }
+        affected = true;
+        if (run.order < last) backwards = true;
+        last = run.order;
+        if (joined) mixed = true;
+        if (src === anchor && !inserted) {
+          flush();
+          inserted = true;
+          for (const [i, col] of columns.entries())
+            regions.push(region(r.pageIndex, "column", r.band, r.column + i, col));
+        }
+      }
+      if (!affected) rest.push(l);
+      else
+        for (const src of outside) {
+          if (!src.runs.every((q) => l.runs.some((k) => k.order === q.order))) return layout;
+          rest.push(src);
+        }
+    }
+    flush();
+  }
+  if (!backwards || !mixed || !inserted || seen.size !== owner.size) return layout;
+  const nums = new Map<number, number>();
+  for (const r of regions) {
+    r.column = nums.get(r.band) ?? 0;
+    nums.set(r.band, r.column + 1);
+  }
+  return { ...layout, columns: Math.max(layout.columns, columns.length), regions };
 }

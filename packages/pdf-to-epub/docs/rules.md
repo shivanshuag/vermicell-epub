@@ -1685,6 +1685,17 @@ journals hide such a column of codes under an update badge; it read as five para
 
 ### S6 Reading order and columns (per page)
 
+**W-1610 Columns interrupted by pictures.** *(New in WP-EP, S6.)*
+In a run of at least three similarly wide adjacent columns, a picture
+or inset quote can split one column into several strips. Reading the
+strips across the page interleaves sentences. Restore whole columns
+when the PDF draws the lines in sequence down each left edge, each
+column contains running prose and a hyphenated word continues into
+the next column. Require the regions to have actually mixed original
+lines on one row. Leave two-column pages, row-major tables, ambiguous
+drawing order and wider intervening headings alone. Reuse the original
+lines and verify every run is accounted for exactly once.
+
 **W-23 Rows and gutters.**
 1. After furniture removal, group the page's line pieces into rows using the overlap test from
    W-11.
