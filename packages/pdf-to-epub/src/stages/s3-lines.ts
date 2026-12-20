@@ -721,7 +721,7 @@ function splitAtTabs(
     if (run.gapBefore === "tab" || pieces.length === 0) pieces.push([]);
     (pieces.at(-1) as LineRun[]).push(run);
   }
-  return pieces.map((piece, i) => makeLine(piece, pageIndex, row, i > 0, rtl, bars));
+  return pieces.map((piece, i) => makeLine(piece, pageIndex, row, i > 0, rtl, bars, spaces));
 }
 
 function makeLine(
@@ -731,6 +731,7 @@ function makeLine(
   tabBefore: boolean,
   rtl: boolean,
   bars: Box[] = [],
+  spaces: Box[] = [],
 ): Line {
   const first = runs[0] as LineRun;
   if (first.gapBefore === "tab") runs[0] = { ...first, gapBefore: "none" };
@@ -805,7 +806,7 @@ function makeLine(
         baseline,
       ),
     );
-  stackScripts(runs);
+  stackScripts(runs, rtl, spaces);
   overAccents(runs);
   notSigns(runs);
   return {
@@ -1364,7 +1365,7 @@ function fractionInGroup(
  * scripts that overlap each other, the subscripts read first, then the superscripts, each in
  * x order: "W_{k−1}^{−1}", not "W_k−−11".
  */
-function stackScripts(runs: LineRun[]): void {
+function stackScripts(runs: LineRun[], rtl: boolean, spaces: Box[]): void {
   for (let i = 0; i < runs.length; ) {
     let j = i;
     while (j < runs.length && (runs[j] as LineRun).script) j++;
@@ -1375,7 +1376,7 @@ function stackScripts(runs: LineRun[]): void {
       group.some((a, k) => group.slice(k + 1).some((b) => horizontalOverlap(a, b) > 0)) &&
       // Only index text: a big delimiter piece ("⎛") set low is not a subscript to move.
       // W-1354: index text includes arrows and relations ("λ↘0", "n→∞", "i≤N").
-      group.every((r) => SCRIPT_TEXT.test(r.text));
+      (group.every((r) => SCRIPT_TEXT.test(r.text)) || operatorStack(group, rtl, spaces));
     if (stacked) {
       const lead = (group[0] as LineRun).gapBefore;
       const order = [
@@ -1391,6 +1392,33 @@ function stackScripts(runs: LineRun[]): void {
 }
 
 const SCRIPT_TEXT = /^[\p{L}\p{N}\p{M}\s\u2212+\-=*,.'\u2032()\u2190-\u21ff<>≤≥≠∈∉⊂⊆∞]+$/u;
+
+// W-1520: a symbol on one level can interrupt the other ("B_k^⊤_{+1}"). Require both
+// levels to start together and stop short of joining a separate index after a word space.
+const SCRIPT_OPERATOR = /[⊤⊥∥∗⋆†◦⋄•×⊗±∓/:[\]]/u;
+
+function operatorStack(group: LineRun[], rtl: boolean, spaces: Box[]): boolean {
+  const lower = group.filter((r) => r.script === "sub");
+  const upper = group.filter((r) => r.script === "sup");
+  if (!lower[0] || !upper[0] || horizontalOverlap(lower[0], upper[0]) <= 0) return false;
+  // A wide index can hide a word gap on the other level. Measure each level on its own.
+  for (const level of [lower, upper]) {
+    // W-1520: a sign from the next line can sit under an index on a third baseline.
+    const first = level[0] as LineRun;
+    if (
+      level.some(
+        (r) => Math.abs(first.baseline - r.baseline) >= BASELINE_TOL * Math.min(first.size, r.size),
+      )
+    )
+      return false;
+    if (insertSpaces(level, rtl, spaces).some((r) => r.gapBefore !== "none")) return false;
+  }
+  return group.every(
+    (r, i) =>
+      (i === 0 || r.gapBefore === "none") &&
+      [...r.text].every((ch) => SCRIPT_TEXT.test(ch) || SCRIPT_OPERATOR.test(ch)),
+  );
+}
 
 /** Spacing accents and the combining marks they stand for over a symbol (W-12). */
 const SPACING_ACCENT: Record<string, string> = {

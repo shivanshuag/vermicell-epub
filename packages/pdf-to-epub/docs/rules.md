@@ -1085,6 +1085,18 @@ from \tilde{B}), and W-11 keeps the accent and its letter on one line however th
 The maths-letter mapping (W-123) keeps a combining mark inside its letter's markup. *Why:* the
 tilde was a word of its own and wrapped away from its B, and W_{k−1}^{−1} read "W_k−−11".
 
+*(Changed in WP-EF.)* **W-1520 Operators in stacked scripts.** W-12 also accepts transpose,
+perpendicular and parallel signs, stars, daggers, circles, diamonds, bullets, products, plus-minus
+signs, slashes, colons and square brackets in the indices. For these extra symbols, the first
+lower run and the first upper run must overlap horizontally and the group must have no word
+gaps between runs. Check W-08 gaps on each level separately too. A wide upper index can
+hide a space in the lower one when measuring from the edge of the whole stack. On each
+level the runs must agree within W-11’s baseline tolerance. A sign on another line may overlap
+an index without belonging to it. Read each level in horizontal order, lower first.
+Otherwise an operator from one level can interrupt the other, as in “B_k^⊤_{+1}” for “B_{k+1}^⊤”. A large
+delimiter drawn in pieces might look like an index, so its pieces stay excluded. Overlap
+between runs on just one level is insufficient to move an adjacent script.
+
 *(Changed in WP-BM.)* **Accents raised over a tall letter.** TeX raises an accent over a letter
 taller than the x-height (\tilde{Q}, \hat{A}, \bar{X}, \tilde{k}) by the difference, so the
 accent's baseline sits up to the letter's height over the letter's, and the same-baseline test

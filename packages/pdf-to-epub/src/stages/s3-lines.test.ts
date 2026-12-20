@@ -160,6 +160,102 @@ describe("S3 stacked scripts and accents (W-12, check round)", () => {
     expect(scripts).toMatch(/subk.*sub−.*sub1.*sup−.*sup1.*B/);
   });
 
+  it.each(["⊤", "⊥", "∥", "∗", "†"])("keeps a lower index together under %s (W-1520)", (sign) => {
+    const [line] = lines([
+      item("we obtain", 20, 653, { width: 78 }),
+      item("B", 100, 653, { width: 8 }),
+      item("k", 109, 657, { size: 7, width: 4 }),
+      item(sign, 110, 650, { size: 7, width: 6 }),
+      item("+1", 113, 657, { size: 7, width: 9 }),
+    ]);
+    expect(line?.runs.filter((r) => r.script).map((r) => [r.script, r.text, r.gapBefore])).toEqual([
+      ["sub", "k", "none"],
+      ["sub", "+1", "none"],
+      ["sup", sign, "none"],
+    ]);
+  });
+
+  it.each(["×", "/", "⊗", "•"])("keeps an upper index containing %s together (W-1520)", (sign) => {
+    const [line] = lines([
+      item("we obtain", 20, 653, { width: 78 }),
+      item("E", 100, 653, { width: 8 }),
+      item("n", 109, 650, { size: 7, width: 4 }),
+      item("[i]", 110, 657, { size: 7, width: 7 }),
+      item(sign, 113, 650, { size: 7, width: 5 }),
+      item("d", 118, 650, { size: 7, width: 4 }),
+    ]);
+    expect(line?.runs.filter((r) => r.script).map((r) => r.text)).toEqual(["[i]", "n", sign, "d"]);
+  });
+
+  it("leaves an adjacent script alone when only two upper runs overlap (W-1520)", () => {
+    const [line] = lines([
+      item("we obtain", 20, 653, { width: 78 }),
+      item("B", 100, 653, { width: 8 }),
+      item("n", 109, 650, { size: 7, width: 5 }),
+      item("∗", 113, 650, { size: 7, width: 5 }),
+      item("i", 120, 657, { size: 7, width: 4 }),
+    ]);
+    expect(line?.runs.filter((r) => r.script).map((r) => r.text)).toEqual(["n", "∗", "i"]);
+  });
+
+  it("keeps a separate index after a word gap outside an operator stack (W-1520)", () => {
+    const [line] = lines([
+      item("we obtain", 20, 653, { width: 78 }),
+      item("B", 100, 653, { width: 8 }),
+      item("k", 109, 657, { size: 7, width: 4 }),
+      item("∗", 110, 650, { size: 7, width: 5 }),
+      item("j", 120, 657, { size: 7, width: 4 }),
+    ]);
+    expect(line?.runs.filter((r) => r.script).map((r) => r.text)).toEqual(["k", "∗", "j"]);
+    expect(line?.runs.at(-1)?.gapBefore).toBe("space");
+  });
+
+  it.each([
+    { gap: 13, drawn: 0 },
+    { gap: 13, drawn: 13 },
+    { gap: 1, drawn: 0.4 },
+  ])(
+    "respects a lower gap hidden by a wide upper index (gap $gap, drawn $drawn, W-1520)",
+    ({ gap, drawn }) => {
+      const [line] = lines([
+        item("we obtain", 20, 653, { width: 78 }),
+        item("B", 100, 653, { width: 8 }),
+        item("k", 109, 657, { size: 7, width: 4 }),
+        item("[wide]", 110, 650, { size: 7, width: 23 }),
+        ...(drawn ? [item(" ", 113, 657, { size: 7, width: drawn })] : []),
+        item("j", 113 + gap, 657, { size: 7, width: 4 }),
+        item("etc", 155, 653, { width: 17 }),
+      ]);
+      expect(line?.runs.filter((r) => r.script).map((r) => r.text)).toEqual(["k", "[wide]", "j"]);
+    },
+  );
+
+  it("leaves two lower runs on different baselines apart (W-1520)", () => {
+    const [line] = lines([
+      item("we obtain", 20, 653, { width: 78 }),
+      item("α", 100, 653, { width: 8 }),
+      item("n", 109, 656, { size: 7, width: 5, height: 14 }),
+      item("⋆", 110, 650, { size: 7, width: 4 }),
+      item("⋆", 112, 662, { size: 7, width: 4 }),
+    ]);
+    expect(line?.runs.filter((r) => r.script).map((r) => [r.script, r.text])).toEqual([
+      ["sub", "n"],
+      ["sup", "⋆"],
+      ["sub", "⋆"],
+    ]);
+  });
+
+  it("allows slight offsets between neighbouring upper indices (W-1520)", () => {
+    const [line] = lines([
+      item("we obtain", 20, 653, { width: 78 }),
+      item("B", 100, 653, { width: 8 }),
+      item("⋆", 109, 650, { size: 7, width: 4 }),
+      item("0", 110, 656, { size: 7, width: 4 }),
+      item("2", 113, 649, { size: 7, width: 4 }),
+    ]);
+    expect(line?.runs.filter((r) => r.script).map((r) => r.text)).toEqual(["0", "⋆", "2"]);
+  });
+
   it("leaves a big delimiter piece among scripts where it is", () => {
     const got = lines([
       item("where", 20, 653, { width: 78 }),
