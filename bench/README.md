@@ -53,3 +53,10 @@ that converts past the give-ups to score the rebuild itself), `pdf/langs/score-l
 (languages, with and without CMaps). `articles/score.mts` scores the article EPUBs against their answer keys (title, authors, date,
 first and last paragraph, headings, images, code, tables, notes). `pdf/compare.mts` runs the books through each extractor
 (pdf.js, and the optional LiteParse and EdgeParse) side by side.
+
+## Character and structure comparisons
+
+The [content fidelity benchmark](fidelity/README.md) compares two saved PDF scoreboard runs
+or custom pairs of EPUBs against shared text and optional structure keys. It reports Unicode
+edits, whitespace, sequence and coverage changes separately from conversion verdicts.
+It leaves the committed scoreboard floor unchanged.
