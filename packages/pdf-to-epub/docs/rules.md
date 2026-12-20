@@ -8109,6 +8109,21 @@ read as nested; the text is the same characters either way.
 *(Changed in WP-DS, W-1381.)* The plain "_(…)" / "^(…)" form is now written only where no markup
 can be (alt text); in the book's text such a script is a span.
 
+*(Changed in WP-DY, W-1459.)* **Rows stacked in a term read row by row.** When a fraction's term
+(or a radicand) holds runs of the term's own size in two or more rows, their baselines at least
+`STACK_ROW_EM` apart and each row overlapping the next across at least half the narrower one (a
+binomial's "n−c" over "k", stacked with no bar between), the term is read top row first, the rows
+apart by a space: brackets before the rows, then each row as a term (its scripts, and any run
+between the brackets, go to the row nearest by baseline), then the brackets after them. No run is
+left out. Bracket groups side by side in such a term (two binomials as a product, their middle
+brackets often one ")(" run) are first cut apart where a closing bracket meets an opening one with
+nothing reaching over the cut, and read group by group. *Origin:* new. *Why:* the term was read by x alone, so the lower row fell into the upper
+one: "1 − C(n−c, k)/C(n, k)" set with stacked binomials in a line read "(n−kc)/(nk)", the k inside
+"n−c" and the text check missing the "k"s; it now reads "(n−c k)/(n k)", and a hypergeometric mass "C(n/2, k)·C(n/2, o−k)/C(n, o)" that
+read "((nk/2)(on−/k2))/(no)" reads "((n/2 k)(n/2 o−k))/(n o)". *How it could go wrong:*
+two own-size pieces of one row set an em apart in height and over one another (a hand-made
+stack, not a binomial) are read as rows; their characters are the same, only the order changes.
+
 **W-1347 A line of text touches a display by its ink.** *(New in WP-DR; S16 `equations`,
 changes W-92.)* In W-92's test of whether a line of text touches a display (which keeps the
 display as text), the line's hanging signs (a tall bar made one by W-1345) are measured by their

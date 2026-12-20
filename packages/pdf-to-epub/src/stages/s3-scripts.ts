@@ -234,6 +234,13 @@ export function termText(rs: Run[]): string {
   const pool = letters.length ? letters : all;
   const size = Math.max(...pool.map((r) => r.size));
   const main = pool.filter((r) => r.size > SUPSUB_SIZE_RATIO * size);
+  // W-1459: rows stacked in the term (a binomial's "n−c" over "k") read row by row.
+  const rows = stackedRows(main, size);
+  if (rows) {
+    // Bracket groups side by side ("(n/2 over k)(n/2 over o−k)") read group by group.
+    const groups = bracketGroups(all, size);
+    return groups ? groups.map((g) => termText(g)).join("") : rowsText(all, rows);
+  }
   // The term's baseline: the one its main-size runs share most (by characters).
   const counts = new Map<number, number>();
   for (const r of main) {
@@ -276,6 +283,96 @@ export function termText(rs: Run[]): string {
     end = Math.max(end, r.x + r.width);
   }
   return text.replace(/\s+/gu, " ").trim();
+}
+
+/**
+ * W-1459: how far apart two baselines of a term's own-size runs are, × the term's size, to be
+ * two stacked rows rather than one row.
+ */
+const STACK_ROW_EM = 0.8;
+
+/**
+ * W-1459 (new in WP-DY): a term's own-size runs in two or more rows, top first, each row
+ * overlapping the next across at least half the narrower one (a binomial "(n−c over k)", a
+ * stack with no bar between); undefined when they make one row.
+ */
+function stackedRows(main: Run[], size: number): Run[][] | undefined {
+  const rows: Run[][] = [];
+  for (const r of [...main].sort((a, b) => a.baseline - b.baseline)) {
+    const row = rows.find(
+      (w) => Math.abs((w[0] as Run).baseline - r.baseline) < STACK_ROW_EM * size,
+    );
+    if (row) row.push(r);
+    else rows.push([r]);
+  }
+  if (rows.length < 2) return undefined;
+  const span = (w: Run[]) =>
+    [Math.min(...w.map((r) => r.x)), Math.max(...w.map((r) => r.x + r.width))] as const;
+  for (let i = 1; i < rows.length; i++) {
+    const [a0, a1] = span(rows[i - 1] as Run[]);
+    const [b0, b1] = span(rows[i] as Run[]);
+    if (Math.min(a1, b1) - Math.max(a0, b0) < 0.5 * Math.min(a1 - a0, b1 - b0)) return undefined;
+  }
+  return rows;
+}
+
+/** W-1459: the term cut where a closing bracket ends and an opening one starts with no run reaching over the cut (two binomials side by side); undefined when there is one group. */
+function bracketGroups(all: Run[], size: number): Run[][] | undefined {
+  const CLOSE = /^[)\]}⟩〉⌋⌉]+$/u;
+  const OPEN = /^[([{⟨〈⌊⌈]+$/u;
+  // A run that closes one group and opens the next (")(") is cut in two by its characters.
+  const runs = all.flatMap((r) => {
+    const m = /^([)\]}⟩〉⌋⌉]+)([([{⟨〈⌊⌈]+)$/u.exec(r.text.trim());
+    if (!m) return [r];
+    const w = (r.width * [...(m[1] as string)].length) / [...r.text.trim()].length;
+    return [
+      { ...r, text: m[1] as string, width: w },
+      { ...r, text: m[2] as string, x: r.x + w, width: r.width - w },
+    ];
+  });
+  const groups: Run[][] = [[]];
+  let reach = Number.NEGATIVE_INFINITY;
+  let prev: Run | undefined;
+  for (const r of runs) {
+    const cut =
+      prev && CLOSE.test(prev.text.trim()) && OPEN.test(r.text.trim()) && r.x >= reach - 0.1 * size;
+    if (cut) groups.push([]);
+    (groups[groups.length - 1] as Run[]).push(r);
+    reach = Math.max(reach, r.x + r.width);
+    prev = r;
+  }
+  return groups.length > 1 ? groups : undefined;
+}
+/**
+ * W-1459: a stacked term's text: brackets before the rows, the rows top first with a space
+ * between (each read as a term, its scripts and in-row brackets going to the nearest row by
+ * baseline), then the brackets after them. No run is left out.
+ */
+function rowsText(all: Run[], rows: Run[][]): string {
+  const left = Math.min(...rows.flat().map((r) => r.x));
+  const right = Math.max(...rows.flat().map((r) => r.x + r.width));
+  const before: Run[] = [];
+  const after: Run[] = [];
+  const parts = rows.map((w) => [...w]);
+  const mid = (w: Run[]) => w.reduce((s, r) => s + r.baseline, 0) / w.length;
+  for (const r of all) {
+    if (rows.some((w) => w.includes(r))) continue;
+    const centre = r.x + r.width / 2;
+    if (DELIMITER_ONLY.test(r.text) && centre < left) before.push(r);
+    else if (DELIMITER_ONLY.test(r.text) && centre > right) after.push(r);
+    else {
+      let best = 0;
+      rows.forEach((w, i) => {
+        const d = Math.abs(mid(w) - r.baseline);
+        if (d < Math.abs(mid(rows[best] as Run[]) - r.baseline)) best = i;
+      });
+      (parts[best] as Run[]).push(r);
+    }
+  }
+  const text = (rs: Run[]) => rs.map((r) => r.text.trim()).join("");
+  return `${text(before)}${parts.map((w) => termText(w)).join(" ")}${text(after)}`
+    .replace(/\s+/gu, " ")
+    .trim();
 }
 
 const SCRIPT_CHARS = [...new Set([...Object.values(SUPER), ...Object.values(SUB)])].join("");
