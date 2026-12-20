@@ -35,11 +35,13 @@ import type {
 } from "../types.ts";
 import { fontStyle } from "./fonts.ts";
 import { normaliseAngle } from "./s1-page-triage.ts";
+import { inlineDelimiters } from "./s2-delimiters.ts";
 import { CASED, CJK_CHAR, CJK_PUNCT, FOLLOWING_SIGN, isCjk, UNSPACED_CHAR } from "./scripts.ts";
 
 const THAI = /\p{Script=Thai}/u;
 
 export function cleanRuns(page: ItemsPage): CleanRuns {
+  const delimiters = inlineDelimiters(page);
   const runs: Run[] = [];
   const rotated: Run[] = [];
   const spaces: Box[] = [];
@@ -211,7 +213,14 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
   const bars = (page.paths ?? [])
     .filter((p) => !p.furniture && !p.shading && p.box.height * 3 <= p.box.width)
     .map((p) => p.box);
-  return { runs: removeOverprints(runs, overprints), rotated, spaces, overprints, bars };
+  return {
+    runs: removeOverprints(runs, overprints),
+    rotated,
+    spaces,
+    overprints,
+    bars,
+    ...(delimiters?.length ? { delimiters } : {}),
+  };
 }
 
 /**

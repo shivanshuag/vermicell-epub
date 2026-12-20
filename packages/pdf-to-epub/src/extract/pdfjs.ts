@@ -785,6 +785,11 @@ async function readPage(
   for (const id of new Set(read.map((item) => item.font))) {
     fonts[id] = readFont(page, id, text.styles[id]);
   }
+  for (const font of Object.values(fonts)) {
+    if (/^(?:[A-Z]{6}\+)?CMEX10$/.test(font.name)) {
+      font.delimiterCodes = delimiterCodes(drawn.glyphs, font.id, fontDifferences(page, font.id));
+    }
+  }
   const symbols = Object.values(fonts).filter((f) =>
     /(?:^|\+)MnSymbol(?:-Bold)?\d+$/i.test(f.name),
   );
@@ -1428,6 +1433,22 @@ export function namedCapitals(
   return [...letters].filter((c) => !other.has(c)).join("");
 }
 
+/** W-1540: a custom slot or conflicting Unicode mapping is not evidence for CMEX. */
+export function delimiterCodes(
+  glyphs: NamedGlyph[],
+  id: string,
+  custom?: Map<number, string>,
+): string {
+  const codes = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const { font, text, originalCharCode } of glyphs) {
+    if (font !== id || text.length !== 1) continue;
+    if (originalCharCode === text.charCodeAt(0) && !custom?.has(originalCharCode)) codes.add(text);
+    else ambiguous.add(text);
+  }
+  return [...codes].filter((c) => !ambiguous.has(c)).join("");
+}
+
 function readFont(page: PDFPageProxy, id: string, style: { fontFamily?: string } | undefined) {
   const font: FontInfo = { id, name: "", family: style?.fontFamily };
   if (!page.commonObjs.has(id)) return font;
@@ -1586,7 +1607,10 @@ export function pageGlyphs(
           for (const c of `${unicode}${unicode.normalize("NFKD")}`) set.add(c);
         }
         const at: Pick<NamedGlyph, "moved" | "originalCharCode"> = moved ? { moved } : {};
-        if (originalCharCode !== undefined && /^[A-Z]$/.test(unicode)) {
+        if (
+          originalCharCode !== undefined &&
+          (/^[A-Zhi]$/.test(unicode) || unicode.charCodeAt(0) < 0x20)
+        ) {
           at.originalCharCode = originalCharCode;
         }
         moved = false;

@@ -115,7 +115,7 @@ export function reorderByGlyphs<T extends { str: string; dir: string }>(
 
 /** W-1181: one glyph of the page, with the text its glyph name gives when pdf.js misread it. */
 export interface NamedGlyph {
-  /** W-1510: original PDF slot for a capital, before the ToUnicode mapping. */
+  /** W-1510, W-1540: original PDF slot for a capital or delimiter, before the ToUnicode mapping. */
   originalCharCode?: number;
   /** pdf.js's string for the glyph. */
   text: string;

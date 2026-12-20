@@ -2,6 +2,7 @@
 // position rather than drawing order.
 
 import {
+  AXIS_EM,
   BASELINE_TOL,
   BASELINE_TOL_ACROSS_GAP,
   DROPCAP_MAX_LETTERS,
@@ -9,6 +10,7 @@ import {
   DROPCAP_MIN_LINES,
   DROPCAP_MIN_RATIO,
   GUTTER_MIN_EM,
+  HANG_MIN_BELOW,
   ROW_OVERLAP,
   SMALL_LINE_MIN_CHARS,
   SUP_RAISE_EM,
@@ -23,6 +25,7 @@ import {
   lineText,
   spaceInGap,
 } from "./s2-characters.ts";
+import { placeDelimiters } from "./s2-delimiters.ts";
 import { bracketTerm, DELIMITER_ONLY, fractionText, nestScripts, termText } from "./s3-scripts.ts";
 
 /** A neighbouring run is horizontally "near" a line when within this many em (W-11 step 2). */
@@ -107,6 +110,7 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
 
   lines = attachDropcaps(lines, dropcaps, pageIndex, clusters.length, clean.spaces);
   lines.sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x);
+  if (clean.delimiters) placeDelimiters(lines, clean.delimiters);
   return lines;
 }
 
@@ -133,7 +137,6 @@ export function hangs(r: Run): boolean {
 }
 const HANG_MAX_CHARS = 2;
 const HANG_BRACKETS = /^[()[\]{}⟨⟩|∣‖∥]+$/u;
-const HANG_MIN_BELOW = 0.75;
 const HANG_SIGN = /^[∑∏∐∫∬∭∮⋃⋂⋁⋀⨀⨁⨂⨄⨆()[\]{}⟨⟩|∣‖∥√⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭]+$/u;
 /** The letters a TeX extension font with no Unicode map gives its sums, products, integrals,
  * unions and the like (P–Z); its wide accents ("b", "e") sit over a letter, not on the axis. */
@@ -235,8 +238,6 @@ const HANG_PIECE = /^[\u{E000}-\u{F8FF}]+$/u;
  * axis) still hangs on its row; was 1.4. */
 const HANG_AXIS_MIN_EM = 0.2;
 const HANG_AXIS_MAX_EM = 1.6;
-/** The axis of a row, over its baseline, in its size. */
-const AXIS_EM = 0.25;
 
 /**
  * W-11 (changed in WP-M): clusters by baseline, but a hanging sign goes with the row it is

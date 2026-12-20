@@ -64,11 +64,12 @@ function policy(lines: Line[], stats: BookStats): Policy {
 function piecesOf(line: Line, keep: Policy): Piece[] {
   const out: Piece[] = [];
   for (const [i, run] of line.runs.entries()) {
+    if (run.movedBracket) continue;
     const style = runStyle(run);
     if (!keep.italic) delete style.italic;
     if (!keep.bold) delete style.bold;
     if (!keep.mono) delete style.mono;
-    if (out.length && run.gapBefore !== "none") {
+    if (out.length && run.gapBefore !== "none" && !run.tightBracket) {
       // W-1470: italic correction can look like a word space at the script's smaller size.
       const base = line.runs[i - 1];
       const attached =
@@ -81,6 +82,7 @@ function piecesOf(line: Line, keep: Policy): Piece[] {
         run.x - (base.x + base.width) < MATH_SCRIPT_GAP_EM * base.size;
       if (!attached) out.push({ text: " ", style: {} });
     }
+    if (run.openBracket) out.push({ text: run.openBracket, style: {} });
     let text = mathReading(run);
     // W-1490: join the dots for reading, leaving the source runs intact for display detection.
     if (run.style.math && !run.style.mono && text.includes(" ")) {
@@ -88,6 +90,7 @@ function piecesOf(line: Line, keep: Policy): Piece[] {
     }
     // W-1381: a script held in the run's text between marks becomes a span of its own.
     for (const p of scriptPieces(text)) out.push({ text: p.text, style: pieceStyle(style, p) });
+    if (run.closeBracket) out.push({ text: run.closeBracket, style: {} });
   }
   return out;
 }

@@ -32,6 +32,8 @@ export interface FontInfo {
   pitchGlyphs?: number;
   /** W-1510: capitals explicitly named at their ASCII codes in a symbol font. */
   namedCapitals?: string;
+  /** W-1540: CMEX10 slots drawn with text equal to the original PDF code. */
+  delimiterCodes?: string;
   serif?: boolean;
   vertical?: boolean;
 }
@@ -368,6 +370,8 @@ export interface Run {
 }
 
 export interface CleanRuns {
+  /** W-1540: raw delimiters for inline reading, separate from measured runs. */
+  delimiters?: { order: number; item: RawItem; text: string; baseline: number }[];
   runs: Run[];
   /** Text more than ROTATION_TOL off horizontal (W-04); never joins body lines. */
   rotated: Run[];
@@ -389,6 +393,11 @@ export interface CleanRuns {
 export type Gap = "none" | "space" | "tab";
 
 export interface LineRun extends Run {
+  /** W-1540: a bracket beside this run, or a displaced letter it replaces. */
+  openBracket?: string;
+  closeBracket?: string;
+  movedBracket?: boolean;
+  tightBracket?: boolean;
   gapBefore: Gap;
   script?: "sup" | "sub";
   /** W-1530: the source order of the base run this overlapping script belongs to. */

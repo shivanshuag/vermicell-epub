@@ -32,6 +32,8 @@ export const DROPCAP_MAX_LINES = 5;
 // S3, W-11…W-13
 export const BASELINE_TOL = 0.8; // × smaller size
 export const BASELINE_TOL_ACROSS_GAP = 0.25; // × smaller size, W-11 across a gutter-wide gap
+export const AXIS_EM = 0.25; // W-11, W-1540: height of the maths axis over the baseline, in em
+export const HANG_MIN_BELOW = 0.75; // W-11, W-1540: share of a hanging glyph below its baseline
 export const GUTTER_MIN_EM = 1.5; // × larger size: a gap this wide may be a column gutter (W-11)
 export const ROW_OVERLAP = 0.5; // of the smaller height
 // W-11 (paper round): a small run this long is a line of small type (a note), not a super/subscript.

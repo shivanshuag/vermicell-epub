@@ -8089,6 +8089,23 @@ codes when the font has no Unicode map; "≫" (code 0x1D) was taken for a contro
 dropped ("∂λ̃ 1 around γ = 1"). *How it could go wrong:* a symbol font named like TeX's whose
 low codes draw other glyphs reads them as TeX's; W-1300 already maps its higher codes the same way.
 
+**W-1540 Large TeX delimiters in a sentence.** *(New in WP-EH, S2, S3 and S11.)*
+For a hanging CMEX10 glyph whose text repeats its original code, read decimal
+0–7 as “()[]⌊⌋⌈⌉”, 16–25 as “()()[]⌊⌋⌈⌉” and 104–105 as “[]”. A PDF may
+supply a Unicode map yet leave these codes unchanged. Save them before
+W-07 removes control characters. Keep the measured rows intact for display
+selection. In S11 place each bracket outside its contents using the original
+drawing order, replacing a misplaced h or i only when the pair is complete.
+Require agreement across the page's observations in this font and leave slots with a
+custom encoding alone. *Why:* “1/(x−1)” read “1/x−1” and the two sides of a large bracket read as “h” and “i”.
+*How it could go wrong:* an unrelated encoding could reuse the name. Require
+W-11's hanging geometry and keep ordinary letters and other fonts unchanged.
+Require a balanced set on one row of prose. TeX's large brackets are 1.2, 1.8
+or 2.4 em high around a maths axis a quarter em above the baseline. Only a row
+with two words together outside the formula at the corresponding baseline,
+contiguous across gaps smaller than a column gutter, qualifies. A display
+beside prose in another column keeps its original measurements.
+
 **W-1341 A script of another row is no limit.** *(New in WP-DR; S3 `stackedLimit`.)* A small run
 over or under a big operator is not taken as its limit when it touches the end of a run at least
 a script's ratio larger in another row (within `SCRIPT_TOUCH_EM` of its end, overlapping it
