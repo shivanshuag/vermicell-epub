@@ -5,6 +5,7 @@ import type { Block, Inline, InlineStyle, Line } from "../types.ts";
 import { pieceStyle, scriptPieces } from "./s3-scripts.ts";
 import { wordStyles } from "./s11-word-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
+import type { Drop } from "./s19-ledger.ts";
 import { joinsWithoutSpaceInLine } from "./scripts.ts";
 
 /** Every inline list a block holds, in reading order (paragraph text, verse rows, list items…). */
@@ -254,6 +255,61 @@ export function joinSignPieces(blocks: Block[]): number {
   };
   walk(blocks);
   return n;
+}
+
+// W-1480: the font mapped a vowel or tone sign in pieces. The placeholder
+// follows the complete mark, or separates two copies of the same Hebrew point.
+const MARK_PIECE =
+  /(?<!\S)([\p{Script=Devanagari}\p{Script=Thai}]+ [\p{Script=Devanagari}\p{Script=Thai}]+[\u093e-\u094c\u0962\u0963\u0e31\u0e34-\u0e39\u0e47-\u0e4c])�(?=[\s\p{P}])/gu;
+
+// W-1480: a final consonant may be missing. Require the preceding word and
+// the complete word together elsewhere. Look ahead so overlapping pairs count.
+function intactPairs(blocks: Block[]): Set<string> {
+  const pairs = new Set<string>();
+  const pair =
+    /(?<!\S)(?=([\p{Script=Devanagari}\p{Script=Thai}]+ [\p{Script=Devanagari}\p{Script=Thai}]+)(?=[\s\p{P}]|$))/gu;
+  for (const block of blocks) {
+    for (const list of [...inlineLists(block), ...gridLists(block)]) {
+      for (const m of inlineText(list).matchAll(pair)) pairs.add(m[1] as string);
+    }
+  }
+  // Both the shorter word and a form with one extra character occur. The
+  // damaged text cannot distinguish them.
+  for (const phrase of [...pairs]) pairs.delete(phrase.replace(/.$/u, ""));
+  return pairs;
+}
+
+const POINT_PIECE = /(?<=((?=\p{M})\p{Script=Hebrew}))� \1(?=[א-ת])/gu;
+
+/** W-1480: only after runs have been joined in reading order are the pieces together. */
+export function repairMarkPieces(blocks: Block[]): Drop[] {
+  const drops: Drop[] = [];
+  let intact: Set<string> | undefined;
+  for (const block of blocks) {
+    let pageIndex = block.pageIndex;
+    const record = (text: string) => {
+      drops.push({ rule: "W-1480", kind: "mark-piece", pageIndex, text });
+      return "";
+    };
+    for (const list of [...inlineLists(block), ...gridLists(block)]) {
+      for (const [index, span] of list.entries()) {
+        if (span.kind === "page") pageIndex = span.pageIndex;
+        if (span.kind !== "text" || !span.text.includes("�")) continue;
+        span.text = span.text
+          .replace(MARK_PIECE, (raw, phrase: string, at: number) => {
+            const previous = list[index - 1];
+            if (at === 0 && previous && (previous.kind !== "text" || !/\s$/u.test(previous.text)))
+              return raw;
+            intact ??= intactPairs(blocks);
+            if (!intact.has(phrase)) return raw;
+            record("�");
+            return phrase;
+          })
+          .replace(POINT_PIECE, record);
+      }
+    }
+  }
+  return drops;
 }
 
 const LONE_ORNAMENT = /(^|\s)�{1,3}(?=\s|$)/gu;

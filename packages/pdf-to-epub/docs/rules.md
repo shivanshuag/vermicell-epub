@@ -1242,6 +1242,32 @@ whose fonts never double marks showed "น้้า" and "ซ้้า" for "น
 ring as the tone mark: the single "้า" for "ำ" after a consonant there is left as it is, since
 "น้า" and "ช้า" are words).
 
+*(Changed in WP-EA.)* W-1480 handles unmapped pieces still present once the
+line's text has been put in reading order.
+
+**W-1480 An unmapped piece of a combining sign across items.** *(New in WP-EA,
+S18 `repairMarkPieces`.)* In text of one style, a Devanagari vowel sign
+or a Thai vowel, tone or cancellation mark
+immediately followed by U+FFFD and then a space or punctuation keeps the mark
+and the separator. Where the very same Hebrew point or cantillation mark appears
+on both sides of U+FFFD and a space, with the repeated mark immediately
+before a Hebrew letter, keep the mark once. *Why:* a font can put the unmapped part of a sign in the next text
+item. Only after the items are joined, including putting Hebrew runs in reading
+order, can we see the complete sign beside it. Otherwise a box follows a vowel
+or a repeated mark splits a word. *How it could go wrong:* a genuinely undecodable
+character after a complete mark could lose its warning box. Leave a replacement
+between different Hebrew marks or between letters alone. The ledger records each
+removed piece with its page, including any repeated mark (W-150).
+
+*(Changed in WP-EA.)* A Thai or Devanagari vowel can precede a final consonant.
+A replacement at that position may be a missing letter. Require an intact copy
+of the same two words (the preceding word and the word ending in the sign)
+elsewhere in the book, including the word boundaries. Only the original
+unrepaired text can supply that evidence. Leave the placeholder visible when
+only a prefix or a different context matches, or when an intact version with
+one more letter also occurs. A style change alone does not bound a word.
+An unseen longer form could still be mistaken for the attested shorter form.
+
 **W-158 Vertical writing is read column by column.** *(New in WP-J; `src/script/vertical.ts`,
 before S1, for the profiles marked `vertical`: Han and kana.)* A page is *vertical* when at
 least `VERTICAL_PAGE_SHARE` of its characters, and at least `VERTICAL_PAGE_MIN_CHARS`, are CJK

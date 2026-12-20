@@ -81,7 +81,12 @@ import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.
 import { markTitleBlocks, moveLicenceNotes, titleFromPages } from "./stages/s16-title.ts";
 import { qualityGate, textInPictures } from "./stages/s17-quality.ts";
 import { assemble } from "./stages/s18-assemble.ts";
-import { blockText, dropLoneOrnaments, joinSignPieces } from "./stages/s18-inlines.ts";
+import {
+  blockText,
+  dropLoneOrnaments,
+  joinSignPieces,
+  repairMarkPieces,
+} from "./stages/s18-inlines.ts";
 import { placeLinks } from "./stages/s18-links.ts";
 import {
   type MathLetterCounts,
@@ -1066,6 +1071,15 @@ async function convertOnce(
       ),
     );
 
+    // W-1480: account for unmapped pieces of combining marks (W-150, W-83).
+    const markPieces = repairMarkPieces(blocks);
+    if (markPieces.length) {
+      addRules({ "W-1480": markPieces.length });
+      for (const piece of markPieces) {
+        drops.push(piece);
+        removedChars += nonSpace(piece.text);
+      }
+    }
     // W-705 (WP-AI): lone undecodable ornaments go.
     const ornaments = dropLoneOrnaments(blocks);
     if (ornaments) addRules({ "W-705": ornaments });
