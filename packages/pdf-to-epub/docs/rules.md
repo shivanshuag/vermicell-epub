@@ -2644,6 +2644,13 @@ without adding nav entries. *Origin:* new. *Why:* partial outlines are common.
 
 *(Changed in WP-AP.)* W-840: an early page with body text is past the front matter once a matched heading came before.
 
+**W-1580 Subheadings below numbered sections.** *(WP-EM, S14, changes W-55.)*
+An outline can name the sections and omit all unnumbered subsections. Under a numbered,
+bold outline heading, keep a repeated style of bold mixed-case heading candidates one level
+deeper. They must be larger than body text and less prominent than their parent (smaller,
+or mixed case under capitals), introduce paragraphs and have distinct titles. A lone candidate,
+a sentence or a caption is insufficient. *Risk:* repeated bold callouts could look like subheads.
+
 **W-56 Style ranking without an outline.**
 1. Group heading candidates by a **style key**: size ÷ B rounded to 0.05, bold, italic, all caps,
    centred.

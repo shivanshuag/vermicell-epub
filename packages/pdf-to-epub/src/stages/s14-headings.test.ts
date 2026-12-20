@@ -158,6 +158,54 @@ describe("S14 headings from the outline (W-54, W-55, W-101)", () => {
     expect(r.chapterStarts).toEqual([part.id, chapter.id]);
   });
 
+  it("keeps sibling subheads in mixed case beneath matching capitals (W-1580)", () => {
+    const intro = head("1 OVERVIEW", 1, 100, 12, true);
+    const first = head("Field observations", 1, 250, 12, true);
+    const second = head("Measuring the samples", 2, 100, 12, true);
+    const close = head("2 CONCLUSIONS", 2, 300, 12, true);
+    const blocks = [
+      intro,
+      body(1),
+      first,
+      body(1, 280),
+      second,
+      body(2),
+      close,
+      body(2, 330),
+      head("REFERENCES", 3, 100, 12, true),
+      body(3),
+    ];
+    const outline = [
+      entry("1 Overview", 1, 100),
+      entry("2 Conclusions", 2, 300),
+      entry("References", 3, 100),
+    ];
+    const result = run(blocks, outline);
+    expect(
+      headings(result.blocks)
+        .slice(0, 4)
+        .map((h) => [h.id, h.level]),
+    ).toEqual([
+      [intro.id, 1],
+      [first.id, 2],
+      [second.id, 2],
+      [close.id, 1],
+    ]);
+    expect(result.nav[0]?.children.map((c) => c.target)).toEqual([first.id, second.id]);
+    for (const other of [
+      head("Figure 3 Results", 2, 100, 12, true),
+      head("Measurements.", 2, 100, 12, true),
+      head("Field observations", 2, 100, 12, true),
+      head("Body size", 2, 100, 10, true),
+    ]) {
+      const control = run(
+        blocks.map((b) => (b === second ? other : b)),
+        outline,
+      );
+      expect(headings(control.blocks)).toHaveLength(3);
+    }
+  });
+
   it("finds chapters a partial outline missed through their style (W-55)", () => {
     const blocks: Block[] = [];
     const outline: OutlineEntry[] = [];

@@ -1528,6 +1528,56 @@ interface FlatNav {
   titlePage?: boolean;
 }
 
+/** W-1580: a repeated subordinate style in a section the outline names. */
+function outlineSubheads(
+  blocks: Block[],
+  used: Set<string>,
+  bodySize: number,
+): Map<string, number> {
+  const levels = new Map<string, number>();
+  const groups = new Map<string, { level: number; heads: HeadingBlock[] }>();
+  let parent: HeadingBlock | undefined;
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== "heading") continue;
+    const text = blockText(b).trim();
+    if (used.has(b.id)) {
+      parent =
+        b.level < MAX_HEADING_LEVELS && /^(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+/.test(text)
+          ? b
+          : undefined;
+      continue;
+    }
+    if (
+      !parent ||
+      blocks[i + 1]?.kind !== "paragraph" ||
+      !/^\p{Lu}/u.test(text) ||
+      /[.!?:;,]$/.test(text) ||
+      /^(?:fig(?:ure)?|tab(?:le)?)\.?\s*\d/i.test(text)
+    )
+      continue;
+    const child = styleKey(b, bodySize);
+    const section = styleKey(parent, bodySize);
+    if (
+      !section.bold ||
+      !child.bold ||
+      child.caps ||
+      child.ratio < HEADING_SIZE_RATIO ||
+      child.ratio > section.ratio ||
+      (child.ratio === section.ratio && !section.caps)
+    )
+      continue;
+    const key = `${parent.id} ${keyString(child)}`;
+    const group = groups.get(key) ?? { level: parent.level + 1, heads: [] };
+    group.heads.push(b);
+    groups.set(key, group);
+  }
+  for (const { level, heads } of groups.values()) {
+    if (new Set(heads.map(blockText)).size !== heads.length || heads.length < 2) continue;
+    for (const h of heads) levels.set(h.id, level);
+  }
+  return levels;
+}
+
 function applyOutline(
   blocks: Block[],
   input: HeadingsInput,
@@ -1878,6 +1928,7 @@ function applyOutline(
     for (const [l, n] of m) perLevel.set(l, (perLevel.get(l) ?? 0) + n);
   const multi = [...perLevel].filter(([, n]) => n >= 2).map(([l]) => l);
   const topLevel = multi.length ? Math.min(...multi) : 1;
+  const subheads = outlineSubheads(blocks, used, stats.bodySize);
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i] as Block;
     if (b.kind !== "heading" || used.has(b.id)) continue;
@@ -1895,7 +1946,13 @@ function applyOutline(
       b.pageIndex >= FRONT_MATTER_PAGES ||
       (textPages.has(b.pageIndex) &&
         blocks.slice(0, i).some((x) => x.kind === "heading" && used.has(x.id)));
-    if (level !== undefined && pastFront && !outlinePages.has(b.pageIndex)) {
+    const child = subheads.get(b.id);
+    if (child !== undefined && !keyLevels.has(keys.get(b.id) ?? "")) {
+      blocks[i] = promote(b, child, "style");
+      fire("W-1580");
+      const depth = (levelDepth.get(child - 1) ?? child - 1) + 1;
+      nav.push({ label: b.navLabel || blockText(b), target: b.id, depth, order: order++ });
+    } else if (level !== undefined && pastFront && !outlinePages.has(b.pageIndex)) {
       blocks[i] = promote(b, level, "style");
       fire("W-55");
       const depth = levelDepth.get(level) ?? level;
