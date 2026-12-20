@@ -19,10 +19,13 @@ export interface Drawn {
   tracked: boolean;
   /** W-1550: a pair, or two gaps around a digit or dash, set by character spacing. */
   widePair?: boolean;
+  tightPair?: boolean;
+  font?: string;
 }
 
 /** W-760: character spacing, in ems of the font size, that makes a line tracked out. */
 export const TRACKING_MIN_EM = 0.05;
+const MIN_WIDE_PAIRS = 2;
 const PAIR_WORD_EM = 2 * TRACKING_MIN_EM;
 
 /**
@@ -70,6 +73,9 @@ export function drawnOp(glyphs: readonly GlyphOrMove[], tcEm = 0): Drawn {
         /^[\p{Nd}\p{Pd}]$/u.test(pieces[1]?.text ?? "")));
   return {
     ...(pair ? { widePair: true } : {}),
+    ...(glyphs.length === 2 && gaps.length === 1 && tcEm < TRACKING_MIN_EM
+      ? { tightPair: true }
+      : {}),
     text: s.replace(/\s+/gu, " ").trim(),
     tracked: letterGap >= TRACKING_MIN_EM,
   };
@@ -113,7 +119,11 @@ export function closeTracking<T extends { str: string }>(items: T[], drawn: read
   let letters = "";
   const op: number[] = [];
   const spaceAfter: boolean[] = [];
+  let tightPairs = 0,
+    widePairs = 0;
   drawn.forEach((d, i) => {
+    if (d.tightPair) tightPairs++;
+    if (d.widePair) widePairs++;
     for (const c of d.text.normalize("NFKC")) {
       if (/\s/u.test(c)) {
         if (op.at(-1) === i) spaceAfter[spaceAfter.length - 1] = true;
@@ -127,6 +137,9 @@ export function closeTracking<T extends { str: string }>(items: T[], drawn: read
       }
     }
   });
+  // W-1550: isolated tracked numbers and short words are common on pages
+  // that otherwise use long text operations. Require repeated pair setting.
+  const paired = widePairs >= MIN_WIDE_PAIRS && tightPairs * 2 > drawn.length;
   let changed = false;
   const out = items.map((e) => {
     if (!/\S\s+\S/u.test(e.str)) return e;
@@ -150,10 +163,10 @@ export function closeTracking<T extends { str: string }>(items: T[], drawn: read
       const first = op[at] as number;
       const last = op[at + solid.length - 1] as number;
       let tight = false;
-      if (!spaced) {
+      if (paired && !spaced) {
         for (let i = first; i <= last; i++) {
           const part = drawn[i] as Drawn;
-          if (!part.tracked && /\S\S/u.test(part.text)) {
+          if (part.tightPair && part.font === drawn[first]?.font) {
             tight = true;
             break;
           }
@@ -164,7 +177,7 @@ export function closeTracking<T extends { str: string }>(items: T[], drawn: read
         const opA = op[a] as number;
         if (spaceAfter[a] || opA !== op[a + 1]) return true;
         const part = drawn[opA] as Drawn;
-        if (part.widePair && tight) return true;
+        if (part.widePair && tight && part.font === drawn[first]?.font) return true;
         return !(spaced || part.tracked);
       });
       if (answer?.some((x, i) => x !== keep[i])) return e;

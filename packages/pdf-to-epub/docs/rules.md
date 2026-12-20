@@ -5858,7 +5858,10 @@ spacing alone, called the line tracked, and closed its word spaces ("themostcomm
 A compositor can position text in pairs. One pair spans a word break and uses
 character spacing for its entire gap. Where the extractor already reports a
 space at that gap, keep it if it spans at least a tenth of an em and the same
-item contains a tightly set pair. Apply the same test to the two gaps
+item contains a tightly set pair in that font. Require at least two wide
+gaps on the page, and a majority of text operations drawing tightly set
+pairs. An occasional pair in ordinary typesetting may instead be a tracked
+short word or a number whose digits should stay together. Apply the same test to the two gaps
 around an isolated digit or dash. Otherwise the only gap in the operation
 becomes the estimate for tracking and the words run together. A spaced title
 can look similar. Exclude letter-by-letter items and keep W-760's agreement

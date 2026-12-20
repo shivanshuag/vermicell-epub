@@ -69,15 +69,35 @@ describe("W-760 tracked-out letters", () => {
 
 describe("W-1550 words drawn in pairs", () => {
   const pair = (s: string, em: number) => drawnOp(glyphs(s), em);
+  const nearby = [pair("ab", 0), pair("cd", 0.18), pair("ef", 0)];
   it("keeps a word break drawn by the spacing of a single pair", () => {
-    const ops = [pair("gr", -0.02), pair("ee", 0), pair("nt", 0.13), pair("ea", 0)];
+    const ops = [...nearby, pair("gr", -0.02), pair("ee", 0), pair("nt", 0.13), pair("ea", 0)];
     expect(closeTracking([{ str: "green tea" }], ops)[0]?.str).toBe("green tea");
   });
   it("keeps both gaps around an isolated digit or dash", () => {
     for (const mark of ["2", "–"]) {
-      const ops = [pair("pa", 0), pair(`y${mark}n`, 0.17), pair("ow", 0)];
+      const ops = [...nearby, pair("pa", 0), pair(`y${mark}n`, 0.17), pair("ow", 0)];
       expect(closeTracking([{ str: `pay ${mark} now` }], ops)[0]?.str).toBe(`pay ${mark} now`);
     }
+  });
+  it("closes an isolated tracked word or number on an ordinary page", () => {
+    const ops = [
+      pair("it", 0),
+      pair("is", 0.2),
+      pair("known", 0),
+      pair("C=", 0),
+      pair("95", 0.2),
+      pair("then", 0),
+    ];
+    expect(
+      closeTracking([{ str: "it i s known" }, { str: "C= 9 5 then" }], ops).map((e) => e.str),
+    ).toEqual(["it is known", "C= 95 then"]);
+    const rare = [pair("it", 0), pair("is", 0.2), pair("so", 0)];
+    expect(closeTracking([{ str: "it i s so" }], rare)[0]?.str).toBe("it is so");
+  });
+  it("does not take tight pairs in a different font for evidence", () => {
+    const ops = [...nearby, pair("it", 0), { ...pair("is", 0.2), font: "b" }, pair("so", 0)];
+    expect(closeTracking([{ str: "it i s so" }], ops)[0]?.str).toBe("it is so");
   });
   it("still closes even tracking, a small kern and letter-by-letter text", () => {
     for (const [s, a, b] of [

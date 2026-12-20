@@ -1679,7 +1679,7 @@ function trackedItems(
 ): TextEntry[] {
   const OPS = pdfjs.OPS;
   const words = items.filter((e): e is GlyphEntry => !isMarker(e));
-  let state = { size: 0, spacing: 0 };
+  let state = { size: 0, spacing: 0, font: "" };
   const stack: (typeof state)[] = [];
   let tracked = false;
   const drawn: Drawn[] = [];
@@ -1688,8 +1688,10 @@ function trackedItems(
     const args = (ops.argsArray[i] ?? []) as unknown[];
     if (fn === OPS.save) stack.push({ ...state });
     else if (fn === OPS.restore) state = stack.pop() ?? state;
-    else if (fn === OPS.setFont) state.size = Math.abs(Number(args[1]) || 0);
-    else if (fn === OPS.setCharSpacing) state.spacing = Number(args[0]) || 0;
+    else if (fn === OPS.setFont) {
+      state.size = Math.abs(Number(args[1]) || 0);
+      state.font = String(args[0]);
+    } else if (fn === OPS.setCharSpacing) state.spacing = Number(args[0]) || 0;
     else if (fn === OPS.showText && Array.isArray(args[0])) {
       // W-1181: glyphs read from their names count as the items have them.
       const list = (args[0] as GlyphOrMove[]).map((g) => {
@@ -1697,6 +1699,7 @@ function trackedItems(
         return name === undefined ? g : { ...(g as object), unicode: name };
       });
       const d = drawnOp(list, state.size > 0 ? state.spacing / state.size : 0);
+      d.font = state.font;
       tracked ||= d.tracked;
       drawn.push(d);
     }
