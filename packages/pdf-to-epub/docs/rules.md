@@ -8102,7 +8102,9 @@ Require agreement across the page's observations in this font and leave slots wi
 custom encoding alone. *Why:* “1/(x−1)” read “1/x−1” and the two sides of a large bracket read as “h” and “i”.
 *How it could go wrong:* an unrelated encoding could reuse the name. Require
 W-11's hanging geometry and keep ordinary letters and other fonts unchanged.
-Require a balanced set on one row of prose. TeX's large brackets are 1.2, 1.8
+Require a balanced set on one row of prose. If the contents begin with a
+script or have unpaired inner brackets, a piece of the formula may have
+moved to another row. Leave the group unchanged. TeX's large brackets are 1.2, 1.8
 or 2.4 em high around a maths axis a quarter em above the baseline. Only a row
 with two words together outside the formula at the corresponding baseline,
 contiguous across gaps smaller than a column gutter, qualifies. A display

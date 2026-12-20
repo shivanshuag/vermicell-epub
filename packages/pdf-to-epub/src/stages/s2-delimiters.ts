@@ -41,13 +41,13 @@ function decode(item: RawItem, codes: string) {
 
 type Bracket = NonNullable<CleanRuns["delimiters"]>[number];
 
-function balanced(group: Bracket[]) {
+function balanced(group: readonly { text: string }[]) {
   const stack: string[] = [];
   for (const { text } of group) {
     for (const c of text) {
       const i = "([⌊⌈".indexOf(c);
       if (i >= 0) stack.push(")]⌋⌉"[i] as string);
-      else if (stack.pop() !== c) return false;
+      else if (")]⌋⌉".includes(c) && stack.pop() !== c) return false;
     }
   }
   return stack.length === 0;
@@ -113,6 +113,7 @@ function placeGroup(lines: Line[], row: Line[], group: Bracket[]) {
   )
     return;
   const pending: Array<() => void> = [];
+  const starts: number[] = [];
   let previous = -1;
   for (const b of group) {
     const { x, width, size } = b.item;
@@ -128,6 +129,17 @@ function placeGroup(lines: Line[], row: Line[], group: Bracket[]) {
       Math.abs(open ? run.x - x - width : x - run.x - run.width) > GUTTER_MIN_EM * size
     )
       return;
+    // A script without its base or an unmatched inner delimiter can be a
+    // fragment of a formula split across rows. Do not wrap just that fragment.
+    if (open) {
+      if (run.script) return;
+      for (const _ of b.text) starts.push(i);
+    } else {
+      for (const _ of b.text) {
+        const start = starts.pop();
+        if (start === undefined || !balanced(runs.slice(start, i + 1))) return;
+      }
+    }
     previous = i;
     const next = runs[i + 1],
       prev = runs[i - 1];

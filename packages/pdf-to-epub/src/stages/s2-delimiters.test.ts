@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { item, itemsPage } from "../../test/items.ts";
-import { stats } from "../../test/synthetic-lines.ts";
+import { line, type RunSpec, stats } from "../../test/synthetic-lines.ts";
 import { delimiterCodes } from "../extract/pdfjs.ts";
 import { cleanRuns } from "./s2-characters.ts";
+import { placeDelimiters } from "./s2-delimiters.ts";
 import { buildLines } from "./s3-lines.ts";
 import { inlineContent, inlineText } from "./s11-inline-styles.ts";
 
@@ -42,6 +43,32 @@ describe("W-1540 large delimiters", () => {
   ])("reads %j and %j on the row of their contents", (left, right, expected) => {
     expect(read(left, right)).toBe(`weobtain1/${expected}inthiscase`);
   });
+  it("does not put parentheses around displaced scripts or half an expression", () => {
+    function marked(...contents: RunSpec[]) {
+      const l = line([{ text: "we obtain" }, ...contents]);
+      const first = l.runs[1] as (typeof l.runs)[number];
+      for (const run of l.runs) run.order *= 2;
+      const markers = [
+        { order: 1, text: "(", x: first.x - 5 },
+        { order: l.runs.length * 2 - 1, text: ")", x: l.box.x + l.box.width },
+      ];
+      placeDelimiters(
+        [l],
+        markers.map(({ text, x, order }) => ({
+          order,
+          text,
+          baseline: l.baseline,
+          item: item(text, x, l.baseline, { width: 5 }),
+        })),
+      );
+      return first.openBracket;
+    }
+    expect(marked({ text: "−1", script: "sub" }, { text: "−2", script: "sup" })).toBeUndefined();
+    expect(marked({ text: "σ" }, { text: "(k)", script: "sup" }, { text: ")−y" })).toBeUndefined();
+    expect(marked({ text: "σ(" }, { text: "k", script: "sup" })).toBeUndefined();
+    expect(marked({ text: "σ" }, { text: "(k)", script: "sup" }, { text: "−y" })).toBe("(");
+  });
+
   it("does not infer a bracket from letters, another face or unverified codes", () => {
     for (const name of ["CMEX10-Regular", "NotCMEX10", "CMMI10", "Times-Roman"]) {
       expect(read("h", "i", name)).not.toContain("[");
