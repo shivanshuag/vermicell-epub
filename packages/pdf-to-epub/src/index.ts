@@ -72,10 +72,12 @@ import {
 import { discoverIsbn, isbnScanPages } from "./stages/s16-isbn.ts";
 import { detectLanguage } from "./stages/s16-language.ts";
 import {
+  onlyPlotMarkers,
   type PagePicture,
   pagePictureAlt,
   picturePage,
   placePagePictures,
+  possiblePlot,
 } from "./stages/s16-page-pictures.ts";
 import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.ts";
 import { markTitleBlocks, moveLicenceNotes, titleFromPages } from "./stages/s16-title.ts";
@@ -452,12 +454,13 @@ async function convertOnce(
 
     // Pass B: S4 book triage, failing fast before the heavy passes (W-16).
     stage("s4");
+    const declaredLanguage = info.metadata.language ?? info.metadata.xmp["dc:language"];
     const book = timed("s4", () =>
       triageBook({
         pages: pages.map((p) => p.triage),
         outline: info.outline,
         missingLineBoxes,
-        language: info.metadata.language ?? info.metadata.xmp["dc:language"],
+        language: declaredLanguage,
       }),
     );
     report.pages = { total: pages.length, ...book.pageKinds };
@@ -479,7 +482,18 @@ async function convertOnce(
       if (!session.render) return giveUp(book.pictured.giveUp);
       for (const i of book.pictured.pages) picturedPages.set(i, book.pictured.rule);
     }
-    for (const page of pages) if (picturedPages.has(page.index)) picturePage(page);
+    // W-1570. Let W-114 find captioned plots before committing to a whole-page picture.
+    const pendingPlots = new Map<number, PageLines["lines"]>();
+    for (const page of pages) {
+      if (!picturedPages.has(page.index)) continue;
+      if (
+        picturedPages.get(page.index) === "W-121" &&
+        !pass.picturePages?.some((p) => p.pageIndex === page.index) &&
+        possiblePlot(page, declaredLanguage)
+      )
+        pendingPlots.set(page.index, page.lines);
+      else picturePage(page);
+    }
     // W-340 (WP-P): a scan inserted among born-digital pages is a picture: its invisible OCR
     // layer goes to the ledger, and the page is kept as a full-page figure (W-80).
     for (const i of insertedScans(pages.map((p) => p.triage))) {
@@ -537,6 +551,20 @@ async function convertOnce(
       }),
     );
     addRules(floats.rules);
+    if (pendingPlots.size) {
+      for (const page of pages) {
+        const original = pendingPlots.get(page.index);
+        if (!original) continue;
+        if (onlyPlotMarkers(page, declaredLanguage)) {
+          picturedPages.delete(page.index);
+          addRules({ "W-1570": 1 });
+        } else {
+          // Restore the complete pre-furniture page, even if a marker looked like a folio.
+          page.lines = original;
+        }
+      }
+      pendingPlots.clear();
+    }
     // W-450: a pictured page's floats are in its picture; the page is one float.
     const pagePictures = picturedPages.size
       ? placePagePictures(pages, floats.floats, new Set(picturedPages.keys()))

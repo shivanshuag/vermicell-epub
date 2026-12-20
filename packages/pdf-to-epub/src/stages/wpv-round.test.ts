@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { line, page } from "../../test/lines.ts";
 import type { FloatRegion, PageKind, PageTriage } from "../types.ts";
 import { pageTextBroken, textLayerGiveUp, triageBook } from "./s4-book-triage.ts";
-import { pagePictureAlt, picturePage, placePagePictures } from "./s16-page-pictures.ts";
+import {
+  onlyPlotMarkers,
+  pagePictureAlt,
+  picturePage,
+  placePagePictures,
+} from "./s16-page-pictures.ts";
 import { scrambledPages } from "./s17-quality.ts";
 
 function triage(
@@ -176,4 +181,31 @@ describe("W-450 pages read out of order (S17)", () => {
     expect(scrambledPages({ perPage: pages })).toEqual([2]);
     expect(scrambledPages({ perPage: pages }, true)).toEqual([0, 2]);
   });
+});
+
+it("W-1570 requires clean body text and a complete match inside rendered figure crops", () => {
+  const mark = line("A", 40, 55, { width: 0 });
+  mark.furniture = "float";
+  mark.float = "fig";
+  const figure: FloatRegion = {
+    id: "fig",
+    pageIndex: 0,
+    kind: "figure",
+    text: "A",
+    box: { x: 20, y: 30, width: 100, height: 50 },
+    caption: [line("Figure 1. Results", 20, 100)],
+  };
+  const p = page(0, [mark, line("Measured values ".repeat(20), 20, 120)], {
+    floats: [figure],
+    triage: triage(0, { zeroWidthLetters: 1 }),
+  });
+  expect(onlyPlotMarkers(p)).toBe(true);
+  expect(onlyPlotMarkers({ ...p, triage: triage(0, { zeroWidthLetters: 2 }) })).toBe(false);
+  expect(onlyPlotMarkers({ ...p, floats: [{ ...figure, kind: "table" }] })).toBe(false);
+  expect(onlyPlotMarkers({ ...p, floats: [{ ...figure, caption: undefined }] })).toBe(false);
+  expect(onlyPlotMarkers({ ...p, floats: [{ ...figure, crop: { ...figure.box, x: 45 } }] })).toBe(
+    false,
+  );
+  expect(onlyPlotMarkers({ ...p, lines: [mark, line("Short", 20, 120)] })).toBe(false);
+  expect(onlyPlotMarkers({ ...p, lines: [...p.lines, line(" ि ि ि", 20, 180)] })).toBe(false);
 });

@@ -4,7 +4,69 @@
 // while the rest of the book converts as text. Its text lines become the picture's (as a float's
 // do, W-114): none is dropped, and the report lists every such page.
 
+import { BROKEN_MIN_CHARS } from "../constants.ts";
 import type { Box, FloatRegion, PageLines } from "../types.ts";
+import { scriptSignals, zeroAdvance } from "./s1-page-triage.ts";
+import { pageTextBroken } from "./s4-book-triage.ts";
+
+/** W-1570. Only defer W-450 when a drawing could account for the sole failing signal. */
+export function possiblePlot(page: PageLines, language?: string): boolean {
+  const t = page.triage;
+  return Boolean(
+    t.kind === "text" &&
+      t.zeroWidthLetters &&
+      (page.images.length || page.paths?.length) &&
+      !pageTextBroken({ ...t, zeroWidthLetters: 0 }, language),
+  );
+}
+
+/** W-1570. Each suspect letter must be an individually placed marker inside a
+ * captioned figure that will be drawn. A missing run or one stray letter vetoes reflow. */
+export function onlyPlotMarkers(page: PageLines, language?: string): boolean {
+  let count = 0;
+  const body: string[] = [];
+  for (const l of page.lines) {
+    if (!l.furniture && !l.caption) body.push(l.text);
+    for (const r of l.runs) {
+      if (!zeroAdvance(r) || !/\p{L}/u.test(r.text)) continue;
+      if (!/^\p{L}$/u.test(r.text)) return false;
+      const f = page.floats?.find((f) => f.id === l.float);
+      if (
+        l.furniture !== "float" ||
+        l.floatTail ||
+        l.caption ||
+        f?.kind !== "figure" ||
+        !f.caption?.length
+      )
+        return false;
+      const b = f.crop ?? f.box;
+      if (
+        r.x < b.x ||
+        r.y < b.y ||
+        r.x + r.width > b.x + b.width ||
+        r.y + r.height > b.y + b.height
+      )
+        return false;
+      count++;
+    }
+  }
+  if (!count || count !== page.triage.zeroWidthLetters) return false;
+  const text = body.join("\n");
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  return (
+    letters >= BROKEN_MIN_CHARS &&
+    !pageTextBroken(
+      {
+        ...page.triage,
+        chars: text.length,
+        letters,
+        script: scriptSignals(text),
+        zeroWidthLetters: 0,
+      },
+      language,
+    )
+  );
+}
 
 /** W-450: the margin drawn round the page's content, in points. */
 const PAGE_PICTURE_PAD_PT = 6;

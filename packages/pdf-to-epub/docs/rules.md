@@ -5170,6 +5170,17 @@ characters, with no allowance for digits and dot leaders. *Why:* in a book whose
 on some pages, a short share of letters on the rest is more likely the same fonts' debris (a
 legacy encoding of a statistics book) than a table of numbers.
 
+**W-1570 Plot markers inside figures.** *(New in WP-EL. S16 `onlyPlotMarkers`.)*
+When W-121 would picture a minority of pages solely because letters have no advance,
+a page with a drawing waits for W-114. Each suspect run must be a single letter assigned
+to a captioned figure and wholly within its rendered crop. The total must match S1's
+count exactly. Prose outside the figures must retain at least `BROKEN_MIN_CHARS` letters
+and pass the other page-level text tests. The book-level limits, the renderer requirement
+and W-84's second pass still apply. *Why* A plot can place a letter separately at each
+point. Counting those markers as broken prose costs all the readable paragraphs on that
+page. *Risk* A stray marker or a missing run could conceal real damage. Either keeps the
+original page as a picture, as do suspect captions and table cells.
+
 **W-480 No contents page after all.** *(New in WP-X; S16 `linkContents`, `convertPdf`;
 changes W-401.)* A run of pages W-77 takes for contents is left as the text it is (its blocks
 stay where they were, numbers and all; nothing dropped, no contents block) when:

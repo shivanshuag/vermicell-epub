@@ -152,6 +152,9 @@ function drawsItsText(page: PageInput): boolean {
   return all > 0 && paint.visible >= VISIBLE_TEXT_MIN_FRACTION * all;
 }
 
+/** W-121 and W-1570 must count the same letters before and after line building. */
+export const zeroAdvance = (item: { width: number; size: number }) => item.width < 0.05 * item.size;
+
 function fromItems(page: Extract<PageInput, { entry: "items" }>): TriageText[] {
   const stacked = stackedGlyphs(page.items);
   return page.items.map((item, i) => ({
@@ -163,7 +166,7 @@ function fromItems(page: Extract<PageInput, { entry: "items" }>): TriageText[] {
       Math.abs(normaliseAngle(item.angle)) > 90 - ROTATION_TOL ||
       stacked.has(i),
     unmapped: item.unmapped ?? 0,
-    zeroWidth: item.width < 0.05 * item.size,
+    zeroWidth: zeroAdvance(item),
   }));
 }
 
