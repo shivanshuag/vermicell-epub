@@ -154,6 +154,8 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     let style = styles.get(item.font);
     if (!style) {
       style = fontStyle(page.fonts[item.font]);
+      const capitals = symbolCapitals(fontName, page.fonts[item.font]?.namedCapitals);
+      if (capitals) style.mathCapitals = capitals;
       styles.set(item.font, style);
     }
     // W-41, W-109 (changed in language round): a fixed-pitch or "SC" font says nothing about
@@ -454,6 +456,31 @@ const LETTERLIKE: Record<number, string> = {
   120137: "ℝ",
   120145: "ℤ",
 };
+
+/**
+ * W-1510: TX symbol fonts use fixed capital slots. In MnSymbol the same slot
+ * can instead be a delimiter ("R" or "arrowvert"), so require the glyph name.
+ * Defer the substitution to S11 to leave the measured runs intact.
+ */
+function symbolCapitals(name: string, named: string | undefined) {
+  let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  let base = 0x1d49c; // script
+  if (/(?:^|\+)MnSymbol(?:-Bold)?\d+$/i.test(name)) {
+    if (!named) return;
+    letters = named;
+    if (/-Bold/i.test(name)) base = 0x1d4d0; // bold script
+  } else if (/(?:^|\+)txsyb$/i.test(name)) {
+    base = 0x1d538; // double-struck
+  } else if (!/(?:^|\+)txsys?$/i.test(name)) return;
+
+  const map: Record<string, string> = {};
+  for (const letter of letters) {
+    const cp = base + letter.charCodeAt(0) - 0x41;
+    map[letter] = LETTERLIKE[cp] ?? String.fromCodePoint(cp);
+  }
+  return map;
+}
+
 export function mathAlphabet(text: string, fontName: string): string {
   const a = MATH_ALPHABETS.find((m) => m.font.test(fontName));
   if (!a) return text;

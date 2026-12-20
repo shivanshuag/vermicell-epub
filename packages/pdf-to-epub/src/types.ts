@@ -30,6 +30,8 @@ export interface FontInfo {
   mono?: boolean;
   /** W-59 (WP-F): with `mono`, how many of the font's glyphs share one advance (0: they differ). */
   pitchGlyphs?: number;
+  /** W-1510: capitals explicitly named at their ASCII codes in a symbol font. */
+  namedCapitals?: string;
   serif?: boolean;
   vertical?: boolean;
 }
@@ -322,11 +324,15 @@ export interface FontStyle {
   mono: boolean;
   smallCaps: boolean;
   math: boolean;
+  /** W-1510: capital glyphs to restore when writing the inline text. */
+  mathCapitals?: Record<string, string>;
 }
 
 /** A clean piece of text on one baseline in one font. */
 export interface Run {
   text: string;
+  /** W-1510: a mixed-font fraction or nested script, before and after alphabet recovery. */
+  mathReading?: { source: string; text: string };
   x: number;
   /** Top of the box. */
   y: number;

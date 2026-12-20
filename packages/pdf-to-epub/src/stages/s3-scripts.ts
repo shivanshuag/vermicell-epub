@@ -4,6 +4,30 @@
 import { SUPSUB_MIN_SHIFT_EM, SUPSUB_SIZE_RATIO } from "../constants.ts";
 import type { Run } from "../types.ts";
 
+/** W-1510: a composite cannot take its alphabet from the first run alone. */
+export function mathReading(run: Run): string {
+  if (run.mathReading) {
+    // A later edit to the source invalidates the reading.
+    return run.mathReading.source === run.text ? run.mathReading.text : run.text;
+  }
+  const capitals = run.style?.mathCapitals;
+  return capitals ? run.text.replace(/[A-Z]/g, (letter) => capitals[letter] ?? letter) : run.text;
+}
+
+function hasAlphabet(run: Run): boolean {
+  return !!(run.mathReading || run.style?.mathCapitals);
+}
+
+/** Keep S3's measured text intact. Build the inline reading in the terms' own fonts. */
+export function fractionText(ups: Run[], downs: Run[]) {
+  const term = (runs: Run[]) => bracketTerm(termText(runs));
+  const text = `${term(ups)}/${term(downs)}`;
+  if (!ups.some(hasAlphabet) && !downs.some(hasAlphabet)) return { text };
+  const read = (r: Run) => ({ ...r, text: mathReading(r) });
+  const reading = `${term(ups.map(read))}/${term(downs.map(read))}`;
+  return { text, mathReading: { source: text, text: reading } };
+}
+
 const SUPER: Record<string, string> = {
   "0": "⁰",
   "1": "¹",
@@ -460,11 +484,19 @@ export function nestScripts<R extends Run>(
     if (!base) continue;
     const kind = base.baseline > b.baseline ? "sup" : "sub";
     const at = out.indexOf(base);
-    out[at] = {
+    const text = base.text.trimEnd() + scriptText(b.text, kind);
+    const joined = {
       ...base,
-      text: base.text.trimEnd() + scriptText(b.text, kind),
+      text,
       width: Math.max(base.x + base.width, b.x + b.width) - base.x,
     };
+    if (hasAlphabet(base) || hasAlphabet(b)) {
+      joined.mathReading = {
+        source: text,
+        text: mathReading(base).trimEnd() + scriptText(mathReading(b), kind),
+      };
+    }
+    out[at] = joined;
     out.splice(k, 1);
     k--;
   }

@@ -23,7 +23,7 @@ import {
   lineText,
   spaceInGap,
 } from "./s2-characters.ts";
-import { bracketTerm, DELIMITER_ONLY, nestScripts, termText } from "./s3-scripts.ts";
+import { bracketTerm, DELIMITER_ONLY, fractionText, nestScripts, termText } from "./s3-scripts.ts";
 
 /** A neighbouring run is horizontally "near" a line when within this many em (W-11 step 2). */
 const ATTACH_REACH_EM = 2;
@@ -1190,7 +1190,7 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
     const baseline = odd(host) ? mid + AXIS_EM * host.size : host.baseline - (script ? raised : 0);
     const run: Run = {
       ...first,
-      text: `${bracketTerm(termText(ups))}/${bracketTerm(termText(downs))}`,
+      ...fractionText(ups, downs),
       x: left,
       width: right - left,
       y: baseline - (host.baseline - host.y),
@@ -1238,7 +1238,7 @@ function scriptFractions(runs: LineRun[], bars: Box[], baseline: number, size: n
       const onLine = kinds.size > 1;
       const run: LineRun = {
         ...first,
-        text: `${bracketTerm(termText(ups))}/${bracketTerm(termText(downs))}`,
+        ...fractionText(ups, downs),
         x: box.x,
         width: box.width,
         y: box.y,
@@ -1297,7 +1297,7 @@ function slashFractions(runs: LineRun[], baseline: number, size: number): void {
     const low = Math.max(...[...ups, slash, ...downs].map((r) => r.y + r.height));
     const run: LineRun = {
       ...first,
-      text: `${bracketTerm(termText(ups))}/${bracketTerm(termText(downs))}`,
+      ...fractionText(ups, downs),
       x: first.x,
       width: last.x + last.width - first.x,
       y: top,

@@ -785,6 +785,17 @@ async function readPage(
   for (const id of new Set(read.map((item) => item.font))) {
     fonts[id] = readFont(page, id, text.styles[id]);
   }
+  const symbols = Object.values(fonts).filter((f) =>
+    /(?:^|\+)MnSymbol(?:-Bold)?\d+$/i.test(f.name),
+  );
+  for (const name of new Set(symbols.map((f) => f.name))) {
+    const letters = namedCapitals(drawn.glyphs, (id) => {
+      if ((fonts[id] ?? readFont(page, id, undefined)).name === name)
+        return fontDifferences(page, id) ?? new Map();
+      return undefined;
+    });
+    for (const font of symbols) if (font.name === name) font.namedCapitals = letters;
+  }
   const items = spaceGlyphs(
     namedGlyphs(read, (id) => fontDifferences(page, id)),
     (id) => trueTypeFont(page, id),
@@ -1393,6 +1404,30 @@ const CONTROL_GLYPHS = /[\u0003-\u001f]/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: glyph numbers 3–97, the space kept.
 const ORDER_GLYPHS = /[\u0003-\u001f\u0021-\u0061]/gu;
 
+/**
+ * W-1510: pdf.js may put "= F" in one text item under the equals sign's
+ * font id. For a given MnSymbol subset, check the actual glyphs on this
+ * page. A code that also drew a delimiter is ambiguous, so leave it alone.
+ */
+export function namedCapitals(
+  glyphs: NamedGlyph[],
+  encoding: (id: string) => Map<number, string> | undefined,
+): string {
+  const tables = new Map<string, Map<number, string> | undefined>();
+  const letters = new Set<string>();
+  const other = new Set<string>();
+  for (const { font, text, originalCharCode } of glyphs) {
+    if (!/^[A-Z]$/.test(text)) continue;
+    if (!tables.has(font)) tables.set(font, encoding(font));
+    const table = tables.get(font);
+    if (!table) continue;
+    if (originalCharCode === text.charCodeAt(0) && table.get(originalCharCode) === text)
+      letters.add(text);
+    else other.add(text);
+  }
+  return [...letters].filter((c) => !other.has(c)).join("");
+}
+
 function readFont(page: PDFPageProxy, id: string, style: { fontFamily?: string } | undefined) {
   const font: FontInfo = { id, name: "", family: style?.fontFamily };
   if (!page.commonObjs.has(id)) return font;
@@ -1550,7 +1585,10 @@ export function pageGlyphs(
           }
           for (const c of `${unicode}${unicode.normalize("NFKD")}`) set.add(c);
         }
-        const at: Pick<NamedGlyph, "moved"> = moved ? { moved } : {};
+        const at: Pick<NamedGlyph, "moved" | "originalCharCode"> = moved ? { moved } : {};
+        if (originalCharCode !== undefined && /^[A-Z]$/.test(unicode)) {
+          at.originalCharCode = originalCharCode;
+        }
         moved = false;
         if (text === undefined) glyphs.push({ text: unicode, font, ...at });
         else {

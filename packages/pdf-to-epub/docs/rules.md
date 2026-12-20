@@ -8755,6 +8755,22 @@ and italic maths letters as plain ones in markup. *How it could go wrong:* a doc
 plain capitals in one of these fonts (none was seen) gets maths letters; a reader without a font
 for the block shows boxes, as for any maths letter the PDF itself names.
 
+**W-1510 Script and double-struck capitals in TeX symbol fonts.** *(New in WP-EE,
+S2, S3 and S11, extends W-1424.)* The capital slots of txsy and txsys draw script letters,
+and those of txsyb draw double-struck letters. For numbered MnSymbol and MnSymbol-Bold
+fonts use script and bold script respectively, only where the PDF's encoding names the
+capital slot for the same capital. Check the original PDF character code before
+ToUnicode substitution and the actual glyphs drawn under that exact
+subset name on this page. The text layer may attach “= F” to the equals sign's font
+id, so all uses of F must agree across the subset's font ids. Different encodings of the very same font put an
+arrow shaft at the code for “R”. Keep the original run for measurements and use the
+letter when writing inline text. In fractions and nested scripts resolve each
+letter in its own font before combining the terms for reading. A fraction’s
+first font says nothing about its denominator. *Why:* a script set and an ordinary variable can
+otherwise both read “X”. *How it could go wrong:* a customised encoding of a symbol
+font can reuse the name. A font without explicit capital names in the ambiguous family
+keeps the original characters. Do not infer a script alphabet from a maths italic font.
+
 **W-1425 An operator's name split by italic correction is one word.** *(New in WP-DV; S2
 `operatorNames`.)* In a TeX maths-italic run, a capital and the lowercase letters after it,
 split only by spaces, that spell one of `OPERATOR_NAMES` (Tr, Var, Cov, Corr, Pr) are written as

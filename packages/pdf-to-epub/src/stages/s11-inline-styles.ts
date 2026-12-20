@@ -3,7 +3,7 @@
 // font name (W-59, fonts.ts, read in S2); here they become spans relative to the paragraph.
 
 import type { BookStats, Inline, InlineStyle, Line, LineRun } from "../types.ts";
-import { pieceStyle, scriptPieces } from "./s3-scripts.ts";
+import { mathReading, pieceStyle, scriptPieces } from "./s3-scripts.ts";
 import { hasStyle, sameStyle, wordStyles } from "./s11-word-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpace } from "./scripts.ts";
@@ -80,8 +80,8 @@ function piecesOf(line: Line, keep: Policy): Piece[] {
         run.x - (base.x + base.width) < MATH_SCRIPT_GAP_EM * base.size;
       if (!attached) out.push({ text: " ", style: {} });
     }
+    let text = mathReading(run);
     // W-1490: join the dots for reading, leaving the source runs intact for display detection.
-    let text = run.text;
     if (run.style.math && !run.style.mono && text.includes(" ")) {
       text = text.replace(/, \. \. \. ,/g, ", …,").replace(/(?<!· ?)· · ·(?! ?·)/g, "⋯");
     }
