@@ -566,7 +566,15 @@ function captionedFloat(
     // A figure's caption sits under it, a table's over it; failing that, the other side.
     const before = onPage.slice(0, i).reverse().find(isFloat);
     const after = onPage.slice(i + 1).find(isFloat);
-    return (/^fig/i.test(kind) ? (before ?? after) : (after ?? before)) ?? b;
+    const figure = /^fig/i.test(kind);
+    const neighbour = figure ? (before ?? after) : (after ?? before);
+    // A separate caption can survive without its picture. Never give it the other kind of float.
+    if (neighbour?.kind === "table" && figure) return b;
+    if (neighbour?.kind === "figure") {
+      if (figure && (neighbour.table || neighbour.float === "table")) return b;
+      if (!figure && neighbour.float === "figure") return b;
+    }
+    return neighbour ?? b;
   }
   return undefined;
 }

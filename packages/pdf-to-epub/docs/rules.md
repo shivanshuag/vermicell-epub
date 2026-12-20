@@ -7932,8 +7932,10 @@ block lacks; the shorter contexts W-103 tries next are as before.
 A link whose text is a number (with an optional letter, in brackets or not) after "Figure",
 "Fig." or "Table" goes to the float whose caption opens with that kind and number on the
 destination's page; a caption set as a paragraph of its own names the float before it (figures)
-or after it (tables). It never goes to a display equation of that number, and a destination
-already on a picture stays. *Origin:* new; changes W-103's equation-number rule. *Why:* "Figure
+or after it (tables). If that neighbour is a table beside a figure caption or a figure beside a
+table caption, the link stays on the caption itself. It never goes to a display equation of
+that number. A destination already on a picture stays. *Origin:* changes W-103's equation-number
+rule. *Why:* "Figure
 (2b)" landed on the "(a)" sub-caption under the figure, and a "Figure 3" could have gone to
 equation (3) on that page. *How it could go wrong:* a caption that does not open with its kind
 and number is not found, and the destination is kept.

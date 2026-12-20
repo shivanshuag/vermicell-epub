@@ -129,6 +129,44 @@ describe("W-103 citation links (link round)", () => {
     ]);
   });
 
+  it.each([
+    ["Fig.", "table", "Table II. Measurements.", "#cap"],
+    ["Table", "figure", "Fig. 2. Results.", "#cap"],
+    ["Fig.", "figure", "", "#other"],
+    ["Table", "table", "", "#other"],
+  ] as const)("matches a separate %s caption beside a %s (W-1332)", (word, kind, title, href) => {
+    const text = `${word} 2(a)`;
+    const runs = [run(`${word} `, 60, 150), run("2(", 90, 150), run("a)", 100, 150)];
+    const other: Block = {
+      kind: "figure",
+      float: kind,
+      id: "other",
+      pageIndex: 1,
+      imageId: "img",
+      width: 1,
+      alt: "",
+      caption: title ? [{ kind: "text", text: title }] : undefined,
+    };
+    const caption = { ...para(`${word} 2. Measurements.`), pageIndex: 1, id: "cap" };
+    const out = placeLinks({
+      blocks: [para(text), ...(word === "Fig." ? [other, caption] : [caption, other])],
+      pages: [
+        {
+          index: 0,
+          lines: [line(text, 60, 150, { runs, pageIndex: 0 })],
+          links: [
+            { box: { x: 90, y: 140, width: 10, height: 12 }, target: { pageIndex: 1, y: 140 } },
+          ],
+        },
+      ],
+    });
+    expect((out.blocks[0] as ParagraphBlock).content).toEqual([
+      { kind: "text", text: `${word} ` },
+      { kind: "text", text: "2", href },
+      { kind: "text", text: "(a)" },
+    ]);
+  });
+
   it("weights narrow and wide characters", () => {
     expect(charWeight(",")).toBeLessThan(charWeight("2"));
     expect(charWeight("W")).toBeGreaterThan(charWeight("i"));
