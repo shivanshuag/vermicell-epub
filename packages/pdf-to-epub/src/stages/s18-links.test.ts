@@ -167,6 +167,40 @@ describe("W-103 citation links (link round)", () => {
     ]);
   });
 
+  it("completes overlapping citations only when the destinations agree (W-1460)", () => {
+    // The first bracket in reading order is the rightmost glyph on the page.
+    const text = "[2[]1";
+    const runs = [
+      run("[", 80, 150),
+      run("2", 60, 150),
+      run("[", 65, 150),
+      run("]", 70, 150),
+      run("1", 75, 150),
+    ];
+    const lines = [line(text, 60, 150, { runs, pageIndex: 0 })];
+    const url = "https://example.org/notes";
+    const linked = (other: string) => {
+      const out = placeLinks({
+        blocks: [para(text)],
+        pages: [
+          {
+            index: 0,
+            lines,
+            links: [
+              { box: { x: 60, y: 140, width: 10, height: 12 }, url },
+              { box: { x: 70, y: 140, width: 15, height: 12 }, url: other },
+            ],
+          },
+        ],
+      });
+      return (out.blocks[0] as ParagraphBlock).content
+        .map((part) => (part.kind === "text" && part.href === url ? part.text : ""))
+        .join("");
+    };
+    expect(linked(url)).toBe("2[]1");
+    expect(linked("https://example.org/other")).toBe("2");
+  });
+
   it("weights narrow and wide characters", () => {
     expect(charWeight(",")).toBeLessThan(charWeight("2"));
     expect(charWeight("W")).toBeGreaterThan(charWeight("i"));

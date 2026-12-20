@@ -713,7 +713,20 @@ function wrapAt(
         const start = chars[s0] as { i: number; o: number };
         const end = chars[s1 - 1] as { i: number; o: number };
         const range = list.slice(start.i, end.i + 1);
-        if (range.some((x) => x.kind === "text" && x.href)) continue;
+        if (range.some((x) => x.kind === "text" && x.href)) {
+          // W-1460: reordered brackets can give adjacent citations overlapping
+          // labels ("2" and "2[]1"). Complete the group only for the same target.
+          if (
+            !ctx ||
+            !/^\p{Nd}+(?:\[\]\p{Nd}+)+$/u.test(target) ||
+            range.some((x) => x.kind === "text" && x.href && x.href !== href) ||
+            !chars.slice(s0, s1).some(({ i, c }) => {
+              const part = list[i];
+              return part?.kind === "text" && !part.href && /\p{Nd}/u.test(c);
+            })
+          )
+            continue;
+        }
         if (self) return true;
         if (!cloned.has(b)) {
           const { lines, ...rest } = block;

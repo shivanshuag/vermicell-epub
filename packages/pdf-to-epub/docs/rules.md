@@ -8564,7 +8564,11 @@ opening bracket at its end along with stray punctuation. A PDF rectangle may rea
 into a parenthesised year before a title or forward into a panel label after a figure
 number. Leave the marks in the paragraph. Doing this first lets the citation inside
 recover its own matching bracket. It also lets W-1332 recognise the figure number in
-"Fig. 1(c)" when the rectangle covers "1(". *How it could go wrong:* a link split across
+"Fig. 1(c)" when the rectangle covers "1(". In bidirectional text a bracket may precede
+another citation in reading order but lie to its right on the page. If one link covers
+"2" and another covers "2[]1", keep the whole group linked when its preceding text
+matches, both links lead to the same place and a number remains unlinked.
+*How it could go wrong:* a link split across
 lines can have a bracket belonging to the other line. A shortened number may match another
 occurrence if the context is ambiguous.
 
