@@ -5799,6 +5799,16 @@ more. *Why:* a producer set body text with a character spacing of 0.43 em and pu
 letters back with a TJ kern of +380, so only the word gaps were wide; the first form took the
 spacing alone, called the line tracked, and closed its word spaces ("themostcommonmethodof").
 
+**W-1550 A single wide gap in a pair of glyphs.** *(Changed in WP-EJ, W-760.)*
+A compositor can position text in pairs. One pair spans a word break and uses
+character spacing for its entire gap. Where the extractor already reports a
+space at that gap, keep it if it spans at least a tenth of an em and the same
+item contains a tightly set pair. Apply the same test to the two gaps
+around an isolated digit or dash. Otherwise the only gap in the operation
+becomes the estimate for tracking and the words run together. A spaced title
+can look similar. Exclude letter-by-letter items and keep W-760's agreement
+check across repeated text.
+
 **W-761 Front and back matter set larger than the chapters share their level.** *(New in WP-AL;
 S14 `rankStyles`.)* In W-56's ranking, a style key larger than the chapter key (W-667) is no nest
 above the chapters when every heading in it stands outside the run of chapter headings (before

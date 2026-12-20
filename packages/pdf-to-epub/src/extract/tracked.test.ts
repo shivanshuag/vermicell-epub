@@ -66,3 +66,28 @@ describe("W-760 tracked-out letters", () => {
     expect(out).toBe(items);
   });
 });
+
+describe("W-1550 words drawn in pairs", () => {
+  const pair = (s: string, em: number) => drawnOp(glyphs(s), em);
+  it("keeps a word break drawn by the spacing of a single pair", () => {
+    const ops = [pair("gr", -0.02), pair("ee", 0), pair("nt", 0.13), pair("ea", 0)];
+    expect(closeTracking([{ str: "green tea" }], ops)[0]?.str).toBe("green tea");
+  });
+  it("keeps both gaps around an isolated digit or dash", () => {
+    for (const mark of ["2", "–"]) {
+      const ops = [pair("pa", 0), pair(`y${mark}n`, 0.17), pair("ow", 0)];
+      expect(closeTracking([{ str: `pay ${mark} now` }], ops)[0]?.str).toBe(`pay ${mark} now`);
+    }
+  });
+  it("still closes even tracking, a small kern and letter-by-letter text", () => {
+    for (const [s, a, b] of [
+      ["AB CD", 0.2, 0.2],
+      ["AB CD", 0, 0.06],
+      ["A B C D", 0, 0.2],
+    ] as const) {
+      expect(closeTracking([{ str: s }], [pair("A", a), pair("BC", b), pair("D", a)])[0]?.str).toBe(
+        s === "A B C D" ? "A BC D" : "ABCD",
+      );
+    }
+  });
+});

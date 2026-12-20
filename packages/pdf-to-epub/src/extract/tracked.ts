@@ -17,10 +17,13 @@ export interface Drawn {
   text: string;
   /** Character spacing of at least TRACKING_MIN_EM was in force. */
   tracked: boolean;
+  /** W-1550: a pair, or two gaps around a digit or dash, set by character spacing. */
+  widePair?: boolean;
 }
 
 /** W-760: character spacing, in ems of the font size, that makes a line tracked out. */
 export const TRACKING_MIN_EM = 0.05;
+const PAIR_WORD_EM = 2 * TRACKING_MIN_EM;
 
 /**
  * What one text-showing operation draws, with character spacing `tcEm` (ems) in force. The gap
@@ -59,7 +62,17 @@ export function drawnOp(glyphs: readonly GlyphOrMove[], tcEm = 0): Drawn {
     s += p.text;
     if (!p.space && i + 1 < pieces.length && p.gap - letterGap >= SPACE_MIN_EM) s += " ";
   });
-  return { text: s.replace(/\s+/gu, " ").trim(), tracked: letterGap >= TRACKING_MIN_EM };
+  const pair =
+    tcEm >= PAIR_WORD_EM &&
+    ((glyphs.length === 2 && gaps.length === 1) ||
+      (glyphs.length === 3 &&
+        gaps.length === 2 &&
+        /^[\p{Nd}\p{Pd}]$/u.test(pieces[1]?.text ?? "")));
+  return {
+    ...(pair ? { widePair: true } : {}),
+    text: s.replace(/\s+/gu, " ").trim(),
+    tracked: letterGap >= TRACKING_MIN_EM,
+  };
 }
 
 /** The text one operation draws with no character spacing (see `drawnOp`). */
@@ -132,11 +145,27 @@ export function closeTracking<T extends { str: string }>(items: T[], drawn: read
     let places = 0;
     for (let at = letters.indexOf(solid); at >= 0; at = letters.indexOf(solid, at + 1)) {
       if (++places > MAX_PLACES) return e;
+      // W-1550: a pair can have just one gap, across two words. Compare it
+      // with other pairs within this exact occurrence before removing it.
+      const first = op[at] as number;
+      const last = op[at + solid.length - 1] as number;
+      let tight = false;
+      if (!spaced) {
+        for (let i = first; i <= last; i++) {
+          const part = drawn[i] as Drawn;
+          if (!part.tracked && /\S\S/u.test(part.text)) {
+            tight = true;
+            break;
+          }
+        }
+      }
       const keep = cuts.map((k) => {
         const a = at + k - 1;
         const opA = op[a] as number;
         if (spaceAfter[a] || opA !== op[a + 1]) return true;
-        return !(spaced || (drawn[opA] as Drawn).tracked);
+        const part = drawn[opA] as Drawn;
+        if (part.widePair && tight) return true;
+        return !(spaced || part.tracked);
       });
       if (answer?.some((x, i) => x !== keep[i])) return e;
       answer = keep;
