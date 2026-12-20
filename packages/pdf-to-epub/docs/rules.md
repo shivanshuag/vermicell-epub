@@ -195,6 +195,13 @@ page's. A sideways margin stamp or axis label never turns a page (it is never th
 *Why:* landscape tables set sideways on a portrait page, and whole books drawn turned, counted
 as vertical writing (W-03, W-92) and gave up; their text was ordinary horizontal writing.
 
+**W-1600 Sideways archive stamps go to the ledger.** *(New in WP-EO; S19 records W-04's
+rotated text.)* A quarter-turned run wholly to the side of the upright text, outside the floats,
+is an archive stamp when its whole text is a source prefix, a versioned archive identifier,
+an optional subject in brackets and a date. Record the run and its page as an edge drop
+(W-150). Leave the EPUB unchanged. A rotated axis label or body line must not explain missing
+words, so require both the margin position and the complete stamp.
+
 **W-05 Tagged-content hooks.** When pdf.js marked-content markers are available:
 - content inside an **Artifact** marker is flagged as furniture;
 - every other run is linked to its struct-tree leaf.

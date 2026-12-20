@@ -3,8 +3,10 @@
 // list goes to `inspect("ledger")`, so a checker can tell a deliberate drop from lost text
 // (missing = PDF words − EPUB words − ledger). The ledger never changes the EPUB.
 
-import { LEDGER_SAMPLE_MAX } from "../constants.ts";
-import type { Line } from "../types.ts";
+import { LEDGER_SAMPLE_MAX, ROTATION_TOL } from "../constants.ts";
+import type { Line, PageLines } from "../types.ts";
+import { normaliseAngle } from "./s1-page-triage.ts";
+import { turnedBox } from "./s16-floats.ts";
 
 export interface Drop {
   /** The rule that removed the text ("W-19"). */
@@ -17,7 +19,7 @@ export interface Drop {
   size?: number;
   /** One drop for a whole page (a cover, a contents page) rather than for a line. */
   wholePage?: boolean;
-  /** A line in the page's outer LEDGER_EDGE_SHARE, top or bottom, where furniture sits. */
+  /** A furniture line at the top, bottom or side of the page. */
   edge?: boolean;
 }
 
@@ -56,6 +58,53 @@ export interface ImageDrop {
 const LOST_IMAGE = new Set(["unreadable"]);
 
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
+
+// W-1600: turn and position alone would also match figure labels. Both identifier
+// formats have a version suffix, and the stamp ends with its publication date.
+const ARCHIVE_STAMP =
+  /^[\p{L}][\p{L}\d.-]*:\s*(?:\d{4}\.\d{4,5}|[a-z][a-z.-]*\/\d{7})v\d+\s+(?:\[[\w.-]+\]\s+)?\d{1,2}\s+[a-z]{3}\s+\d{4}$/iu;
+
+export function marginStampDrops(pages: PageLines[]): Drop[] {
+  const drops: Drop[] = [];
+  for (const page of pages) {
+    if (!page.lines.length || !page.rotated.length) continue;
+    let left = Infinity;
+    let right = -Infinity;
+    for (const { box } of page.lines) {
+      left = Math.min(left, box.x);
+      right = Math.max(right, box.x + box.width);
+    }
+    for (const run of page.rotated) {
+      if (
+        run.angle === undefined ||
+        Math.abs(Math.abs(normaliseAngle(run.angle)) - 90) > ROTATION_TOL ||
+        !ARCHIVE_STAMP.test(run.text.trim())
+      )
+        continue;
+      const box = turnedBox(run);
+      if (box.x < right && box.x + box.width > left) continue;
+      if (
+        page.floats?.some(
+          ({ box: float }) =>
+            box.x < float.x + float.width &&
+            box.x + box.width > float.x &&
+            box.y < float.y + float.height &&
+            box.y + box.height > float.y,
+        )
+      )
+        continue;
+      drops.push({
+        rule: "W-1600",
+        kind: "margin-stamp",
+        pageIndex: page.index,
+        text: run.text,
+        size: run.size,
+        edge: true,
+      });
+    }
+  }
+  return drops;
+}
 
 /** Drops for S5's furniture lines (not floats: their text is drawn in the float's picture). */
 export function furnitureDrops(

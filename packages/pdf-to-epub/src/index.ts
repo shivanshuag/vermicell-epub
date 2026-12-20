@@ -93,7 +93,13 @@ import {
   mapMathLetters,
   mathLetterRules,
 } from "./stages/s18-math-letters.ts";
-import { type Drop, furnitureDrops, ledgerReport, pageDrop } from "./stages/s19-ledger.ts";
+import {
+  type Drop,
+  furnitureDrops,
+  ledgerReport,
+  marginStampDrops,
+  pageDrop,
+} from "./stages/s19-ledger.ts";
 import { conversionDetails, type SkippedPage } from "./stages/s19-report.ts";
 import type {
   Block,
@@ -1088,7 +1094,7 @@ async function convertOnce(
     if (pieces) addRules({ "W-1247": pieces });
     inspect?.("blocks", blocks);
     // W-150: S5's furniture joins the ledger last (S16 may have taken lines back as floats).
-    drops.unshift(...furnitureDrops(pages));
+    drops.unshift(...furnitureDrops(pages), ...marginStampDrops(pages));
     inspect?.("ledger", drops);
     report.dropped = ledgerReport(drops, stats.bodySize, figures.dropped, figures.inlineSkipped);
 

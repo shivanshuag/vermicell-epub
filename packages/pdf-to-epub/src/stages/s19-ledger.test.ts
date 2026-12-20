@@ -1,13 +1,45 @@
 // W-150: the drop ledger.
 import { describe, expect, it } from "vitest";
-import { line, page } from "../../test/lines.ts";
+import { bodyText, line, page } from "../../test/lines.ts";
 import { makePdf, readPages } from "../../test/pdf.ts";
+import { pdfjsExtractor } from "../extract/pdfjs.ts";
+import { convertPdf } from "../index.ts";
 import type { ItemsPage } from "../types.ts";
 import { cleanRuns } from "./s2-characters.ts";
 import { detectFurniture } from "./s5-furniture.ts";
 import { furnitureDrops, ledgerReport, pageDrop } from "./s19-ledger.ts";
 
 describe("W-150 drop ledger", () => {
+  it("W-1600 accounts for a quarter-turned archive stamp, not a turned label or a body reference", async () => {
+    const stamp = "Repository:2041.12345v2 [physics.math] 4 Jul 2041";
+    const legacy = "Repository:math/0102034v1 3 May 2002";
+    const body = Array.from({ length: 24 }, (_, k) => ({
+      text: bodyText(0, k, 72),
+      x: 80,
+      y: 700 - 16 * k,
+    }));
+    const pdf = await makePdf([
+      {
+        width: 620,
+        height: 800,
+        texts: [
+          ...body,
+          { text: stamp, x: 28, y: 390, rotate: 90 },
+          { text: legacy, x: 580, y: 210, rotate: -90 },
+          { text: stamp, x: 250, y: 390, rotate: 90 },
+          { text: legacy, x: 80, y: 140 },
+          { text: "Velocity at the archive date", x: 30, y: 400, rotate: 90 },
+        ],
+      },
+    ]);
+    const result = await convertPdf(pdf, { extractor: pdfjsExtractor() });
+    expect(result.gaveUp).toBeUndefined();
+    expect(result.report.dropped?.sample.filter((drop) => drop.rule === "W-1600")).toEqual([
+      { rule: "W-1600", kind: "margin-stamp", page: 1, text: stamp },
+      { rule: "W-1600", kind: "margin-stamp", page: 1, text: legacy },
+    ]);
+  });
+
   it("lists S5's furniture with its rule, not float lines", () => {
     const head = (i: number) => line("A Running Head", 60, 30, { pageIndex: i });
     const pages = [0, 1, 2, 3].map((i) =>
