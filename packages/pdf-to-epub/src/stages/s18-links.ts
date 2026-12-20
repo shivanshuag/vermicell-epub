@@ -469,7 +469,13 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       const onFloat = landed?.kind === "figure" && landed.float !== "equation";
       const hit = onFloat
         ? undefined
-        : captionedFloat(blocks, link.target.pageIndex, kind, eq[1] as string);
+        : captionedFloat(
+            blocks,
+            link.target.pageIndex,
+            kind,
+            eq[1] as string,
+            link.target.pageIndex === page.index ? link.box : undefined,
+          );
       if (hit) href = `#${hit.id}`;
     } else if (eq && link.target && !namesOther(anchor as Anchor, eq[1] as string, href, byId)) {
       const pageIndex = link.target.pageIndex;
@@ -552,6 +558,7 @@ function captionedFloat(
   page: number,
   kind: string,
   label: string,
+  source?: Box,
 ): Block | undefined {
   const number = /^\d+/.exec(label)?.[0];
   if (!number) return undefined;
@@ -560,17 +567,29 @@ function captionedFloat(
   const onPage = blocks.filter((b) => b.pageIndex === page);
   const isFloat = (b: Block) =>
     (b.kind === "figure" && b.float !== "equation") || b.kind === "table";
-  for (const [i, b] of onPage.entries()) {
+  // A mention ("Figure 2 shows…") can precede the actual figure on the same page.
+  for (const b of onPage)
     if (b.kind === "figure" && b.caption && head.test(inlineText(b.caption))) return b;
+  for (const [i, b] of onPage.entries()) {
     if (b.kind !== "paragraph" || !head.test(blockText(b))) continue;
+    if (source && b.box && overlaps(b.box, source)) continue;
     // A figure's caption sits under it, a table's over it; failing that, the other side.
     const before = onPage.slice(0, i).reverse().find(isFloat);
     const after = onPage.slice(i + 1).find(isFloat);
     const figure = /^fig/i.test(kind);
     const neighbour = figure ? (before ?? after) : (after ?? before);
-    // A separate caption can survive without its picture. Never give it the other kind of float.
+    // A picture above the caption can be a grid misclassified as a table, or vice versa.
+    // A different printed label is stronger evidence than the shape of the picture.
     if (neighbour?.kind === "table" && figure) return b;
     if (neighbour?.kind === "figure") {
+      if (!neighbour.caption && neighbour === before) return neighbour;
+      if (
+        neighbour.caption &&
+        /^\s*(?:fig(?:ure)?|tab(?:le)?)\.?\s*(?:\d|[ivxlcdm]+\b)/i.test(
+          inlineText(neighbour.caption),
+        )
+      )
+        return b;
       if (figure && (neighbour.table || neighbour.float === "table")) return b;
       if (!figure && neighbour.float === "figure") return b;
     }

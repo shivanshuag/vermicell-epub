@@ -167,6 +167,59 @@ describe("W-103 citation links (link round)", () => {
     ]);
   });
 
+  it.each([
+    ["attached", "Figure 6. The result.", "pic"],
+    ["other caption", "Figure 5. A different result.", "cap"],
+    ["uncaptioned grid", "", "pic"],
+  ])("keeps a figure link off the paragraph naming it (%s, W-1332)", (_, title, expected) => {
+    const text = "Figure 6 shows the result.";
+    const runs = [run("Figure ", 60, 150), run("6", 95, 150), run(" shows the result.", 100, 150)];
+    const source = para(text);
+    const picture: Block = {
+      kind: "figure",
+      id: "pic",
+      pageIndex: 0,
+      imageId: "img",
+      width: 1,
+      alt: "",
+      float: title ? "figure" : "table",
+      caption: title ? [{ kind: "text", text: title }] : undefined,
+    };
+    const caption = {
+      ...para("Figure 6. The result."),
+      id: "cap",
+      box: { x: 60, y: 350, width: 200, height: 20 },
+    };
+    // A second mention earlier on the page must not hide the matching attached caption.
+    const earlier: Block[] = title.startsWith("Figure 6")
+      ? [
+          { ...picture, id: "other", caption: [{ kind: "text", text: "Figure 4. Elsewhere." }] },
+          {
+            ...para("Figure 6 is discussed below."),
+            id: "mention",
+            box: { x: 60, y: 245, width: 200, height: 20 },
+          },
+        ]
+      : [];
+    const out = placeLinks({
+      blocks: [source, ...earlier, picture, caption],
+      pages: [
+        {
+          index: 0,
+          lines: [line(text, 60, 150, { runs, pageIndex: 0 })],
+          links: [
+            { box: { x: 95, y: 140, width: 5, height: 12 }, target: { pageIndex: 0, y: 350 } },
+          ],
+        },
+      ],
+    });
+    expect((out.blocks[0] as ParagraphBlock).content).toContainEqual({
+      kind: "text",
+      text: "6",
+      href: `#${expected}`,
+    });
+  });
+
   it("completes overlapping citations only when the destinations agree (W-1460)", () => {
     // The first bracket in reading order is the rightmost glyph on the page.
     const text = "[2[]1";

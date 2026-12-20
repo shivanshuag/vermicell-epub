@@ -7931,12 +7931,14 @@ block lacks; the shorter contexts W-103 tries next are as before.
 **W-1332 A figure or table number goes to the float.** *(New in WP-DQ; S18 `captionedFloat`.)*
 A link whose text is a number (with an optional letter, in brackets or not) after "Figure",
 "Fig." or "Table" goes to the float whose caption opens with that kind and number on the
-destination's page; a caption set as a paragraph of its own names the float before it (figures)
-or after it (tables). If that neighbour is a table beside a figure caption or a figure beside a
-table caption, the link stays on the caption itself. It never goes to a display equation of
-that number. A destination already on a picture stays. *Origin:* changes W-103's equation-number
-rule. *Why:* "Figure
-(2b)" landed on the "(a)" sub-caption under the figure, and a "Figure 3" could have gone to
+destination's page. An attached caption takes precedence over a paragraph starting with
+the same label. The paragraph containing the annotation cannot serve as its own caption.
+A separate caption names the float before it for figures or after it for tables. An
+uncaptioned picture before the caption can be the diagram itself even if its grid was
+classified as a table. A neighbour with its own different numbered caption cannot take
+the link. In that case keep the separate caption. A destination already on a picture stays.
+*Origin:* changes W-103's equation-number rule. *Why:* "Figure (2b)" landed on the "(a)"
+sub-caption under the figure, and a "Figure 3" could have gone to
 equation (3) on that page. *How it could go wrong:* a caption that does not open with its kind
 and number is not found, and the destination is kept.
 
