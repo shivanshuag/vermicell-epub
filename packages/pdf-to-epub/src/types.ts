@@ -532,7 +532,7 @@ export interface TableGrid {
   notes?: Line[];
   /** W-1048: a banner over the columns ("Dependent variable: …"), written above the table. */
   lead?: Line[];
-  rows: Array<Array<{ lines: Line[]; span?: number }>>;
+  rows: Array<Array<{ lines: Line[]; span?: number; choices?: { box: Box; label: string }[] }>>;
 }
 
 /** Everything per-page that later passes need; raw items are released after S3. */

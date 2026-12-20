@@ -79,6 +79,7 @@ import { isSmallType, smallTypeCut } from "./s7-statistics.ts";
 import { boxDiagrams, GRID_MIN_ROWS, textGrid } from "./s16-diagrams.ts";
 import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
+import { ruledRtlTables } from "./s16-ruled-rtl.ts";
 import { sideCaptions } from "./s16-side-captions.ts";
 import { cellInlines, tableGrid } from "./s16-tables.ts";
 import { inlineText, linesToInlines } from "./s18-inlines.ts";
@@ -4204,6 +4205,11 @@ export function detectPageFloats(
         .flatMap((l) => (loneSign(l) ? [l.box] : l.runs.map((r) => tightBox({ ...l, runs: [r] }))));
     }
   }
+  // W-1560: complete ruled forms inside a single page-sized table.
+  if (regions.length === 1 && regions[0]) {
+    const tables = ruledRtlTables(page, regions[0], B);
+    if (tables) regions.splice(0, 1, ...tables);
+  }
   page.floats = regions;
   return regions;
 }
@@ -5600,7 +5606,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
     }
     let box = f.crop ?? padBox(f.box);
     // W-130: a table read as a grid is written as a table, not drawn.
-    const grid = f.grid
+    let grid = f.grid
       ? {
           head: f.grid.head,
           ...(f.grid.notes?.length ? { notes: cellInlines(f.grid.notes) } : {}),
@@ -5613,6 +5619,49 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
           ),
         }
       : undefined;
+    // W-1560: draw only the choice marks, keeping labels as selectable text.
+    // If any crop fails, fall back to the table picture with all its marks.
+    if (grid && f.grid) {
+      const crops: Record<string, EpubImage> = {};
+      for (const [r, row] of f.grid.rows.entries())
+        for (const [j, cell] of row.entries()) {
+          const target = grid?.rows[r]?.[j];
+          if (!target || !cell.choices) continue;
+          const content: Inline[] = [];
+          for (const [k, choice] of cell.choices.entries()) {
+            const rendered = await input
+              .render(f.pageIndex, {
+                box: padBox(choice.box, RULE_MAX_THICK_PT),
+                scale: FLOAT_RENDER_SCALE,
+                format: "png",
+              })
+              .catch(() => undefined);
+            const encoded = rendered && encodeImage(rendered, FLOAT_MAX_RENDER_PX);
+            if (!encoded) {
+              grid = undefined;
+              break;
+            }
+            const imageId = `${f.id}-mark-${r}-${j}-${k}`;
+            const extension = encoded.mediaType === "image/png" ? "png" : "jpg";
+            crops[imageId] = {
+              href: `images/${imageId}.${extension}`,
+              mediaType: encoded.mediaType,
+              bytes: encoded.bytes,
+            };
+            if (k) content.push({ kind: "break" });
+            content.push(
+              { kind: "image", imageId, alt: "" },
+              { kind: "text", text: ` ${choice.label}` },
+            );
+          }
+          target.content = content;
+        }
+      if (grid)
+        for (const [id, image] of Object.entries(crops)) {
+          result.images[id] = image;
+          result.bytes += image.bytes.length;
+        }
+    }
     const side = Math.max(box.width, box.height, 1);
     // A photo gains nothing from the line-art scale: its pixels are the PDF's own (W-114).
     const base = FLOAT_RENDER_SCALE * (f.raster ? 2 / 3 : 1);

@@ -3506,6 +3506,17 @@ paragraph with its printed lines kept as line breaks; a gap break just before it
 *Why:* set at the foot of the first column, it sat between the CCS concepts and the keywords.
 *Origin:* new.
 
+**W-1560 Ruled right-to-left forms inside a page frame.** *(New in WP-EK, S16.)*
+A frame around the sheet can turn all its text, even its headings, into
+a single table picture. When that leaves no body text, look for complete
+rows bounded by vertical rules of equal height and a horizontal rule at
+both ends of each cell. Read every row right to left, retaining its bold
+label and all lines in each value. Release the bold headings above the
+grids as text. Keep each drawn choice mark beside its own label as a crop
+of the original. A diagram could have similar ruling. Require a full grid,
+text wholly within every cell and a right-hand bold label for every row.
+Leave ambiguous choices and incomplete grids as pictures.
+
 **W-130 Text tables.** *(New in X4 round, fourth pass; after W-114.)* A table float (W-114)
 whose text is real PDF text is written as an HTML table, not its picture. Columns: interior
 vertical rules covering at least 0.4 of the table's height; else white gaps of at least 0.8 of
