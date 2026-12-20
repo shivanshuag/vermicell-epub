@@ -14,7 +14,7 @@ const bottom = (b: Box) => b.y + b.height;
 /** A path at most this thick (pt) is a rule. */
 const RULE_THICK = 1.5;
 /** A gap between columns, in body sizes, when the table has no vertical rules. */
-const COLUMN_GAP_EM = 0.8;
+export const COLUMN_GAP_EM = 0.8;
 /** W-983: the frame's top rule may lie this many body sizes above the table's first text. */
 const FRAME_TOP_REACH_EM = 0.6;
 /** W-1041: a frame open at the bottom holding this many lines or fewer holds only a header. */
@@ -83,14 +83,17 @@ export function tableGrid(
   floatId: string,
   box: Box,
   B: number,
+  columnGutters?: number[],
 ): TableGrid | undefined {
   // W-1047 (new in WP-BA): the rows W-1045 takes over the frame, and the body W-1041 takes
   // under an open one, are guesses; when they leave no grid (a word across the columns
   // further down, a cell of stacked lines, too many empty cells), the frame alone is the
   // table, as before them, rather than none (a picture of the table).
   const up = { take: true, took: false };
-  const grid = gridOf(page, floatId, box, B, up);
-  return grid || !up.took ? grid : gridOf(page, floatId, box, B, { take: false, took: false });
+  const grid = gridOf(page, floatId, box, B, up, columnGutters);
+  return grid || !up.took
+    ? grid
+    : gridOf(page, floatId, box, B, { take: false, took: false }, columnGutters);
 }
 
 function gridOf(
@@ -99,6 +102,7 @@ function gridOf(
   box: Box,
   B: number,
   up: { take: boolean; took: boolean },
+  columnGutters?: number[],
 ): TableGrid | undefined {
   const lines = page.lines.filter((l) => l.float === floatId);
   let atoms: Atom[] = lines.flatMap((line) =>
@@ -266,7 +270,8 @@ function gridOf(
     .filter((r) => r.at > top + 1 && r.at < end - 1 && r.cover >= 0.5 * box.width)
     .map((r) => r.at);
   // Columns.
-  let seps = vRules;
+  // W-1590: known gutters are clear on every row, including a compact table's header.
+  let seps = columnGutters ?? vRules;
   if (!seps.length) {
     // Without rules, the header may span columns: the gaps come from the rows under it.
     const firstBase = Math.min(...atoms.map((a) => a.run.baseline));

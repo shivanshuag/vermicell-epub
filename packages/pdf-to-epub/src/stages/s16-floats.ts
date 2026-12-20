@@ -68,6 +68,7 @@ import type {
   ParagraphBlock,
   PathBox,
   Run,
+  TableGrid,
   VerseBlock,
 } from "../types.ts";
 import { baseFontName } from "./fonts.ts";
@@ -81,7 +82,7 @@ import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
 import { ruledRtlTables } from "./s16-ruled-rtl.ts";
 import { sideCaptions } from "./s16-side-captions.ts";
-import { cellInlines, tableGrid } from "./s16-tables.ts";
+import { COLUMN_GAP_EM, cellInlines, tableGrid } from "./s16-tables.ts";
 import { inlineText, linesToInlines } from "./s18-inlines.ts";
 
 export interface FloatMetrics {
@@ -667,6 +668,8 @@ interface Candidate {
   geometric?: boolean;
   /** W-872: rules over rows of text cells with nothing of a chart's among them. */
   plain?: boolean;
+  /** W-1590: the verified cell grid of a compact unruled table. */
+  compactGrid?: TableGrid;
 }
 
 /**
@@ -3818,6 +3821,15 @@ export function detectPageFloats(
     m,
   );
 
+  // W-1590: compact tables have a verified grid and exact bounds, so do not grow them.
+  for (const { box, grid } of compactTables(
+    page,
+    lines.filter((l) => !captionLines.has(l)),
+    cands.map((c) => c.box),
+    m,
+  ))
+    cands.push({ kind: "table", box, drawn: false, compactGrid: grid });
+
   const taken = new Set<Line>();
   // W-821: what each taken line was before (an Artifact label keeps its kind if let go).
   const was = new Map<Line, Line["furniture"]>();
@@ -4017,6 +4029,7 @@ export function detectPageFloats(
     make(c.kind, box, inside, {
       ...(c.caption ? { caption: c.caption.lines } : {}),
       ...(c.raster ? { raster: true } : {}),
+      ...(c.compactGrid ? { grid: c.compactGrid } : {}),
     });
     if (c.geometric && !c.caption) geometricIds.add(regions.at(-1)?.id as string);
   }
@@ -4133,7 +4146,7 @@ export function detectPageFloats(
   for (const f of [...regions]) {
     // W-130: a table of real text keeps its cells.
     if (f.kind === "table") {
-      const grid = tableGrid(page, f.id, f.box, B);
+      const grid = f.grid ?? tableGrid(page, f.id, f.box, B);
       if (grid) f.grid = grid;
       // W-139 (new in WP-T): a table found by its geometry alone whose cells do not make a
       // grid is drawn only when most of its pieces are numbers; words (a grid of teasers in
@@ -4720,6 +4733,134 @@ const NUMERIC_CELL = /^[-+−–±<>=≤≥~*()[\]$€£%.,:/\d\s]*\d[-+−–±
 /** An index entry ("Darwin, 12, 45–47"): words, then a list of page numbers. */
 const INDEX_ENTRY = /\p{L}.*,\s*\d+(?:\s*[-–]\s*\d+)?\s*$/u;
 
+const PLAIN_CELL = /^[\p{L}\d][\p{L}\p{M}\d\s.'’–-]*$/u;
+const SYMBOL_CELL = /^[\p{L}\p{M}][\p{L}\p{M}\p{N}]*$/u;
+const FORMULA_CELL = /^[\p{L}\p{M}\p{N}()[\],. +*×/·−–-]+$/u;
+const cellLabel = (text: string) => PLAIN_CELL.test(text) && /\p{L}{2}/u.test(text);
+const cellFormula = (text: string) =>
+  FORMULA_CELL.test(text) && /[\p{N}\p{Script=Greek}]/u.test(text);
+const cellTextKey = (text: string) => text.replace(/\s/gu, "");
+
+/** W-1590: look inside S3 lines for a compact grid, then verify it using W-130. */
+function compactTables(
+  page: PageLines,
+  lines: Line[],
+  taken: Box[],
+  m: FloatMetrics,
+): Array<{ box: Box; grid: TableGrid }> {
+  const B = m.bodySize;
+  const tol = TABLE_ALIGN_TOL * B;
+  const rows = rowsOf(lines).map((row) => {
+    const cells: LineRun[][] = [];
+    const runs = row.flatMap((l) => l.runs.filter((r) => r.text.trim())).sort((a, b) => a.x - b.x);
+    let prev: LineRun | undefined;
+    for (const run of runs) {
+      if (!prev || run.x - right(prev) >= COLUMN_GAP_EM * B) cells.push([]);
+      cells.at(-1)?.push(run);
+      prev = run;
+    }
+    return {
+      lines: row,
+      cells: cells.map((runs) => ({ box: union(runs), text: lineText(runs).trim() })),
+    };
+  });
+  const out: Array<{ box: Box; grid: TableGrid }> = [];
+  let i = 0;
+  while (i < rows.length) {
+    const first = rows[i++];
+    if (!first || first.cells.length < TABLE_MIN_ROWS) continue;
+    const hasHeading = first.cells.every(({ text }) => cellLabel(text));
+    const isValue = (text: string) => NUMERIC_CELL.test(text) || (hasHeading && cellFormula(text));
+    const plain = (row: typeof first) =>
+      row.cells.every(
+        ({ text }) => cellLabel(text) || isValue(text) || (hasHeading && SYMBOL_CELL.test(text)),
+      );
+    if (!plain(first)) continue;
+    const group = [first];
+    for (let j = i; j < rows.length; j++) {
+      const row = rows[j] as typeof first;
+      const last = group.at(-1) as typeof first;
+      if (
+        (row.lines[0]?.baseline ?? 0) - (last.lines[0]?.baseline ?? 0) > m.linePitch + B ||
+        row.cells.length !== first.cells.length ||
+        !plain(row) ||
+        row.cells.some(({ box }, c) => {
+          const col = first.cells[c]?.box as Box;
+          return Math.abs(box.x - col.x) > tol && Math.abs(right(box) - right(col)) > tol;
+        })
+      )
+        break;
+      group.push(row);
+    }
+    if (group.length < TABLE_MIN_ROWS) continue;
+    i += group.length - 1;
+    const tight = group.some((row) =>
+      row.cells.some(({ box }, col) => {
+        const prev = row.cells[col - 1]?.box;
+        return prev && box.x - right(prev) < INLINE_PIECE_GAP_EM * B;
+      }),
+    );
+    if (!hasHeading && !tight && !group.some((row) => row.cells.length > row.lines.length))
+      continue;
+    const body = hasHeading ? group.slice(1) : group;
+    const hasData = first.cells.some((_, c) =>
+      body.every((row) => isValue(row.cells[c]?.text ?? "")),
+    );
+    const hasLabels =
+      hasHeading ||
+      first.cells.some((_, c) => body.every((row) => cellLabel(row.cells[c]?.text ?? "")));
+    if (!hasData || !hasLabels) continue;
+    // A headerless ascending page-number column is still a contents-page cue (W-139).
+    if (!hasHeading && ascendingRowNumbers(group.map((row) => row.cells.at(-1)?.text ?? "")))
+      continue;
+    const own = group.flatMap((row) => row.lines);
+    const box = union(own.map((l) => l.box));
+    if (taken.some((b) => near(b, box, 0))) continue;
+    if (
+      page.paths?.some((p) => near(p.box, box, 0)) ||
+      page.images.some((im) => near(im.box, box, 0))
+    )
+      continue;
+    const gutters: number[] = [];
+    type Cell = (typeof first.cells)[number];
+    for (let col = 1; col < first.cells.length; col++) {
+      const prevRight = Math.max(...group.map(({ cells }) => right((cells[col - 1] as Cell).box)));
+      const nextLeft = Math.min(...group.map(({ cells }) => (cells[col] as Cell).box.x));
+      if (nextLeft - prevRight >= COLUMN_GAP_EM * B) gutters.push((prevRight + nextLeft) / 2);
+    }
+    if (gutters.length !== first.cells.length - 1) continue;
+    const grid = tableGrid(
+      { ...page, lines: own.map((l) => ({ ...l, float: "" })) },
+      "",
+      box,
+      B,
+      gutters,
+    );
+    if (
+      grid?.rows.length === group.length &&
+      !grid.lead?.length &&
+      !grid.notes?.length &&
+      grid.rows.every(
+        (row, y) =>
+          row.length === first.cells.length &&
+          row.every(
+            (cell, x) =>
+              cellTextKey(cell.lines.map((l) => l.text).join("")) ===
+              cellTextKey(group[y]?.cells[x]?.text ?? ""),
+          ),
+      )
+    )
+      out.push({ box, grid });
+  }
+  return out;
+}
+
+function ascendingRowNumbers(lastColumn: string[]): boolean {
+  if (!lastColumn.every((text) => /^\d+$/.test(text))) return false;
+  const numbers = lastColumn.map(Number);
+  return numbers.every((value, k) => k === 0 || value >= (numbers[k - 1] as number));
+}
+
 /**
  * W-139 (new in WP-T): a table with no caption and no rules, found by its geometry: at least
  * TABLE_MIN_ROWS rows in a run of three or more pieces each (S3 splits a row at its tab
@@ -4847,11 +4988,7 @@ function geometricTables(
     // An index page's columns: most pieces end in page numbers.
     if (all.filter((l) => INDEX_ENTRY.test(l.text.trim())).length > 0.5 * all.length) continue;
     // A contents page: the last pieces are whole numbers that go up.
-    const lastNums = cells.map((r) => (r.at(-1) as Line).text.trim());
-    if (lastNums.every((t) => /^\d+$/.test(t))) {
-      const n = lastNums.map(Number);
-      if (n.every((v, k) => k === 0 || v >= (n[k - 1] as number))) continue;
-    }
+    if (ascendingRowNumbers(cells.map((r) => (r.at(-1) as Line).text.trim()))) continue;
     const box = union(all.map((l) => l.box));
     // Rows reaching into a float already found (its unfound rows, or a table beside it) are
     // that float's to take in (W-140), never a second table merged into it.

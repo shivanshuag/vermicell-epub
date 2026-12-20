@@ -3286,6 +3286,14 @@ the page's own text beside it (body-size running text or a row of table cells); 
 
 *(Changed in WP-DW, W-1440, W-1457.)* A figure reaches its caption past its panel labels, and a caption line runs on past a tall line.
 
+**W-1590 Compact unruled tables.** *(New in WP-EN; S16, after W-139 and W-240.)* Where the
+line builder groups short cells, look inside the runs for the same column gutters used by
+W-130. A rectangle of at least `TABLE_MIN_ROWS` rows and columns needs consistent edges,
+a data column, and either a heading row of words or a column of named row labels. A word
+header also permits short symbolic cells and already-separated cells. Leave drawings,
+unlabelled aligned formulas and likely contents rows alone. Accept the rectangle only when
+the ordinary text-table builder returns every cell on its own row with the same source text.
+
 **W-139 Tables found by their geometry.** *(New in WP-T, round 2; S16, step 3b of W-114.)* A
 table with no caption the pattern knows ("Table 4 Baseline characteristics", with no stop after
 the number) and no rules is found from its rows. On the lines no other float holds, take S3's

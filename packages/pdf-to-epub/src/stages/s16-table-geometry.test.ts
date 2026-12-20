@@ -18,6 +18,79 @@ const rule = (x: number, y: number, width: number): PathBox => ({
 const floatOf = (p: PageLines, l: Line) =>
   p.lines.find((x) => x.text === l.text && x.baseline === l.baseline)?.float;
 
+describe("W-1590 compact unruled tables", () => {
+  const compact = (cells: string[][]) =>
+    cells.map((row, i) => {
+      const y = 250 + 13 * i;
+      const runs = row.map((text, k) => run(text, 82 + 34 * k, y, { width: 23 }));
+      return line("", 82, y, { runs });
+    });
+
+  it.each(
+    [
+      [
+        ["Name", "Low", "Mid", "High", "Peak"],
+        ["Oak", "3", "8", "1", "5"],
+        ["Elm", "2", "6", "7", "9"],
+      ],
+      [
+        ["Name", "Count", "Rate"],
+        ["Oak", "3", "0.8"],
+        ["Elm", "2", "0.6"],
+        ["Ash", "8", "0.7"],
+        ["Fir", "4", "0.9"],
+      ],
+    ].map((cells) => ({ cells })),
+  )("keeps each original cell in a compact rectangle", ({ cells }) => {
+    const p = page(0, [...prose(0, 0, 14, 46), ...compact(cells), ...prose(0, 22, 10, 341)]);
+    const floats = detectPageFloats(p, floatMetrics([p]));
+    const table = floats.find((f) => f.kind === "table");
+    expect(
+      table?.grid?.rows.map((row) => row.map((cell) => cell.lines.map((l) => l.text).join(" "))),
+    ).toEqual(cells);
+    expect(p.lines.filter((l) => !l.furniture)).toHaveLength(24);
+  });
+
+  it("reads already split cells with short symbolic values under word labels", () => {
+    const cells = [
+      ["Label", "Group", "Class", "Power", "Charge"],
+      ["α", "SU(3)", "X", "λ²", "(1, 2)"],
+      ["β", "SU(2)", "Y", "μ²", "(2, 1)"],
+    ];
+    const starts = [102, 143, 184, 226, 266];
+    const split = cells.flatMap((row, y) =>
+      row.map((text, x) =>
+        line(text, starts[x] as number, 250 + 13 * y, { width: 6 * text.length }),
+      ),
+    );
+    const p = page(0, [...prose(0, 0, 14, 46), ...split, ...prose(0, 22, 10, 341)]);
+    const floats = detectPageFloats(p, floatMetrics([p]));
+    expect(
+      floats
+        .find((f) => f.kind === "table")
+        ?.grid?.rows.map((row) => row.map((cell) => cell.lines.map((l) => l.text).join(" "))),
+    ).toEqual(cells);
+  });
+
+  it("leaves aligned prose and equations to their existing layout", () => {
+    for (const cells of [
+      [
+        ["Now", "we see", "the gap"],
+        ["And", "all stay", "at home"],
+        ["Then", "they go", "away"],
+      ],
+      [
+        ["α + 2", "=", "7"],
+        ["β + 3", "=", "8"],
+        ["γ + 4", "=", "9"],
+      ],
+    ]) {
+      const p = page(0, [...prose(0, 0, 14, 46), ...compact(cells), ...prose(0, 22, 10, 335)]);
+      expect(detectPageFloats(p, floatMetrics([p])).some((f) => f.kind === "table")).toBe(false);
+    }
+  });
+});
+
 describe("W-139 tables found by their geometry (new in WP-T)", () => {
   it("takes a borderless table with no caption as one table, cells and labels", () => {
     const head = [line("Item", 50, 250), line("Count", 200, 250), line("Share", 300, 250)];
