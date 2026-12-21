@@ -18,6 +18,9 @@ The packages stay browser-safe: only `node.ts`, `cli.ts` and `scripts/` may use 
 Inside the repository the packages import each other's TypeScript sources through the
 `vermicell-source` export condition.
 
+The [continuous improvement guide](docs/continuous-improvement.md) covers the existing
+diagnostics and the prerequisites for the planned improvement loop.
+
 ## The PDF pipeline
 
 `convertPdf(bytes, options)` runs these stages in order. `options.inspect(name, value)` is called

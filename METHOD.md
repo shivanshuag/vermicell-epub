@@ -7,6 +7,9 @@ and each round's change was merged only when the measurements said it helped and
 nothing. This page describes that method, the sets of documents it was measured on, and its
 limits. [ROUNDS.md](ROUNDS.md) logs every round.
 
+The [continuous improvement guide](docs/continuous-improvement.md) describes the planned
+loop and its prerequisites, from an ideal EPUB specification through versioned baselines.
+
 ## Rules first
 
 Every behaviour of the PDF converter is a numbered rule in
