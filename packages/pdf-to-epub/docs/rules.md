@@ -5643,6 +5643,11 @@ titles and names read "TeCHnoLogY", "CAroLine", "reGolaMenti": broken letters to
 text flips case only in names and abbreviations ("McLean", "EuGH"), under a tenth of a font's
 words even in a law book.
 
+*(Changed in WP-ES.)* Touching runs count as one word only when their baselines differ by no
+more than the existing script shift threshold (W-12), measured at the larger run’s size.
+Letters at different script levels can otherwise look like a mixed-case word and cause a font’s
+indices and variables to be uppercased. Runs of different sizes on the same baseline still join.
+
 **W-665 A date-stamped file name is no outline title.** *(New in WP-AG; S14 `CODE_ENTRY`;
 changes W-159.)* An outline entry of one token that opens with four digits or more glued to four
 letters or more and has a hyphen or underscore after ("261123bookname-print") is a code: the

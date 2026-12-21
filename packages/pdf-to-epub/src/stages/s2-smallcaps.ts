@@ -10,7 +10,7 @@ import {
   SMALLCAPS_MIN_RATIO,
   SUPSUB_MIN_SHIFT_EM,
 } from "../constants.ts";
-import type { PageLines, Run } from "../types.ts";
+import type { LineRun, PageLines, Run } from "../types.ts";
 import { baseFontName } from "./fonts.ts";
 import { lineText } from "./s2-characters.ts";
 import { CASED } from "./scripts.ts";
@@ -154,29 +154,39 @@ const CASELESS_MIN_WORDS = 10;
  * gives some letters as capitals and the rest as lowercase, letter by letter ("CAroLine",
  * "TeCHnoLogY"): every glyph is a small capital on the page, but the text reads as broken
  * letters. In such a font a large share of the words flip from lowercase to a capital inside
- * the word (words joined across touching runs of the font); real text flips only in names and
- * abbreviations ("McLean", "EuGH"). The font's letters are all given as capitals, as they look.
+ * the word (words joined across touching runs of the font at the same script level), its letters
+ * are given as capitals. Names and abbreviations ("McLean", "EuGH") can also flip case.
  */
 export function caselessFonts(input: PageLines[]): { pages: PageLines[]; fonts: string[] } {
   const words = new Map<string, number>();
   const flips = new Map<string, number>();
   for (const page of input)
     for (const line of page.lines) {
-      let font = "";
+      let previous: LineRun | undefined;
       let text = "";
       const flush = () => {
+        if (!previous) return;
+        const font = previous.font;
         for (const w of text.match(/\p{L}{4,}/gu) ?? []) {
           words.set(font, (words.get(font) ?? 0) + 1);
           if (/\p{Ll}\p{Lu}/u.test(w)) flips.set(font, (flips.get(font) ?? 0) + 1);
         }
       };
       for (const run of line.runs) {
-        if (text && run.gapBefore === "none" && run.font === font) text += run.text;
-        else {
+        // W-664 (changed in WP-ES): a shifted index does not belong to the base's word.
+        if (
+          previous &&
+          run.gapBefore === "none" &&
+          run.font === previous.font &&
+          Math.abs(run.baseline - previous.baseline) <=
+            SUPSUB_MIN_SHIFT_EM * Math.max(run.size, previous.size)
+        ) {
+          text += run.text;
+        } else {
           flush();
-          font = run.font;
           text = run.text;
         }
+        previous = run;
       }
       flush();
     }

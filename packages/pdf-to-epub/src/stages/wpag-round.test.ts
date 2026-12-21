@@ -120,11 +120,15 @@ describe("W-662: lines beside a drop cap start where the cap starts", () => {
 
 describe("W-664: a font whose words flip case inside is given in capitals", () => {
   // Touching runs of one font, as a layout program draws small caps whose text map gives some
-  // letters as capitals and the rest as lowercase.
+  // letters as capitals and the rest as lowercase at different sizes on the same baseline.
   const pieces = (parts: string[], y: number, font: string) => {
     let x = 50;
     const runs = parts.map((t, i) => {
-      const r = run(t, x, y, { font, gapBefore: i && t.startsWith(" ") ? "space" : "none" });
+      const r = run(t, x, y, {
+        font,
+        size: /[a-z]/.test(t) ? 7 : 10,
+        gapBefore: i && t.startsWith(" ") ? "space" : "none",
+      });
       x += r.width;
       return { ...r, text: t.trim() };
     });
@@ -154,6 +158,22 @@ describe("W-664: a font whose words flip case inside is given in capitals", () =
     expect(out[0]?.text).toBe("TECHNOLOGY");
     expect(out[3]?.text).toBe("CAROLINE");
     expect(out.some((l) => l.text.includes("McLean wrote on the iPhone"))).toBe(true);
+  });
+
+  it("keeps case when touching runs form expressions across script levels", () => {
+    const lines = Array.from({ length: 12 }, (_, i) => {
+      const y = 100 + 20 * i;
+      const base = run("xy", 50, y, { font: "italic", size: 10 });
+      const script = run("AB", 50 + base.width, y + (i % 2 ? 2 : -2), {
+        font: "italic",
+        size: 6,
+        gapBefore: "none",
+      });
+      return line("xyAB", 50, y, { runs: [base, script] });
+    });
+    const { fonts, pages } = caselessFonts([page(0, lines)]);
+    expect(fonts).toEqual([]);
+    expect(pages[0]?.lines).toEqual(lines);
   });
 
   it("leaves a font with a few names and abbreviations alone", () => {
