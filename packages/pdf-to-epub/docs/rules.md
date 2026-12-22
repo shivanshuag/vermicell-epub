@@ -2363,6 +2363,9 @@ whose body is not mono, becomes `<pre>`. Each line keeps its leading spaces, cal
 (left − block left) ÷ the mono character width, and its line break. Mono lines are never joined
 as prose. *Why:* for
 technical non-fiction.
+*(Changed in WP-FR.)* For preformatted blocks, prefer `white-space: break-spaces` where
+supported so preserved spaces wrap inside the viewport at large sizes. Keep `pre-wrap`
+as a fallback and leave the code text and indentation intact.
 
 *(Changed in language round.)* A run that contains unspaced-script characters is never mono:
 CJK fonts are fixed-pitch, so every line of a Chinese book read as code.

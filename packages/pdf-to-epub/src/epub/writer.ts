@@ -220,11 +220,14 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
   let script = false;
   let runIn = false;
   let scriptStack = false;
+  let preformatted = false;
   for (const chapter of book.chapters) {
     const href = `${chapter.id}.xhtml`;
     manifest.push({ id: chapter.id, href, mediaType: "application/xhtml+xml" });
     spine.push(chapter.linear === false ? { id: chapter.id, linear: false } : { id: chapter.id });
     const xhtml = chapterXhtml(chapter, book);
+    // Keep wrapped spaces within the code block. Older readers retain pre-wrap.
+    if (/<pre[ >]/.test(xhtml)) preformatted = true;
     // W-1231: a screenplay's look is written only into books that have script elements.
     if (xhtml.includes(' class="script-')) script = true;
     // W-1305: so is the look of run-in heads.
@@ -251,6 +254,7 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
   text(
     `OEBPS/${STYLESHEET}`,
     stylesheet() +
+      (preformatted ? "\npre { white-space: break-spaces; }\n" : "") +
       (script ? SCRIPT_CSS : "") +
       (runIn ? RUN_IN_CSS : "") +
       (scriptStack ? SCRIPT_STACK_CSS : ""),

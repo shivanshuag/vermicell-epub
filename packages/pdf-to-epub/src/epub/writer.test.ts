@@ -26,6 +26,20 @@ function zipEntries(zip: Uint8Array): Array<[string, number]> {
 }
 
 describe("EPUB writer", () => {
+  it("wraps spaces inside code blocks and keeps the fallback for older readers", () => {
+    const book = sampleBook();
+    const css = () => text(writeEpub(book), "OEBPS/style.css");
+    expect(css()).not.toContain("break-spaces");
+    book.chapters[0]?.blocks.push({
+      kind: "code",
+      id: "sample",
+      pageIndex: 0,
+      text: "alpha   beta\n    gamma",
+    });
+    expect(css()).toMatch(/white-space: pre-wrap;[\s\S]+pre \{ white-space: break-spaces;/);
+    expect(text(writeEpub(book), "OEBPS/ch001.xhtml")).toContain("alpha   beta\n    gamma");
+  });
+
   it("wraps unbroken text and confines wide tables to their own scroll area", () => {
     const css = stylesheet();
     expect(css).toContain("body { overflow-wrap: anywhere; }");
