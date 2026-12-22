@@ -195,6 +195,31 @@ describe("S10 block types", () => {
     ]);
   });
 
+  it("keeps a linked translation credit badge for S16 while retaining ornaments (W-69)", () => {
+    const box = { x: 175, y: 127, width: 50, height: 18 };
+    const image = { id: "symbol", box, pixelWidth: 200, pixelHeight: 72 };
+    const url = "https://example.org/terms";
+    const hasBreak = (target: string, credit = "Translated by A. Writer") => {
+      const links = [
+        { box: { ...box, y: 139, height: 8 }, url },
+        { box: { x: 100, y: 155, width: 110, height: 10 }, url: target },
+      ];
+      const result = page(
+        [
+          credit,
+          short("This book is published by the library."),
+          full("Distributed under the terms of the following licence.", { y: 160 }),
+        ],
+        { pageIndex: 9 },
+        ctx({ images: [image], pageCount: 10, width: 600, height: 400, links }),
+      );
+      return result.blocks.some((b) => b.kind === "scene-break" && b.imageId === image.id);
+    };
+    expect(hasBreak(url)).toBe(false);
+    expect(hasBreak("https://example.org/other")).toBe(true);
+    expect(hasBreak(url, "The final chapter")).toBe(true);
+  });
+
   it("detects a printed contents page (W-66, W-77)", () => {
     const pb = page([
       { c: "CONTENTS", s: { x: 170, size: 16 } },

@@ -45,6 +45,7 @@ import type {
   PageZones,
   Paragraph,
   ParagraphBlock,
+  PdfLink,
   RawImage,
   Region,
 } from "../types.ts";
@@ -68,6 +69,7 @@ export interface BlockContext {
   width: number;
   height: number;
   images?: RawImage[];
+  links?: PdfLink[];
   fonts?: Record<string, FontInfo>;
   /** W-42(e): the previous page was short (W-45). */
   previousShort?: boolean;
@@ -1074,6 +1076,32 @@ function captions(blocks: Block[], images: RawImage[], stats: BookStats) {
 
 // --- W-68…W-70 scene breaks --------------------------------------------------------------------
 
+// W-69: in the closing credits of translated picture books a badge and
+// the terms printed below it can link to the same destination. Leave
+// the badge to S16, even when its link covers only part of the picture.
+function linkedCreditBadge(box: Box, zones: PageZones, ctx: BlockContext) {
+  const links = ctx.links;
+  if (!links?.length || zones.pageIndex !== ctx.pageCount - 1 || ctx.width <= ctx.height)
+    return false;
+  const covers = (b: Box, link: PdfLink) => {
+    const x = link.box.x + link.box.width / 2,
+      y = link.box.y + link.box.height / 2;
+    return x >= b.x && x <= b.x + b.width && y >= b.y && y <= bottomOf(b);
+  };
+  const badge = links.find((link) => link.url && covers(box, link));
+  if (!badge) return false;
+  const lines = zones.regions.flatMap((r) => r.lines);
+  return (
+    lines.some((l) => l.baseline < box.y && /\btranslated by\b/iu.test(l.text)) &&
+    links.some(
+      (link) =>
+        link !== badge &&
+        link.url === badge.url &&
+        lines.some((l) => l.baseline > bottomOf(box) && covers(l.box, link)),
+    )
+  );
+}
+
 function ornaments(
   blocks: Block[],
   images: RawImage[],
@@ -1094,7 +1122,7 @@ function ornaments(
     const beside = zones.regions.some((r) =>
       r.lines.some((l) => l.box.y < bottomOf(im.box) && bottomOf(l.box) > im.box.y),
     );
-    if (beside) continue;
+    if (beside || linkedCreditBadge(im.box, zones, ctx)) continue;
     const at = blocks.findIndex((b) => b.box && b.box.y >= bottomOf(im.box));
     if (at <= 0) continue; // between paragraphs only
     const prev = blocks[at - 1] as Block;

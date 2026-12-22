@@ -691,6 +691,7 @@ async function convertOnce(
           width: page.width,
           height: page.height,
           images: page.images,
+          links: page.links,
           fonts: page.fonts,
           previousShort: previous?.short,
           previousMidSentence: previous?.endsMidSentence,
