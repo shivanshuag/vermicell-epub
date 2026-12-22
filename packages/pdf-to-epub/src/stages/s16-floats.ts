@@ -82,7 +82,7 @@ import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
 import { ruledRtlTables } from "./s16-ruled-rtl.ts";
 import { sideCaptions } from "./s16-side-captions.ts";
-import { COLUMN_GAP_EM, cellInlines, tableGrid } from "./s16-tables.ts";
+import { COLUMN_GAP_EM, cellInlines, joinedBorders, tableGrid } from "./s16-tables.ts";
 import { inlineText, linesToInlines } from "./s18-inlines.ts";
 
 export interface FloatMetrics {
@@ -536,6 +536,7 @@ function findCaptions(lines: Line[], m: FloatMetrics, rules: Box[] = []): Captio
   const out: Caption[] = [];
   const sorted = [...lines].sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x);
   const taken = new Set<Line>();
+  let borders: Box[] | undefined;
   for (const l of sorted) {
     if (taken.has(l)) continue;
     const text = l.text.trim();
@@ -601,6 +602,11 @@ function findCaptions(lines: Line[], m: FloatMetrics, rules: Box[] = []): Captio
       // caption, at least as wide as the lines) ends the caption: the line under it is the
       // table's ("IC SWE").
       if (ruleBetween(last, n, rules)) break;
+      // W-1650: each cell may draw its own segment of the same border.
+      if (KIND_OF_CAPTION(text) === "table") {
+        borders ??= joinedBorders(rules);
+        if (ruleBetween(last, n, borders)) break;
+      }
       caption.push(n);
       taken.add(n);
       last = n;
@@ -3866,6 +3872,22 @@ export function detectPageFloats(
     regions.push(region);
   };
   for (const c of cands) {
+    // W-1650: the figure above a table can have a caption of its own. Prefer
+    // the table caption touching the top of the frame to that earlier caption.
+    if (c.kind === "table" && c.caption?.kind === "figure") {
+      const own = captions.find(
+        (cap) =>
+          !cap.used &&
+          cap.kind === "table" &&
+          bottom(cap.box) > bottom(c.caption?.box ?? c.box) &&
+          Math.abs(bottom(cap.box) - c.box.y) <= B &&
+          xOverlap(cap.box, c.box) > 0,
+      );
+      if (own) {
+        c.caption = own;
+        own.used = true;
+      }
+    }
     let inside = (c.kind === "figure" && c.drawn ? withLabels : lines).filter(
       (l) => !taken.has(l) && !captionLines.has(l) && centreIn(l.box, c.box, 1),
     );

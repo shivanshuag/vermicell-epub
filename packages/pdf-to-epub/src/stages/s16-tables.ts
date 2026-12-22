@@ -809,6 +809,10 @@ function gridOf(
 }
 
 /** W-1042: level rule pieces in chains, left to right, each meeting the one before it. */
+export function joinedBorders(pieces: Box[]): Box[] {
+  return ruleChains(pieces).filter(c => c.length > 1).map(boxOf);
+}
+
 function ruleChains(pieces: Box[]): Box[][] {
   const chains: Box[][] = [];
   for (const p of [...pieces].sort((a, b) => a.x - b.x || a.y - b.y)) {
