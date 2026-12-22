@@ -42,12 +42,14 @@ describe("W-1620 parallel illustrated passages", () => {
     const blocks: Block[] = p.lines.map((l, i) => ({
       kind: "paragraph",
       id: String(i),
+      className: i === 0 ? "title-page" : undefined,
       pageIndex: 1,
       lines: [l],
       content: [{ kind: "text", text: l.text }],
     }));
     expect(markParallelText(blocks, pages)).toBe(1);
     const html = renderBlocks(blocks, { images: {}, language: "en" });
+    expect(html).not.toContain("title-page");
     expect(html).toContain('xml:lang="yue" dir="ltr">小鳥');
     expect(html).toContain('xml:lang="en" dir="ltr">Bird');
   });

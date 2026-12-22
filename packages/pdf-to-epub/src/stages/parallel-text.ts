@@ -151,6 +151,10 @@ export function markParallelText(
       if (!language) continue;
       if (block.kind === "verse") block.rowLanguages = block.rows.map(() => language);
       if (block.kind === "paragraph" || block.kind === "heading") block.language = language;
+      // A centered scene passage is body matter. A title-page classification
+      // would start the body at the divider and strand the first language.
+      if (block.kind === "paragraph" && block.className === "title-page" && !block.role)
+        delete block.className;
       // A short translation styled like a heading must stay with its picture.
       if (block.kind === "heading" && block.source === "style") insideScene?.add(block.id);
     }
