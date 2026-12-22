@@ -74,3 +74,30 @@ it("keeps a fraction under a named display, with its number outside the picture"
   const f = detectPageFloats(p, floatMetrics([p])).find((f) => f.number === "2");
   expect(f?.text).toContain("(u)/(x + 1)");
 });
+
+it("keeps three tagged equality rows and their detached number together only under one tag", () => {
+  function display(lastTag: string) {
+    const prose = (y: number) => line(bodyText(0, y, 64), 50, y, { width: 320 });
+    const system = [
+      line("initial = 1/2,", 145, 250, { mcid: "s" }),
+      line("a = b + 1,", 145, 264, { mcid: "s" }),
+      line("", 80, 277, {
+        runs: [
+          run("result = initial + a", 80, 277, { mcid: lastTag }),
+          run("3", 181, 274, { mcid: lastTag, script: "sup", size: 7 }),
+        ],
+      }),
+    ];
+    const p = page(0, [
+      ...Array.from({ length: 14 }, (_, i) => prose(42 + i * 12)),
+      ...system,
+      line("(7)", 355, 291),
+      ...Array.from({ length: 14 }, (_, i) => prose(320 + i * 12)),
+    ]);
+    return detectPageFloats(p, floatMetrics([p])).find(
+      (f) => f.number === "7" && f.text.includes("initial = 1/2"),
+    );
+  }
+  expect(display("s")?.text).toContain("a^(3)");
+  expect(display("other")).toBeUndefined();
+});

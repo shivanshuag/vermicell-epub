@@ -551,6 +551,18 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       );
       if (hit) href = `#${hit.id}`;
     }
+    // A rectangle can include the kind word as well as the equation number.
+    const named = anchor && /^(?:eqn?|equation)\.?\s*\((\d+[a-z]?)\)$/iu.exec(anchor.text.trim());
+    if (named && link.target) {
+      const hits = blocks.filter(
+        (b) =>
+          b.kind === "figure" &&
+          b.float === "equation" &&
+          b.number === named[1] &&
+          b.pageIndex === link.target?.pageIndex,
+      );
+      if (hits.length === 1 && hits[0]) href = `#${hits[0].id}`;
+    }
     const whole =
       anchor && /^(fig(?:ure)?|tab(?:le)?)\.?\s*(\d+[a-z]?)$/iu.exec(anchor.text.trim());
     if (whole && link.target) {

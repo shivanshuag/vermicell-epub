@@ -320,3 +320,29 @@ describe("W-103 links in a table written as text (changed in WP-K2)", () => {
     expect(linked(drawn?.rows[0]?.[0]?.content ?? [])).toEqual([]);
   });
 });
+
+it("targets the complete numbered display when the equation label is inside the link", () => {
+  const text = "Eq. (6)";
+  const l = line(text, 60, 150, { width: 30 });
+  const equation: Block = {
+    kind: "figure",
+    id: "display",
+    pageIndex: 1,
+    float: "equation",
+    number: "6",
+    imageId: "img",
+    alt: "",
+    width: 1,
+    box: { x: 65, y: 260, width: 300, height: 50 },
+  };
+  function target(destinations: Block[]) {
+    const out = placeLinks({
+      blocks: [para(text), refs, ...destinations],
+      pages: [{ index: 0, lines: [l], links: [{ box: l.box, target: { pageIndex: 1, y: 100 } }] }],
+    });
+    const first = (out.blocks[0] as ParagraphBlock).content[0];
+    return first?.kind === "text" ? first.href : undefined;
+  }
+  expect(target([equation])).toBe("#display");
+  expect(target([equation, { ...equation, id: "duplicate" }])).toBe("#r");
+});

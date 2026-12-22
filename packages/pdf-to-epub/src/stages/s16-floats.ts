@@ -2300,7 +2300,7 @@ const STANDARD_COLUMN_EM = SIX_INCH_CHARS * 0.5;
 /** W-1420 (changed in WP-DV): the least scale, × body size, of a picture holding W-1420 rows. */
 const SET_OFF_LEGIBLE_SCALE = 0.7;
 
-type EqDisplay = { box: Box; lines: Line[]; number?: string; numberLine?: Line };
+type EqDisplay = { box: Box; lines: Line[]; number?: string; numberLine?: Line; reading?: string };
 
 /** W-1644: unambiguous single-level fractions in an equation picture. */
 function displayReading(page: PageLines, body: Line[]) {
@@ -2398,6 +2398,36 @@ function labelledFractions(page: PageLines, eqs: EqDisplay[], lines: Line[], B: 
   }
 }
 
+/** W-1643: a brace drawn separately can leave no text glyph. Require a
+ * sequence of complete equalities with a fraction and raised powers, plus
+ * a detached equation number on the following baseline. Keep the exponents
+ * in the linear reading, which must fit without W-124 truncation. */
+function taggedSystemReading(rows: Line[], B: number) {
+  if (
+    rows.length < 3 ||
+    !rows.some((l) => l.text.includes("/")) ||
+    !rows.some((l) => l.runs.some((r) => r.script === "sup"))
+  )
+    return;
+  const parts: string[] = [];
+  for (const [i, l] of rows.entries()) {
+    const prev = rows[i - 1];
+    if (prev && (l.baseline - prev.baseline < B / 2 || l.baseline - prev.baseline > 2 * B)) return;
+    if (!/^[^=]+=[^=]+$/u.test(l.text)) return;
+    let text = "";
+    for (const r of l.runs) {
+      const t = r.text.trim();
+      if (!t) continue;
+      if (r.script) {
+        if (!/^\d+(?:\.\d+)?$/u.test(t)) return;
+        text += r.script === "sup" ? `^(${t})` : `_(${t})`;
+      } else text += (text && !/^[.,]/u.test(t) ? " " : "") + t;
+    }
+    parts.push(text);
+  }
+  return parts.join(" ");
+}
+
 /** W-1643: one marked-content sequence can bind a system to its side conditions.
  * Leaving one behind makes that line a neighbour that cuts through the crop. */
 function completeSystems(eqs: EqDisplay[], lines: Line[], B: number) {
@@ -2416,11 +2446,12 @@ function completeSystems(eqs: EqDisplay[], lines: Line[], B: number) {
     )
       continue;
     const box = union(rows.map((l) => l.box));
+    const reading = taggedSystemReading(rows, B);
     const numbers = lines.filter(
       (l) =>
         l.box.x >= right(box) &&
         l.baseline >= box.y &&
-        l.baseline <= bottom(box) + B &&
+        l.baseline <= bottom(box) + (reading ? 1.5 : 1) * B &&
         EQ_NUMBER.test(l.text.trim()),
     );
     const numberLine = numbers[0];
@@ -2429,12 +2460,26 @@ function completeSystems(eqs: EqDisplay[], lines: Line[], B: number) {
     const touched = eqs.filter((e) => e.lines.some((l) => members.has(l)));
     if (touched.some((e) => e.lines.some((l) => !members.has(l)))) continue;
     if (touched.length === 1 && touched[0]?.lines.length === members.size) continue;
-    if (!touched.length && !rows.some((l) => /[{⎧]/u.test(l.text))) continue;
-    if (lines.some((l) => !members.has(l) && centreIn(l.box, box))) continue;
     const number = EQ_NUMBER.exec(numberLine.text.trim())?.[1];
     if (!number) continue;
+    const detached =
+      reading &&
+      numberLine.box.y >= bottom(box) &&
+      numberLine.box.x >= right(box) + B &&
+      floatAlt({ kind: "equation", text: reading, number }).endsWith(reading);
+    if (!detached && numberLine.baseline > bottom(box) + B) continue;
+    if (!touched.length && !detached && !rows.some((l) => /[{⎧]/u.test(l.text))) continue;
+    // Leave the drawn brace one line of room above and below its rows.
+    const extent = detached ? { ...box, y: box.y - B, height: box.height + 2 * B } : box;
+    if (lines.some((l) => !members.has(l) && centreIn(l.box, extent))) continue;
     for (const e of touched) eqs.splice(eqs.indexOf(e), 1);
-    eqs.push({ box, lines: [...members], numberLine, number });
+    eqs.push({
+      box: extent,
+      lines: [...members],
+      numberLine,
+      number,
+      reading: detached ? reading : undefined,
+    });
   }
 }
 
@@ -4486,7 +4531,7 @@ export function detectPageFloats(
     });
     // W-1644: alternative text follows the bars rather than the PDF paint order.
     const region = regions.at(-1) as FloatRegion;
-    const reading = e.number && displayReading(page, body);
+    const reading = e.reading ?? (e.number && displayReading(page, body));
     if (reading) region.text = reading;
     const id = region.id;
     made.set(id, { lines: e.lines, numberLine: e.numberLine });
