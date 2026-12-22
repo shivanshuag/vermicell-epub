@@ -22,6 +22,7 @@ import { pdfjsExtractor } from "./extract/pdfjs.ts";
 import { turnedRenderer, turnVerticalPage } from "./script/vertical.ts";
 import { imageType, resolveMetadata, sha256 } from "./stages/metadata.ts";
 import { markParallelText } from "./stages/parallel-text.ts";
+import { photoAlbum, slideBlocks } from "./stages/photo-slides.ts";
 import { scriptSignals, triagePage } from "./stages/s1-page-triage.ts";
 import { cleanPrebuiltLines, cleanRuns } from "./stages/s2-characters.ts";
 import { finishDropcaps } from "./stages/s2-dropcaps.ts";
@@ -481,10 +482,101 @@ async function convertOnce(
     // W-92 (changed in paper round): the maths give-up waits for W-114, which turns display
     // equations into pictures; only the maths left inline then counts.
     const mathsGiveUp = book.giveUp?.code === "maths" && session.render ? book.giveUp : undefined;
-    // W-93 (changed in round A): a slide deck is kept as the PDF; that is the better reason
-    // to give, ahead of its fonts or its maths.
+    // W-93: only a deck dominated by captioned images has a photo reading order.
     const slides = timed("s4", () => slideDeck(pages.map(slidePage), info.metadata));
-    if (slides) return giveUp(slides);
+    if (slides) {
+      if (!session.render || book.giveUp || book.pictured || turned.size || !photoAlbum(pages))
+        return giveUp(slides);
+      stage("s16");
+      const draw = session.render.bind(session);
+      const album = await timedAsync("s16", () =>
+        slideBlocks(pages, async (i, o) => {
+          signal?.throwIfAborted();
+          if (pastCap()) return;
+          return draw(i, o);
+        }),
+      );
+      if (!album) return giveUp(pastCap() ? timeout : slides);
+      inspect?.("pages", pages);
+      inspect?.("blocks", album.blocks);
+      inspect?.("ledger", drops);
+      report.dropped = ledgerReport(drops);
+      stage("s17");
+      const quality = timed("s17", () =>
+        qualityGate({
+          blocks: album.blocks,
+          extractedChars: pages.reduce((n, p) => n + linesChars(p.lines), 0),
+          removedOnPurpose: linesChars(album.picturedLines),
+          pages: pages.length,
+          lines: pages,
+          hasStructure: true,
+        }),
+      );
+      if (quality.giveUp) return giveUp(quality.giveUp);
+      const language = detectLanguage(album.blocks.map(blockText).join(" "));
+      const { metadata, sources } = resolveMetadata(
+        options.metadata ?? {},
+        info.metadata,
+        fingerprint,
+        { title: pages[0]?.lines[0]?.text, language: language.language },
+      );
+      stage("s18");
+      const links = placeLinks({ blocks: album.blocks, pages });
+      const bytes = options.metadata?.cover;
+      const mediaType = bytes && imageType(bytes);
+      const out = timed("s18", () =>
+        assemble({
+          blocks: links.blocks,
+          metadata,
+          pageCount: pages.length,
+          pageLabels: info.pageLabels,
+          images: album.images,
+          spaced: true,
+          cover: bytes && mediaType ? { bytes, mediaType } : undefined,
+        }),
+      );
+      if (out.giveUp || !out.epub) return giveUp(out.giveUp ?? slides);
+      warnings.push(...links.warnings, ...out.warnings);
+      report.metadata = sources;
+      report.rules["W-93"] = pages.length;
+      report.chapters = out.counts.chapters;
+      report.headings = album.blocks.filter((b) => b.kind === "heading").length;
+      report.images = out.counts.images;
+      report.details = conversionDetails({
+        converter: CONVERTER,
+        extractor: extractor.name,
+        timings: report.timings as Record<string, number>,
+        pages: {
+          total: pages.length,
+          text: book.pageKinds.text,
+          imageOnly: book.pageKinds["image-only"],
+          blank: book.pageKinds.blank,
+          scanned: book.pageKinds["scanned-ocr"],
+          skipped: [],
+          pictured: album.pictured,
+        },
+        sources: {
+          mode: book.mode,
+          outline: info.outline.length ? "unusable" : "none",
+          headingLevels: "style",
+        },
+        metadata: sources,
+        language,
+        quality,
+        counts: {
+          ...out.counts,
+          footnotesLinked: 0,
+          footnotesUnlinked: 0,
+          tablesAsImages: 0,
+          tablesAsRows: 0,
+          links: { internal: links.internal, external: links.external, dropped: links.dropped },
+          contentsPage: "none",
+        },
+        warnings,
+      }) as unknown as Record<string, unknown>;
+      finish();
+      return { epub: out.epub, report };
+    }
     if (book.giveUp && !mathsGiveUp) return giveUp(book.giveUp);
     // W-450 (new in WP-V): pages whose own text is wrong (W-121, W-92), or that the book read out
     // of order (W-84, a second pass), are kept as pictures of the page. With no renderer there

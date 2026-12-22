@@ -236,3 +236,4 @@ out.
 | WP-FK | 2026-12-22 | PDF, parallel passages. Restore the order of misplaced vowel signs and rejoin split RTL letters using glyph positions (W-1620). |
 | WP-FL | 2026-12-22 | PDF, equation descriptions. Read powers within each fraction term and preserve numeric scripts matching the display number (W-1644, W-124). |
 | WP-FM | 2026-12-22 | PDF, continued tables. Keep repeated decimal measurements in the first data row out of column headings (W-602). |
+| WP-FN | 2026-12-22 | PDF photo journals. Keep labels on composed photographs, reflow captions and longer passages and preserve visual panels (W-93). |

@@ -6700,6 +6700,24 @@ at least `SLIDE_MIN_TITLED` of the pages with text. A landscape report has a pag
 landscape book has no screen shape or titles and no presentation program. *Why:* slides are not
 reading material; the deck is better kept as it was made.
 
+*(Changed in WP-FN.)* A deck can be a photo journal. Require more than
+half the pages to have a single non-mask image covering at least 55% of
+the page and one to three caption lines above it. Keep short labels
+within the rendered photograph so that arrows still point to their subjects.
+Reject rotated pages as evidence, text on backgrounds, images extending
+off the page and text extending beyond the picture below its caption.
+Keep the existing book and text-layer refusals.
+
+Render the composed region at a scale of 1600 pixels per page width.
+Make the caption a heading. On other pages keep short visual panels
+whole and reflow passages of at least four lines in reading order.
+Join each key and value on a shared baseline. A hanging bullet can wrap
+at a slightly wider pitch. Keep a separate illustration when it occupies
+more than one twelfth of a prose page and clears all text. With overlapping
+artwork, retain a view of the original page alongside the text.
+Stop if rendering fails or accumulated image data exceeds 64 MiB.
+Record picture bounds, text inside pictures, links and physical page markers.
+
 **W-94 Fail closed.** Any exception, timeout (more than `MAX_SECONDS_PER_PAGE` × pages) or memory
 error ends the run with "keep the PDF" and a reason code. Do not ship a partial EPUB. *Origin:*
 new.
