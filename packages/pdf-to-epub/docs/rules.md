@@ -3609,6 +3609,21 @@ of the original. A diagram could have similar ruling. Require a full grid,
 text wholly within every cell and a right-hand bold label for every row.
 Leave ambiguous choices and incomplete grids as pictures.
 
+**W-1650 Table boundaries and headers.** *(New in WP-EX.)* A table border
+drawn in pieces can end the preceding caption. In a ruled grid, preserve
+sparse continuation text when the writing system has no case distinction
+and the line shares the preceding entry's band. Preserve columns under
+group headings and labels above units as header rows. A partial rule below
+a lone group label separates it from the column labels. Mark native row
+and column headers so readers can associate them with their values.
+
+Require separate labels above a narrow gutter and at least TABLE_MIN_ROWS
+paired entries on aligned baselines. A title, units or ornament alone is
+insufficient. Keep sparse continuation lines within the same ruled band in
+Han and kana tables. Short distinct stubs with measurements in the remaining
+columns become row headers. Preserve row and cell roles in the corresponding
+row cards. Numeric data can resemble a row key, so exclude unheaded tables.
+
 **W-130 Text tables.** *(New in X4 round, fourth pass; after W-114.)* A table float (W-114)
 whose text is real PDF text is written as an HTML table, not its picture. Columns: interior
 vertical rules covering at least 0.4 of the table's height; else white gaps of at least 0.8 of
@@ -6692,6 +6707,29 @@ taking its id (so the outline entry that pointed at the heading still lands), in
 standing above a second "Contents" heading.
 
 *(Changed in WP-AP.)* W-847: a row with no page number and its lower-case turnover entry below are one entry.
+
+**W-1660 Numbered reference destinations.** A link over a numeric list marker belongs to
+that marker. For citations, prefer a unique matching numbered item at the annotation's
+target height, including a list continued onto another page. The item carries its own
+anchor. A complete figure or table label can name its caption directly. Do not treat a
+bare number elsewhere on the page as the reference marker.
+
+
+**W-1661 Multiple links in a pictured panel.** If two or more distinct web annotations
+cover separate lines in one pictured panel, preserve each link on its own selectable
+line and include the other lines as context. Avoid making the whole picture a link.
+A web identifier beside an author name may use that name when the tiny annotation has
+no text of its own.
+
+**W-1662 Two labelled panels.** On a single-page handout with a two-part
+banner, keep each heading with its column. Require a clear vertical divide
+below the banner, a resource panel and an opening title. Leave layouts with
+a spanning block below the banner in their original order. Treat the
+presentation application's generic title as a placeholder (W-89).
+
+*(Changed in WP-EY.)* W-129 follows a copyright notice that ends in a comma
+into the next page's aligned column of small type. Require the article to
+occupy the other column and the continuation to open in lower case.
 
 **W-103 PDF link annotations.** *(Read in S4, placed in S12, written in S18.)* Read the link
 annotations of every page (pdf.js `getAnnotations`), with their rectangles.
