@@ -183,24 +183,29 @@ function renderBlock(block: Block, ctx: RenderContext): string {
               .join("")
               .trim() ?? "",
         );
-        const labels =
-          head.length > 0 &&
-          new Set(stubs).size === body.length &&
-          stubs.every((t) => t && !/\s/u.test(t)) &&
-          body.every(
-            (r) =>
-              r.length > 1 &&
-              r
-                .slice(1)
-                .every((c) => c.content.some((i) => i.kind === "text" && /\d/u.test(i.text))),
-          );
+        const grouped =
+          head.length === 2 &&
+          head[0]?.[0]?.content.some((i) => i.kind === "text" && i.text.includes("="));
+        const labels = new Set(
+          head.length && (grouped || new Set(stubs).size === body.length)
+            ? body.filter(
+                (r, index) =>
+                  stubs[index] &&
+                  !/\s/u.test(stubs[index] ?? "") &&
+                  r.length > 1 &&
+                  r
+                    .slice(1)
+                    .every((c) => c.content.some((i) => i.kind === "text" && /\d/u.test(i.text))),
+              )
+            : [],
+        );
         const row = (cells: NonNullable<typeof block.grid>["rows"][number], header: boolean) =>
           `<tr>${cells
             .map((c, i) => {
               const span = c.span && c.span > 1 ? ` colspan="${c.span}"` : "";
               const value = renderInlines(c.content, ctx);
               if (header) return `<th${span}${span ? "" : ' scope="col"'}>${value}</th>`;
-              if (!i && labels && !span) return `<th scope="row">${value}</th>`;
+              if (!i && labels.has(cells) && !span) return `<th scope="row">${value}</th>`;
               return `<td${span}>${value}</td>`;
             })
             .join("")}</tr>`;

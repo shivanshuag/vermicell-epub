@@ -5,6 +5,7 @@
 // apart reliably (a word across a column gap, stacked maths in a cell, a mostly empty grid),
 // there is no grid and the float stays a picture.
 
+import { TABLE_MIN_ROWS } from "../constants.ts";
 import type { Box, Inline, Line, LineRun, PageLines, TableGrid } from "../types.ts";
 import { linesToInlines } from "./s18-inlines.ts";
 
@@ -15,6 +16,7 @@ const bottom = (b: Box) => b.y + b.height;
 const RULE_THICK = 1.5;
 /** A gap between columns, in body sizes, when the table has no vertical rules. */
 export const COLUMN_GAP_EM = 0.8;
+const PAIRED_GUTTER_EM = COLUMN_GAP_EM / 3;
 /** W-983: the frame's top rule may lie this many body sizes above the table's first text. */
 const FRAME_TOP_REACH_EM = 0.6;
 /** W-1041: a frame open at the bottom holding this many lines or fewer holds only a header. */
@@ -66,13 +68,13 @@ function rules(
 }
 
 /** Column separators from white gaps no word crosses (at least COLUMN_GAP_EM wide). */
-function gapSeparators(atoms: Atom[], box: Box, B: number): number[] {
+function gapSeparators(atoms: Atom[], box: Box, B: number, gap = COLUMN_GAP_EM): number[] {
   const spans = atoms.map((a) => [a.box.x, right(a.box)] as [number, number]);
   spans.sort((a, b) => a[0] - b[0]);
   const seps: number[] = [];
   let end = spans[0]?.[1] ?? box.x;
   for (const [a, b] of spans.slice(1)) {
-    if (a - end >= COLUMN_GAP_EM * B) seps.push((a + end) / 2);
+    if (a - end >= gap * B) seps.push((a + end) / 2);
     end = Math.max(end, b);
   }
   return seps;
@@ -302,6 +304,33 @@ function gridOf(
       if (kept.length > seps.length) seps = kept;
     }
   }
+  // W-1650: a wrapped header may hide distinct data columns separated by
+  // narrower spaces. Require independent labels across each proposed cut,
+  // plus paired data on multiple rows immediately to either side.
+  if (!columnGutters && !vRules.length && hRules.length && seps.length >= 2) {
+    const firstRule = hRules[0] as number;
+    const headers = atoms.filter((a) => midY(a) < firstRule);
+    const data = atoms.filter((a) => midY(a) > firstRule);
+    const extra = gapSeparators(atoms, box, B, PAIRED_GUTTER_EM);
+    const candidates = extra.filter((x) => !seps.some((s) => Math.abs(s - x) < COLUMN_GAP_EM * B));
+    const edges = [box.x, ...seps, ...candidates, right(box)].sort((a, b) => a - b);
+    for (const x of candidates) {
+      const i = edges.indexOf(x);
+      const lo = edges[i - 1] as number;
+      const hi = edges[i + 1] as number;
+      const a = (t: Atom) => t.box.x >= lo && right(t.box) < x;
+      const b = (t: Atom) => t.box.x > x && right(t.box) <= hi;
+      if (!headers.some(a) || !headers.some(b)) continue;
+      const lhs = data.filter(a);
+      const rhs = data.filter(b);
+      if (lhs.length < TABLE_MIN_ROWS || rhs.length < TABLE_MIN_ROWS) continue;
+      const matched = lhs.filter((t) =>
+        rhs.some((u) => Math.abs(t.line.baseline - u.line.baseline) < 0.3 * t.run.size),
+      );
+      if (new Set(matched.map((t) => t.line.baseline)).size >= TABLE_MIN_ROWS) seps.push(x);
+    }
+    seps.sort((a, b) => a - b);
+  }
   // W-984 (new in WP-AX): a framed table of one column, its rows ruled (a list of conditions
   // under shaded group heads), is a table of one column, not a picture of its words.
   // Every line is one piece: no gap of a column's width between words on any baseline (a table
@@ -450,6 +479,14 @@ function gridOf(
         const carries =
           !!prev &&
           (lowerHalves.has(a) ||
+            // W-1650: a continuation in uncased text within one ruled row.
+            (Number.isFinite(lo) &&
+              (Number.isFinite(hi) || across.some((y) => y > a.run.baseline)) &&
+              /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}]/u.test(
+                a.run.text + others.join(""),
+              ) &&
+              (others.length + 1) * 2 <= seps.length + 1 &&
+              !others.some((t) => /^\d/u.test(t))) ||
             (others.length
               ? others.filter(lower).length >= others.length / 2
               : lower(a.run.text.trim()) || /-$/u.test(prev.run.text.trim())));
@@ -588,7 +625,13 @@ function gridOf(
     const lowest = Math.max(...r0.flat().map((a) => bottom(a.box)));
     const highest = Math.min(...r1.flat().map((a) => a.box.y));
     const filled = r0.map((c, k) => [c, r1[k] as Atom[]] as const).filter(([c]) => c.length);
+    // W-1650: large glyph ascenders and descenders can cross a border.
+    // Compare row centres to that rule before joining a wrapped heading.
+    const divided = hRules.some(
+      (y) => r0.flat().every((a) => midY(a) < y) && r1.flat().every((a) => midY(a) > y),
+    );
     const wraps =
+      !divided &&
       filled.length > 0 &&
       !hRules.some((y) => y > lowest && y < highest) &&
       filled.every(([up, down]) => {
@@ -601,7 +644,16 @@ function gridOf(
           Math.abs(u.x + u.width / 2 - (d.x + d.width / 2)) <= B;
         return aligned && (/^\p{Ll}/u.test(text(down)) || /-$/u.test(text(up)));
       });
-    if (wraps) {
+    // W-1650: a label above a parenthesized unit, beside single-line headings.
+    const units =
+      filled.length > 0 &&
+      filled.length < cols &&
+      r1.every((c) => c.length) &&
+      filled.every(
+        ([up, down]) => !up.some(across0) && /^\(/u.test(text(down.filter((a) => !a.run.script))),
+      ) &&
+      !hRules.some((y) => y > lowest && y < highest);
+    if (wraps || (units && !divided)) {
       for (const [k, c] of r1.entries()) c.unshift(...(r0[k] as Atom[]));
       cells.splice(0, 1);
     }
@@ -793,6 +845,27 @@ function gridOf(
     if (k > head && labelled >= 0.6 * (cells.length - k) && !cells.slice(0, k).some(sentence))
       head = k;
   }
+  // W-1650: a parameter assignment over column labels is its own level.
+  if (
+    head === 1 &&
+    cols >= 3 &&
+    cells.length > 2 &&
+    banners.length === 1 &&
+    banners[0]?.cell.some((a) => a.run.text.includes("=")) &&
+    cells[1]?.every((c) => c.some((a) => /\p{L}/u.test(a.run.text)))
+  )
+    head = 2;
+  // W-1650: children under an explicit spanning group belong to the header.
+  if (head === 1 && cells.length > 2 && !rtl) {
+    for (const [c, n] of (spans[0] ?? []).entries()) {
+      if (
+        n > 1 &&
+        cells[1]?.every((cell, i) => Boolean(cell.length) === (i >= c && i < c + n)) &&
+        cells[1].flat().every((a) => /\p{L}/u.test(a.run.text.trim()) || !!a.run.script)
+      )
+        head = 2;
+    }
+  }
   return {
     head,
     ...(notes.length ? { notes: cellLines(notes) } : {}),
@@ -810,7 +883,9 @@ function gridOf(
 
 /** W-1042: level rule pieces in chains, left to right, each meeting the one before it. */
 export function joinedBorders(pieces: Box[]): Box[] {
-  return ruleChains(pieces).filter(c => c.length > 1).map(boxOf);
+  return ruleChains(pieces)
+    .filter((c) => c.length > 1)
+    .map(boxOf);
 }
 
 function ruleChains(pieces: Box[]): Box[][] {

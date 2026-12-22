@@ -316,7 +316,24 @@ function asRows(table: El, labelSep: string): El | undefined {
     ...new Set(g.map((c) => grid[ri]?.[c]).filter((c): c is El => !!c && !used.has(c))),
   ];
 
+  // W-1650: preserve association with the row header in measurement tables.
+  // Each column heading remains visible beside the value it names. Avoid
+  // claiming a rectangular table for grouped, empty or spanning cells.
+  const measured =
+    attr(table.parent as El, "data-kind") === "table" &&
+    head.length > 0 &&
+    groups.length === width &&
+    body.every((ri) => {
+      const cells = cellsOf((rows[ri] as Row).tr);
+      return (
+        cells.length === width &&
+        cells.every(
+          (c, i) => plain(c) && (i === 0 ? attr(c, "scope") === "row" : local(c) === "td"),
+        )
+      );
+    });
   const out = el("div", { class: "narrow-table" });
+  if (measured) setAttr(out, "role", "table");
   const id = attr(table, "id");
   if (id) setAttr(out, "id", id);
   const caption = childEls(table).find((c) => local(c) === "caption");
@@ -357,6 +374,7 @@ function asRows(table: El, labelSep: string): El | undefined {
   for (const ri of body) {
     const line = grid[ri] ?? [];
     const row = el("div", { class: "narrow-row" });
+    if (measured) setAttr(row, "role", "row");
     const rid = attr((rows[ri] as Row).tr, "id");
     if (rid) setAttr(row, "id", rid);
     append(out, row);
@@ -390,7 +408,8 @@ function asRows(table: El, labelSep: string): El | undefined {
       }
     if (lead.length) {
       const block = hasBlocks(lead);
-      const p = el(block ? "div" : "p", { class: "narrow-lead" });
+      const p = el(block || measured ? "div" : "p", { class: "narrow-lead" });
+      if (measured) setAttr(p, "role", "rowheader");
       if (!block && labelLead(leadGroups)) {
         const lbl: Node[] = [];
         const heads = [...new Set(leadHeads(leadGroups))];
@@ -427,7 +446,8 @@ function asRows(table: El, labelSep: string): El | undefined {
           .every((c) => moved.has(c));
       const lbl = head.length ? label(g, again) : [];
       const block = hasBlocks(value);
-      const p = el(block ? "div" : "p", { class: "narrow-cell" });
+      const p = el(block || measured ? "div" : "p", { class: "narrow-cell" });
+      if (measured) setAttr(p, "role", "cell");
       if (lbl.length) {
         append(p, el("b", { class: labelClass(again) }, [...lbl, text(labelSep)]));
         append(p, text(" "));

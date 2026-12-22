@@ -157,3 +157,18 @@ describe("fit pass (6-inch screen)", () => {
     expect(html.startsWith(before)).toBe(true);
   });
 });
+
+it("keeps scoped measurement rows associated with their labels in cards", () => {
+  const value = "0.12345678901234567890123456789012345";
+  const markup =
+    '<figure data-kind="table"><table><thead><tr><th>Item</th><th>Mass</th><th>Speed</th></tr></thead><tbody>' +
+    ["A", "B"]
+      .map((id) => `<tr><th scope="row">${id}</th><td>${value}</td><td>${value}</td></tr>`)
+      .join("") +
+    "</tbody></table></figure>";
+  const { html } = fit(markup);
+  expect(html).toContain('role="table"');
+  expect(html.match(/role="rowheader"/g)).toHaveLength(2);
+  expect(html.match(/role="cell"/g)).toHaveLength(4);
+  expect(html.match(/Speed:/g)).toHaveLength(2);
+});
