@@ -687,8 +687,10 @@ describe("W-130: tables of real text are HTML tables", () => {
       },
     } as FigureBlock;
     const html = renderBlocks([fig], { images: {} });
-    expect(html).toContain("<thead><tr><th>Season</th><th>North</th></tr></thead>");
-    expect(html).toContain("<tbody><tr><td>Spring</td><td>128</td></tr></tbody>");
+    expect(html).toContain(
+      '<thead><tr><th scope="col">Season</th><th scope="col">North</th></tr></thead>',
+    );
+    expect(html).toContain('<tbody><tr><th scope="row">Spring</th><td>128</td></tr></tbody>');
     expect(html).not.toContain("<img");
   });
 });

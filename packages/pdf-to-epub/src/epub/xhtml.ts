@@ -173,22 +173,44 @@ function renderBlock(block: Block, ctx: RenderContext): string {
         const caption = block.caption?.length
           ? `<figcaption>${renderInlines(block.caption, ctx)}</figcaption>`
           : "";
-        const row = (cells: NonNullable<typeof block.grid>["rows"][number], tag: string) =>
-          `<tr>${cells
-            .map(
-              (c) =>
-                `<${tag}${c.span && c.span > 1 ? ` colspan="${c.span}"` : ""}>${renderInlines(c.content, ctx)}</${tag}>`,
-            )
-            .join("")}</tr>`;
         const head = block.grid.rows.slice(0, block.grid.head);
         const body = block.grid.rows.slice(block.grid.head);
-        const thead = head.length ? `<thead>${head.map((r) => row(r, "th")).join("")}</thead>` : "";
+        // W-1650: in a measurement table a short, distinct stub identifies its row.
+        const stubs = body.map(
+          (r) =>
+            r[0]?.content
+              .map((i) => (i.kind === "text" ? i.text : ""))
+              .join("")
+              .trim() ?? "",
+        );
+        const labels =
+          head.length > 0 &&
+          new Set(stubs).size === body.length &&
+          stubs.every((t) => t && !/\s/u.test(t)) &&
+          body.every(
+            (r) =>
+              r.length > 1 &&
+              r
+                .slice(1)
+                .every((c) => c.content.some((i) => i.kind === "text" && /\d/u.test(i.text))),
+          );
+        const row = (cells: NonNullable<typeof block.grid>["rows"][number], header: boolean) =>
+          `<tr>${cells
+            .map((c, i) => {
+              const span = c.span && c.span > 1 ? ` colspan="${c.span}"` : "";
+              const value = renderInlines(c.content, ctx);
+              if (header) return `<th${span}${span ? "" : ' scope="col"'}>${value}</th>`;
+              if (!i && labels && !span) return `<th scope="row">${value}</th>`;
+              return `<td${span}>${value}</td>`;
+            })
+            .join("")}</tr>`;
+        const thead = head.length ? `<thead>${head.map((r) => row(r, true)).join("")}</thead>` : "";
         // W-1048: a banner over the columns is a line above the table, not a column head.
         const lead = block.grid.lead?.length
           ? `<p class="table-lead">${renderInlines(block.grid.lead, ctx)}</p>`
           : "";
         return `<figure${id} class="table float-table"${hintAttrs(block.hints)}>${caption}${lead}<table>${thead}<tbody>${body
-          .map((r) => row(r, "td"))
+          .map((r) => row(r, false))
           .join("")}</tbody></table>${
           block.grid.notes?.length
             ? `<p class="table-note">${renderInlines(block.grid.notes, ctx)}</p>`
