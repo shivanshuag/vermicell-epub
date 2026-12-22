@@ -1,5 +1,7 @@
 import type { Block, Line, PageLines, RawImage } from "../types.ts";
 
+const SCENE_MIN_SHARE = 1 / 3;
+
 interface IllustratedPage {
   width: number;
   height: number;
@@ -21,8 +23,8 @@ export function sceneImage(page: IllustratedPage): RawImage | undefined {
   return page.images.find(
     ({ box: b, mask }) =>
       !mask &&
-      b.width >= page.width / 3 &&
-      b.height >= page.height / 3 &&
+      b.width >= page.width * SCENE_MIN_SHARE &&
+      b.height >= page.height * SCENE_MIN_SHARE &&
       b.y < divider.baseline &&
       b.y + b.height > divider.baseline &&
       (text.every((l) => l.box.x >= b.x + b.width) ||
