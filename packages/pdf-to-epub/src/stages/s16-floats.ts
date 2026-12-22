@@ -2336,7 +2336,21 @@ function displayReading(page: PageLines, body: Line[]) {
     // term against its own baseline before serialising it for alt text.
     const read = (items: typeof parts) =>
       plainScripts(termText(items.map(({ run }) => ({ ...run, text: mathReading(run) }))));
-    terms.push({ x: bar.x, text: `(${read(above)})/(${read(below)})` });
+    let numerator = read(above);
+    let denominator = read(below);
+    // Large operators and nested script groups can have several competing
+    // baselines. Keep the original linear reading on both sides in that case.
+    const pair = numerator + denominator;
+    if (/[∑∏∫]/u.test(pair) && /[₍₎⁽⁾]/u.test(pair)) {
+      const linear = (items: typeof parts) =>
+        items
+          .sort((a, b) => a.x - b.x)
+          .map((i) => i.text)
+          .join("");
+      numerator = linear(above);
+      denominator = linear(below);
+    }
+    terms.push({ x: bar.x, text: `(${numerator})/(${denominator})` });
     for (const item of inside) parts.splice(parts.indexOf(item), 1);
   }
   if (

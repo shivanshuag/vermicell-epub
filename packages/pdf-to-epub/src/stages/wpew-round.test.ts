@@ -54,12 +54,14 @@ it("reads an en dash after equality as negation but leaves a range alone", () =>
   expect(text).toContain("12–13");
 });
 
-it.each([false, true])("reads a numbered fraction with local powers (%s)", (powers) => {
+it.each(["plain", "power", "limits"])("reads a numbered fraction (%s)", (kind) => {
+  const powers = kind !== "plain";
+  const limits = kind === "limits";
   const term = (y: number, sign: string) =>
     line("", 170, y, {
       runs: [
-        run("z", 170, y),
-        run("3", 175, y - 3, { size: 7, script: y < 250 ? "sup" : "sub" }),
+        run(limits ? "∏z" : "z", 170, y),
+        run(limits ? "(3)" : "3", 175, y - 3, { size: 7, script: y < 250 ? "sup" : "sub" }),
         run("t", 178.5, y - 3, { size: 7, script: y < 250 ? "sup" : "sub" }),
         run(`${sign}1`, 182, y),
       ],
@@ -81,6 +83,10 @@ it.each([false, true])("reads a numbered fraction with local powers (%s)", (powe
     { paths: [{ box: { x: 165, y: 250, width: 35, height: 0 }, stroke: true, fill: false }] },
   );
   const f = detectPageFloats(p, floatMetrics([p])).find((f) => f.number === "2");
+  if (limits) {
+    expect(f?.text).toContain("(∏z(3)t−1)");
+    return;
+  }
   expect(f?.text).toContain(powers ? "(z³ᵗ−1)/(z³ᵗ+1)" : "(u)/(x + 1)");
 });
 

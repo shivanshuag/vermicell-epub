@@ -3681,6 +3681,8 @@ a nested display or a table rule.
 *(Changed in WP-FL.)* Measure superscripts and subscripts separately
 within each numerator and denominator. Keep a numeric script even
 when its value matches the printed equation number (W-124).
+Keep the earlier linear reading for a large operator together with a
+parenthesised script group where competing baselines make depth ambiguous.
 
 **W-124 Float alt text.** *(New in X4 round; S16, refines W-114's alt text.)* A float picture's
 alt is:
