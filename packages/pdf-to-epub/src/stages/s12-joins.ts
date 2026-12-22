@@ -371,18 +371,18 @@ function heldIn(seg: Segment, stats: BookStats): Held | undefined {
 // W-48, W-104: page markers
 
 /** The inline list a page marker goes into, for blocks that hold flow text. */
-function markerHome(b: Block): Inline[] | undefined {
+function markerHome(b: Block, trailing = false): Inline[] | undefined {
   switch (b.kind) {
     case "paragraph":
       return b.content;
     case "heading":
-      return b.label ?? b.content;
+      return trailing ? b.content : (b.label ?? b.content);
     case "verse":
-      return b.rows[0];
+      return b.rows.at(trailing ? -1 : 0);
     case "list":
-      return b.items[0]?.content;
+      return b.items.at(trailing ? -1 : 0)?.content;
     case "contents":
-      return b.entries[0]?.content;
+      return b.entries.at(trailing ? -1 : 0)?.content;
     default:
       return undefined;
   }
@@ -396,7 +396,7 @@ function placePageMarkers(pages: JoinPage[]) {
   let pending: Inline[] = [];
   let lastHome: Inline[] | undefined;
   for (const page of pages) {
-    const homes = page.blocks.map(markerHome).filter((h) => h !== undefined);
+    const homes = page.blocks.map((b) => markerHome(b)).filter((h) => h !== undefined);
     const own = homes.find((h) => h.some((i) => i.kind === "page" && i.pageIndex === page.index));
     const marker: Inline = {
       kind: "page",
@@ -417,7 +417,12 @@ function placePageMarkers(pages: JoinPage[]) {
     } else {
       pending.push(marker);
     }
-    lastHome = homes.at(-1) ?? lastHome;
+    // W-104. A trailing blank page begins after the final row, not
+    // between the first two rows where it would displace the last link.
+    if (homes.length) {
+      const last = page.blocks.findLast((b) => markerHome(b) !== undefined);
+      if (last) lastHome = markerHome(last, true);
+    }
   }
   // Pages at the very end with no text: their markers follow the last text of the book.
   if (pending.length > 0 && lastHome) lastHome.push(...pending);

@@ -890,6 +890,8 @@ export interface ParagraphBlock extends BlockBase, ParagraphAttrs {
 }
 
 export interface HeadingBlock extends BlockBase {
+  /** W-1620: a declared language in an illustrated translation. */
+  language?: string;
   kind: "heading";
   /** 1–6. */
   level: number;
@@ -923,6 +925,8 @@ export type ScriptClass =
   | "script-note";
 
 export interface VerseBlock extends BlockBase {
+  /** W-1620: successive rows can be in different languages on a title page. */
+  rowLanguages?: (string | undefined)[];
   kind: "verse";
   /** One entry per printed line (W-38). */
   rows: Inline[][];

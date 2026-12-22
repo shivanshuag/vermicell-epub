@@ -154,7 +154,7 @@ function renderBlock(block: Block, ctx: RenderContext): string {
         : "";
       const content = renderInlines(block.content, ctx);
       const cls = block.className ? ` class="${block.className}"` : "";
-      return `<h${level}${id}${cls}${scriptAttrs(content, ctx)}>${label}${content}</h${level}>`;
+      return `<h${level}${id}${cls}${scriptAttrs(content, ctx, block.language)}>${label}${content}</h${level}>`;
     }
     case "verse": {
       // W-38 (changed after KOReader review): a stanza is a block of one paragraph per printed
@@ -162,7 +162,9 @@ function renderBlock(block: Block, ctx: RenderContext): string {
       const rows = block.rows
         .map((r, i) => {
           const n = block.indents?.[i] ?? 0;
-          return `<p${n > 0 ? ` class="i${n}"` : ""}>${renderInlines(r, ctx)}</p>`;
+          const language = block.rowLanguages?.[i];
+          const attrs = language ? scriptAttrs("", ctx, language) : "";
+          return `<p${n > 0 ? ` class="i${n}"` : ""}${attrs}>${renderInlines(r, ctx)}</p>`;
         })
         .join("\n");
       const cls = block.align === "center" ? "verse center" : "verse";

@@ -181,3 +181,19 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(show((r.blocks[1] as ParagraphBlock).content)).toMatch(/^\|1\|\|2\|The next/);
   });
 });
+
+it("places trailing blank pages after all verse rows so a final licence stays on its page (W-104)", () => {
+  const result = run([
+    [
+      {
+        kind: "verse",
+        id: "v",
+        pageIndex: 0,
+        rows: [[{ kind: "text", text: "Licence" }], [{ kind: "text", text: "Read terms" }]],
+      },
+    ],
+    [],
+  ]);
+  const b = result.blocks[0];
+  expect(b?.kind === "verse" && b.rows[1]?.at(-1)).toMatchObject({ kind: "page", pageIndex: 1 });
+});

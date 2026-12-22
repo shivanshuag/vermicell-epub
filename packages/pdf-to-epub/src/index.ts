@@ -1296,7 +1296,8 @@ async function convertOnce(
       },
     );
     report.metadata = sources;
-    const parallel = markParallelText(blocks, pages);
+    const insideScene = new Set<string>();
+    const parallel = markParallelText(blocks, pages, insideScene);
     if (parallel) addRules({ "W-1620": parallel });
     const out = timed("s18", () =>
       assemble({
@@ -1308,7 +1309,7 @@ async function convertOnce(
           .filter((n) => n.listed === false)
           .map((n) => n.pageIndex),
         nav: poster || usePanelHeadings ? undefined : nav,
-        chapterStarts: headings.chapterStarts,
+        chapterStarts: headings.chapterStarts.filter((id) => !insideScene.has(id)),
         images: figures.images,
         cover,
         spaced: stats.spaced,

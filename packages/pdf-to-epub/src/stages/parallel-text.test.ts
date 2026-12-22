@@ -52,3 +52,97 @@ describe("W-1620 parallel illustrated passages", () => {
     expect(html).toContain('xml:lang="en" dir="ltr">Bird');
   });
 });
+
+it("keeps longer paired passages with a narrower illustration at their top edge (W-1620)", () => {
+  const p = spread(1);
+  p.images = [
+    {
+      id: "narrow",
+      pixelHeight: 400,
+      pixelWidth: 400,
+      box: { x: 40, y: 92, width: 170, height: 170 },
+    },
+  ];
+  p.lines = [line("小鳥", 300, 100), line("•••", 400, 300), line("Bird", 300, 350)];
+  expect(slidePage(p).parallel).toBe(true);
+  p.lines[0] = line("小鳥", 100, 100);
+  expect(slidePage(p).parallel).toBe(false);
+});
+
+it("sets the language of verse rows and display headings while keeping the scene together (W-1620)", () => {
+  const p = spread(1);
+  const blocks: Block[] = [
+    {
+      kind: "verse",
+      id: "a",
+      pageIndex: 1,
+      rows: [[{ kind: "text", text: "小鳥" }]],
+      lines: p.lines.slice(0, 1),
+    },
+    {
+      kind: "figure",
+      id: "scene",
+      pageIndex: 1,
+      imageId: "1",
+      box: p.images[0]?.box,
+      width: 1,
+      alt: "",
+    },
+    {
+      kind: "heading",
+      id: "b",
+      pageIndex: 1,
+      content: [{ kind: "text", text: "Bird" }],
+      lines: p.lines.slice(2),
+      navLabel: "Bird",
+      level: 1,
+      source: "style",
+      chapterStart: true,
+    },
+  ];
+  const joins = new Set<string>();
+  const pages = [
+    page(0, [line("Chinese (Mandarin) / English", 410, 100)]),
+    p,
+    page(2, [line("Translated by: Li (zh)", 420, 100)]),
+    page(3, []),
+  ];
+  expect(markParallelText(blocks, pages, joins)).toBe(1);
+  expect(blocks.map((b) => b.id)).toEqual(["scene", "a", "b"]);
+  expect([...joins]).toEqual(["b"]);
+  const html = renderBlocks(blocks, { images: {}, language: "en" });
+  expect(html).toContain('xml:lang="zh" dir="ltr">小鳥');
+  expect(html).toContain('xml:lang="en" dir="ltr">Bird');
+});
+
+it("uses title breaks independently confirmed in the credits (W-1620)", () => {
+  const p = spread(1);
+  const blocks: Block[] = [
+    {
+      kind: "paragraph",
+      id: "title",
+      pageIndex: 0,
+      content: [{ kind: "text", text: "کتاب A book" }],
+    },
+    {
+      kind: "verse",
+      id: "credit",
+      pageIndex: 2,
+      rows: [[{ kind: "text", text: "کتاب" }], [{ kind: "text", text: "A book" }]],
+    },
+  ];
+  const cover = page(0, [
+    line("کتاب", 10, 30, { size: 20 }),
+    line("A book", 10, 65, { size: 20 }),
+    line("Persian / English", 10, 95),
+  ]);
+  const end = page(2, [
+    line("کتاب", 10, 30),
+    line("A book", 10, 55),
+    line("Translated by: (fa) Author", 10, 90),
+  ]);
+  markParallelText(blocks, [cover, p, end]);
+  const html = renderBlocks(blocks, { images: {}, language: "en" });
+  expect(html.match(/xml:lang="fa" dir="rtl">کتاب/g)).toHaveLength(2);
+  expect(html.match(/xml:lang="en" dir="ltr">A book/g)).toHaveLength(2);
+});
