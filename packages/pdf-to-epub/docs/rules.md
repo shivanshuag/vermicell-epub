@@ -5708,6 +5708,13 @@ too. *Why:* lists numbered without a stop or brackets were read as one entry.
 A cover passed by the caller (`metadata.cover`, W-97) always wins over steps 1–2. Page 1 is then
 still removed from the flow under the same conditions, so the book does not show two covers.
 
+*(Changed in WP-FJ.)* When step 2 duplicates the first page of an article
+already present as reflowed text, open at the chapter and keep the facsimile
+available from the cover landmark. Require an ordinary text page without
+source images, a positive-area figure or a page-picture fallback. Count more
+than `COVER_MAX_WORDS` in ordinary paragraph lines on that page alone.
+Exclude titles, bylines and title-page paragraphs. Use W-112 for the spine.
+
 *(Changed in WP-G round 2.)* Three guards on removing page 1:
 - a one-page document's text is never a cover (no other page has body text): a 40-word letter
   was removed whole, leaving an empty book;
@@ -7239,8 +7246,9 @@ the converter chose to leave out is on record, and anything else missing is a bu
   elements hold the chapter title or "Contents", never the book title or author.
 - The cover is two files: the image (manifest item `cover-image`, `properties="cover-image"`, also
   named by EPUB 2 `meta name="cover" content="cover-image"`) and `cover.xhtml`, a page with only
-  the image, sized by CSS percentages, no fixed dimensions. It is the first spine item, marked
-  `linear="yes"`.
+  the image, sized by CSS percentages, no fixed dimensions. A dedicated cover opens the spine
+  with `linear="yes"`. A secondary facsimile under W-82 follows chapters with `linear="no"`.
+  Both have a cover landmark and guide entry.
 - Every metadata element we may rewrite has a fixed `id` (`title`, `creator-N`, `series`,
   `pub-id`, `isbn`, `lang`).
 - The ZIP stores `mimetype` first and uncompressed, then the other entries in a fixed order.
@@ -7255,6 +7263,7 @@ any layout work.
   absent field keeps the old value.
 - **What it rewrites:** the OPF metadata elements (W-98), the NCX `docTitle` and `docAuthor`, and
   for a new cover the cover image (replacing or adding the `cover-image` item) and `cover.xhtml`.
+  Replacing a secondary facsimile with an explicit cover restores the first linear spine item.
   A language change also rewrites `xml:lang` and `lang` on the root `<html>` of each XHTML file,
   and nothing else in those files.
 - **What it keeps:** `pub-id` (the unique identifier), all other OPF elements it does not own,
