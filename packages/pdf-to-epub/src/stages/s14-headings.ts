@@ -439,6 +439,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
       )
         blocks[i] = demote(b, undefined);
     }
+    styleProse(blocks, stats, fire);
     rankStyles(blocks, keys, fire, stats.bodySize, pieces);
     numberedRunIns(blocks, fire);
     numberedWholeHeads(blocks, stats, fire);
@@ -2803,6 +2804,67 @@ function anchorAt(
 
 // ---------------------------------------------------------------------------------------------
 // W-56: style ranking without an outline
+
+// W-56: contact details and short descriptions may use the section face.
+// Only adjust style inference. An explicit outline or tagged heading wins.
+function styleProse(blocks: Block[], stats: HeadingsInput["stats"], fire: Fire) {
+  const examples = new Map<string, { label: string; width: number }[]>();
+  const descriptions: { i: number; key: string; label: string; width: number }[] = [];
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== "heading" && b.kind !== "paragraph") continue;
+    if (b.kind === "heading" && (b.source !== "style" || b.label)) continue;
+    const first = b.lines?.[0];
+    if (!first || Math.abs(first.size - stats.bodySize) > SAME_SIZE_TOL * stats.bodySize) continue;
+    if (b.kind === "heading" && /^[^\s@]+@[^\s@]+\.\p{L}+$/u.test(blockText(b))) {
+      blocks[i] = demote(b, undefined);
+      fire("W-56.contact");
+      continue;
+    }
+    // Require a body paragraph as evidence from another member of the
+    // series. A second bold heading alone could be a real subsection.
+    const h = blocks[i - 1];
+    if (
+      h?.kind !== "heading" ||
+      h.pageIndex !== b.pageIndex ||
+      h.lines?.length !== 1 ||
+      !b.lines ||
+      b.lines.length < 2 ||
+      !b.lines.every(allBold)
+    )
+      continue;
+    const lead = h.lines[0];
+    const label = blockText(h);
+    const series = /^(\p{L}[\p{L}\p{M}-]*)\s+(?:\p{Lu}|\d+)$/u.exec(label);
+    if (
+      !lead ||
+      !series ||
+      !allBold(lead) ||
+      lead.runs[0]?.font !== first.runs[0]?.font ||
+      Math.abs(lead.size - first.size) > SAME_SIZE_TOL * first.size ||
+      Math.abs(lead.box.x - first.box.x) > first.size / 2 ||
+      first.baseline <= lead.baseline ||
+      first.baseline - lead.baseline > 1.5 * stats.linePitch
+    )
+      continue;
+    const key = `${series[1]}|${first.runs[0]?.font}`;
+    const width = first.box.width;
+    if (b.kind === "paragraph") {
+      const peers = examples.get(key) ?? [];
+      peers.push({ label, width });
+      examples.set(key, peers);
+    } else descriptions.push({ i, key, label, width });
+  }
+  for (const { i, key, label, width } of descriptions) {
+    if (
+      !examples
+        .get(key)
+        ?.some((p) => p.label !== label && Math.abs(p.width - width) <= stats.bodySize)
+    )
+      continue;
+    blocks[i] = demote(blocks[i] as HeadingBlock, undefined);
+    fire("W-56.description");
+  }
+}
 
 /**
  * (WP-S) Text of letters only, one letter a word or under three in all: "A", "A B", "WT". Only

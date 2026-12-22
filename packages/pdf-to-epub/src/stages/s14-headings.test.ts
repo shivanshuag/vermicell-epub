@@ -240,6 +240,58 @@ describe("S14 headings from the outline (W-54, W-55, W-101)", () => {
 });
 
 describe("S14 headings by style (W-56, W-57)", () => {
+  it("keeps a standalone mailbox in the text and a title mentioning it in the contents", () => {
+    const mailbox = head("team+desk@example.org", 3, 130, 10, true);
+    const title = head("Contact team@example.org", 4, 130, 10, true);
+    const r = run([head("Features", 2, 100, 10, true), body(2), mailbox, body(3), title, body(4)]);
+    expect(navShape(r.nav)).toEqual([["Features"], ["Contact team@example.org"]]);
+    expect(r.blocks.find((b) => b.id === mailbox.id)).toMatchObject({
+      kind: "paragraph",
+      content: mailbox.content,
+    });
+    const tagged = settleHeadings({
+      blocks: [{ ...mailbox, source: "tags" }, body(3)],
+      tagged: true,
+      outline: [],
+      outlineUsable: false,
+      stats: stats(),
+    });
+    expect(navShape(tagged.nav)).toEqual([["team+desk@example.org"]]);
+  });
+
+  it("keeps the numbered label when a matching bold description looks like another heading", () => {
+    const section = (page: number) =>
+      candidate([line(`Example ${page}`, 50, 90, { page, bold: true })], { align: undefined });
+    const prose = (page: number, width: number) => [
+      line("The team distributes the samples to everyone in the room", 50, 102, {
+        page,
+        bold: true,
+        width,
+      }),
+      line("including the visitors", 50, 114, { page, bold: true }),
+    ];
+    const description = candidate(prose(4, 300), { align: undefined });
+    const check = (width: number) =>
+      run([
+        section(3),
+        para(prose(3, width)),
+        body(3),
+        section(4),
+        description,
+        body(4),
+        section(5),
+        body(5),
+      ]);
+    const r = check(300);
+    expect(navShape(r.nav)).toEqual([["Example 3"], ["Example 4"], ["Example 5"]]);
+    expect(r.blocks.find((b) => b.id === description.id)).toMatchObject({
+      kind: "paragraph",
+      content: description.content,
+    });
+    // A multi-line title in a different measure has no parallel paragraph.
+    expect(check(150).nav.some((e) => e.target === description.id)).toBe(true);
+  });
+
   it("makes 20 centred chapter headings h1 and the book title title-page text", () => {
     const blocks: Block[] = [head("A Long Book Title", 0, 200, 24), body(1)];
     for (let c = 0; c < 20; c++)

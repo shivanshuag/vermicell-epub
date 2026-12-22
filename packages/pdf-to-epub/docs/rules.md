@@ -2829,6 +2829,16 @@ a sentence or a caption is insufficient. *Risk:* repeated bold callouts could lo
 book's body size is the only meaningful reference, and frequency separates real chapter styles
 from one-off display text.
 
+*(Changed in WP-FS.)* Before ranking inferred styles, return a body-size heading consisting
+only of an email address to paragraph text. A title mentioning an address still qualifies.
+A repeated section label may also share a bold face with a description on the next line.
+Keep the label and return the multiline description to paragraph text only with evidence
+from a different member of the series. Both labels must consist of the same word and a
+number or capital letter. Under each label, the bold body-size text must start within
+1.5 line pitches, aligned within half an em and in the label’s font. Require an existing
+paragraph under the other label with the same font and first-line width within one em.
+W-882 preserves bold text. Explicit tags and outline headings take precedence.
+
 *(Changed in language round.)* With an outline (W-55), a one-off heading style is title-page text
 only when no outline-matched heading comes before it; after the first chapter it is
 `heading-like`.
