@@ -957,7 +957,30 @@ function cellGaps(l: Line): number {
 }
 
 /** W-114 step 1: stacks of rules with the same extent (booktabs tables, algorithm boxes). */
-function ruleStacks(page: PageLines, lines: Line[], captions: Caption[], m: FloatMetrics) {
+function ruleStacks(
+  page: PageLines,
+  lines: Line[],
+  captions: Caption[],
+  m: FloatMetrics,
+  repeated: ReadonlySet<string>,
+) {
+  // A figure caption directly under a photograph precedes the next ruled frame.
+  // Let the image cluster claim it, even when the frame starts just below it.
+  const underPhoto = (c: Caption) =>
+    c.kind === "figure" &&
+    page.images.some(
+      ({ id, box, mask }) =>
+        !mask &&
+        !repeated.has(id) &&
+        box.height >= 4 * m.bodySize &&
+        box.width >= 6 * m.bodySize &&
+        bottom(box) <= c.box.y &&
+        c.box.y - bottom(box) <= 1.5 * m.linePitch &&
+        xOverlap(box, c.box) >= 0.5 * Math.min(box.width, c.box.width) &&
+        !lines.some(
+          (l) => l.box.y >= bottom(box) && bottom(l.box) <= c.box.y && xOverlap(l.box, box) > 0,
+        ),
+    );
   // A rule under a running head or over a footer belongs to the page furniture (W-17).
   const furniture = page.lines.filter((l) => l.furniture && l.furniture !== "float");
   const rules = (page.paths ?? [])
@@ -994,6 +1017,10 @@ function ruleStacks(page: PageLines, lines: Line[], captions: Caption[], m: Floa
           (c) =>
             !c.used &&
             xOverlap(c.box, box) > 0.3 * Math.min(c.box.width, box.width) &&
+            !(
+              (bottom(c.box) <= box.y || inside.every((l) => c.lines.includes(l))) &&
+              underPhoto(c)
+            ) &&
             (centreIn(c.lines[0]?.box ?? c.box, box) ||
               Math.abs(c.box.y - bottom(box)) < CAPTION_MAX_GAP_LP * m.linePitch ||
               Math.abs(box.y - bottom(c.box)) < CAPTION_MAX_GAP_LP * m.linePitch),
@@ -3968,7 +3995,7 @@ export function detectPageFloats(
     (page.paths ?? []).filter((p) => isHRule(p, m)).map((p) => p.box),
   );
   const captionLines = new Set(captions.flatMap((c) => c.lines));
-  const cands: Candidate[] = ruleStacks(page, lines, captions, m);
+  const cands: Candidate[] = ruleStacks(page, lines, captions, m, repeated);
 
   // Step 2: graphics clusters (figures, and ruled grids).
   const stacks = new Set(cands);
@@ -4728,14 +4755,28 @@ export function panelsTogether(page: PageLines, regions: FloatRegion[], B: numbe
     // height, and its length runs down the page.
     // W-1411: where its angle is known, the box its glyphs are drawn in (turned about its
     // origin): read upwards, they stand left of the origin, not right.
+    // Rotated publishing strips can be close enough to look like axis titles.
+    // Require both an artifact tag and alignment with the outer page number.
     const side = page.rotated
-      .map((r) => ({ ...turnedBox(r), text: r.text }))
+      .map((r) => ({ ...turnedBox(r), text: r.text, artifact: r.artifact }))
       .filter((r) => {
         const mid = r.y + r.height / 2;
         const gap = Math.max(r.x - right(f.box), f.box.x - right(r));
         return (
           r.text.trim() !== "" &&
           r.height <= f.box.height &&
+          !(
+            r.artifact &&
+            gap >= 0 &&
+            page.lines.some(
+              (l) =>
+                (l.furniture === "artifact" || l.furniture === "page-number") &&
+                /^\d+$/.test(l.text.trim()) &&
+                (right(l.box) < 0.15 * page.width || l.box.x > 0.85 * page.width) &&
+                (bottom(l.box) < 0.15 * page.height || l.box.y > 0.85 * page.height) &&
+                Math.abs(l.box.x + l.box.width / 2 - r.x - r.width / 2) <= B,
+            )
+          ) &&
           mid > f.box.y &&
           mid < bottom(f.box) &&
           gap <= ROTATED_LABEL_REACH_EM * B
@@ -6404,7 +6445,6 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
           if (i.kind === "page") markers.push({ pageIndex: i.pageIndex, label: i.label });
         if (markers.length) figure.pageMarkers = markers;
         figure.caption = cap.content.filter((i): i is Inline => i.kind !== "page");
-        figure.alt = floatAlt({ kind: f.kind, caption: inlineText(figure.caption) });
         blocks.splice(at, 1);
         // A caption S9 cut in two (a size change, a column turn) goes in whole.
         const rest = (f.caption ?? []).slice(1);
@@ -6423,6 +6463,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
           ];
           blocks.splice(at, 1);
         }
+        figure.alt = floatAlt({ kind: f.kind, caption: inlineText(figure.caption) });
         result.captions++;
         // Tables read their caption above the picture; figures below. Place the picture where
         // the caption was in either case: the figcaption order is fixed by the CSS (W-81).

@@ -291,6 +291,8 @@ const YEAR_MARKER = /^[([]?(?:1[5-9]|20)\d\d[.)\]]$/;
 
 /** W-62: a list marker at the start of the line, with the left of the text after it. */
 export function listMarker(line: Line): ItemMarker | undefined {
+  // Panel letters in an identified caption are part of its text.
+  if (line.caption) return undefined;
   const first = line.runs[0];
   if (!first) return undefined;
   const text = line.text;

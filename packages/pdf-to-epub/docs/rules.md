@@ -3314,7 +3314,12 @@ and do not infer credits from unrelated text.
 **W-114 Float regions.** *(New in paper round.)* After S5 and before S6, find on each page the
 rectangles whose text does not read as prose, and output each as a picture of that part of the
 page (rendered, not extracted):
-1. **Captions** (W-81) are found first.
+1. **Captions** (W-81) are found first. *(Changed in WP-FR.)* A figure caption directly
+   below a non-repeated picture at least 6 B wide and 4 B tall belongs with the picture
+   when the gap is at most 1.5 line pitches, at least half the narrower width overlaps and
+   no text intervenes. A ruled frame below it or enclosing only the caption text leaves
+   it for the picture. Keep panel markers inside identified captions out of lists (W-62).
+   Use all joined caption paragraphs for the image description.
 2. **Ruled tables and boxes:** horizontal rules with the same extents, cut at prose lines, form a
    stack. *(Changed in WP-E.)* Rule pieces end to end on one height (within 1 pt: a rule
    drawn under each column in turn) are one rule first; each piece alone made a table one
@@ -8909,7 +8914,9 @@ picture, and a neighbour's mask still covers where it is drawn.
 `panelsTogether`, `turnedBox`, `axisTitleShapes`; changes W-1337.)* (1) A run set aside as
 turned (W-04) keeps its writing angle, and its box is where its glyphs are drawn: text read
 upwards lies left of its origin, text read downwards right of it, both reaching up from the
-baseline by its height. W-1337's sideways labels go by this box. (2) A row of small filled shapes
+baseline by its height. W-1337's sideways labels go by this box. *(Changed in WP-FR.)*
+A turned artifact outside the figure stays out when its horizontal centre is within 1 B of
+a page number marked as furniture in an outer corner (15% of each page dimension). (2) A row of small filled shapes
 (each under 2 B each way: titles drawn as glyph outlines) just under or just over a figure,
 within 2 B of its edge and with its middles across the figure, is drawn into its picture, unless
 a line of text not of the figure crosses it or lies between it and the figure, more such shapes
