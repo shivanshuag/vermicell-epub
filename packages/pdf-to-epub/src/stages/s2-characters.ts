@@ -55,6 +55,7 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     : true;
   let carried: { order: number; text: string } | undefined;
   let pendingOver = false;
+  let negated = -1;
 
   page.items.forEach((item, order) => {
     let raw = carried?.order === order ? carried.text : item.text;
@@ -70,7 +71,28 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     const fontName = page.fonts[item.font]?.name ?? "";
     // W-1711: legacy TeX CM math fonts use a different encoding from OMS.
     if (/(?:^|\+)TeX_CM_Maths_Symbols$/.test(fontName)) {
-      raw = raw.replace(/¼/g, "=").replace(/ð/g, "(").replace(/Þ/g, ")");
+      // A spacing item from a nearby script may separate two overlaid marks.
+      const at = order + (following?.text === " " ? 2 : 1);
+      const relation = page.items[at];
+      if (
+        raw === "6" &&
+        item.width === 0 &&
+        relation?.font === item.font &&
+        /^[¼=]/u.test(relation.text) &&
+        Math.abs(item.x - relation.x) < 0.02 * item.size &&
+        Math.abs(item.baseline - relation.baseline) < 0.02 * item.size &&
+        Math.abs(item.size - relation.size) < 0.02 * item.size
+      ) {
+        negated = at;
+        return;
+      }
+      if (order === negated) raw = raw.replace(/^[¼=]/u, "≠");
+      raw = raw
+        .replace(/¼/g, "=")
+        .replace(/ð/g, "(")
+        .replace(/Þ/g, ")")
+        .replace(/þ/g, "+")
+        .replace(/·\s*·\s*·/gu, "⋯");
       // A null may stand for anything. Require the minus advance before a
       // digit sharing the raised baseline, and a larger base to its left.
       const digit = following?.text === " " ? page.items[order + 2] : following;
@@ -473,7 +495,7 @@ function operatorNames(text: string): string {
 const MATH_ALPHABETS: Array<{ font: RegExp; letters: RegExp; base: number; digits?: number }> = [
   { font: /(?:^|\+)CMBSY\d+$/i, letters: /[A-Z]/g, base: 0x1d4d0 },
   {
-    font: /(?:^|\+)(?:CMSY\d+|LMMathSymbols\d+(?:-Regular)?|EUSM\d+|RSFS\d+)$/i,
+    font: /(?:^|\+)(?:CMSY\d+|LMMathSymbols\d+(?:-Regular)?|EUSM\d+|RSFS\d+|EuclidMathOne)$/i,
     letters: /[A-Z]/g,
     base: 0x1d49c,
   },

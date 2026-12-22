@@ -8600,6 +8600,15 @@ Require a larger base immediately to the left, a digit on the same raised
 baseline at the same size, and the minus advance of 7/9 em within 0.03 em.
 Use that advance for the sign even if the text layer inserted a blank.
 
+*(Changed in WP-FV.)* Read thorn in this symbol face as plus. A zero-width
+negation slash over an equals sign at the same origin and scale forms ≠.
+A single spacer from an adjacent script may intervene. Restore unmapped
+slots 1 and 20 as a centred dot and ≤ only with their expected advances.
+Three centred dots in a run form a mathematical ellipsis. In the simple
+Type 1 PI_chars_2 encoding, read the alpha and beta slots when the fallback
+letter, original code and advance agree. Explicit glyph names take priority.
+EuclidMathOne capitals use the mathematical script alphabet.
+
 **W-1712 Vertical extenders.** *(New in WP-FO, S2 and W-1345.)*
 A CMEX10 bar piece can have the height of the font’s tallest bracket. For
 adjacent identical pieces at the same x and size with boxes over three em

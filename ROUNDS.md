@@ -241,3 +241,4 @@ out.
 | WP-FP | 2026-12-22 | PDF tables and boxed examples. Preserve wrapped cells and ordered lists, distinguish inventory entries from headers and folios, keep repeated headings under their groups and retain selectable prose around inset images (W-18, W-130, W-602, W-1163, W-1650). |
 | WP-FQ | 2026-12-22 | PDF, text fidelity. Preserve scientific labels, printed mathematical symbols, compound words, spaces across font changes and repeated sentences beside illustrations (W-664, W-1720, W-119, W-07, W-19). |
 | WP-FR | 2026-12-22 | PDF, figures. Keep multi-panel captions with their pictures and rotated margin furniture outside chart crops. Wrap preserved spaces in code blocks (W-41, W-62, W-114, W-1411). |
+| WP-FV | 2026-12-22 | PDF, legacy mathematical fonts. Preserve script capitals, Greek indices, overlaid negation and centred dots (W-1711). |

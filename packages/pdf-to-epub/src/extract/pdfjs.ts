@@ -1717,6 +1717,20 @@ function reorderGlyphItems(drawn: PageGlyphs, items: TextEntry[]): TextEntry[] {
   return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
 }
 
+// W-1711: legacy Type 1 symbol encodings. An unrelated subset can
+// reuse a slot. Require its face, fallback character and advance together.
+export function legacyMathSlot(font: string, code: number, text: string, width: number) {
+  if (/(?:^|\+)TeX_CM_Maths_Symbols$/.test(font) && text === "�") {
+    if (code === 1 && width === 270) return "·";
+    if (code === 20 && width === 770) return "≤";
+  }
+  if (/(?:^|\+)PI_chars_2$/.test(font)) {
+    if (code === 97 && text === "a" && width === 500) return "α";
+    if (code === 98 && text === "b" && width === 552) return "β";
+  }
+  return undefined;
+}
+
 /** W-1181: the page's glyphs, and the operator list's glyph objects pdf.js misread. */
 export interface PageGlyphs {
   glyphs: NamedGlyph[];
@@ -1743,6 +1757,7 @@ export function pageGlyphs(
   // The characters each font's other glyphs are read as, and the named glyphs' objects.
   const read = new Map<string, Set<string>>();
   const objects = new Map<number, object>();
+  const legacyFonts = new Map<string, string>();
   const tables = new Map<string, Map<number, string> | undefined>();
   let font = "";
   const stack: string[] = [];
@@ -1764,15 +1779,38 @@ export function pageGlyphs(
     else if (fn === OPS.restore) font = stack.pop() ?? font;
     else if (fn === OPS.setFont) font = String(args[0]);
     else if (fn === OPS.showText && Array.isArray(args[0])) {
-      if (!tables.has(font)) tables.set(font, fontDifferences(page, font));
+      if (!tables.has(font)) {
+        tables.set(font, fontDifferences(page, font));
+        const face = page.commonObjs.has(font)
+          ? (page.commonObjs.get(font) as {
+              type?: string;
+              name?: string;
+              composite?: boolean;
+            } | null)
+          : undefined;
+        if (
+          face?.type === "Type1" &&
+          !face.composite &&
+          face.name &&
+          /(?:^|\+)(?:PI_chars_2|TeX_CM_Maths_Symbols)$/.test(face.name)
+        )
+          legacyFonts.set(font, face.name);
+      }
       const table = tables.get(font);
+      const legacy = legacyFonts.get(font);
       for (const g of args[0] as unknown[]) {
         if (!g || typeof g !== "object") continue;
         const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
         if (!unicode) continue;
         const name =
           table && originalCharCode !== undefined ? table.get(originalCharCode) : undefined;
-        const text = name ? glyphNameText(name, originalCharCode as number, unicode) : undefined;
+        const text = name
+          ? glyphNameText(name, originalCharCode as number, unicode)
+          : legacy &&
+              originalCharCode !== undefined &&
+              (unicode === "�" || unicode === "a" || unicode === "b")
+            ? legacyMathSlot(legacy, originalCharCode, unicode, (g as { width: number }).width)
+            : undefined;
         if (unicode !== "\uFFFD") {
           let set = read.get(font);
           if (!set) {
