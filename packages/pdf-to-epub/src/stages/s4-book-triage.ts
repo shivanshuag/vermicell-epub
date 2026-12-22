@@ -131,7 +131,10 @@ function giveUpEarly(
     return {
       code: "scanned",
       rule: "W-91",
-      message: "This PDF is a scan (pictures of pages), so it reads better as the PDF.",
+      message:
+        kinds["scanned-ocr"] > 0
+          ? "Some pages are images with a separate text layer. Converting that text to EPUB could lose words or put them out of order."
+          : "This PDF is a scan (pictures of pages), so it reads better as the PDF.",
     };
   }
 
@@ -230,7 +233,9 @@ export function textLayerGiveUp(
       code: "garbled",
       rule: "W-92",
       message:
-        "The PDF's fonts don't say which letters they draw, so the text would come out garbled.",
+        pages.reduce((n, p) => n + p.garble.replacement, 0) / chars > GARBLE_MAX_FRACTION
+          ? "The PDF's text layer contains too many replacement characters. Converting it to EPUB would leave words incomplete."
+          : "The PDF's fonts don't say which letters they draw, so the text would come out garbled.",
     };
   }
   return undefined;

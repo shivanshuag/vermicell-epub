@@ -70,6 +70,35 @@ describe("S4 book triage", () => {
     );
   });
 
+  it("distinguishes scans with a separate text layer from bare images (W-91)", () => {
+    const check = (kind: PageKind) =>
+      triageBook({ pages: many(4, () => page(kind)), outline: [] }).giveUp;
+    expect(check("scanned-ocr")).toMatchObject({
+      code: "scanned",
+      rule: "W-91",
+      message: expect.stringContaining("separate text layer"),
+    });
+    expect(check("image-only")?.message).not.toContain("separate text layer");
+  });
+
+  it("explains missing characters only when replacements themselves exceed the limit (W-92)", () => {
+    const check = (replacement: number) =>
+      triageBook({
+        pages: [
+          page("text", {
+            garble: { replacement, privateUse: 40 - replacement, control: 0, unmapped: 0 },
+          }),
+        ],
+        outline: [],
+      }).giveUp;
+    expect(check(40)).toMatchObject({
+      code: "garbled",
+      rule: "W-92",
+      message: expect.stringContaining("replacement characters"),
+    });
+    expect(check(1)?.message).not.toContain("replacement characters");
+  });
+
   it("does not count picture pages that draw their text as scans (W-91, round A)", () => {
     // A slide deck: every page a big picture with its title drawn on it (should not fire).
     expect(reason(many(10, () => page("image-only", { drawnText: true, chars: 120 })))).not.toBe(
