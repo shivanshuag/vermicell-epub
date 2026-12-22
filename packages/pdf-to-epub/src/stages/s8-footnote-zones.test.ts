@@ -97,6 +97,20 @@ describe("S8 notes set close under the text (W-1210)", () => {
     gutters: [],
   });
 
+  it("keeps the indented clause of a referenced foot ending with a colon", () => {
+    const lines = page("3");
+    const lead = lines.at(-1);
+    if (lead) lead.text = "the following:";
+    const tail = stack(
+      [{ c: [{ text: "-", size: 8 }, { text: "the final condition." }], s: { size: 10 } }],
+      { y: 156 },
+    );
+    const bullet = tail[0];
+    if (bullet) bullet.box.x += 15;
+    const z = findNoteZone(0, [region([...lines, ...tail])], stats(), { noteSize: 8 });
+    expect(z.notes).toHaveLength(3);
+  });
+
   it("learns the book's note size from three pages of referenced feet", () => {
     const three = [0, 1, 2].map((i) => layout(page(String(i + 1), String(i + 1), 8, i), i));
     expect(bookNoteSize(three)).toBe(8);

@@ -936,3 +936,25 @@ describe("S5 a footnote at the page's foot (W-1360, new in WP-DK)", () => {
     }
   });
 });
+
+it("keeps repeated endings under numbered footnote leads at the foot of the page", () => {
+  const pages = Array.from({ length: 6 }, (_, i) => {
+    const p = bookPage(i, undefined, undefined);
+    const y = 480 + 12 * i;
+    p.lines.push(
+      {
+        ...line("", 60, y, {
+          runs: [
+            run(String(i + 1), 60, y, { size: 6, script: "sup" }),
+            run(bodyText(i, 24), 66, y, { size: 9 }),
+          ],
+        }),
+        size: 9,
+      },
+      line("must apply:", 60, y + 11, { size: 9 }),
+      line(`- ${bodyText(i, 27)}`, 78, y + 22, { size: 9 }),
+    );
+    return p;
+  });
+  expect(detectFurniture(pages).pages.every((p) => !p.lines.at(-2)?.furniture)).toBe(true);
+});

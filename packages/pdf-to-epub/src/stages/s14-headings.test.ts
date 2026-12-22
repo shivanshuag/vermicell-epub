@@ -1154,3 +1154,61 @@ describe("W-1063 authors the outline names (new in WP-BB)", () => {
     expect(headings(r.blocks).map((h) => h.id)).toEqual([section.id]);
   });
 });
+
+describe("W-1630 heading structure", () => {
+  it("keeps numbered children under the active parent with identical typography", () => {
+    const out = run(
+      ["1 First", "1.1 One", "1.1.1 Detail", "1.2 Two", "2 Next", "1.3 Stale"].flatMap((t, i) => [
+        head(t, i + 1),
+        body(i + 1),
+      ]),
+    );
+    expect(headings(out.blocks).map((h) => h.level)).toEqual([1, 2, 3, 2, 1, 1]);
+    expect(out.nav[0]?.children.map((c) => c.label)).toEqual(["1.1 One", "1.2 Two"]);
+  });
+
+  it("keeps centred equation fragments as text", () => {
+    const fragments = ["1 0 0 0 t", "2 0 0 1 x"].map((t, i) => ({
+      ...head(t, i + 1, 100, 10),
+      align: "center" as const,
+    }));
+    const out = run([body(0), ...fragments, body(3)]);
+    expect(headings(out.blocks)).toHaveLength(0);
+    expect(out.blocks).toHaveLength(4);
+  });
+});
+
+it("distinguishes repeated children in their own face from matching peers", () => {
+  const blocks = ["Start", "Examples", "Test A", "Test B", "End"].flatMap((text, i) => {
+    const h = head(text, i + 1, 100, 14, true);
+    if (text.startsWith("Test")) for (const r of h.lines?.[0]?.runs ?? []) r.font = "f2";
+    return [h, body(i + 1)];
+  });
+  expect(headings(run(blocks).blocks).map((h) => h.level)).toEqual([1, 1, 2, 2, 1]);
+});
+
+it("recovers two short verse rows only with a following sibling heading", () => {
+  const pair: Block = {
+    kind: "verse",
+    id: "v",
+    pageIndex: 1,
+    rows: ["1 Main", "1.1 Child"].map((text) => [{ kind: "text", text }]),
+    lines: [line("1 Main", 50, 100), line("1.1 Child", 50, 112)],
+  };
+  expect(
+    headings(
+      run([pair, body(1), head("1.2 Other", 2), body(2), head("2 Next", 3), body(3)]).blocks,
+    ).map((h) => h.level),
+  ).toEqual([1, 2, 2, 1]);
+  expect(headings(run([pair, body(1)]).blocks)).toHaveLength(0);
+});
+
+it("closes the numbered parent at an unnumbered peer", () => {
+  const out = run(
+    ["1 First", "Appendix", "1.1 Different series"].flatMap((t, i) => [
+      head(t, i + 1),
+      body(i + 1),
+    ]),
+  );
+  expect(headings(out.blocks).map((h) => h.level)).toEqual([1, 1, 1]);
+});

@@ -82,9 +82,22 @@ function referencedFoot(
   if (n < 2) return undefined;
   const last = textSize(lines[n - 1] as Line);
   const noteSize = size ?? last;
-  if (!sameSize(last, noteSize)) return undefined;
+  // W-1210: the final bullet of a footnote may switch back to body
+  // type. Require a colon in note type and an indented bullet in note type.
+  const tail = lines[n - 1] as Line;
+  const lead = lines[n - 2] as Line;
+  const bullet = tail.runs[0];
+  const listed =
+    size !== undefined &&
+    bullet &&
+    /^[-–•]$/u.test(bullet.text.trim()) &&
+    tail.box.x > lead.box.x &&
+    /:$/u.test(lead.text.trim()) &&
+    sameSize(bullet.size, size) &&
+    sameSize(textSize(lead), size);
+  if (!listed && !sameSize(last, noteSize)) return undefined;
   // The run of bottom lines at the note size.
-  let top = n;
+  let top = listed ? n - 1 : n;
   while (top > 0 && sameSize(textSize(lines[top - 1] as Line), noteSize)) top--;
   if (top === 0) return undefined;
   // The step down in size from the text above is the zone's separation.

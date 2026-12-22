@@ -2100,13 +2100,30 @@ function spanChains(pieces: Piece[], em: number): Piece[] {
  * each such line cut the column beside it, weaving it with the captions.
  */
 function besideSpans(pieces: Piece[], gutters: Gutter[], em: number): Piece[] {
-  if (gutters.length < 2) return pieces;
+  if (!gutters.length) return pieces;
   const columnOf = (x: number) => gutters.filter((g) => g.mid <= x).length;
   const near = BESIDE_SPAN_EM * em;
   return pieces.map((p) => {
     if (!p.spanning) return p;
     const first = columnOf(p.line.box.x);
     const last = columnOf(p.line.box.x + p.line.box.width);
+    // W-25: a hanging section number may cross the middle, but the
+    // other column already has its own line on the same baseline.
+    const gap = gutters[first];
+    if (
+      gap &&
+      last === first + 1 &&
+      p.line.box.x > gap.left &&
+      /^\s*\d+(?:\.\d+)*\.\s+\p{Lu}/u.test(p.line.text) &&
+      pieces.some(
+        (q) =>
+          !q.spanning &&
+          q.column === first &&
+          Math.abs(q.line.baseline - p.line.baseline) <= near &&
+          q.line.box.x + q.line.box.width + em <= p.line.box.x,
+      )
+    )
+      return { ...p, column: last, spanning: false };
     if (first === 0 && last === gutters.length) return p;
     const beside = pieces.some(
       (q) =>

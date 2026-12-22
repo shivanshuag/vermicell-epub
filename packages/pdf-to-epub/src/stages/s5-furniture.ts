@@ -452,6 +452,18 @@ export function detectFurniture(
         isWatermark(key) &&
         !inTextRow(line, page.lines) &&
         !inTextFlow(line, page) &&
+        // W-22: a numbered note can have the same wrapped ending on many pages.
+        !page.lines.some(
+          (prev) =>
+            /^\s*\d+\s*\p{L}/u.test(prev.text) &&
+            prev.runs[0]?.script === "sup" &&
+            prev.baseline < line.baseline &&
+            line.baseline - prev.baseline <= HEAD_WRAP_GAP * line.size &&
+            Math.abs(prev.size - line.size) <= SAME_SIZE_TOL * line.size &&
+            Math.abs(prev.box.x - line.box.x) <= SAME_SIZE_TOL * line.size &&
+            prev.box.width > line.box.width &&
+            /[:,;.]$/u.test(line.text.trim()),
+        ) &&
         // (the sizes are counted to the half point)
         Math.abs(line.size - markSize(key)) <= SAME_SIZE_TOL * markSize(key) + 0.25
       )

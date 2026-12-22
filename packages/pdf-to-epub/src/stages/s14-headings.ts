@@ -431,6 +431,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     numberedRunIns(blocks, fire);
     numberedWholeHeads(blocks, stats, fire);
     styledRunIns(blocks, fire);
+    sectionLevels(blocks, stats.bodySize, fire);
     navFlat = headingNav(blocks);
   }
 
@@ -587,7 +588,10 @@ function numberedHead(
   // (WP-CH) or a pointer ornament before a head set larger than the body ("► Introduction"):
   // the pointer is a bullet too, so size, not bold, is the evidence.
   const pointer = !chained && POINTER_MARK.test(marker);
-  if (!SECTION_NUMBER.test(marker) && !square && !pointer) return undefined;
+  // W-118: a bold lowercase subheading under a numbered heading.
+  const sub =
+    chained && k > 0 && /^[a-z]\.$/u.test(marker) && lines.length > 0 && lines.every(allBold);
+  if (!SECTION_NUMBER.test(marker) && !sub && !square && !pointer) return undefined;
   const text = inlinesText(item.content).trim();
   const words = text.split(/\s+/).length;
   if (!text || words > HEADING_MAX_WORDS || /[.!?:;,]$/u.test(text)) return undefined;
@@ -3324,6 +3328,111 @@ function rankStyles(
       blocks[i] = p;
       fire("W-56.4");
     }
+  }
+}
+
+// W-1630: correct the style ranking before both chapter placement and navigation.
+function sectionLevels(blocks: Block[], bodySize: number, fire: Fire) {
+  const number = (text: string) =>
+    /^([1-9]\d?(?:\.\d{1,2}){0,3})\.?\s+(?=\p{L})/u.exec(text.trim())?.[1];
+  const title = (h: HeadingBlock) => h.navLabel || blockText(h);
+
+  // A section title and its first subtitle can look like two short verse lines.
+  // Require an independently recognised second sibling in the same section.
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b?.kind !== "verse" || b.rows.length !== 2 || b.lines?.length !== 2) continue;
+    const n = number(inlinesText(b.rows[0] ?? []));
+    if (!n || number(inlinesText(b.rows[1] ?? [])) !== `${n}.1`) continue;
+    const next = blocks.slice(i + 1).find((h) => h.kind === "heading");
+    if (!next || number(title(next)) !== `${n}.2`) continue;
+    const pair = b.rows.map((content, j) =>
+      promote(
+        {
+          kind: "paragraph",
+          id: j ? `${b.id}-sub` : b.id,
+          content,
+          pageIndex: b.pageIndex,
+          box: b.lines?.[j]?.box,
+          lines: b.lines?.slice(j, j + 1),
+        },
+        Math.min(6, next.level + j),
+        "pattern",
+      ),
+    );
+    blocks.splice(i, 1, ...pair);
+    fire("W-1630");
+  }
+  const active: HeadingBlock[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b?.kind !== "heading") continue;
+    const text = title(b);
+    // Compact maths has no prose word and carries either indices,
+    // a maths font or a horizontal sequence of isolated digits.
+    const indexed = b.content.some((c) => c.kind === "text" && c.style?.sub);
+    const words = b.lines?.some((l) =>
+      l.runs.some((r) => !r.script && !r.style?.math && /\p{L}{3}/u.test(r.text)),
+    );
+    if (
+      (b.align === "center" || indexed) &&
+      b.source === "style" &&
+      b.lines?.length === 1 &&
+      (b.lines[0]?.size ?? Infinity) <= bodySize &&
+      !words &&
+      (/^\d(?:\s+\d)+\s+\p{L}$/u.test(text) ||
+        indexed ||
+        b.lines.some((l) => l.runs.some((r) => r.style?.math)))
+    ) {
+      blocks[i] = demote(b, undefined);
+      fire("W-1630");
+      continue;
+    }
+    const n = number(text);
+    if (!n) {
+      // A new peer closes the numbered section. Numbered figure and table
+      // labels within it do not start a new section.
+      if (!/^\p{L}+\s*\d+/u.test(text)) {
+        const closed = active.findIndex((h) => h && h.level >= b.level);
+        if (closed >= 0) active.length = closed;
+      }
+      continue;
+    }
+    const depth = n.split(".").length;
+    active.length = depth - 1;
+    const parent = active[depth - 2];
+    if (
+      parent &&
+      number(title(parent)) === n.slice(0, n.lastIndexOf(".")) &&
+      b.level !== Math.min(6, parent.level + 1)
+    ) {
+      b.level = Math.min(6, parent.level + 1);
+      fire("W-1630");
+    }
+    active.push(b);
+  }
+  // An inset sequence of unnumbered titles in its own face between
+  // matching section headings. Same size and weight can hide the change.
+  const face = (h: HeadingBlock) => h.lines?.[0]?.runs[0]?.font;
+  const main = blocks.filter((h): h is HeadingBlock => h.kind === "heading" && h.level === 1);
+  if (main.some((h) => h.source !== "style" || number(title(h)))) return;
+  for (let i = 1; i < main.length - 2; i++) {
+    const parent = main[i - 1] as HeadingBlock;
+    const child = main[i] as HeadingBlock;
+    const f = face(child);
+    if (!f || !face(parent) || f === face(parent) || !child.lines?.[0]?.runs[0]?.style?.bold)
+      continue;
+    let j = i + 1;
+    while (j < main.length && face(main[j] as HeadingBlock) === f) j++;
+    if (j - i < 2 || j === main.length || face(main[j] as HeadingBlock) !== face(parent)) continue;
+    if (
+      main.filter((h) => face(h) === f).length !== j - i ||
+      main.filter((h) => face(h) === face(parent)).length <= j - i
+    )
+      continue;
+    for (const h of main.slice(i, j)) h.level = 2;
+    fire("W-1630", j - i);
+    i = j - 1;
   }
 }
 

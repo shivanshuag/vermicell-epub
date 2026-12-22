@@ -868,3 +868,10 @@ describe("W-807 a credit set between the columns (WP-AN)", () => {
     ).toBe(false);
   });
 });
+
+it("keeps an outdented numbered title beside the end of the other column", () => {
+  const lines = twoColumns(20);
+  lines[1] = line("5. CONCLUSIONS", 261, 100, { width: 160, row: 0 });
+  const text = textOf(orderPage(page(0, lines)));
+  expect(text.indexOf("5. CONCLUSIONS")).toBe(20);
+});

@@ -88,6 +88,8 @@ function lineMarker(line: Line): Pick<RawNote, "marker" | "skipRuns" | "stripPre
     const token = first.text.trim().replace(/[.)]$/, "");
     if (SUP_MARKER_TOKEN.test(token)) return { marker: token, skipRuns: 1 };
   }
+  // W-71: a decimal or version at the start of a wrapped line is not a note number.
+  if (/^\s*\p{Nd}+\.\p{Nd}/u.test(line.text)) return undefined;
   const m = /^\s*(\p{Nd}{1,3}|[*†‡§¶‖]{1,3}|[a-z])([.)]\s*|\s+)/u.exec(line.text);
   if (!m?.[1]) return undefined;
   // A bare letter must be followed by "." or ")", not just a space ("a man…").

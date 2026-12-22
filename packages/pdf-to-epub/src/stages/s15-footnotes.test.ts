@@ -177,3 +177,17 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(textInBox([l], { x: 30, y: 0, width: 25, height: 12 })).toBe("world");
   });
 });
+
+it("keeps a wrapped version number inside the footnote", () => {
+  const out = linkFootnotes({
+    blocks: [para("x", 0, "See", "^2")],
+    zones: [
+      {
+        pageIndex: 0,
+        lines: [noteLine(0, 500, "2", "Version"), noteLine(0, 510, undefined, "4.0 applies here.")],
+      },
+    ],
+  });
+  expect(out.found).toBe(1);
+  expect(out.linked).toBe(1);
+});
