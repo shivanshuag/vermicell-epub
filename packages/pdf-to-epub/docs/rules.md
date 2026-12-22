@@ -3648,6 +3648,12 @@ label might otherwise trim the crop through the rows. Require repeated equalitie
 a single number beside the last row, and no crossing prose or other equations.
 Leave untagged displays to the usual geometric tests.
 
+*(Changed in WP-FG.)* Three or more closely spaced equalities in one
+marked-content sequence can share a separately drawn brace. For a fraction
+and numeric powers followed by a number alone at the right on the next
+baseline, leave room for the brace on both ends. Require a complete linear
+reading that fits the picture alternative, with no other text in the box.
+
 **W-1644 Labelled fraction displays.** *(New in WP-EW, S16.)* A named
 equation with a colon, an equality, a drawn fraction bar with stacked terms,
 and a number aligned to another printed equation number can have the last
@@ -6939,6 +6945,10 @@ table of milestones lost every link in it (33 of the page's 129 dropped links). 
 float drawn as a picture are still dropped, and so are links over pictures S16 left out.
 
 *(Changed in WP-DW, W-1442, W-1443, W-1444, W-1458.)* Links are looked for on every page a block's text is on, never in the caption of the figure they point to, a reference number drops the small word after it, and a link opening a line falls back on its own line's words.
+
+*(Changed in WP-FG.)* A link over a complete equation label including the
+kind word and the parenthesized number goes to the unique equation of that
+number on the destination page. Keep the geometric target on ambiguity.
 
 **W-104 Page list.** *(S12 for placement, S18 for output; replaces the markup in W-88.)*
 - **Marker:** at the start of each PDF page's first block (W-48), emit an empty

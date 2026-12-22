@@ -229,3 +229,4 @@ out.
 | WP-FD | 2026-12-22 | PDF, illustrated translations. Keep smaller scenes with long passages, retain language and direction on verse and headings, and keep links before trailing blank pages (W-1620, W-104). |
 | WP-FE | 2026-12-22 | PDF, printed form columns. Keep a side field with its qualification where a divider ends at the neighbouring column (W-1690). |
 | WP-FF | 2026-12-22 | PDF, illustrated credits. Preserve small badges when the picture and the terms below share a link (W-69). |
+| WP-FG | 2026-12-22 | PDF, grouped displays. Keep a system with its brace and detached number and link the equation label to the full system (W-1643, W-103). |
