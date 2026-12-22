@@ -125,7 +125,22 @@ function renderBlock(block: Block, ctx: RenderContext): string {
         block.className ?? "",
         block.role ?? "",
       ].filter(Boolean);
-      const inner = renderInlines(block.content, ctx);
+      let inner = renderInlines(block.content, ctx);
+      // W-1690: keep each static mark inside its label's paragraph.
+      for (const kind of block.fields ?? []) {
+        if (kind === "-" || kind === "–") {
+          inner += ` ${kind}`;
+          continue;
+        }
+        const [label, mark] = {
+          checkbox: ["Unchecked checkbox", "☐"],
+          radio: ["Unselected option", "○"],
+          text: ["Blank text field", "________"],
+          signature: ["Blank signature field", "________________"],
+        }[kind];
+        const field = `<span role="img" aria-label="${label}">${mark}</span>`;
+        inner = kind === "checkbox" || kind === "radio" ? `${field} ${inner}` : `${inner} ${field}`;
+      }
       // W-1124: Thai, Lao, Khmer and Myanmar paragraphs are set ragged, never justified.
       if (!block.align && breaksOnlyAtSpaces(inner.replace(/<[^>]*>/g, ""))) classes.push("ragged");
       const cls = classes.length ? ` class="${classes.join(" ")}"` : "";
@@ -482,6 +497,7 @@ export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
 function wrapStyle(html: string, style: InlineStyle | undefined): string {
   if (!style || html === "") return html;
   let out = html;
+  if (style.keyboard) out = `<kbd>${out}</kbd>`;
   if (style.mono) out = `<code>${out}</code>`;
   if (style.smallCaps) out = `<span class="small-caps">${out}</span>`;
   if (style.italic) out = `<i>${out}</i>`;

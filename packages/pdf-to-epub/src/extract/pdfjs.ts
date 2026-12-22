@@ -17,6 +17,7 @@ import { encodePng } from "../epub/png.ts";
 import { type NamedGlyph, renameByGlyphs, reorderByGlyphs } from "../script/glyph-units.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import type {
+  BlankWidget,
   Box,
   Destination,
   DocumentInfo,
@@ -808,7 +809,7 @@ async function readPage(
 
   // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
   // fifth of a tagged book's conversion (speed round).
-  const links = await readLinks(page, viewport, resolve);
+  const { links, widgets } = await readAnnotations(page, viewport, resolve);
   return {
     entry: "items",
     index,
@@ -820,6 +821,7 @@ async function readPage(
     images,
     paths: readPaths(pdfjs, ops, vt, viewport),
     glyphPaint: readGlyphPaint(pdfjs, ops),
+    ...(widgets.length ? { widgets } : {}),
     links,
   };
 }
@@ -2871,26 +2873,54 @@ function apply(m: Matrix, x: number, y: number): [number, number] {
   return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 }
 
-async function readLinks(
+async function readAnnotations(
   page: PDFPageProxy,
   viewport: Viewport,
   resolve: (dest: unknown) => Promise<Destination | undefined>,
-): Promise<PdfLink[]> {
+): Promise<{ links: PdfLink[]; widgets: BlankWidget[] }> {
   const annotations = (await page.getAnnotations({ intent: "display" }).catch(() => [])) as Array<{
     subtype?: string;
+    fieldType?: string;
+    checkBox?: boolean;
+    radioButton?: boolean;
+    fieldValue?: unknown;
+    hidden?: boolean;
     rect?: number[];
     url?: string;
     unsafeUrl?: string;
     dest?: unknown;
   }>;
   const links: PdfLink[] = [];
+  const widgets: BlankWidget[] = [];
+  let blank = true;
   for (const a of annotations) {
-    if (a.subtype !== "Link" || !a.rect) continue;
+    if (!a.rect || a.hidden || (a.subtype !== "Link" && a.subtype !== "Widget")) continue;
     const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = a.rect;
     const box = rectBox([
       ...viewport.convertToViewportPoint(x1, y1),
       ...viewport.convertToViewportPoint(x2, y2),
     ]);
+    if (a.subtype === "Widget") {
+      // W-1690: neither export private values nor describe filled controls as blank.
+      const kind = a.checkBox
+        ? "checkbox"
+        : a.radioButton
+          ? "radio"
+          : a.fieldType === "Tx"
+            ? "text"
+            : a.fieldType === "Sig"
+              ? "signature"
+              : undefined;
+      if (
+        !kind ||
+        (a.fieldValue != null &&
+          a.fieldValue !== "" &&
+          !(a.fieldType === "Btn" && a.fieldValue === "Off"))
+      )
+        blank = false;
+      else if (box.width > 0 && box.height > 0) widgets.push({ kind, box });
+      continue;
+    }
     const url = a.url ?? a.unsafeUrl;
     if (url) links.push({ box, url });
     else if (a.dest) {
@@ -2898,7 +2928,7 @@ async function readLinks(
       if (target) links.push({ box, target });
     }
   }
-  return links;
+  return { links, widgets: blank ? widgets : [] };
 }
 
 async function readMetadata(doc: PDFDocumentProxy): Promise<PdfMetadata> {

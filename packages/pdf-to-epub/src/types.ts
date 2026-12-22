@@ -165,7 +165,14 @@ export interface DocumentInfo {
 }
 
 /** Shared by every page entry point. */
+/** W-1690: static geometry of blank, displayed PDF form controls. */
+export interface BlankWidget {
+  box: Box;
+  kind: "checkbox" | "radio" | "text" | "signature";
+}
+
 interface PageBase {
+  widgets?: BlankWidget[];
   index: number;
   width: number;
   height: number;
@@ -537,6 +544,7 @@ export interface TableGrid {
 
 /** Everything per-page that later passes need; raw items are released after S3. */
 export interface PageLines {
+  widgets?: BlankWidget[];
   index: number;
   width: number;
   height: number;
@@ -788,6 +796,8 @@ export interface PageBlocks {
 // Inline content (S11, S15, S12)
 
 export interface InlineStyle {
+  /** W-1691: keyboard input paired with its action. */
+  keyboard?: boolean;
   bold?: boolean;
   italic?: boolean;
   mono?: boolean;
@@ -871,6 +881,8 @@ export interface ParagraphAttrs {
 }
 
 export interface ParagraphBlock extends BlockBase, ParagraphAttrs {
+  /** W-1690: blank controls sharing the paragraph's printed label. */
+  fields?: (BlankWidget["kind"] | "-" | "–")[];
   kind: "paragraph";
   content: Inline[];
   /** W-126: the opening page's title, or the author line right below it. */

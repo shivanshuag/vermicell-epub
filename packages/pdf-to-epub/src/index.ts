@@ -43,6 +43,7 @@ import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
 import { computeBookStats } from "./stages/s7-statistics.ts";
 import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
 import { buildParagraphs, loneStop, signPiecesOnly } from "./stages/s9-paragraphs.ts";
+import { referencePage } from "./stages/s9-reference.ts";
 import {
   findScreenplay,
   joinSpeeches,
@@ -436,6 +437,7 @@ async function convertOnce(
         images: page.images,
         paths: page.paths,
         links: page.links,
+        widgets: turned.has(page.index) ? undefined : page.widgets,
         triage,
         fonts: page.fonts,
         structTree: page.structTree,
@@ -549,12 +551,21 @@ async function convertOnce(
     if (script && script.model.dialoguePitch > script.model.pitch)
       addRules({ "W-1240": script.pages.size });
 
+    const referencePages = new Map<number, PageBlocks>();
+    for (const page of pages) {
+      if (script?.pages.has(page.index)) continue;
+      const reference = timed("s9", () => referencePage(page));
+      if (!reference) continue;
+      referencePages.set(page.index, reference.blocks);
+      addRules({ [reference.rule]: 1 });
+    }
+
     // W-114 float regions (figures, tables, algorithm boxes, display equations), before S6.
     const floats = timed("s16", () =>
       detectFloats(pages, {
         render: Boolean(session?.render),
         repeated: furniture.images,
-        skip: script?.pages,
+        skip: new Set([...(script?.pages ?? []), ...referencePages.keys()]),
       }),
     );
     addRules(floats.rules);
@@ -631,6 +642,12 @@ async function convertOnce(
           images: page.images,
         }),
       );
+      const reference = referencePages.get(page.index);
+      if (reference) {
+        pageBlocks.push(reference);
+        previous = reference;
+        continue;
+      }
       // W-1231: a screenplay page is laid out by the script's indents.
       if (script?.pages.has(page.index)) {
         const sp = timed("s9", () => screenplayBlocks(page, script, stats));
