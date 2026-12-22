@@ -8166,6 +8166,56 @@ codes when the font has no Unicode map; "≫" (code 0x1D) was taken for a contro
 dropped ("∂λ̃ 1 around γ = 1"). *How it could go wrong:* a symbol font named like TeX's whose
 low codes draw other glyphs reads them as TeX's; W-1300 already maps its higher codes the same way.
 
+**W-1611 Display equations as MathML, read from the glyphs.** *(New; extraction
+`math-glyphs.ts`, S16 `equations.ts`, the writer.)* Only with `ConvertOptions.mathml` (CLI
+`--mathml`); off, nothing changes and every equation keeps its picture. With it, pdf.js also gives
+each glyph's own box (advance from x0 to x1, baseline, size from the text matrix and transform),
+its font without a subset prefix and, for TeX's cmex fonts, its glyph name from the font's own
+`/Differences` or else cmex10's encoding; cmsy's `\not` slash and `\mapsto` bar get their names
+too. Each equation float (W-114) takes the glyphs and thin horizontal rules (no thicker than
+`MATH_RULE_MAX_PT`) whose middle is inside its box, and reads them as a layout:
+1. Rules first, widest first: a rule with a radical sign at its left end is a root over what the
+   sign encloses (its index is small, over the sign's left); one with glyphs right above and below
+   it is a fraction (a part never reaches past half way to another line); one with glyphs only
+   under it is an overline. A rule that is another root's top, whose sign is outside, is not part
+   of a radicand.
+2. Accent glyphs (ˆ ˜ ¯ ˙ …, cmex's wide hats) sit over the glyph under them.
+3. Lines: baselines of the main text size more than 0.45 em apart. Aligned lines split at a
+   relation set at the same x on most of them; a big bracket around several lines is a matrix or
+   cases, its columns from the gaps no row bridges.
+4. On each line, smaller glyphs raised over the baseline are superscripts, lowered ones subscripts;
+   what is stacked over or under a big operator or an operator word ("lim", "max") is a limit.
+5. Letters keep their font's style (TeX's and common PostScript names: bold, script, fraktur,
+   double-struck, sans, monospace), written as Unicode's mathematical letters. TeX's two forms of
+   ϕ/φ, ϵ/ε, θ/ϑ, π/ϖ and σ/ς, which many PDFs map to one character, are told apart by the
+   width the font draws them at (cmmi's .tfm widths); a negation slash over a relation is one
+   character (≠, ∉); a long arrow drawn in two pieces is one (⟶, ⟹, ⟼, ⟺).
+Every tolerance is a multiple of the size of the glyphs involved. The equation is written as
+MathML only when the reading is sure: no glyph without a character or name, no unknown cmex
+glyph, no accent with nothing under it, no full-size glyph raised like a script, no glyph between
+two lines, and the written MathML must read back as the same structure (the self-check: letters,
+digits, main operators and the fraction, root, script and accent groups). Otherwise the equation
+keeps its picture. The writer puts the MathML where the picture was, beside the equation's number
+and any citation after it (W-92), with the picture's alt text as `alttext` and the picture as
+`altimg`, and marks the chapter's manifest item `properties="mathml"`. The picture stays in the
+book: no reader is known to show `altimg` in MathML's place, so the option is for readers that
+render MathML, not for those that show it as run-together text (the package README lists what
+is known). No TeX annotation is written.
+*Why:* a picture of an equation does not reflow, cannot be read aloud or searched, and is blurred
+or tiny on a small screen. On TeX papers: all 175 display equations of one paper written and
+right (checked by eye); the 304 display equations of 14 other papers, typeset again from their
+LaTeX, 292 right, 12 kept as pictures and none wrong in Computer Modern, 287 right, 15 pictures
+and 2 wrong in Times (a glyph the PDF drew twice). A learned model (CodeFormulaV2) with a
+position check was right on 151 of the 304 and wrong on 105, mostly letter styles. About 2 ms an
+equation.
+*How it could go wrong:* a layout TeX does not make (Word's equation editor, MathType, other
+fonts) can be read with the wrong structure where the self-check cannot see it: it checks that
+the MathML says what was read, not that the reading is what was printed. Only TeX papers were
+tested. A glyph drawn turned, or in a Type 3 or vertical font, makes its equation keep its picture.
+An equation box that cuts a glyph off loses that glyph. Rules drawn as filled paths thicker than
+`MATH_RULE_MAX_PT` (a heavily magnified PDF) are not seen, and fractions there keep their
+pictures.
+
 **W-1540 Large TeX delimiters in a sentence.** *(New in WP-EH, S2, S3 and S11.)*
 For a hanging CMEX10 glyph whose text repeats its original code, read decimal
 0–7 as “()[]⌊⌋⌈⌉”, 16–25 as “()()[]⌊⌋⌈⌉” and 104–105 as “[]”. A PDF may

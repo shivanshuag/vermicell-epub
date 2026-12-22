@@ -2,7 +2,10 @@
 // The command line (Node only; the package's `bin`):
 //
 //   pdf-to-epub in.pdf out.epub [report.json] [--extractor pdfjs|liteparse|liteparse-alone|edgeparse]
+//               [--mathml]
 //
+// --mathml writes display equations as MathML where they read surely from the PDF's glyphs
+// (W-1611; pdf.js only), for readers that render MathML.
 // Prints the conversion report as JSON (or writes it to report.json). Exits 2 when the
 // converter gives up, with the reason on stderr, and writes no EPUB. It behaves as the
 // repository's scripts/convert.mts.
@@ -15,9 +18,9 @@ import { convertPdf } from "./index.ts";
 import type { Extractor } from "./types.ts";
 
 const USAGE =
-  "usage: pdf-to-epub in.pdf out.epub [report.json] [--extractor pdfjs|liteparse|liteparse-alone|edgeparse]";
+  "usage: pdf-to-epub in.pdf out.epub [report.json] [--extractor pdfjs|liteparse|liteparse-alone|edgeparse] [--mathml]";
 
-async function extractorNamed(which: string): Promise<Extractor> {
+async function extractorNamed(which: string, mathml: boolean): Promise<Extractor> {
   const root = dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
   const pdfjs = {
     standardFontDataUrl: `${join(root, "standard_fonts")}/`,
@@ -25,7 +28,7 @@ async function extractorNamed(which: string): Promise<Extractor> {
   };
   switch (which) {
     case "pdfjs":
-      return pdfjsExtractor(pdfjs);
+      return pdfjsExtractor(mathml ? { ...pdfjs, mathGlyphs: true } : pdfjs);
     case "liteparse":
     case "liteparse-alone": {
       const { liteparseExtractor } = await import("./extract/liteparse.ts");
@@ -45,6 +48,9 @@ async function main(argv: string[]): Promise<number> {
     console.log(USAGE);
     return 0;
   }
+  const m = argv.indexOf("--mathml");
+  const mathml = m >= 0;
+  if (mathml) argv.splice(m, 1);
   const at = argv.indexOf("--extractor");
   const which = at >= 0 ? (argv.splice(at, 2)[1] ?? "pdfjs") : "pdfjs";
   const [input, output, reportPath] = argv;
@@ -52,7 +58,7 @@ async function main(argv: string[]): Promise<number> {
     console.error(USAGE);
     return 1;
   }
-  const extractor = await extractorNamed(which);
+  const extractor = await extractorNamed(which, mathml);
   let peak = 0;
   const sample = () => {
     peak = Math.max(peak, process.memoryUsage().rss);
@@ -63,6 +69,7 @@ async function main(argv: string[]): Promise<number> {
   const result = await convertPdf(new Uint8Array(await readFile(input)), {
     extractor,
     cacheBytes: 256 * 1024 * 1024,
+    ...(mathml ? { mathml: true } : {}),
   });
   const ms = Math.round(performance.now() - started);
   sample();

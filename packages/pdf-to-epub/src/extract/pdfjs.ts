@@ -35,6 +35,7 @@ import type {
   RenderOptions,
 } from "../types.ts";
 import { type ActualTextReader, actualTextReader } from "./actual-text.ts";
+import { type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { closeTracking, type Drawn, drawnOp, type GlyphOrMove, letterSpaced } from "./tracked.ts";
 
 export interface PdfjsOptions {
@@ -54,6 +55,12 @@ export interface PdfjsOptions {
    * images and links.
    */
   text?: boolean;
+  /**
+   * W-1611: also read each glyph's own box, font and (TeX's cmex) name, for display equations
+   * written as MathML (`ConvertOptions.mathml`). Off by default: it costs a walk of each page's
+   * drawing and memory for the glyphs until the floats are found.
+   */
+  mathGlyphs?: boolean;
 }
 
 type Pdfjs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -111,7 +118,9 @@ export function pdfjsExtractor(options: PdfjsOptions = {}): Extractor {
         throw err;
       }
       try {
-        return await openSession(pdfjs, task, doc, options.text !== false, bytes);
+        return await openSession(pdfjs, task, doc, options.text !== false, bytes, {
+          mathGlyphs: options.mathGlyphs === true,
+        });
       } catch (err) {
         await task.destroy();
         throw err;
@@ -201,6 +210,7 @@ async function openSession(
   doc: PDFDocumentProxy,
   withText: boolean,
   bytes: Uint8Array,
+  reading: { mathGlyphs: boolean },
 ): Promise<ExtractorSession> {
   // W-119: built on the first page that needs it.
   let spans: ActualTextReader | undefined;
@@ -255,7 +265,16 @@ async function openSession(
         signal?.throwIfAborted();
         const page = await doc.getPage(i + 1);
         try {
-          const read = await readPage(pdfjs, page, i, resolve, withText, actualText, turns);
+          const read = await readPage(
+            pdfjs,
+            page,
+            i,
+            resolve,
+            withText,
+            actualText,
+            turns,
+            reading,
+          );
           imageIds.set(
             i,
             read.images.map((image) => image.id),
@@ -746,6 +765,7 @@ async function readPage(
   withText = true,
   actualText?: () => ActualTextReader,
   turns?: Map<number, number>,
+  reading?: { mathGlyphs: boolean },
 ): Promise<ItemsPage> {
   const text: TextContent = withText
     ? await page.getTextContent({ includeMarkedContent: true })
@@ -809,6 +829,10 @@ async function readPage(
   // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
   // fifth of a tagged book's conversion (speed round).
   const links = await readLinks(page, viewport, resolve);
+  // W-1611: each glyph's own box, for display equations written as MathML.
+  const glyphs = reading?.mathGlyphs
+    ? mathGlyphs(pdfjs.OPS, ops, vt, (id) => mathFont(page, id), drawn.names)
+    : undefined;
   return {
     entry: "items",
     index,
@@ -821,6 +845,24 @@ async function readPage(
     paths: readPaths(pdfjs, ops, vt, viewport),
     glyphPaint: readGlyphPaint(pdfjs, ops),
     links,
+    ...(glyphs ? { mathGlyphs: glyphs } : {}),
+  };
+}
+
+/** W-1611: what the glyph walk needs of a font (`mathGlyphs`). */
+function mathFont(page: PDFPageProxy, id: string): MathFont {
+  const loaded = page.commonObjs.has(id)
+    ? (page.commonObjs.get(id) as {
+        name?: string;
+        isType3Font?: boolean;
+        vertical?: boolean;
+      } | null)
+    : null;
+  const differences = fontDifferences(page, id);
+  return {
+    name: loaded?.name ?? "",
+    ...(loaded?.isType3Font || loaded?.vertical ? { unplaced: true } : {}),
+    ...(differences ? { differences } : {}),
   };
 }
 

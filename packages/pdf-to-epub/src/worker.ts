@@ -26,6 +26,8 @@ export type WorkerRequest =
       bytes: ArrayBuffer;
       metadata?: MetadataInput;
       pdfjs?: PdfjsOptions;
+      /** W-1611: display equations as MathML where read surely (`ConvertOptions.mathml`). */
+      mathml?: boolean;
     }
   | { source: typeof SOURCE; type: "cancel"; id: string };
 
@@ -60,7 +62,8 @@ export function serveConverter(scope: WorkerScope): void {
     try {
       const result = await convertPdf(new Uint8Array(msg.bytes), {
         metadata: msg.metadata,
-        extractor: pdfjsExtractor(msg.pdfjs),
+        extractor: pdfjsExtractor(msg.mathml ? { ...msg.pdfjs, mathGlyphs: true } : msg.pdfjs),
+        ...(msg.mathml ? { mathml: true } : {}),
         signal: controller.signal,
         onProgress: (e) => post({ source: SOURCE, type: "progress", id: msg.id, event: e }),
       });

@@ -17,6 +17,7 @@ import {
 import { keepPngs } from "./epub/png.ts";
 import { SourceCache } from "./extract/cache.ts";
 import { pdfjsExtractor } from "./extract/pdfjs.ts";
+import { equationsAsMathml } from "./math/equations.ts";
 import { turnedRenderer, turnVerticalPage } from "./script/vertical.ts";
 import { imageType, resolveMetadata, sha256 } from "./stages/metadata.ts";
 import { scriptSignals, triagePage } from "./stages/s1-page-triage.ts";
@@ -287,7 +288,9 @@ async function convertOnce(
   options: ConvertOptions,
   pass: Pass,
 ): Promise<ConvertResult> {
-  const extractor = options.extractor ?? pdfjsExtractor();
+  // W-1611: equations as MathML need each glyph's own box, which pdf.js reads only when asked.
+  const extractor =
+    options.extractor ?? (options.mathml ? pdfjsExtractor({ mathGlyphs: true }) : pdfjsExtractor());
   const { signal, onProgress } = options;
   const inspect = (options as InspectOptions).inspect;
   const report = emptyReport(extractor.name);
@@ -432,6 +435,7 @@ async function convertOnce(
         triage,
         fonts: page.fonts,
         structTree: page.structTree,
+        ...(page.mathGlyphs ? { mathGlyphs: page.mathGlyphs } : {}),
       });
       if (overTime()) return giveUp(timeout);
     }
@@ -573,6 +577,8 @@ async function convertOnce(
       floats.floats = pagePictures.floats;
       addRules({ "W-450": pagePictures.made.length });
     }
+    // W-1611: display equations read from their glyphs, as MathML, where the reading is sure.
+    if (options.mathml) addRules(equationsAsMathml(pages, floats.floats));
     inspect?.("floats", floats);
     // W-181 (WP-P): and the stray maths is a real share of the book's text, as much as makes
     // one page maths-heavy: pages whose text is nearly all pictures leave a few characters,

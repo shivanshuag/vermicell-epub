@@ -69,6 +69,39 @@ can find its font metrics and CMaps; in Node these are directories inside `pdfjs
 Other extractors can be plugged in through the `Extractor` interface in `src/types.ts`. They
 may supply raw text items, pre-built lines, or blocks (rules §1.3).
 
+### Equations as MathML (opt-in)
+
+By default a display equation is a picture of the page with its number kept as text. With
+`mathml: true` (CLI `--mathml`; `convertInWorker(worker, bytes, { mathml: true })`), equations
+are read from the PDF's own glyphs and rules (each glyph's box, font and TeX glyph name, the
+fraction bars and radical tops) and written as MathML where the reading is sure; the others keep
+their pictures (W-1611).
+
+```ts
+const result = await convertPdf(pdfBytes, { mathml: true });
+// result.report.rules["W-1611"]: equations written as MathML
+```
+
+With your own pdf.js extractor, pass `pdfjsExtractor({ mathGlyphs: true })` too; other extractors
+give no glyph boxes, so every equation keeps its picture.
+
+Measured on TeX papers whose LaTeX is known: one paper's 175 display equations all written and
+right; 304 equations of 14 other papers typeset again from their LaTeX, 292 right and 12 kept as
+pictures in Computer Modern, 287 right, 15 pictures and 2 wrong in Times. About 2 ms an equation.
+
+It is off by default because readers differ. From a desk check, not yet confirmed on devices:
+Apple Books, KOReader, Thorium, calibre, Kindle (through Send to Kindle) and Kobo kepubs render
+MathML; plain Kobo EPUBs, PocketBook and some e-ink readers show it as run-together text, and no
+reader was found that shows the `altimg` picture instead. Turn it on only for readers that render
+MathML.
+
+Known limits:
+- Only TeX-made PDFs (Computer Modern, Times) were tested. Word's equation editor, MathType and
+  other fonts may be read with a wrong structure the self-check cannot see.
+- An equation drawn turned, or in a Type 3 or vertical font, keeps its picture; so does one whose
+  float box cuts a glyph off, or whose fraction bars are thicker than 1.5 pt (a magnified PDF).
+- The reader's tolerances are inline multiples of the glyph size, not yet named limits.
+
 ### Optional extractors: LiteParse and EdgeParse
 
 Two WebAssembly text engines are available as separate entry points. Neither is a dependency:

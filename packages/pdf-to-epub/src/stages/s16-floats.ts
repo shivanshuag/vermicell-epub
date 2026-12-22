@@ -5929,6 +5929,8 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
     };
     if (f.number) figure.number = f.number;
     if (f.tail?.length) figure.tail = linesToInlines(f.tail);
+    // W-1611: an equation read surely from its glyphs is written as MathML.
+    if (f.mathml) figure.mathml = f.mathml;
     if (f.kind === "table") figure.table = true;
     if (grid) figure.grid = grid;
     // W-81: the caption stays text; the block that holds it becomes the figure.
