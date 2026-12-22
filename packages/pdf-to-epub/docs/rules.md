@@ -3368,9 +3368,9 @@ rectangles whose text does not read as prose, and output each as a picture of th
 page (rendered, not extracted):
 1. **Captions** (W-81) are found first. *(Changed in WP-FR.)* A figure caption directly
    below a non-repeated picture at least 6 B wide and 4 B tall belongs with the picture
-   when the gap is at most 1.5 line pitches, at least half the narrower width overlaps and
-   no text intervenes. A ruled frame below it or enclosing only the caption text leaves
-   it for the picture. Keep panel markers inside identified captions out of lists (W-62).
+   when the gap is at most 1.5 line pitches, the photo covers at least half the caption width,
+   no text intervenes and the image has no overlaid multiword labels. A ruled frame below it or enclosing only the caption text leaves
+   it for the picture. If an entire list belongs to that caption, recover the original panel letters from its lines (W-62).
    Use all joined caption paragraphs for the image description.
 2. **Ruled tables and boxes:** horizontal rules with the same extents, cut at prose lines, form a
    stack. *(Changed in WP-E.)* Rule pieces end to end on one height (within 1 pt: a rule
@@ -3830,7 +3830,7 @@ Han and kana tables. Short distinct stubs with measurements in the remaining
 columns become row headers. Preserve row and cell roles in the corresponding
 row cards. Numeric data can resemble a row key, so exclude unheaded tables.
 
-*(Changed in WP-FP.)* Keep a heading together across the inferred midpoint
+*(Changed in WP-FP.)* Keep a multiword heading together across the inferred midpoint
 of a gap when every column has a separate label aligned to its left edge.
 An explicit rule under a group still determines its span. A label above
 the frame can span a group when each group has its own matching border
@@ -3869,7 +3869,8 @@ unreadable on a phone; real cells can be reflowed later (a "header: value" form)
 
 *(Changed in WP-FP.)* A single stub centred beside a multiline cell
 within a ruled band holds the lines together when only one column wraps.
-Parallel stacks can represent distinct rows. In an unruled table the
+For body rows, require phrasing or list numbering in the wrapped cell and
+keep separate measurements and parallel stacks eligible for row breaks. In an unruled table the
 last numbered entry can have equally spaced lines above and below the
 stub. Require two preceding numbered entries, a larger gap between
 entries and complete lines in all other columns. Keep a sequence of

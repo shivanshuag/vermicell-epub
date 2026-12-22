@@ -524,6 +524,18 @@ function gridOf(
         const span = wrapped[0];
         if (
           wrapped.length === 1 &&
+          // With body rows, look for a phrase or a list, not two
+          // independent short codes separated by a centred value.
+          (!main0.some((a) => midY(a) < lo) ||
+            band.some(
+              (a) =>
+                ranges.get(colOf(a.box)) === span &&
+                /(?:\p{L}\s+\p{Ll}|^\d+[.)]\s+)/u.test(a.line.text),
+            )) &&
+          // A measurement on the middle line may belong to just that line.
+          !band.some(
+            (a) => colOf(a.box) > 0 && /^[-+−]?\d+(?:[.,]\d+)?%?$/u.test(a.line.text.trim()),
+          ) &&
           span &&
           Math.abs((span[0] + span[1]) / 2 - stub.run.baseline) < 0.2 * stub.run.size
         )
@@ -723,7 +735,15 @@ function gridOf(
       if (col >= 0 && right(b) < end && a.line.runs.length === 1 && !ruleUnder(a))
         alignedHeads.set(a.line, col);
     }
-    if (new Set(alignedHeads.values()).size !== cols) alignedHeads.clear();
+    // Only override inferred spans for a multi-word label crossing the
+    // divider. Short single tokens may legitimately lead grouped columns.
+    if (
+      new Set(alignedHeads.values()).size !== cols ||
+      ![...alignedHeads].some(
+        ([l, c]) => /\p{L}\s+\p{L}/u.test(l.text) && right(l.box) > (seps[c] ?? Infinity),
+      )
+    )
+      alignedHeads.clear();
   }
   for (const a of atoms) {
     const row = bandOf(a);

@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { line, page, run } from "../../test/lines.ts";
 import type { FloatRegion } from "../types.ts";
-import { listMarker } from "./s9-paragraphs.ts";
-import { detectPageFloats, floatMetrics, panelsTogether } from "./s16-floats.ts";
+import { detectPageFloats, floatMetrics, panelContinuation, panelsTogether } from "./s16-floats.ts";
+import { inlineText } from "./s18-inlines.ts";
 
 it("keeps a photograph caption above the rules surrounding the next diagram", () => {
   const pic = (y: number, id: string) => ({
@@ -59,8 +59,19 @@ it.each([true, false])(
   },
 );
 
-it("keeps a panel letter in a caption and a list marker in ordinary text", () => {
-  const panel = line("(b) Lower valley.", 40, 180);
-  expect(listMarker(panel)?.marker).toBe("(b)");
-  expect(listMarker({ ...panel, caption: "illustration" })).toBeUndefined();
+it("recovers exactly one panel letter and leaves adjacent lists alone", () => {
+  const marker = line("(b) Lower valley.", 40, 180);
+  const list = {
+    kind: "list" as const,
+    id: "caption",
+    pageIndex: 0,
+    ordered: true,
+    lines: [marker],
+    items: [{ marker: "(b)", content: [] }],
+  };
+  expect(inlineText(panelContinuation(list, [marker]) ?? [])).toBe("(b) Lower valley.");
+  expect(panelContinuation(list, [])).toBeUndefined();
+  expect(
+    panelContinuation({ ...list, lines: [marker, line("Other", 40, 200)] }, [marker]),
+  ).toBeUndefined();
 });

@@ -976,7 +976,9 @@ function ruleStacks(
         box.width >= 6 * m.bodySize &&
         bottom(box) <= c.box.y &&
         c.box.y - bottom(box) <= 1.5 * m.linePitch &&
-        xOverlap(box, c.box) >= 0.5 * Math.min(box.width, c.box.width) &&
+        xOverlap(box, c.box) >= 0.5 * c.box.width &&
+        // A diagram with text over the drawing needs its own label handling.
+        !lines.some((l) => centreIn(l.box, box, 0) && words(l.text) > 1) &&
         !lines.some(
           (l) => l.box.y >= bottom(box) && bottom(l.box) <= c.box.y && xOverlap(l.box, box) > 0,
         ),
@@ -6204,6 +6206,20 @@ export function splitListAt(blocks: Block[], f: FloatRegion): Block[] {
   return blocks;
 }
 
+// W-114: a panel letter can look like a list marker. Recover the original
+// runs only when the complete list belongs to this caption. The list's
+// synthetic marker may duplicate the original letter across styled runs.
+export function panelContinuation(b: Block, rest: Line[]): Inline[] | undefined {
+  if (
+    b.kind !== "list" ||
+    !b.lines?.length ||
+    !b.lines.every((l) => rest.includes(l)) ||
+    !b.items.every((item) => /^\([a-z]\)$/i.test(item.marker) && !item.children)
+  )
+    return undefined;
+  return linesToInlines(b.lines, 0, true);
+}
+
 export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsResult> {
   const result: PlaceFloatsResult = {
     blocks: input.blocks,
@@ -6475,16 +6491,17 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
         const rest = (f.caption ?? []).slice(1);
         while (at < blocks.length) {
           const next = blocks[at] as Block;
-          if (
-            next.kind !== "paragraph" ||
-            !next.lines?.length ||
-            !next.lines.every((l) => rest.some((r) => r === l))
-          )
-            break;
+          const continuation =
+            next.kind === "paragraph" &&
+            next.lines?.length &&
+            next.lines.every((l) => rest.includes(l))
+              ? next.content
+              : panelContinuation(next, rest);
+          if (!continuation) break;
           figure.caption = [
             ...figure.caption,
             { kind: "text", text: " " } as Inline,
-            ...next.content.filter((i): i is Inline => i.kind !== "page"),
+            ...continuation.filter((i): i is Inline => i.kind !== "page"),
           ];
           blocks.splice(at, 1);
         }
