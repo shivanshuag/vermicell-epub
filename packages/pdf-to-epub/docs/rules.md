@@ -2577,8 +2577,10 @@ short indexed variables in body type stay text and do not enter navigation.
 
 *(Changed in WP-EV.)* W-22 keeps a repeated continuation of a numbered footnote
 when it sits immediately below the opening line at the same size and indent.
-W-25 keeps a numbered heading with its own column when a hanging number reaches
-just past the gutter and the opposite column has text on the same row.
+W-25 keeps an uppercase numbered heading with its own column when a
+hanging number reaches just past the single gutter and the opposite column
+has text on the same row. An initial capital also occurs in references.
+Only use partial spanning lines to join bands across three or more columns.
 W-71 ignores a decimal prefix on a wrapped note line. W-1210 keeps a final
 indented clause in body type only when the preceding note line ends in a colon,
 the bullet uses the learned note size and the body raises the marker. W-118
@@ -3747,7 +3749,13 @@ and column headers so readers can associate them with their values.
 
 Require separate labels above a narrow gutter and at least TABLE_MIN_ROWS
 paired entries on aligned baselines. A title, units or ornament alone is
-insufficient. Keep sparse continuation lines within the same ruled band in
+insufficient. When that recovers a column, align a single header row with
+body gaps only when all data cells keep their columns. In the new grid a
+full row with a distinct integer key or aligned capital-letter key and a
+second capitalized label can start an entry even if other cells start in
+lowercase. Keep raised terms within their row and measurements with the
+preceding key until the next complete keyed row. Keep sparse continuation
+lines within the same ruled band in
 Han and kana tables. Short distinct stubs with measurements in the remaining
 columns become row headers. Preserve row and cell roles in the corresponding
 row cards. Numeric data can resemble a row key, so exclude unheaded tables.
