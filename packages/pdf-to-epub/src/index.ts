@@ -648,9 +648,9 @@ async function convertOnce(
       addRules({ "W-1240": script.pages.size });
 
     const referencePages = new Map<number, PageBlocks>();
-    for (const page of pages) {
+    for (const [i, page] of pages.entries()) {
       if (script?.pages.has(page.index)) continue;
-      const reference = timed("s9", () => referencePage(page));
+      const reference = timed("s9", () => referencePage(page, pages[i + 1]));
       if (!reference) continue;
       referencePages.set(page.index, reference.blocks);
       addRules({ [reference.rule]: 1 });

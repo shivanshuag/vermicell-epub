@@ -2516,6 +2516,14 @@ same height. Where the divider ends at a continuing vertical rule and both rows
 have a clear gutter, finish the left questions before reading the right field
 and its qualification. Use one point of tolerance for adjoining strokes.
 
+*(Changed in WP-FT.)* A short identifier sharing a bottom row with
+running furniture can interrupt a sentence that continues onto the
+next page. Keep it once before the final band of instructions when
+that band contains no fields and lies between broad horizontal rules.
+Require smaller type in the bottom tenth of the page, letters and digits
+in the identifier, and multiline prose continuing in lowercase at a similar
+size. Allow normal cross-page joining for that paragraph only.
+
 **W-1691 Keyboard reference cards.** *(New in WP-FB.)* Under successive
 wide image banners, a heading row and complete alternating sequences of
 actions and bold keyboard combinations identify shortcut cards. Read down

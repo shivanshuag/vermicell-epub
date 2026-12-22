@@ -59,3 +59,51 @@ it("keeps row order across a complete divider or an unconfirmed side column", ()
   for (const p of [splitForm(true), splitForm(false, false)])
     expect(text(p)?.slice(0, 4)).toEqual(["1a Select", "First", "2 Exemption", "Code"]);
 });
+
+function continuedForm() {
+  const p = splitForm();
+  const separator = (y: number) => ({
+    box: { x: 20, y, width: 380, height: 0 },
+    stroke: true,
+    fill: false,
+  });
+  p.paths?.push(separator(450), separator(548));
+  p.lines.push(
+    line("Reading the results", 30, 475),
+    line("The results are reliable only when the measurements", 30, 515),
+    line("have been made under the same conditions and", 30, 526),
+    line("Ref. 82A", 190, 561, { size: 8 }),
+    { ...line("Edition", 330, 561, { size: 8 }), furniture: "watermark" },
+  );
+  const next = page(1, [line("with the same instruments.", 30, 50)]);
+  return { p, next };
+}
+
+it("keeps the printed identifier before the last instructions when they continue across a page", () => {
+  const { p, next } = continuedForm();
+  const bs = referencePage(p, next)?.blocks.blocks;
+  expect(bs?.slice(-3).map((b) => b.lines?.[0]?.text)).toEqual([
+    "Ref. 82A",
+    "Reading the results",
+    "The results are reliable only when the measurements",
+  ]);
+  expect(bs?.at(-1)?.flow?.noJoin).toBeFalsy();
+  expect(bs?.at(-2)?.flow?.noJoin).toBe(true);
+});
+it("leaves ordinary text, fields and final-page imprints in order", () => {
+  for (const control of ["text", "field", "last", "break", "alone", "no rule"]) {
+    const { p, next } = continuedForm();
+    if (control === "text")
+      p.lines[p.lines.length - 2] = line("Keep this copy", 190, 561, { size: 8 });
+    if (control === "field")
+      p.widgets?.push({ kind: "text", box: { x: 225, y: 553, width: 90, height: 10 } });
+    if (control === "break") next.lines = [line("Another section", 30, 50)];
+    if (control === "alone") p.lines.pop();
+    if (control === "no rule") p.paths?.pop();
+    const blocks = referencePage(p, control === "last" ? undefined : next)?.blocks.blocks;
+    expect(blocks?.at(-1)?.lines?.[0]?.text).toBe(
+      control === "text" ? "Keep this copy" : "Ref. 82A",
+    );
+    expect(blocks?.at(-1)?.flow?.noJoin).toBe(true);
+  }
+});

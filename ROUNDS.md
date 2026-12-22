@@ -242,4 +242,5 @@ out.
 | WP-FQ | 2026-12-22 | PDF, text fidelity. Preserve scientific labels, printed mathematical symbols, compound words, spaces across font changes and repeated sentences beside illustrations (W-664, W-1720, W-119, W-07, W-19). |
 | WP-FR | 2026-12-22 | PDF, figures. Keep multi-panel captions with their pictures and rotated margin furniture outside chart crops. Wrap preserved spaces in code blocks (W-41, W-62, W-114, W-1411). |
 | WP-FS | 2026-12-22 | PDF, contents. Keep standalone email addresses and descriptions under repeated section labels in the body without giving them separate navigation entries (W-56). |
+| WP-FT | 2026-12-22 | PDF forms. Preserve a printed footer identifier before instructions that continue across the page break (W-1690). |
 | WP-FV | 2026-12-22 | PDF, legacy mathematical fonts. Preserve script capitals, Greek indices, overlaid negation and centred dots (W-1711). |

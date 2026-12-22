@@ -336,8 +336,63 @@ function form(page: PageLines): ParagraphBlock[] | undefined {
   return blocks;
 }
 
-export function referencePage(page: PageLines): { blocks: PageBlocks; rule: string } | undefined {
+// W-1690: a printed identifier shares the bottom margin with the
+// running imprint. Preserve it before the final band of instructions
+// when a sentence in that band continues onto the following page.
+function separateImprint(page: PageLines, next: PageLines, blocks: ParagraphBlock[]) {
+  const footer = blocks.at(-1);
+  const prose = blocks.at(-2);
+  const id = footer?.lines?.[0];
+  const last = prose?.lines?.at(-1);
+  const first = next.lines.find((l) => !l.furniture);
+  if (!footer || !prose || !id || !last || !first) return;
+  const imprint =
+    !footer.fields &&
+    footer.lines?.length === 1 &&
+    id.baseline >= 0.9 * page.height &&
+    id.size < last.size &&
+    id.box.width <= page.width / 3 &&
+    /\p{L}/u.test(id.text) &&
+    /\d/u.test(id.text) &&
+    page.lines.some(
+      (l) =>
+        l.row === id.row &&
+        (l.furniture === "watermark" ||
+          l.furniture === "running-head" ||
+          l.furniture === "page-number"),
+    );
+  const continues =
+    !prose.className &&
+    (prose.lines?.length ?? 0) >= 2 &&
+    /[\p{L},]$/u.test(last.text.trim()) &&
+    /^\p{Ll}/u.test(first.text.trim()) &&
+    Math.abs(first.size - last.size) <= 1;
+  if (!imprint || !continues) return;
+  const rules = (page.paths ?? [])
+    .map((p) => p.box)
+    .filter((b) => b.height < RULE_TOLERANCE && b.width > page.width * RULE_SHARE);
+  if (!rules.some((r) => r.y > last.baseline && r.y < id.box.y)) return;
+  const start = Math.max(...rules.filter((r) => r.y < last.baseline).map((r) => r.y));
+  if (!Number.isFinite(start)) return;
+  const i = blocks.findIndex((b) => (b.lines?.[0]?.baseline ?? 0) > start);
+  if (i < 1 || blocks.slice(i).some((b) => b.fields)) return;
+  blocks.pop();
+  blocks.splice(i, 0, footer);
+  // Let normal cross-page joining check the prose. All field labels
+  // and the imprint itself still have hard paragraph boundaries.
+  delete prose.align;
+  if (prose.flow) {
+    prose.flow.noJoin = false;
+    prose.flow.endsSentence = false;
+  }
+}
+
+export function referencePage(
+  page: PageLines,
+  next?: PageLines,
+): { blocks: PageBlocks; rule: string } | undefined {
   const formBlocks = form(page);
+  if (formBlocks && next) separateImprint(page, next, formBlocks);
   const blocks = formBlocks ?? shortcuts(page);
   if (!blocks?.length) return;
   blocks.forEach((b, i) => {
