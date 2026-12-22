@@ -463,14 +463,23 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
   };
   // W-1661: distinct named resources on separate rows of the same image.
   const handled = new Set<PdfLink>();
-  const panelPages = new Map(
-    input.pages.filter((p) => p.links.length >= 2).map((p) => [p.index, p]),
-  );
+  // A short handout may have a self-contained vertical resource list.
+  // Tables, sidebars and printed web pages also have linked cells. Avoid
+  // duplicating their entire contents as a caption.
+  const page = input.pages.length === 1 ? input.pages[0] : undefined;
   for (const [i, b] of blocks.entries()) {
+    if (!page || page.links.length < 2) break;
     if (b.kind !== "figure" || !b.float || b.caption || b.grid || b.float === "equation") continue;
-    const page = panelPages.get(b.pageIndex);
-    const lines = page?.panelLines?.filter((l) => l.float === b.id && l.text.trim()) ?? [];
-    if (!page || lines.length < 2) continue;
+    if (page.index !== b.pageIndex) continue;
+    const lines = page.panelLines?.filter((l) => l.float === b.id && l.text.trim()) ?? [];
+    if (lines.length < 2 || lines.some((l) => /https?:\/\//iu.test(l.text))) continue;
+    if (
+      lines.some((l, n) => {
+        const prev = lines[n - 1];
+        return prev && l.box.y < prev.box.y + prev.box.height / 2;
+      })
+    )
+      continue;
     const labels = new Map<Line, PdfLink>();
     for (const link of page.links) {
       if (!link.url || !/^https?:/iu.test(link.url) || input.skip?.has(link)) continue;
@@ -483,13 +492,12 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
         labels.set(hits[0], link);
     }
     if (new Set([...labels.values()].map((l) => l.url)).size < 2) continue;
-    // A printed URL can wrap across several lines covered by a single
-    // annotation. Its first line alone cannot label the destination.
+    const firstLabel = lines.findIndex((l) => labels.has(l));
+    // At most one introductory row, then a contiguous majority of labels.
     if (
-      [...labels].some(([line, link]) => {
-        const url = /https?:\/\/\S+/iu.exec(line.text)?.[0];
-        return url && link.url?.startsWith(url) && link.url.length > url.length;
-      })
+      firstLabel > 1 ||
+      labels.size * 2 <= lines.length ||
+      lines.slice(firstLabel, firstLabel + labels.size).some((l) => !labels.has(l))
     )
       continue;
     const caption: Inline[] = [];

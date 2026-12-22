@@ -82,6 +82,32 @@ describe("W-1660 links to and from list markers", () => {
   });
 });
 describe("W-1661 and W-1662 pictured panels", () => {
+  it("does not turn a pictured table with two linked cells into a link panel", () => {
+    const panelLines = ["First site", "Second site", "Third row", "Fourth row", "Fifth row"].map(
+      (s, i) => ({
+        ...line(s, 50, 100 + 20 * i),
+        float: "box",
+      }),
+    );
+    const links = panelLines
+      .slice(0, 2)
+      .map((l, i) => ({ box: l.box, url: `https://example.com/${i}` }));
+    const out = placeLinks({
+      blocks: [
+        {
+          id: "box",
+          kind: "figure",
+          float: "figure",
+          imageId: "img",
+          width: 1,
+          alt: "",
+          pageIndex: 0,
+        },
+      ],
+      pages: [{ index: 0, lines: [], links, panelLines }],
+    });
+    expect(out.blocks[0]).not.toHaveProperty("caption");
+  });
   it("does not promote pieces of a wrapped web address to named links", () => {
     const panelLines = ["First site", "Images (https://example.com/", "1)"].map((s, i) => ({
       ...line(s, 50, 100 + 20 * i),

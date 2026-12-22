@@ -6888,11 +6888,13 @@ anchor. A complete figure or table label can name its caption directly. Do not t
 bare number elsewhere on the page as the reference marker.
 
 
-**W-1661 Multiple links in a pictured panel.** If two or more distinct web annotations
-cover separate lines in one pictured panel, preserve each link on its own selectable
-line and include the other lines as context. If one of the labels includes only
-the beginning of its destination URL, leave the original picture handling in
-place. A wrapped address can make a fragment look like a complete label.
+**W-1661 Multiple links in a pictured panel.** On a single-page handout
+require distinct vertical rows and at least two different destinations.
+After at most one introductory line, the linked labels must occupy a
+continuous majority of the rows. Leave panels containing printed URLs to
+the regular picture handling. Wrapped URLs and linked table cells can look
+like named resources. Give each complete label its own selectable link
+and keep the other lines as context.
 A web identifier beside an author name may use that name when the tiny annotation has
 no text of its own.
 
