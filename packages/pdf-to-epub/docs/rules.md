@@ -3744,6 +3744,20 @@ and numeric powers followed by a number alone at the right on the next
 baseline, leave room for the brace on both ends. Require a complete linear
 reading that fits the picture alternative, with no other text in the box.
 
+*(Changed in WP-FW.)* Aligned terms in a system can look like table cells.
+Before W-139 or W-240 reserves an uncaptioned region, leave it for the display
+pass when all runs share one marked-content identifier and at least two lines
+carry equalities beside the aligned upper and middle pieces of a left brace.
+
+Within a single marked sequence, preserve the interval conditions of a
+piecewise definition even without an equation number. Require an equality
+ending in an opening brace with a column of interval tests on its right,
+above and below its baseline, each aligned with a value in between.
+A separately set indexed letter can also begin a derivation when a relation
+follows on its baseline within 1.5 em and another row lies below. Without
+a shared equation number, extend only one existing display missing that
+operand. Keep the checks for prose, interfering lines and conflicting numbers.
+
 **W-1644 Labelled fraction displays.** *(New in WP-EW, S16.)* A named
 equation with a colon, an equality, a drawn fraction bar with stacked terms,
 and a number aligned to another printed equation number can have the last

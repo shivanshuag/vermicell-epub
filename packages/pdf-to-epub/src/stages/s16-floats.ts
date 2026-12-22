@@ -2497,6 +2497,73 @@ function taggedSystemReading(rows: Line[], B: number) {
   return parts.join(" ");
 }
 
+/** The upper part and waist of a built-up brace beside the equalities
+ * of a single marked system. A table may also contain separate equations. */
+function bracedSystem(lines: Line[]) {
+  const tag = lines[0]?.runs[0]?.mcid;
+  if (!tag || !lines.every((l) => l.runs.every((r) => r.mcid === tag))) return false;
+  const top = lines.find((l) => l.text.includes("⎧"));
+  return (
+    !!top &&
+    lines.some(
+      (l) =>
+        l.text.includes("⎨") &&
+        l.baseline > top.baseline &&
+        Math.abs(l.box.x - top.box.x) < 0.3 * top.size,
+    ) &&
+    lines.filter((l) => l.text.includes("=")).length >= 2
+  );
+}
+
+/** An unnumbered piecewise definition. The values between the brace
+ * and aligned interval conditions must cover both sides of its baseline. */
+function piecewiseDefinition(rows: Line[], B: number) {
+  const lead = rows.find((l) => /=\s*\{$/u.test(l.text.trim()));
+  if (
+    !lead ||
+    rows.some((l) => l.box.x < lead.box.x || Math.abs(l.baseline - lead.baseline) > 3 * B)
+  )
+    return false;
+  const cases = rows.filter((l) => l.box.x > right(lead.box) && /∈\s*[([]/u.test(l.text));
+  const first = cases[0];
+  if (!first || cases.length < 2 || !cases.every((l) => Math.abs(l.box.x - first.box.x) < 0.5 * B))
+    return false;
+  const values = rows.filter(
+    (l) => l.box.x >= right(lead.box) - 0.2 * B && right(l.box) < first.box.x,
+  );
+  return (
+    cases.some((l) => l.baseline < lead.baseline) &&
+    cases.some((l) => l.baseline > lead.baseline) &&
+    cases.every((l) => values.some((v) => Math.abs(v.baseline - l.baseline) < 0.3 * B))
+  );
+}
+
+/** An indexed left operand can sit outside the first recognised row of
+ * a derivation. Require the relation immediately to its right and at least
+ * one more row beneath it in the same marked-content sequence. */
+function indexedOperand(rows: Line[], B: number) {
+  if (rows.length < 3) return;
+  const left = rows.reduce((a, b) => (a.box.x < b.box.x ? a : b));
+  if (
+    !/^\p{L}$/u.test(left.runs[0]?.text ?? "") ||
+    left.runs.length < 2 ||
+    !left.runs.slice(1).every((r) => r.script) ||
+    !rows.some((l) => l.baseline > left.baseline + B) ||
+    rows.some((l) => l.baseline < left.baseline - 2 * B)
+  )
+    return;
+  if (
+    rows.some(
+      (l) =>
+        /^[=≤≥]/u.test(l.text.trim()) &&
+        l.box.x >= right(left.box) &&
+        l.box.x - right(left.box) < 1.5 * B &&
+        Math.abs(l.baseline - left.baseline) < 0.2 * B,
+    )
+  )
+    return left;
+}
+
 /** W-1643: one marked-content sequence can bind a system to its side conditions.
  * Leaving one behind makes that line a neighbour that cuts through the crop. */
 function completeSystems(eqs: EqDisplay[], lines: Line[], B: number) {
@@ -2509,11 +2576,11 @@ function completeSystems(eqs: EqDisplay[], lines: Line[], B: number) {
     byTag.set(tag, rows);
   }
   for (const rows of byTag.values()) {
-    if (
-      rows.filter((l) => l.text.includes("=")).length < 2 ||
-      rows.some((l) => /\p{Ll}{2,}\s+\p{Ll}{2,}/u.test(l.text))
-    )
-      continue;
+    if (rows.some((l) => /\p{Ll}{2,}\s+\p{Ll}{2,}/u.test(l.text))) continue;
+    const cases = piecewiseDefinition(rows, B);
+    const operand = indexedOperand(rows, B);
+    const system = rows.filter((l) => l.text.includes("=")).length >= 2;
+    if (!cases && !operand && !system) continue;
     const box = union(rows.map((l) => l.box));
     const reading = taggedSystemReading(rows, B);
     const numbers = lines.filter(
@@ -2524,19 +2591,29 @@ function completeSystems(eqs: EqDisplay[], lines: Line[], B: number) {
         EQ_NUMBER.test(l.text.trim()),
     );
     const numberLine = numbers[0];
-    if (!numberLine || numbers.length !== 1) continue;
-    const members = new Set([...rows, numberLine]);
+    if (numbers.length > 1 || (!numberLine && !cases && !operand)) continue;
+    const members = new Set(numberLine ? [...rows, numberLine] : rows);
     const touched = eqs.filter((e) => e.lines.some((l) => members.has(l)));
     if (touched.some((e) => e.lines.some((l) => !members.has(l)))) continue;
     if (touched.length === 1 && touched[0]?.lines.length === members.size) continue;
-    const number = EQ_NUMBER.exec(numberLine.text.trim())?.[1];
-    if (!number) continue;
+    // Without a single number tying the fragments together, only extend
+    // one recognised derivation back to its missing left operand.
+    if (
+      operand &&
+      !cases &&
+      !numberLine &&
+      (touched.length !== 1 || touched[0]?.lines.includes(operand))
+    )
+      continue;
+    const number = numberLine && EQ_NUMBER.exec(numberLine.text.trim())?.[1];
+    if (numberLine && !number) continue;
     const detached =
+      numberLine &&
       reading &&
       numberLine.box.y >= bottom(box) &&
       numberLine.box.x >= right(box) + B &&
       floatAlt({ kind: "equation", text: reading, number }).endsWith(reading);
-    if (!detached && numberLine.baseline > bottom(box) + B) continue;
+    if (numberLine && !detached && numberLine.baseline > bottom(box) + B) continue;
     if (!touched.length && !detached && !rows.some((l) => /[{⎧]/u.test(l.text))) continue;
     // Leave the drawn brace one line of room above and below its rows.
     const extent = detached ? { ...box, y: box.y - B, height: box.height + 2 * B } : box;
@@ -4509,6 +4586,9 @@ export function detectPageFloats(
         };
       }
     }
+    // W-1643: aligned equation terms can look like cells. A guessed
+    // table discarded after W-92 would strand the system as loose text.
+    if (c.geometric && !c.caption && bracedSystem(inside)) continue;
     const box = union([c.box, ...inside.map((l) => l.box)]);
     make(c.kind, box, inside, {
       ...(c.caption ? { caption: c.caption.lines } : {}),

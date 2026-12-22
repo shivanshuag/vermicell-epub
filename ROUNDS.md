@@ -245,3 +245,4 @@ out.
 | WP-FT | 2026-12-22 | PDF forms. Preserve a printed footer identifier before instructions that continue across the page break (W-1690). |
 | WP-FU | 2026-12-22 | PDF, paragraph flow. Continue a sentence across figure captions and marked table notes while keeping notes beside their tables (W-640). |
 | WP-FV | 2026-12-22 | PDF, legacy mathematical fonts. Preserve script capitals, Greek indices, overlaid negation and centred dots (W-1711). |
+| WP-FW | 2026-12-22 | PDF displays. Keep braced systems out of inferred tables and keep interval conditions and detached indexed operands in the equation picture (W-1643). |
