@@ -837,6 +837,8 @@ async function convertOnce(
                 y,
                 height: f.box.y + f.box.height - y,
                 headerless: f.kind === "table" && f.grid?.head === 0,
+                table: f.kind === "table",
+                caption: f.caption,
               };
             }),
           // W-641: a page of pictures only does not end the paragraph before it.

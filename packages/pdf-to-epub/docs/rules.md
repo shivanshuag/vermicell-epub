@@ -5983,6 +5983,15 @@ paragraph, and a figure page with only its caption ended the paragraph before it
 comma and N is set flush in an indented book, in P's size, and opens with no numbered head or
 label (W-960).
 
+*(Changed in WP-FU.)* S12 also recognises caption lines supplied by the float detector,
+including those printed below the picture’s box. Immediately beneath a captioned table,
+a paragraph or verse block beginning with a smaller superscript letter, digit or note sign
+belongs with the table when all its lines fit the table’s width. Allow a gap of at most
+half a line pitch and an overlap of at most a quarter pitch, measured from the table’s
+foot or the preceding note’s last line. Stop at an unmarked block in that span.
+The usual sentence, type and indentation tests still govern the join. Keep the captions
+and notes in their original order after the completed paragraph.
+
 **W-641 A page of pictures does not end a paragraph.** *(New in WP-AF; S12; changes W-47.)* A
 page with no text blocks no longer ends the open paragraph when it holds a float region or an
 image at least 2 LP high and 2 em wide (the size S9 treats as an obstacle); a page with nothing

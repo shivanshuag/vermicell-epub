@@ -32,7 +32,7 @@ export interface JoinPage {
   /** W-80 (round A): the page's display equations (S16 float regions), page points. */
   equations?: Box[];
   /** W-47 (WP-J): the page's other float regions (figures, tables), caption included. */
-  floats?: (Box & { headerless?: boolean })[];
+  floats?: (Box & { headerless?: boolean; table?: boolean; caption?: Line[] })[];
   /** W-641: the page holds a picture (a float region or a large image). */
   pictured?: boolean;
 }
@@ -57,6 +57,7 @@ interface Segment {
   noteTop?: number;
   equations?: Box[];
   floats?: JoinPage["floats"];
+  floatText?: Set<Line>;
   blocks: Block[];
   /** The segment follows another column of the same page. */
   column: boolean;
@@ -85,15 +86,17 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
   // W-48 / W-104: page markers first, so a join carries them along inside the paragraph.
   placePageMarkers(input.pages);
 
-  const segments = input.pages.flatMap((p) =>
-    splitColumns(p.index, p.blocks, stats).map((s) => ({
+  const segments = input.pages.flatMap((p) => {
+    const floatText = captionAndNoteLines(p, stats.linePitch);
+    return splitColumns(p.index, p.blocks, stats).map((s) => ({
       ...s,
       noteTop: p.noteTop,
       equations: p.equations,
       floats: p.floats,
+      floatText,
       pictured: p.pictured || (p.floats?.length ?? 0) > 0,
-    })),
-  );
+    }));
+  });
   // `open` is the paragraph a later segment may continue, with the blocks that may sit between
   // it and its continuation (notes, full-page figures).
   let open: ParagraphBlock | undefined;
@@ -317,10 +320,55 @@ function displayType(b: Block, stats: BookStats): boolean {
   return size !== undefined && size > stats.bodySize && !sameSize(size, stats.bodySize);
 }
 
+/** W-640: a caption below the picture can fall outside its box. Table
+ * notes may also use the very same type as the surrounding paragraph.
+ * Follow a contiguous stack of marked notes under the table, stopping
+ * at the first unmarked block or change of column. */
+function captionAndNoteLines(p: JoinPage, pitch: number) {
+  if (!p.floats?.length) return;
+  const lines = new Set<Line>();
+  for (const f of p.floats) {
+    for (const l of f.caption ?? []) lines.add(l);
+    if (!f.table || !f.caption?.length) continue;
+    let edge = f.y + f.height;
+    for (const b of p.blocks) {
+      const first = firstLine(b),
+        last = lastLine(b);
+      if (
+        !first ||
+        !last ||
+        first.box.y < edge - pitch / 4 ||
+        first.box.x < f.x - SAME_LEFT_TOL ||
+        first.box.x > f.x + f.width
+      )
+        continue;
+      const mark = first.runs[0];
+      if (
+        (b.kind !== "paragraph" && b.kind !== "verse") ||
+        first.box.y > edge + pitch / 2 ||
+        mark?.script !== "sup" ||
+        mark.size >= first.size ||
+        !/^[\p{L}\d*†‡]$/u.test(mark.text.trim()) ||
+        first.text.trim() === mark.text.trim() ||
+        !b.lines?.every(
+          (l) =>
+            l.box.x >= f.x - SAME_LEFT_TOL &&
+            l.box.x + l.box.width <= f.x + f.width + SAME_LEFT_TOL,
+        )
+      )
+        break;
+      for (const l of b.lines) lines.add(l);
+      edge = bottom(last);
+    }
+  }
+  return lines;
+}
+
 /** Every line of the block lies inside one of the segment's float regions (its caption). */
 function inFloat(b: Block, seg: Segment): boolean {
   const ls = b.lines ?? [];
   if (!ls.length || !seg.floats?.length) return false;
+  if (seg.floatText && ls.every((l) => seg.floatText?.has(l))) return true;
   return (seg.floats ?? []).some((f) =>
     ls.every((l) => {
       const cx = l.box.x + l.box.width / 2;

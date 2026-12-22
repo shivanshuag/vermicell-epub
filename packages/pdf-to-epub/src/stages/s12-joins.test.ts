@@ -197,3 +197,73 @@ it("places trailing blank pages after all verse rows so a final licence stays on
   const b = result.blocks[0];
   expect(b?.kind === "verse" && b.rows[1]?.at(-1)).toMatchObject({ kind: "page", pageIndex: 1 });
 });
+
+describe("W-640 captions and marked notes across a page turn", () => {
+  function result({
+    marked = true,
+    table = true,
+    offset = 2,
+    indent = false,
+    knownCaption = true,
+    stop = false,
+  } = {}) {
+    const intro = para(
+      [full(0, 250), full(0, 262, stop ? "The last series ended." : "The last series ran until")],
+      { id: "intro" },
+    );
+    const label = line("A view of the harbour.", 50, 353);
+    const cap = para([label], { id: "picture" });
+    const title = line("Daily observations", 50, 380);
+    const heading = para([title], { id: "table" });
+    function note(letter: string, y: number) {
+      const l = line(`${letter} One reading per station.`, 55, y);
+      const mark = line(letter, 55, y - 2, { size: 6 }).runs[0] as Line["runs"][number];
+      if (marked) mark.script = "sup";
+      l.runs = [mark, ...line(" One reading per station.", 59, y).runs];
+      return para([l], { id: letter });
+    }
+    const top = line("Second series", 50, 60, { page: 1 });
+    const start = para(
+      [line("1997 and resumed later.", indent ? 65 : 50, 175, { page: 1 }), full(1, 187)],
+      { indented: indent },
+    );
+    return joinPages({
+      stats: stats(),
+      pages: [
+        {
+          index: 0,
+          blocks: [intro, cap, heading, note("a", 460 + offset), note("b", 472 + offset)],
+          floats: [
+            { x: 50, y: 280, width: 300, height: 70, caption: knownCaption ? [label] : undefined },
+            { x: 50, y: 380, width: 300, height: 80, table, caption: [title] },
+          ],
+        },
+        {
+          index: 1,
+          blocks: [para([top], { id: "second" }), start],
+          floats: [{ x: 50, y: 60, width: 300, height: 100, table: true, caption: [top] }],
+        },
+      ],
+    });
+  }
+  it("keeps a caption below the picture and its neighbouring table notes after the joined paragraph", () => {
+    const r = result();
+    expect(r.rules["W-640"]).toBe(1);
+    expect(r.blocks.map((b) => b.id)).toEqual(["intro", "picture", "table", "a", "b", "second"]);
+    expect(show((r.blocks[0] as ParagraphBlock).content)).toContain(
+      "ran until 1997 and resumed later.",
+    );
+    expect(show((r.blocks.at(-1) as ParagraphBlock).content)).toContain("|1|");
+  });
+  it.each([
+    { marked: false },
+    { offset: 18 },
+    { knownCaption: false },
+    { table: false },
+    { indent: true },
+    { stop: true },
+  ])("keeps prose and paragraph boundaries intact for %o", (opts) => {
+    const r = result(opts);
+    expect(show((r.blocks[0] as ParagraphBlock).content)).not.toContain("1997");
+  });
+});
