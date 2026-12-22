@@ -9,8 +9,7 @@ const image = (b: Box) => ({ box: b, id: JSON.stringify(b), pixelWidth: 200, pix
 const draw = async () => ({ rgba: { width: 2, height: 2, data: new Uint8ClampedArray(16) } });
 const flow = (p: PageLines) => posterFlow(p, draw, () => false);
 
-function panels() {
-  const xs = [30, 190, 350];
+function panels(xs = [30, 190, 350], width = 500) {
   return page(
     0,
     [
@@ -32,7 +31,7 @@ function panels() {
       line("Sources", 30, 460, { width: 360 }),
     ],
     {
-      width: 500,
+      width,
       height: 480,
       paths: xs.flatMap((x) =>
         [100, 140, 175, 340].map((y) => ({ box: box(x, y, 120, 0), stroke: true, fill: false })),
@@ -125,4 +124,38 @@ it("groups counts by center and keeps the map and small note out of the comparis
     "METHOD",
   ]);
   expect(await flow({ ...p, paths: p.paths?.slice(0, -1) })).toBeUndefined();
+});
+
+it("uses panel geometry across different margins, spacing and column counts", async () => {
+  for (const count of [4, 5]) {
+    const xs = Array.from({ length: count }, (_, i) => 45 + 170 * i);
+    const out = await flow(panels(xs, count * 170 + 30));
+    expect(
+      out?.blocks
+        .filter((b) => b.kind === "heading")
+        .map(blockText)
+        .slice(2),
+    ).toEqual(xs.map((_, i) => `Plot ${i + 1}`));
+    expect(out?.blocks.filter((b) => b.kind === "figure")).toHaveLength(count * 4);
+  }
+});
+
+it("handles three comparison groups without a footnote or fixed heading wording", async () => {
+  const p = cards();
+  const lines = p.lines
+    .filter((l) => l.text !== "*Note")
+    .map((l) => (l.text === "CHANGE" ? { ...l, text: "TREND" } : l));
+  lines.push(line("TREND", 425, 330), line("THIRD", 425, 342), line("Result", 425, 372));
+  const out = await flow({ ...p, lines });
+  expect(out?.blocks.filter((b) => b.kind === "heading").map(blockText)).toEqual([
+    "PEOPLE",
+    "RESULTS",
+    "TREND FIRST",
+    "TREND SECOND",
+    "TREND THIRD",
+    "METHOD",
+  ]);
+  expect(
+    await flow({ ...p, lines: [...lines, line("unmarked aside", 410, 335, { size: 6 })] }),
+  ).toBeUndefined();
 });

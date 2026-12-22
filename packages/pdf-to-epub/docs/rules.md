@@ -3843,8 +3843,9 @@ photo captions, including tilted lettering. Never promote tick labels to heading
 
 **W-1682 Illustrated summary and map.** Require an illustrated backdrop, two
 upper headings, a pair of prominent counts, a side column, a map with at least
-three matching marks and nearby labels, and two parallel outcome headings
-with a smaller starred note. Read centered stacks downwards. Keep the map marks
+three matching marks and nearby labels, and at least two comparison columns
+with a shared heading line. Smaller text outside the map must have a note
+marker. Read centered stacks downwards. Keep the map marks
 and place names together and mask adjacent prose already given as text. Read
 the small note after the comparison and the sidebar before the footer image.
 For both poster forms, require every source line exactly once and every crop

@@ -46,3 +46,11 @@ it("does not fill a column gutter with alignment spaces", () => {
     { kind: "code", text: "if (x < 1) {\n  x = 2\n}\nend()" },
   ]);
 });
+
+it("uses the measured cell width for several alignments", () => {
+  for (const cells of [2, 4, 8, 12]) {
+    expect(example(5 * cells, 12)).toMatchObject([
+      { kind: "code", text: expect.stringContaining(`x${" ".repeat(cells)}= 2`) },
+    ]);
+  }
+});

@@ -237,7 +237,7 @@ function ruled(page: PageLines) {
 }
 
 // W-1682. A wide illustrated panel beside a full-height sidebar, with a
-// marked map and paired outcome columns below it. The small labels at the
+// marked map and parallel outcome columns below it. The small labels at the
 // markers are part of the map even where they run beside the adjoining prose.
 const MIN_MARKS = 3;
 function infographic(page: PageLines) {
@@ -285,9 +285,11 @@ function infographic(page: PageLines) {
   const floor = low.filter((l) => !labels.includes(l));
   const note = floor.filter((l) => l.size < labelSize);
   const lower = columns(floor.filter((l) => !note.includes(l)));
-  if (lower.length !== 3 || !note.some((l) => /^\*/.test(l.text))) return;
-  const [reach, a, b] = lower;
-  if (!reach || !a || !b || a[0]?.text !== b[0]?.text) return;
+  if (note.length && !note.some((l) => /^[*†‡]/u.test(l.text.trim()))) return;
+  const [reach, ...comparisons] = lower;
+  const label = comparisons[0]?.[0];
+  if (!reach || comparisons.length < 2 || !label || !caps(label)) return;
+  if (comparisons.some((col) => col[0]?.text !== label.text)) return;
   const out = new Poster();
   out.paragraphs(lead);
   const em = high[0]?.size;
@@ -340,7 +342,7 @@ function infographic(page: PageLines) {
     labels,
     reach.map((l) => l.box),
   );
-  for (const col of [a, b, side]) {
+  for (const col of [...comparisons, side]) {
     const heading: Line[] = [];
     while (col[0] && caps(col[0])) {
       const prev = heading.at(-1);
@@ -350,7 +352,7 @@ function infographic(page: PageLines) {
     if (!heading.length) return;
     out.text(heading, 1);
     out.paragraphs(col);
-    if (col === b) out.text(note.sort(down));
+    if (col === comparisons.at(-1)) out.text(note.sort(down));
   }
   const logos = page.images.filter((a) => a.box.x >= right(back) && a.box.y >= bottom(back));
   for (const logo of logos) out.picture(logo.box, "", [], [], 0.35);
