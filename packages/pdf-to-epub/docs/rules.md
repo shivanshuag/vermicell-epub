@@ -3725,6 +3725,16 @@ Han and kana tables. Short distinct stubs with measurements in the remaining
 columns become row headers. Preserve row and cell roles in the corresponding
 row cards. Numeric data can resemble a row key, so exclude unheaded tables.
 
+**W-1651 Repeated groups of measurements.** *(New in WP-EX.)* Three
+matching segmented borders define column widths when the partial border
+between the first two separates group names from repeated subheadings.
+Use the number in the final column to locate each data row. Keep a
+parenthesized continuation under the corresponding value and any notes
+below the frame. When stubs and checkmarks are centred between paired
+rows, repeat them for both rows. Preserve the algorithm and combination
+as row headers, including in the narrow layout. Keep empty mark positions
+so a blank under one variable never moves a mark into that column.
+
 **W-130 Text tables.** *(New in X4 round, fourth pass; after W-114.)* A table float (W-114)
 whose text is real PDF text is written as an HTML table, not its picture. Columns: interior
 vertical rules covering at least 0.4 of the table's height; else white gaps of at least 0.8 of
