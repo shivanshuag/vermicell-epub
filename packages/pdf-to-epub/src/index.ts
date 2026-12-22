@@ -54,6 +54,7 @@ import { classifyBlocks, statementBookGaps } from "./stages/s10-block-types.ts";
 import { inlineText } from "./stages/s11-inline-styles.ts";
 import { joinPages } from "./stages/s12-joins.ts";
 import { resolveHyphens } from "./stages/s13-hyphenation.ts";
+import { pairCards } from "./stages/s14-cards.ts";
 import { keepBoldLook, labelled, settleHeadings } from "./stages/s14-headings.ts";
 import { linkFootnotes } from "./stages/s15-footnotes.ts";
 import {
@@ -768,6 +769,8 @@ async function convertOnce(
 
     // S14 headings, levels and chapter starts.
     stage("s14");
+    const cards = pairCards(joined.blocks, pages, stats.bodySize);
+    if (cards) addRules({ "W-1703": 1 });
     inspect?.("s14in", {
       blocks: joined.blocks,
       outline: info.outline,
@@ -798,6 +801,12 @@ async function convertOnce(
       headings.nav = merged.nav;
     }
     let blocks = headings.blocks;
+    // W-1703: both sides of a tear-off leaflet contain body text. A title-page
+    // classification can split the first column in the middle of a sentence.
+    if (cards) {
+      for (const b of blocks)
+        if (b.kind === "paragraph" && b.className === "title-page") delete b.className;
+    }
     // W-115 reference lists: one block per entry.
     const references = timed("s14", () => markReferences(blocks, stats.bodySize));
     blocks = references.blocks;

@@ -92,6 +92,109 @@ function intersect(a: Box, b: Box): number {
   return w > 0 && h > 0 ? w * h : 0;
 }
 
+// W-1700: small marks beside a copyright line still identify the licence.
+function copyrightMark(b: Box, lines: Line[]) {
+  return (
+    b.width > b.height &&
+    lines.some(({ box: l, text }) => {
+      const gap = l.x - b.x - b.width;
+      return (
+        gap >= 0 &&
+        gap <= l.height &&
+        l.y + l.height / 2 >= b.y &&
+        l.y + l.height / 2 <= b.y + b.height &&
+        /^\s*©/u.test(text)
+      );
+    })
+  );
+}
+
+// W-1701: two footer marks and a repeated masthead can fall in the middle
+// of the last section. Keep their order at the next section boundary.
+function marksAfterContinuation(blocks: Block[], pages: ImagePage[], lp: number) {
+  if (pages.length !== 2) return;
+  const [first, second] = pages;
+  if (!first || !second) return;
+  const plain = (b: Block | undefined): b is FigureBlock & { box: Box } =>
+    b?.kind === "figure" && !!b.box && !b.caption && !b.float && !b.pageMarkers;
+  for (let i = 1; i + 4 < blocks.length; i++) {
+    const a = blocks[i],
+      b = blocks[i + 1],
+      c = blocks[i + 2],
+      continuation = blocks[i + 3],
+      next = blocks[i + 4];
+    if (
+      !plain(a) ||
+      !plain(b) ||
+      !plain(c) ||
+      blocks[i - 1]?.kind !== "paragraph" ||
+      continuation?.kind !== "paragraph" ||
+      next?.kind !== "heading"
+    )
+      continue;
+    if (
+      a.pageIndex !== first.index ||
+      b.pageIndex !== first.index ||
+      c.pageIndex !== second.index ||
+      continuation.pageIndex !== second.index ||
+      next.pageIndex !== second.index
+    )
+      continue;
+    if ([a, b].some((f) => f.box.y < first.height * 0.9) || c.box.y > second.height * 0.1) continue;
+    if (
+      !blocks
+        .slice(0, i)
+        .some(
+          (f) =>
+            plain(f) &&
+            f.pageIndex === first.index &&
+            Math.abs(f.box.y - c.box.y) < lp &&
+            Math.abs(f.box.x - c.box.x) < lp &&
+            Math.abs(f.box.width - c.box.width) < 1 &&
+            Math.abs(f.box.height - c.box.height) < 1,
+        )
+    )
+      continue;
+    blocks.splice(i, 4, continuation, a, b, c);
+    break;
+  }
+}
+
+// W-1702: a translucent strip behind stacked labels may be shorter than
+// the outlines it overlays. Use the label pitch to find their outer ends.
+// Cut in the gutter separating the labels from the neighbouring column.
+function stripBox(b: Box, lines: Line[], page: ImagePage) {
+  if (b.height <= 2 * b.width) return b;
+  const labels = lines
+    .filter((l) => insideShare(l.box, b) > 0.99)
+    .sort((a, b) => a.box.y - b.box.y);
+  const first = labels[0],
+    last = labels.at(-1);
+  if (!first || !last || labels.length < 3) return b;
+  const pitch = (last.box.y - first.box.y) / (labels.length - 1);
+  if (
+    pitch < 2 * first.box.height ||
+    labels.some(
+      (l, i) =>
+        l.text !== first.text ||
+        Math.abs(l.box.x - first.box.x) > 1 ||
+        Math.abs(l.box.y - first.box.y - i * pitch) > 1,
+    )
+  )
+    return b;
+  const top = Math.max(0, first.box.y + (first.box.height - pitch) / 2);
+  const end = Math.min(page.height, last.box.y + (last.box.height + pitch) / 2);
+  if (top >= b.y || end < b.y + b.height - first.box.height) return b;
+  const neighbours = lines
+    .flatMap((l) => l.runs)
+    .filter((r) => r.y + r.height > top && r.y < end && r.x < b.x && r.x + r.width > b.x);
+  if (!neighbours.length) return b;
+  const edge = Math.max(...neighbours.map((r) => r.x + r.width));
+  if (edge >= first.box.x) return b;
+  const x = edge + (first.box.x - edge) / 4;
+  return { x, y: top, width: b.x + b.width - x, height: Math.max(end, b.y + b.height) - top };
+}
+
 /** W-79. `repeated` are W-21 furniture ids; `ornaments` are images S10 made scene breaks. */
 export function filterImages(
   page: ImagePage,
@@ -116,7 +219,7 @@ export function filterImages(
     else if (
       image.pixelWidth < MIN_IMAGE_PX ||
       image.pixelHeight < MIN_IMAGE_PX ||
-      share < MIN_IMAGE_AREA
+      (share < MIN_IMAGE_AREA && !copyrightMark(image.box, text))
     )
       out.dropped.push({ id: image.id, reason: "tiny" });
     else out.kept.push(image);
@@ -920,7 +1023,7 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
         const old = px / side;
         const scale = checked ? cropScale(image) : old;
         bytes = await input.source
-          .render(page.index, { box: image.box, scale, format: "jpeg" })
+          .render(page.index, { box: stripBox(image.box, text, page), scale, format: "jpeg" })
           .catch(() => undefined);
         if (log && checked) {
           // Measuring only: the crop as the earlier scale (long side, capped at COVER_RENDER_PX) drew it.
@@ -967,6 +1070,7 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
     }
   }
 
+  marksAfterContinuation(blocks, pages, lp);
   // W-65 steps 2–3: tables become pictures of their region when a renderer exists.
   const out: Block[] = [];
   for (const block of blocks) {
@@ -1042,7 +1146,16 @@ export function insertFigure(blocks: Block[], figure: FigureBlock): Block[] {
   const page = figure.pageIndex;
   const top = figure.box?.y ?? 0;
   let at = blocks.findIndex(
-    (b) => b.pageIndex === page && b.kind !== "note" && b.box !== undefined && b.box.y > top,
+    (b) =>
+      b.pageIndex === page &&
+      b.kind !== "note" &&
+      b.box !== undefined &&
+      (b.box.y > top ||
+        (figure.box &&
+          b.box.y <= top &&
+          b.box.y + b.box.height > top &&
+          b.box.x > figure.box.x + figure.box.width &&
+          /^©/u.test(blockText(b)))),
   );
   if (at < 0) {
     // After the last block that starts on or before this page.
