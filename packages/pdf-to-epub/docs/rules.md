@@ -973,6 +973,16 @@ where nothing shows the change) is split in the same proportions. S3 then sees a
 *Origin:* new. *Why:* in a journal paper "<i>In</i>is the effective current" lost both the
 subscript and the space; "I1", "vpcc", "vf", "Li", "Cf" and "Idc" likewise.
 
+**W-1710 Scripts painted in the same font.** *(New in WP-FO, extractor.)*
+After W-127, a short item may still join a variable to its smaller index or a
+digit to a larger operator. Split only where two consecutive horizontal draws
+in the same font spell the whole item. The first size and baseline must match
+the item, as must the first x when known. The second x must divide the item
+into plausible widths. Require a size ratio between 0.4 and 0.85 and a baseline
+shift between 0.08 and 0.6 of the larger em. Keep the second draw’s measured
+position and scale and the original right edge. This gives S3 the geometry to
+distinguish a raised power from a lowered index.
+
 **W-120 Bundled CMaps and standard fonts.** *(New in language round; extractor.)* pdf.js needs
 its CMaps for CID fonts with predefined encodings (Adobe-GB1, Adobe-Japan1…) and its standard
 font data for unembedded base-14 fonts. The extractor loads them by default, on demand, from the
@@ -8503,6 +8513,28 @@ an `@name` or a bare name, not a video, a post, a search or a share; no query bu
 goes. *Origin:* new. *Why:* a news site's "join our
 channel" card was kept in the text. *How it could go wrong:* a portrait linked to its subject's
 profile goes when it has no caption.
+
+**W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
+In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
+`TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.
+A null in the symbol font can stand for a minus before a superscript digit.
+Require a larger base immediately to the left, a digit on the same raised
+baseline at the same size, and the minus advance of 7/9 em within 0.03 em.
+Use that advance for the sign even if the text layer inserted a blank.
+
+**W-1712 Vertical extenders.** *(New in WP-FO, S2 and W-1345.)*
+A CMEX10 bar piece can have the height of the font’s tallest bracket. For
+adjacent identical pieces at the same x and size with boxes over three em
+high and baselines 0.6 em apart, use the measured stacking pitch as each
+piece’s height starting at its baseline. W-1345 then joins the sign once.
+
+**W-1713 Powers on bracketed fractions.** *(New in WP-FO, S3.)*
+For W-1342, a single non-hanging math symbol with a box over 1.5 em tall
+may still be a numerator. Test its foot at 0.2 em below the baseline.
+A small raised letter or number drawn immediately after a hanging closing
+delimiter and touching its top-right area belongs to that row when a stacked
+fraction ends within 0.3 em of the delimiter. This takes precedence over
+greater vertical overlap with the preceding line.
 
 **W-1340 A TeX symbol font's low codes.** *(New in WP-DR; S2 `cleanRuns`.)* A run in a TeX
 symbol font (CMSY, CMBSY) whose text holds control characters (U+0000–U+001F) is read through

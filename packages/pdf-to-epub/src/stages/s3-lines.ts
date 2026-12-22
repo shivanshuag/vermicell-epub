@@ -621,6 +621,29 @@ function horizontalGap(a: Run, b: Run): number {
   return Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.width, b.x + b.width));
 }
 
+// W-1713: a raised exponent touching the upper right of a hanging
+// delimiter enclosing a stacked fraction can be closer to the preceding
+// prose row. Keep the exponent with the fraction it immediately follows.
+function outerExponent(c: Cluster, r: Run) {
+  if (r.size >= SUPSUB_SIZE_RATIO * c.refSize || r.text.length > 4 || !/^[\p{L}\d]+$/u.test(r.text))
+    return false;
+  return (
+    r.baseline < c.ref - 0.5 * c.refSize &&
+    r.baseline > c.ref - 1.3 * c.refSize &&
+    c.runs.some(
+      (b) =>
+        b.order + 1 === r.order &&
+        /^[)\]}]$/u.test(b.text) &&
+        hangs(b) &&
+        Math.abs(b.x + b.width - r.x) < 0.1 * b.size &&
+        r.baseline >= b.baseline &&
+        c.runs.some(
+          (f) => f.ink && f.text.includes("/") && Math.abs(b.x - f.x - f.width) < 0.3 * b.size,
+        ),
+    )
+  );
+}
+
 function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
   let best: Cluster | undefined;
   let bestScore = 0;
@@ -633,6 +656,7 @@ function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
     // other column, which took a subscript ("‖yk − Θ d∗k‖" lost its "k"s to the line under).
     const local = localRow(c, run, reach);
     if (!local) continue;
+    if (outerExponent(c, run)) return c;
     const overlap = Math.min(local.bottom, run.y + run.height) - Math.max(local.top, run.y);
     const minHeight = Math.min(local.bottom - local.top, run.height);
     const byOverlap = overlap > ROW_OVERLAP * minHeight;
@@ -1132,11 +1156,14 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
     const mid = bar.y + bar.height / 2;
     const within = (r: Run) =>
       r.x >= bar.x - BAR_END_EM * r.size && inkEnd(r) <= bar.x + bar.width + BAR_END_EM * r.size;
+    // W-1713: some symbol fonts report a box deep enough for the largest
+    // glyph in the font. A single ordinary symbol still sits on its baseline.
+    const foot = (r: Run) =>
+      r.style?.math && r.height > 1.5 * r.size && /^\p{Sm}$/u.test(r.text) && !hangs(r)
+        ? r.baseline + 0.2 * r.size
+        : r.y + r.height;
     const ups = out.filter(
-      (r) =>
-        within(r) &&
-        r.y + r.height <= mid + 0.25 * r.size &&
-        r.y + r.height >= mid - TERM_GAP_EM * r.size,
+      (r) => within(r) && foot(r) <= mid + 0.25 * r.size && foot(r) >= mid - TERM_GAP_EM * r.size,
     );
     const downs = out.filter(
       (r) => within(r) && r.y >= mid - 0.25 * r.size && r.y <= mid + TERM_GAP_EM * r.size,

@@ -68,6 +68,48 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
       }
     }
     const fontName = page.fonts[item.font]?.name ?? "";
+    // W-1711: legacy TeX CM math fonts use a different encoding from OMS.
+    if (/(?:^|\+)TeX_CM_Maths_Symbols$/.test(fontName)) {
+      raw = raw.replace(/¼/g, "=").replace(/ð/g, "(").replace(/Þ/g, ")");
+      // A null may stand for anything. Require the minus advance before a
+      // digit sharing the raised baseline, and a larger base to its left.
+      const digit = following?.text === " " ? page.items[order + 2] : following;
+      if (
+        raw === "\0" &&
+        digit &&
+        /^\d/.test(digit.text) &&
+        previous &&
+        item.size < 0.85 * previous.size &&
+        previous.baseline > item.baseline + 0.15 * previous.size &&
+        previous.baseline < item.baseline + 0.75 * previous.size &&
+        Math.abs(previous.x + previous.width - item.x) < 0.2 * previous.size &&
+        Math.abs(digit.baseline - item.baseline) < 0.02 * item.size &&
+        Math.abs(digit.size - item.size) < 0.02 * item.size &&
+        Math.abs((digit.x - item.x) / item.size - 7 / 9) < 0.03
+      ) {
+        raw = "−";
+        item = { ...item, width: digit.x - item.x };
+      }
+    } else if (/(?:^|\+)TeX_CM_Maths_Italic$/.test(fontName))
+      raw = raw.replace(/:/g, ".").replace(/;/g, ",");
+    // W-1712: CMEX vertical extenders advance six tenths of an em down the
+    // stack. The font box covers even the tallest bracket in the font.
+    if (
+      /(?:^|\+)CMEX10$/.test(fontName) &&
+      /^[∣∥]$/u.test(raw) &&
+      item.height > 3 * item.size &&
+      [page.items[order - 1], following].some(
+        (n) =>
+          n &&
+          n.font === item.font &&
+          n.text === raw &&
+          Math.abs(n.x - item.x) < 0.02 * item.size &&
+          Math.abs(n.size - item.size) < 0.02 * item.size &&
+          Math.abs(Math.abs(n.baseline - item.baseline) / item.size - 0.6) < 0.02,
+      )
+    ) {
+      item = { ...item, y: item.baseline, height: 0.6 * item.size };
+    }
     // W-1340: a symbol font's codes under 32 are its relations and operators (OMS), not
     // control characters to strip.
     if (TEX_SYMBOL_FONT.test(fontName) && hasLowCodes(raw)) raw = omsLowCodes(raw);

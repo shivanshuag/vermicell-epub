@@ -779,9 +779,13 @@ async function readPage(
   // W-881 (WP-AR): letters that start left of the page but show on it go back on their item.
   if (withText) text.items = edgeLetters(pdfjs, ops, text.items, page.view, drawn.names);
   const textOrigins: TextOrigin[] = [];
-  const images = readImages(pdfjs, ops, vt, undefined, textOrigins);
+  const draws: ScriptPair[] = [];
+  const images = readImages(pdfjs, ops, vt, undefined, textOrigins, draws);
   const clipped = dropClippedText(text, vt, textOrigins);
-  const read = splitTrailingScripts(dropClusterCopies(readItems(text, vt)));
+  const read = splitPaintedScripts(
+    splitTrailingScripts(dropClusterCopies(readItems(text, vt))),
+    draws,
+  );
   const fonts: Record<string, FontInfo> = {};
   for (const id of new Set(read.map((item) => item.font))) {
     fonts[id] = readFont(page, id, text.styles[id]);
@@ -1045,6 +1049,86 @@ export function dropClusterCopies(items: RawItem[]): RawItem[] {
     } else out.push(it);
   }
   return out.length === items.length && !changed ? items : out;
+}
+
+interface ScriptDraw {
+  text: string;
+  font: string;
+  // A draw following another without a positioning operator has known
+  // baseline and size but no absolute x until pdf.js measures the item.
+  x?: number;
+  y: number;
+  size: number;
+}
+
+type ScriptPair = [ScriptDraw, ScriptDraw & { x: number }];
+
+/** W-1710: pdf.js can return one item at the first matrix's size when adjacent
+ * text draws change size and baseline without changing font. Keep both measured
+ * origins only when the glyphs account for the whole item, in drawing order. */
+export function splitPaintedScripts(items: RawItem[], draws: ScriptPair[]): RawItem[] {
+  const pairs = new Map<string, ScriptPair[]>();
+  for (const [a, b] of draws) {
+    if (!a.text || !b.text || !a.font || a.font !== b.font || (a.x !== undefined && b.x <= a.x))
+      continue;
+    const first = a.size,
+      second = b.size,
+      em = Math.max(first, second);
+    const ratio = Math.min(first, second) / em,
+      shift = Math.abs(a.y - b.y) / em;
+    if (ratio <= 0.4 || ratio >= 0.85 || shift <= 0.08 || shift >= 0.6) continue;
+    const text = a.text + b.text;
+    if (
+      text.length > 8 ||
+      !(first > second
+        ? /^[\p{L}\p{N}]+$/u.test(text)
+        : /^\d+$/.test(a.text) && /^[+−–=-]$/u.test(b.text))
+    )
+      continue;
+    const list = pairs.get(text) ?? [];
+    list.push([a, b]);
+    pairs.set(text, list);
+  }
+  if (!pairs.size) return items;
+  return items.flatMap((it) => {
+    if (it.angle !== 0 || it.dir !== "ltr" || it.artifact) return it;
+    const pair = pairs
+      .get(it.text)
+      ?.find(
+        ([a, b]) =>
+          it.font === a.font &&
+          b.x > it.x &&
+          b.x < it.x + it.width &&
+          (a.x === undefined || Math.abs(it.x - a.x) < 0.01) &&
+          Math.abs(it.baseline - a.y) < 0.01 &&
+          Math.abs(it.size - a.size) < 0.01,
+      );
+    if (!pair) return it;
+    const [a, b] = pair;
+    const width = b.x - it.x,
+      size = b.size,
+      scale = size / it.size;
+    if (
+      width < 0.1 * it.size ||
+      width > 1.3 * it.size * a.text.length ||
+      it.width - width < 0.1 * size ||
+      it.width - width > 1.3 * size * b.text.length
+    )
+      return it;
+    return [
+      { ...it, text: a.text, width },
+      {
+        ...it,
+        text: b.text,
+        x: b.x,
+        y: b.y - (it.baseline - it.y) * scale,
+        width: it.width - width,
+        baseline: b.y,
+        size,
+        height: it.height * scale,
+      },
+    ];
+  });
 }
 
 /** W-127: a script's size and drop (em of the base) when the PDF does not say. */
@@ -2250,6 +2334,7 @@ function readImages(
   inlineData?: Map<string, unknown>,
   /** W-133 (text): collects where each run of text starts and whether the clip hides it. */
   textOrigins?: TextOrigin[],
+  draws?: ScriptPair[],
 ): RawImage[] {
   const OPS = pdfjs.OPS;
   const images: RawImage[] = [];
@@ -2267,13 +2352,42 @@ function readImages(
     tm = tlm;
     placed = true;
   };
-  const shown = () => {
-    if (textOrigins && placed) {
+  let font = "";
+  let previousDraw: ScriptDraw | undefined;
+  const shown = (glyphs?: unknown) => {
+    if (textOrigins && (placed || draws)) {
       const m = multiply(vt, multiply(ctm, tm));
       const [x, y] = apply(m, 0, 0);
       const top = apply(m, 0, fontSize)[1];
       const out = clip !== undefined && outsideClip(clip, x, y, top);
-      textOrigins.push(out ? { x, y, top, out, clip } : { x, y, top, out });
+      if (placed) textOrigins.push(out ? { x, y, top, out, clip } : { x, y, top, out });
+      if (draws) {
+        const short =
+          (!placed || !out) &&
+          font &&
+          Array.isArray(glyphs) &&
+          glyphs.length <= 15 &&
+          m[1] === 0 &&
+          m[2] === 0 &&
+          m[0] > 0 &&
+          top < y;
+        // Only retain adjacent draws across a change in size and baseline.
+        // An ineligible draw still breaks adjacency.
+        if (short) {
+          let text = "";
+          for (const g of glyphs as GlyphOrMove[])
+            if (typeof g !== "number") text += g?.unicode ?? " ";
+          const next = { text, font, y, size: y - top };
+          if (
+            placed &&
+            previousDraw?.font === font &&
+            previousDraw.size !== next.size &&
+            previousDraw.y !== y
+          )
+            draws.push([previousDraw, { ...next, x }]);
+          previousDraw = placed ? { ...next, x } : next;
+        } else previousDraw = undefined;
+      }
     }
     placed = false;
   };
@@ -2387,6 +2501,7 @@ function readImages(
         leading = Number(args?.[0]) || 0;
         break;
       case OPS.setFont:
+        font = String(args?.[0] ?? "");
         fontSize = Number(args?.[1]) || 0;
         break;
       case OPS.nextLine:
@@ -2399,7 +2514,7 @@ function readImages(
         break;
       case OPS.showText:
       case OPS.showSpacedText:
-        shown();
+        shown(args?.[0]);
         break;
       case OPS.paintImageXObject:
         add(String(args?.[0]), ctm, Number(args?.[1]), Number(args?.[2]));
