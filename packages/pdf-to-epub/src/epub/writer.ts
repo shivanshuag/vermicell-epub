@@ -186,7 +186,9 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
   const navTitle = contentsLabel(book.metadata.language);
   const first = book.chapters[0];
 
-  // W-112: the cover is the image plus a page showing only it, first in the spine.
+  // W-112: a dedicated cover opens the spine. A rendered copy of
+  // reflowable opening prose is available from the cover landmark.
+  const auxiliaryCover = book.cover?.auxiliary && first !== undefined;
   if (book.cover) {
     const href = coverHref(book.cover.mediaType);
     manifest.push({
@@ -196,7 +198,7 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
       properties: "cover-image",
     });
     manifest.push({ id: "cover", href: COVER_PAGE, mediaType: "application/xhtml+xml" });
-    spine.push({ id: "cover" });
+    if (!auxiliaryCover) spine.push({ id: "cover" });
     files.push(entry(`OEBPS/${href}`, book.cover.bytes, false));
     text(`OEBPS/${COVER_PAGE}`, coverXhtml(book.metadata.language, href));
     landmarks.unshift({ type: "cover", label: "Cover", href: COVER_PAGE });
@@ -231,6 +233,7 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
     if (xhtml.includes(' class="math-stack"')) scriptStack = true;
     text(`OEBPS/${href}`, xhtml);
   }
+  if (auxiliaryCover) spine.push({ id: "cover", linear: false });
   // The nav is in the spine only as the toc landmark; a printed contents page replaces it.
   if (!printedToc) spine.push({ id: "nav", linear: false });
   Object.entries(book.images).forEach(([, image], i) => {

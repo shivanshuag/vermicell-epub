@@ -47,7 +47,12 @@ export interface EpubBook {
   landmarks: Landmark[];
   /** Images referenced from blocks by `imageId`, keyed by that id. */
   images: Record<string, EpubImage>;
-  cover?: { bytes: Uint8Array; mediaType: "image/jpeg" | "image/png" };
+  cover?: {
+    bytes: Uint8Array;
+    mediaType: "image/jpeg" | "image/png";
+    /** W-112: an optional facsimile of a page that opens the book in reflowable text. */
+    auxiliary?: boolean;
+  };
   /** The book separates paragraphs with space rather than indents (W-29, W-90). */
   spaced?: boolean;
   /**

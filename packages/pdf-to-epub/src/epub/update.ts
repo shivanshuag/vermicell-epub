@@ -67,6 +67,13 @@ export function updateEpubMetadata(epub: Uint8Array, update: MetadataUpdate): Ui
     if (!mediaType) throw new Error("The cover must be a JPEG or PNG image.");
     const href = coverHref(mediaType);
     if (coverItem) {
+      // W-113: an explicit replacement takes the place of a generated
+      // facsimile and opens the book like a caller-supplied cover.
+      const auxiliary = /<itemref idref="cover" linear="no"\/>\s*/;
+      if (auxiliary.test(opf))
+        opf = opf
+          .replace(auxiliary, "")
+          .replace(/<spine([^>]*)>/, `<spine$1>\n<itemref idref="cover" linear="yes"/>`);
       const oldHref = attr(coverItem, "href") ?? "";
       const item = coverItem
         .replace(/href="[^"]*"/, `href="${href}"`)

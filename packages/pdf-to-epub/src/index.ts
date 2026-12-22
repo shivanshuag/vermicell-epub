@@ -4,6 +4,7 @@ import {
   BROWSER_WALL_CAP_MS,
   CACHE_BYTES,
   CACHE_PNGS_SHARE,
+  COVER_MAX_WORDS,
   COVER_PHOTO_SHARE,
   ISBN_SCAN_BACK_PAGES,
   ISBN_SCAN_FRONT_PAGES,
@@ -14,6 +15,7 @@ import {
   PICTURED_PAGES_MAX_FRACTION,
   WALL_CAP_FACTOR,
 } from "./constants.ts";
+import type { EpubBook } from "./epub/model.ts";
 import { keepPngs } from "./epub/png.ts";
 import { SourceCache } from "./extract/cache.ts";
 import { pdfjsExtractor } from "./extract/pdfjs.ts";
@@ -68,6 +70,7 @@ import {
 import { detectFloats, outsideFloats, placeFloats, retargetNav } from "./stages/s16-floats.ts";
 import {
   chooseCover,
+  coverWords,
   type ImagePage,
   placeFigures,
   removePageBlocks,
@@ -995,7 +998,7 @@ async function convertOnce(
     };
     const first = pages[0];
     const skipPages = new Set<number>();
-    let cover: { bytes: Uint8Array; mediaType: "image/jpeg" | "image/png" } | undefined;
+    let cover: EpubBook["cover"];
     // W-743 (WP-AK): page 1 drawn as the cover (whole, or its page-sized picture with all
     // that is drawn over it) while its text stays in the book.
     let renderedCover: number | undefined;
@@ -1033,6 +1036,34 @@ async function convertOnce(
         biggest >= COVER_PHOTO_SHARE * pageArea
       )
         renderedCover = first.index;
+      // W-82, W-112: where the opening page is already reflowed as prose,
+      // keep its rendered copy available without making it the opening screen.
+      // Count only lines from this page, even in a paragraph continued on page 2.
+      if (
+        cover &&
+        chosen.how === "render" &&
+        first.triage.kind === "text" &&
+        !first.images.length &&
+        biggest === 0 &&
+        !picturedPages.has(first.index)
+      ) {
+        let words = 0;
+        for (const b of blocks) {
+          if (
+            b.pageIndex !== first.index ||
+            b.kind !== "paragraph" ||
+            b.role ||
+            b.className === "title-page"
+          )
+            continue;
+          for (const l of b.lines ?? [])
+            if (l.pageIndex === first.index) words += coverWords(l.text);
+          if (words > COVER_MAX_WORDS) {
+            cover.auxiliary = true;
+            break;
+          }
+        }
+      }
       // W-1236: a screenplay's title page stays: its text is the title.
       if (chosen.removePage && !script?.titlePages.has(first.index)) {
         blocks = removePageBlocks(blocks, first.index);
