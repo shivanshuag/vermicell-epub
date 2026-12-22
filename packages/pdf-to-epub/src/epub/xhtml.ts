@@ -171,7 +171,7 @@ function renderBlock(block: Block, ctx: RenderContext): string {
       return `<div${id} class="${cls}">\n${rows}\n</div>`;
     }
     case "code":
-      return `<pre${id}>${escapeXml(block.text)}</pre>`;
+      return `<pre${id}><code>${escapeXml(block.text)}</code></pre>`;
     case "list":
       return renderList(block, id, ctx);
     case "scene-break":

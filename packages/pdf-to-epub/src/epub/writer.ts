@@ -108,7 +108,8 @@ p.table-note { font-size: 0.85em; margin: 0.2em 0 0; }
 aside[epub|type~="footnote"] { font-size: smaller; }
 ol.marked, ul.marked { list-style: none; }
 ${HANG_CSS}
-pre { white-space: pre-wrap; }
+pre, pre code { font-family: monospace; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; text-indent: 0; border-left: thin solid; padding-left: 0.5em; }
 .title-page { text-align: center; }
 p.title { font-size: 1.2em; font-weight: bold; margin: 1em 0 0.8em; }
 p.byline { margin: 0 0 1.5em; }

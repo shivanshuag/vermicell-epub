@@ -121,7 +121,9 @@ describe("EPUB writer", () => {
     const bodyRules = css.match(/(^|\n)\s*(body|p)\s*\{[^}]*\}/g) ?? [];
     for (const rule of bodyRules)
       expect(rule).not.toMatch(/font-size|text-indent|margin|padding|line-height/);
-    expect(css).not.toMatch(/font-family|justify|line-height|\d(px|pt)\b|#[0-9a-f]{3}|color/i);
+    // W-106: only preformatted code may request the generic monospace face.
+    const rest = css.replace("pre, pre code { font-family: monospace; }", "");
+    expect(rest).not.toMatch(/font-family|justify|line-height|\d(px|pt)\b|#[0-9a-f]{3}|color/i);
     // W-922: headings get only a ragged alignment, ahead of .center so a centred one stays so.
     const heads = css.match(/(^|\n)\s*h[1-6]\b[^{]*\{[^}]*\}/g) ?? [];
     for (const rule of heads) expect(rule).toMatch(/\{ text-align: left; \}$/);

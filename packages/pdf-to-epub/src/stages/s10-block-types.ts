@@ -719,6 +719,48 @@ function midSentence(blocks: Block[], images: RawImage[]): boolean {
   return /[\p{L},;\-‐­]$/u.test(t);
 }
 
+// Allow the small baseline drift of line positions rounded to device pixels.
+const CODE_PITCH_TOL_PT = 1.5;
+const CODE_GAP_TOL_CELLS = 0.2;
+const CODE_GAP_MAX_CELLS = 16;
+
+/** W-41: lineText normalises gaps to one space. In code a gap spanning
+ * whole character cells keeps columns aligned. Only restore spaces, never
+ * overwrite text that a later stage changed. */
+function codeRow(line: Line, width: number): string {
+  if (line.dir !== "ltr" || !(width > 0) || !line.runs.length) return line.text;
+  let row = "";
+  for (const [i, r] of line.runs.entries()) {
+    const prev = line.runs[i - 1];
+    if (prev && r.gapBefore !== "none") {
+      const cells = (r.x - prev.x - prev.width) / width;
+      const n = Math.round(cells);
+      // Two standard tab stops cover ordinary alignment. A much wider
+      // gap may separate columns on the page.
+      row += " ".repeat(
+        n >= 2 && n <= CODE_GAP_MAX_CELLS && Math.abs(cells - n) <= CODE_GAP_TOL_CELLS ? n : 1,
+      );
+    }
+    row += r.text;
+  }
+  row = row.trim();
+  return row.replace(/\s+/gu, " ") === line.text ? row : line.text;
+}
+
+/** W-41: keep a blank row when the baseline gap doubles a repeated line pitch. */
+function codePitch(lines: Line[]) {
+  const steps: number[] = [];
+  for (const [i, l] of lines.entries()) {
+    const prev = lines[i - 1];
+    if (!prev) continue;
+    const step = l.baseline - prev.baseline;
+    if (step >= l.size && step <= 2 * l.size) steps.push(step);
+  }
+  const shortest = steps.reduce((a, b) => Math.min(a, b), Infinity);
+  const ordinary = steps.filter((step) => step <= shortest + CODE_PITCH_TOL_PT);
+  if (ordinary.length >= 2) return ordinary.reduce((sum, n) => sum + n, 0) / ordinary.length;
+}
+
 /** W-41: each line keeps its leading spaces, from its left over the mono character width. */
 function codeText(lines: Line[]): string {
   const left = Math.min(...lines.map((l) => l.box.x));
@@ -728,8 +770,17 @@ function codeText(lines: Line[]): string {
       1,
       lines.flatMap((l) => l.runs).reduce((c, r) => c + [...r.text].length, 0),
     );
+  const pitch = codePitch(lines);
   return lines
-    .map((l) => " ".repeat(Math.max(0, Math.round((l.box.x - left) / (charWidth || 1)))) + l.text)
+    .map((l, i) => {
+      const previous = lines[i - 1];
+      const blank =
+        previous &&
+        pitch &&
+        Math.abs(l.baseline - previous.baseline - 2 * pitch) <= CODE_PITCH_TOL_PT;
+      const indent = Math.max(0, Math.round((l.box.x - left) / (charWidth || 1)));
+      return (blank ? "\n" : "") + " ".repeat(indent) + codeRow(l, charWidth);
+    })
     .join("\n");
 }
 
