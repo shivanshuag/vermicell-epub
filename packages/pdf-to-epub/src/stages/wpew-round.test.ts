@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { bodyText, line, page, run } from "../../test/lines.ts";
+import { line as inline, stats } from "../../test/synthetic-lines.ts";
+import { stackedFractions } from "./s3-lines.ts";
+import { fractionText } from "./s3-scripts.ts";
+import { inlineContent, inlineText } from "./s11-inline-styles.ts";
+import { detectPageFloats, floatMetrics } from "./s16-floats.ts";
+
+describe("fractions and systems", () => {
+  it("groups the entire differential after a slash", () => {
+    expect(
+      fractionText(
+        [run("d", 0, 100), run("B", 5, 96, { size: 6 })],
+        [run("dt", 0, 112), run("B", 10, 108, { size: 6 })],
+      ).text,
+    ).toBe("dᴮ/(dtᴮ)");
+    expect(fractionText([run("x", 0, 100)], [run("dt", 0, 112)]).text).toBe("x/dt");
+  });
+  it("keeps a digit with trailing space under the bar", () => {
+    const parts = [
+      run("=", 40, 102),
+      run("y", 49, 98, { size: 7 }),
+      run("x+", 46, 106, { size: 7 }),
+      run("1 ", 53, 106, { size: 7, width: 9 }),
+    ];
+    const result = stackedFractions(parts, [{ x: 46, y: 99.5, width: 11, height: 0.3 }]);
+    expect(result.map((r) => r.text)).toEqual(["=", "y/(x+1)"]);
+  });
+  it("keeps tagged equations and their conditions together", () => {
+    const prose = (y: number) => line(bodyText(0, y, 64), 50, y, { width: 320 });
+    const system = [
+      line("a = 1", 125, 250, { mcid: "s" }),
+      line("b = 2", 125, 264, { mcid: "s" }),
+      line("x ∈ [0, 1]", 220, 255, { mcid: "s" }),
+    ];
+    const p = page(0, [
+      ...Array.from({ length: 14 }, (_, i) => prose(42 + i * 12)),
+      ...system,
+      line("(8)", 355, 264),
+      ...Array.from({ length: 14 }, (_, i) => prose(303 + i * 12)),
+    ]);
+    const f = detectPageFloats(p, floatMetrics([p])).find((f) => f.number === "8");
+    expect(f?.kind).toBe("equation");
+    expect(p.lines.filter((l) => l.float === f?.id).map((l) => l.text)).toEqual(
+      expect.arrayContaining(system.map((l) => l.text)),
+    );
+  });
+});
+
+it("reads an en dash after equality as negation but leaves a range alone", () => {
+  const l = inline([{ text: "x" }, { text: "=" }, { text: "–1" }, { text: "12–13" }]);
+  const text = inlineText(inlineContent([l], stats()));
+  expect(text).toContain("−1");
+  expect(text).toContain("12–13");
+});
+
+it("keeps a fraction under a named display, with its number outside the picture", () => {
+  const prose = (y: number) => line(bodyText(0, y, 64), 50, y, { width: 320 });
+  const p = page(
+    0,
+    [
+      ...Array.from({ length: 14 }, (_, i) => prose(42 + i * 12)),
+      line("a = b + c", 120, 225),
+      line("(1)", 355, 225),
+      line("u", 179, 245),
+      line("", 90, 253, {
+        runs: [run("Method: y = (", 90, 253), run(")", 202, 253), run("(2)", 355, 253)],
+      }),
+      line("x + 1", 170, 261),
+      ...Array.from({ length: 14 }, (_, i) => prose(303 + i * 12)),
+    ],
+    { paths: [{ box: { x: 165, y: 250, width: 35, height: 0 }, stroke: true, fill: false }] },
+  );
+  const f = detectPageFloats(p, floatMetrics([p])).find((f) => f.number === "2");
+  expect(f?.text).toContain("(u)/(x + 1)");
+});

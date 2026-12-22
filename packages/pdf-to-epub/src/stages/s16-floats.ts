@@ -46,6 +46,7 @@ import {
   RUN_ON_PITCH_LP,
   RUN_ON_RIGHT_EM,
   SPACE_MIN_EM,
+  SUPSUB_SIZE_RATIO,
   TAB_GAP_EM,
   TABLE_ALIGN_TOL,
   TABLE_MIN_CELL_ROWS,
@@ -2094,6 +2095,142 @@ const SET_OFF_LEGIBLE_SCALE = 0.7;
 
 type EqDisplay = { box: Box; lines: Line[]; number?: string; numberLine?: Line };
 
+/** W-1644: unambiguous single-level fractions in an equation picture. */
+function displayReading(page: PageLines, body: Line[]) {
+  if (body.length < 2 || !body.some((l) => l.text.includes("="))) return;
+  const runs = body.flatMap((l) => l.runs).filter((r) => r.text.trim());
+  const box = union(body.map((l) => l.box));
+  const bars = (page.paths ?? [])
+    .filter(
+      (p) =>
+        p.stroke && !p.furniture && p.box.height === 0 && p.box.width > 0 && holdsBox(box, p.box),
+    )
+    .map((p) => p.box);
+  const axis = bars[0]?.y;
+  if (axis === undefined || bars.some((b) => b.y !== axis)) return;
+  const size = Math.max(...runs.map((r) => r.size));
+  const parts = runs.map((r) => {
+    const text = r.text.trim();
+    const sub =
+      r.script === "sub" && r.size <= size * SUPSUB_SIZE_RATIO && /^[\p{L}\d]+$/u.test(text);
+    return { x: r.x, text: sub ? `_(${text})` : text, run: r };
+  });
+  const terms: { x: number; text: string }[] = [];
+  for (const bar of bars) {
+    const inside = parts.filter(
+      ({ run: r }) => r.x + r.width / 2 >= bar.x && r.x + r.width / 2 <= right(bar),
+    );
+    const above = inside.filter(({ run: r }) => r.baseline < bar.y);
+    const below = inside.filter(({ run: r }) => r.baseline > bar.y && r.y >= bar.y - 0.25 * r.size);
+    if (!above.length || !below.length || above.length + below.length !== inside.length) return;
+    const read = (items: typeof parts) =>
+      items
+        .sort((a, b) => a.x - b.x)
+        .map((i) => i.text)
+        .join("");
+    terms.push({ x: bar.x, text: `(${read(above)})/(${read(below)})` });
+    for (const item of inside) parts.splice(parts.indexOf(item), 1);
+  }
+  if (
+    !parts.some((p) => p.text.includes("=")) ||
+    parts.some(({ run: r }) => !r.script && (r.y > axis || r.y + r.height < axis))
+  )
+    return;
+  return [...parts, ...terms]
+    .sort((a, b) => a.x - b.x)
+    .map((p) => p.text)
+    .join(" ");
+}
+
+/** W-1644: recover a labelled equation whose closing delimiter touches the number. */
+function labelledFractions(page: PageLines, eqs: EqDisplay[], lines: Line[], B: number) {
+  if (!page.paths?.length) return;
+  const labels = lines.filter((l) => EQ_NUMBER.test(l.text.trim()));
+  if (!labels.length) return;
+  for (const line of lines) {
+    if (!/:.*=/u.test(line.text) || line.float || eqs.some((e) => e.lines.includes(line))) continue;
+    // The printed number can be on the same line or on a separate closing run.
+    const end = lines.find(
+      (l) =>
+        l.box.x >= line.box.x &&
+        Math.abs(l.baseline - line.baseline) <= B &&
+        /\)\s*$/.test(l.text) &&
+        labels.some((n) => Math.abs(right(n.box) - right(l.box)) < B),
+    );
+    if (!end) continue;
+    const cut = cutTrailing(end, "(");
+    if (!cut || !labels.some((n) => Math.abs(n.box.x - cut.right.box.x) < B)) continue;
+    const near = lines.filter(
+      (l) =>
+        l.box.x >= line.box.x &&
+        right(l.box) <= right(end.box) + B &&
+        Math.abs(l.baseline - line.baseline) <= B,
+    );
+    if (near.some((l) => eqs.some((e) => e.lines.includes(l)))) continue;
+    const digits = near.filter(
+      (l) => l !== end && /^\d+$/.test(l.text.trim()) && centreIn(l.box, cut.right.box),
+    );
+    const numberLine = cut.right;
+    numberLine.runs.push(...digits.flatMap((l) => l.runs));
+    numberLine.runs.sort((a, b) => a.x - b.x);
+    numberLine.text = numberLine.runs.map((r) => r.text.trim()).join("");
+    const number = EQ_NUMBER.exec(numberLine.text)?.[1];
+    if (!number) continue;
+    const body = near.filter((l) => l !== end && !digits.includes(l)).concat(cut.left);
+    if (!displayReading(page, body) || !near.every((l) => page.lines.includes(l))) continue;
+    // Only the actual member objects can be replaced. The original lines array can be stale.
+    page.lines = page.lines.flatMap((l) =>
+      l === end ? [cut.left, numberLine] : digits.includes(l) ? [] : [l],
+    );
+    eqs.push({
+      box: union(body.map((l) => l.box)),
+      lines: [...body, numberLine],
+      number,
+      numberLine,
+    });
+  }
+}
+
+/** W-1643: one marked-content sequence can bind a system to its side conditions.
+ * Leaving one behind makes that line a neighbour that cuts through the crop. */
+function completeSystems(eqs: EqDisplay[], lines: Line[], B: number) {
+  const byTag = new Map<string, Line[]>();
+  for (const line of lines) {
+    const tag = line.runs[0]?.mcid;
+    if (!tag || line.runs.some((r) => r.mcid !== tag)) continue;
+    const rows = byTag.get(tag) ?? [];
+    rows.push(line);
+    byTag.set(tag, rows);
+  }
+  for (const rows of byTag.values()) {
+    if (
+      rows.filter((l) => l.text.includes("=")).length < 2 ||
+      rows.some((l) => /\p{Ll}{2,}\s+\p{Ll}{2,}/u.test(l.text))
+    )
+      continue;
+    const box = union(rows.map((l) => l.box));
+    const numbers = lines.filter(
+      (l) =>
+        l.box.x >= right(box) &&
+        l.baseline >= box.y &&
+        l.baseline <= bottom(box) + B &&
+        EQ_NUMBER.test(l.text.trim()),
+    );
+    const numberLine = numbers[0];
+    if (!numberLine || numbers.length !== 1) continue;
+    const members = new Set([...rows, numberLine]);
+    const touched = eqs.filter((e) => e.lines.some((l) => members.has(l)));
+    if (touched.some((e) => e.lines.some((l) => !members.has(l)))) continue;
+    if (touched.length === 1 && touched[0]?.lines.length === members.size) continue;
+    if (!touched.length && !rows.some((l) => /[{⎧]/u.test(l.text))) continue;
+    if (lines.some((l) => !members.has(l) && centreIn(l.box, box))) continue;
+    const number = EQ_NUMBER.exec(numberLine.text.trim())?.[1];
+    if (!number) continue;
+    for (const e of touched) eqs.splice(eqs.indexOf(e), 1);
+    eqs.push({ box, lines: [...members], numberLine, number });
+  }
+}
+
 function equations(
   page: PageLines,
   lines: Line[],
@@ -2842,6 +2979,8 @@ function splitCitation(page: PageLines, e: { lines: Line[]; numberLine?: Line })
     if (l === e.numberLine || !/\][.,;:]?\s*$/.test(l.text)) continue;
     const cut = cutTrailing(l, "[");
     if (!cut || !CITATION_TAIL.test(cut.right.text)) continue;
+    // W-1643: an interval following a membership symbol is part of the display.
+    if (/[∈∉]\s*$/u.test(cut.left.text)) continue;
     // Only the rightmost piece of the display.
     if (e.lines.some((o) => o !== l && o !== e.numberLine && o.box.x > l.box.x)) continue;
     e.lines.splice(e.lines.indexOf(l), 1, cut.left);
@@ -3432,6 +3571,7 @@ export function cropBox(f: FloatRegion, page: PageLines, B = 0): Box {
       // first-row number is beside it too.
       const level = mine.some((o) => o !== l && Math.abs(o.baseline - l.baseline) < 0.3 * l.size);
       if (
+        (number && b.x >= right(f.box)) ||
         level ||
         (b.y < bottom(f.box) - 0.2 * f.box.height && bottom(b) > f.box.y + 0.2 * f.box.height)
       ) {
@@ -4121,6 +4261,8 @@ export function detectPageFloats(
       eqs.splice(j, 1);
     }
   shareOutPieces(eqs);
+  completeSystems(eqs, eqLines, B);
+  labelledFractions(page, eqs, eqLines, B);
   for (const e of eqs) {
     // A box narrower than two em holds a stray mark, not a display: its lines stay text.
     if (e.box.width < 2 * m.bodySize) continue;
@@ -4134,7 +4276,11 @@ export function detectPageFloats(
       ...(e.number ? { number: e.number } : {}),
       ...(tail.length ? { tail } : {}),
     });
-    const id = regions.at(-1)?.id as string;
+    // W-1644: alternative text follows the bars rather than the PDF paint order.
+    const region = regions.at(-1) as FloatRegion;
+    const reading = e.number && displayReading(page, body);
+    if (reading) region.text = reading;
+    const id = region.id;
     made.set(id, { lines: e.lines, numberLine: e.numberLine });
     for (const t of tail) {
       t.furniture = "float";

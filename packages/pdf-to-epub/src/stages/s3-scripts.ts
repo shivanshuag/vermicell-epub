@@ -20,11 +20,21 @@ function hasAlphabet(run: Run): boolean {
 
 /** Keep S3's measured text intact. Build the inline reading in the terms' own fonts. */
 export function fractionText(ups: Run[], downs: Run[]) {
-  const term = (runs: Run[]) => bracketTerm(termText(runs));
-  const text = `${term(ups)}/${term(downs)}`;
+  const format = (upper: Run[], lower: Run[]) => {
+    const top = termText(upper);
+    const bottom = termText(lower);
+    // W-1640: the differential and the variable both belong below the bar.
+    const sign = top.replace(TRAILING_SCRIPTS, "");
+    const paired =
+      /^(?:d|∂)$/u.test(sign) &&
+      bottom.startsWith(sign) &&
+      /^.[\p{L}]$/u.test(bottom.replace(TRAILING_SCRIPTS, ""));
+    return `${bracketTerm(top)}/${paired ? `(${bottom})` : bracketTerm(bottom)}`;
+  };
+  const text = format(ups, downs);
   if (!ups.some(hasAlphabet) && !downs.some(hasAlphabet)) return { text };
   const read = (r: Run) => ({ ...r, text: mathReading(r) });
-  const reading = `${term(ups.map(read))}/${term(downs.map(read))}`;
+  const reading = format(ups.map(read), downs.map(read));
   return { text, mathReading: { source: text, text: reading } };
 }
 

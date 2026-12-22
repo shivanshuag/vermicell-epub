@@ -84,6 +84,13 @@ function piecesOf(line: Line, keep: Policy): Piece[] {
     }
     if (run.openBracket) out.push({ text: run.openBracket, style: {} });
     let text = mathReading(run);
+    // W-1642: after an equals sign an en dash before a scalar denotes negation.
+    if (
+      /^–\d+(?:[.,]\d+)?$/u.test(text) &&
+      line.runs[i - 1]?.text.trim() === "=" &&
+      !run.style.mono
+    )
+      text = `−${text.slice(1)}`;
     // W-1490: join the dots for reading, leaving the source runs intact for display detection.
     if (run.style.math && !run.style.mono && text.includes(" ")) {
       text = text.replace(/, \. \. \. ,/g, ", …,").replace(/(?<!· ?)· · ·(?! ?·)/g, "⋯");

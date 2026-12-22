@@ -1125,12 +1125,13 @@ const RAISED_FRACTION_EM = 0.15;
 export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
   if (!bars.length) return runs;
   let out = runs;
+  // W-1641: the blank after a digit can extend past the bar without moving its ink.
+  const inkEnd = (r: Run) => r.x + (/^\d $/.test(r.text) ? r.width / r.text.length : r.width);
   const sorted = [...bars].sort((a, b) => a.width - b.width);
   for (const bar of sorted) {
     const mid = bar.y + bar.height / 2;
     const within = (r: Run) =>
-      r.x >= bar.x - BAR_END_EM * r.size &&
-      r.x + r.width <= bar.x + bar.width + BAR_END_EM * r.size;
+      r.x >= bar.x - BAR_END_EM * r.size && inkEnd(r) <= bar.x + bar.width + BAR_END_EM * r.size;
     const ups = out.filter(
       (r) =>
         within(r) &&
@@ -1163,7 +1164,7 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
     const left = Math.min(...terms.map((r) => r.x));
     const right = Math.max(...terms.map((r) => r.x + r.width));
     if (Math.abs(left - bar.x) > BAR_END_EM * em) continue;
-    if (Math.abs(right - (bar.x + bar.width)) > BAR_END_EM * em) continue;
+    if (Math.abs(Math.max(...terms.map(inkEnd)) - (bar.x + bar.width)) > BAR_END_EM * em) continue;
     if (terms.reduce((n, r) => n + charCount(r), 0) > STACKED_MAX_CHARS) continue;
     // The line the fraction sits in: a larger run beside the bar, its box across the bar.
     const besides = out.filter(
