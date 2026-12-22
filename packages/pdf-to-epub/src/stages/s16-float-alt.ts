@@ -37,7 +37,7 @@ export function equationText(text: string, number?: string): string {
   if (/[ðÞ]/.test(t)) t = t.replace(/[ðÞ¼þÀ]/g, (c) => MATHTYPE[c] ?? c);
   if (number) {
     const n = number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t.replace(new RegExp(`\\(\\s*${n}\\s*\\)`, "g"), " ");
+    t = t.replace(new RegExp(`(?<![_^])\\(\\s*${n}\\s*\\)`, "g"), " ");
   }
   t = t
     .replace(/\S*(?:ffi){2,}\S*/gu, " ")
@@ -70,7 +70,7 @@ export function captionAlt(caption: string): string {
 }
 
 /** A printed number at the end of an equation's text that W-92 did not take apart. */
-const TRAILING_NUMBER = /\((\d+(?:\.\d+)*[a-z]?)\)\s*$/u;
+const TRAILING_NUMBER = /(?<![_^])\((\d+(?:\.\d+)*[a-z]?)\)\s*$/u;
 /** The same number read out of order: just after the equation's closing "." or ",". */
 const PUNCTUATED_NUMBER = /[.,]\s*\((\d+(?:\.\d+)*[a-z]?)\)(?=\s|$)/u;
 

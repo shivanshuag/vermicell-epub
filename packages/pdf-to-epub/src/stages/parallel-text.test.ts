@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { line, page } from "../../test/lines.ts";
+import { line, page, run } from "../../test/lines.ts";
 import { renderBlocks } from "../epub/xhtml.ts";
 import type { Block } from "../types.ts";
 import { markParallelText } from "./parallel-text.ts";
@@ -147,4 +147,70 @@ it("uses title breaks independently confirmed in the credits (W-1620)", () => {
   const html = renderBlocks(blocks, { images: {}, language: "en" });
   expect(html.match(/xml:lang="fa" dir="rtl">کتاب/g)).toHaveLength(2);
   expect(html.match(/xml:lang="en" dir="ltr">A book/g)).toHaveLength(2);
+});
+
+describe("visual-order signs in parallel passages", () => {
+  function passage(
+    code: string,
+    lines: ReturnType<typeof line>[],
+    evidence: ReturnType<typeof line>[],
+  ) {
+    const p = spread(1);
+    p.lines.splice(0, 1, ...lines);
+    const q = spread(2);
+    q.lines.splice(0, 1, ...evidence);
+    const pages = [
+      page(0, [line("Source / English", 420, 100)]),
+      p,
+      q,
+      page(3, [line(`Translated by: Lee (${code})`, 420, 100)]),
+    ];
+    const block: Block = {
+      kind: "paragraph",
+      id: "source",
+      pageIndex: 1,
+      lines,
+      content: [{ kind: "text", text: lines.map((l) => l.text).join(" ") }],
+    };
+    markParallelText([block], pages);
+    return renderBlocks([block], { images: {}, language: "en" });
+  }
+
+  it("requires word-initial sihari on separate pages and no conflicting logical signs", () => {
+    const a = line("ਿਦਨ ਪਿਹਲਾਂ", 420, 100);
+    const b = line("ਿਮੱਟੀ", 420, 100);
+    expect(passage("pa", [a], [b])).toContain("ਦਿਨ ਪਹਿਲਾਂ");
+    expect(passage("pa", [a], [])).toContain(a.text);
+    expect(passage("pa", [a], [b, line("ਕਿ", 420, 110)])).toContain(a.text);
+  });
+
+  const rtl = (text: string, x: number, width = 5, space = false) =>
+    run(text, x, 100, { dir: "rtl", width, gapBefore: space ? "space" : "none" });
+  const witness = line("َب", 420, 100, { dir: "rtl" });
+  it("restores a nested final glyph before punctuation only on the same baseline", () => {
+    const a = line("", 420, 100, { runs: [rtl("ِب", 450), rtl("ن", 437, 5, true)] });
+    const b = line("ُک ،", 433, 100, { dir: "rtl", width: 15 });
+    expect(passage("fa", [a, b], [witness])).toContain("بِ کُن،");
+    expect(
+      passage("fa", [a, line("ُک ،", 433, 110, { dir: "rtl", width: 15 })], [witness]),
+    ).toContain("بِ ن کُ ،");
+  });
+
+  it("keeps real spacing symbols and word boundaries", () => {
+    const sample = (width: number, x: number) => {
+      const a = line("", 420, 100, {
+        runs: [
+          rtl("َب", 460),
+          run("+", 457, 100, { width, gapBefore: "space" }),
+          rtl("ت", 455),
+          rtl("ا", x, 1, true),
+          rtl("ا", 434, 4, true),
+        ],
+      });
+      a.text = "َب +ت ا ا";
+      return passage("ar", [a], [witness]);
+    };
+    expect(sample(0, 451)).toContain("بَتا ا");
+    expect(sample(2, 448)).toContain("بَ +ت ا ا");
+  });
 });

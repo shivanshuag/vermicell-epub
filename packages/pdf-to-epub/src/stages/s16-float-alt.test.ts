@@ -53,3 +53,10 @@ describe("W-124 float alt text (new in X4 round)", () => {
     expect([...floatAlt({ kind: "equation", text: "x ".repeat(400) })].length).toBe(300);
   });
 });
+
+it("keeps a script equal to the printed number and ignores trailing powers when inferring labels", () => {
+  expect(floatAlt({ kind: "equation", text: "a_(3) = z^(3) (3)", number: "3" })).toBe(
+    "Equation (3): a_(3) = z^(3)",
+  );
+  expect(floatAlt({ kind: "equation", text: "b = y^(3)" })).toBe("Equation: b = y^(3)");
+});

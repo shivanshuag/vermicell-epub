@@ -54,7 +54,16 @@ it("reads an en dash after equality as negation but leaves a range alone", () =>
   expect(text).toContain("12–13");
 });
 
-it("keeps a fraction under a named display, with its number outside the picture", () => {
+it.each([false, true])("reads a numbered fraction with local powers (%s)", (powers) => {
+  const term = (y: number, sign: string) =>
+    line("", 170, y, {
+      runs: [
+        run("z", 170, y),
+        run("3", 175, y - 3, { size: 7, script: y < 250 ? "sup" : "sub" }),
+        run("t", 178.5, y - 3, { size: 7, script: y < 250 ? "sup" : "sub" }),
+        run(`${sign}1`, 182, y),
+      ],
+    });
   const prose = (y: number) => line(bodyText(0, y, 64), 50, y, { width: 320 });
   const p = page(
     0,
@@ -62,17 +71,17 @@ it("keeps a fraction under a named display, with its number outside the picture"
       ...Array.from({ length: 14 }, (_, i) => prose(42 + i * 12)),
       line("a = b + c", 120, 225),
       line("(1)", 355, 225),
-      line("u", 179, 245),
+      powers ? term(245, "−") : line("u", 179, 245),
       line("", 90, 253, {
         runs: [run("Method: y = (", 90, 253), run(")", 202, 253), run("(2)", 355, 253)],
       }),
-      line("x + 1", 170, 261),
+      powers ? term(261, "+") : line("x + 1", 170, 261),
       ...Array.from({ length: 14 }, (_, i) => prose(303 + i * 12)),
     ],
     { paths: [{ box: { x: 165, y: 250, width: 35, height: 0 }, stroke: true, fill: false }] },
   );
   const f = detectPageFloats(p, floatMetrics([p])).find((f) => f.number === "2");
-  expect(f?.text).toContain("(u)/(x + 1)");
+  expect(f?.text).toContain(powers ? "(z³ᵗ−1)/(z³ᵗ+1)" : "(u)/(x + 1)");
 });
 
 it("keeps three tagged equality rows and their detached number together only under one tag", () => {

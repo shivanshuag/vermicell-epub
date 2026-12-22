@@ -924,6 +924,20 @@ function gridOf(
         head = 2;
     }
   }
+  // W-602: a continued table can start with a wrapped row label and
+  // measurements. Repeated decimals would be ambiguous column labels.
+  if (head === 1 && !rtl && cols >= 4 && words(cellText(cells[0]?.[0] ?? [])) >= 2) {
+    const measured = (row: Atom[][]) =>
+      row[0]?.length && row.slice(1).every((c) => /^\d+[.,]\d+$/u.test(cellText(c)));
+    const first = cells[0];
+    if (
+      first &&
+      measured(first) &&
+      new Set(first.slice(1).map(cellText)).size < cols - 1 &&
+      cells.slice(1).filter(measured).length >= 2
+    )
+      head = 0;
+  }
   return {
     head,
     ...(notes.length ? { notes: cellLines(notes) } : {}),

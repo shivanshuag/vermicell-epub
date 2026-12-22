@@ -1694,6 +1694,13 @@ against the repeated titles in the credits.
 Where a passage has no explicit title role, discard a title-page style
 that would otherwise leave the scene’s opening passage in front matter.
 
+*(Changed in WP-FK.)* In a parallel passage, require detached Arabic
+vowels or Gurmukhi sihari at word starts on at least two pages and
+reject mixed ordering before moving them behind the base letters.
+Keep links intact. Rejoin split RTL letters only with same-font
+geometry, using the advance of an intact alef for shortened glyphs.
+A zero-width ASCII overprint must lie inside touching RTL neighbours.
+
 *(Changed in WP-FD, W-104.)* Trailing empty pages start after the final
 text row of a multiline block so the last row keeps its original page
 and its PDF links.
@@ -3670,6 +3677,10 @@ text and draw the expression together. For a single baseline of fractions
 with unambiguous terms, linearize each term in its own horizontal interval
 before writing the alternative. Do not infer a fraction from an underline,
 a nested display or a table rule.
+
+*(Changed in WP-FL.)* Measure superscripts and subscripts separately
+within each numerator and denominator. Keep a numeric script even
+when its value matches the printed equation number (W-124).
 
 **W-124 Float alt text.** *(New in X4 round; S16, refines W-114's alt text.)* A float picture's
 alt is:
@@ -5669,6 +5680,12 @@ bracket): the table has no header row. Short labels with stops (quarters such as
 or "2° tr. 3° tr.") are no sentence. *Why:* a table carried over from the page before starts
 with a row of data; as `<thead>` its name and description were bold, and a narrow screen's row blocks (W-135) wrote
 every later row under them as "header: value".
+
+*(Changed in WP-FM.)* Demote a single left-to-right header when its
+stub has at least two words of three or more letters, its other cells
+are at least three decimal measurements with a repeated value and
+at least two later labelled rows have decimal measurements throughout.
+Keep integer years and distinct decimal headings.
 
 *(Changed in WP-BA.)* Every header row is tested, not only a header of one row: with
 W-1042 a header may end lower, and a row of data with a sentence in a cell under it makes no

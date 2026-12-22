@@ -139,3 +139,19 @@ describe("W-1650 row boundaries after finding a narrow data column", () => {
     expect(g?.rows[1]?.[3]?.lines[0]?.text).toContain("3");
   });
 });
+
+it("keeps repeated decimal measurements in the body of a continued table", () => {
+  const measured = (values: string[]) =>
+    grid(
+      [
+        ...row(90, ["Total spent", ...values]),
+        ...row(105, ["Other cost", "1.2", "1.3", "2.5"]),
+        ...row(120, ["Labour", "0.1", "0.3", "0.4"]),
+      ],
+      [80, 94, 110, 125],
+    );
+  const g = measured(["1.2", "1.2", "2.4"]);
+  expect(g?.head).toBe(0);
+  expect(g?.rows[0]?.[1]?.lines[0]?.text).toBe("1.2");
+  expect(measured(["1.0", "2.0", "3.0"])?.head).toBe(1);
+});

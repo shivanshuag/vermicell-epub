@@ -75,6 +75,7 @@ import type {
 import { baseFontName } from "./fonts.ts";
 import { lineText } from "./s2-characters.ts";
 import { hangs as hangingSign } from "./s3-lines.ts";
+import { mathReading, plainScripts, termText } from "./s3-scripts.ts";
 import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
 import { runsOn } from "./s6-flow.ts";
 import { isSmallType, smallTypeCut } from "./s7-statistics.ts";
@@ -2330,11 +2331,11 @@ function displayReading(page: PageLines, body: Line[]) {
     const above = inside.filter(({ run: r }) => r.baseline < bar.y);
     const below = inside.filter(({ run: r }) => r.baseline > bar.y && r.y >= bar.y - 0.25 * r.size);
     if (!above.length || !below.length || above.length + below.length !== inside.length) return;
+    // Scripts from S3 are relative to the display's main line. A raised
+    // power in the denominator can still sit below that line. Measure each
+    // term against its own baseline before serialising it for alt text.
     const read = (items: typeof parts) =>
-      items
-        .sort((a, b) => a.x - b.x)
-        .map((i) => i.text)
-        .join("");
+      plainScripts(termText(items.map(({ run }) => ({ ...run, text: mathReading(run) }))));
     terms.push({ x: bar.x, text: `(${read(above)})/(${read(below)})` });
     for (const item of inside) parts.splice(parts.indexOf(item), 1);
   }

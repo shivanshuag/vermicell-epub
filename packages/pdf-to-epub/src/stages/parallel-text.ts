@@ -1,4 +1,4 @@
-import type { Block, Line, PageLines, RawImage } from "../types.ts";
+import type { Block, Inline, Line, PageLines, RawImage } from "../types.ts";
 import { inlineText } from "./s18-inlines.ts";
 
 const SCENE_MIN_SHARE = 1 / 3;
@@ -160,6 +160,129 @@ export function markParallelText(
     }
     count++;
   }
-  if (count) markTitles(blocks, cover, end, code);
+  if (count) {
+    markTitles(blocks, cover, end, code);
+    restoreMarkOrder(blocks, pages, code);
+  }
   return count;
+}
+
+// Some shaping engines emit pre-base glyphs in paint order. Require orphan
+// signs on independent pages and reject mixed logical/visual encodings.
+function restoreMarkOrder(blocks: Block[], pages: PageLines[], code: string) {
+  const gurmukhi =
+    pages.filter((p) => p.lines.some((l) => /(?:^|\s)ਿ[ਕ-ਹਖ਼-ਫ਼]/u.test(l.text))).length >= 2 &&
+    !pages.some((p) => p.lines.some((l) => /ਿ(?![ਕ-ਹਖ਼-ਫ਼])/u.test(l.text)));
+  const arabic =
+    pages.filter((p) => p.lines.some((l) => /(?:^|\s)[ً-ْ]+[ء-يٱ-ۓ]/u.test(l.text))).length >= 2 &&
+    !pages.some((p) =>
+      p.lines.some((l) =>
+        l.runs.some(
+          (r) => /[ً-ْ]/u.test(r.text) && (r.dir !== "rtl" || !/^[ً-ْ]+[ء-يٱ-ۓ][^ً-ْ]*$/u.test(r.text)),
+        ),
+      ),
+    );
+  if (!gurmukhi && !arabic) return;
+  // A zero-width overprint can truncate the measured width of an alef.
+  // Compare the distance to the preceding letter with an intact advance
+  // in this font before undoing an inferred gap.
+  const advances = new Map<string, number>();
+  if (arabic) {
+    for (const page of pages)
+      for (const line of page.lines)
+        for (const r of line.runs) {
+          if (r.text === "ا" && r.dir === "rtl")
+            advances.set(r.font, Math.max(advances.get(r.font) ?? 0, r.width / r.size));
+        }
+  }
+  for (const block of blocks) {
+    const repair = (content: Inline[]) => {
+      for (const span of content) {
+        if (span.kind !== "text" || span.href) continue;
+        if (gurmukhi) span.text = span.text.replace(/ਿ([ਕ-ਹਖ਼-ਫ਼]਼?)/gu, "$1ਿ");
+        if (arabic)
+          span.text = joinOverprints(span.text, block.lines ?? [], advances).replace(
+            /([ً-ْ]+)([ء-يٱ-ۓ])/gu,
+            "$2$1",
+          );
+      }
+    };
+    if (block.kind === "verse") {
+      block.rows.forEach((row, i) => {
+        if (block.rowLanguages?.[i] === code) repair(row);
+      });
+    } else if (
+      (block.kind === "paragraph" || block.kind === "heading") &&
+      block.language === code
+    ) {
+      const before = inlineText(block.content);
+      repair(block.content);
+      if (block.kind === "heading" && block.navLabel === before)
+        block.navLabel = inlineText(block.content);
+    }
+  }
+}
+
+function joinOverprints(text: string, lines: Line[], advances: Map<string, number>) {
+  for (const [i, line] of lines.entries()) {
+    // A detached final letter can land on the preceding line when the
+    // next run's bounding box spans both that letter and its punctuation.
+    const last = line.runs.at(-1),
+      first = lines[i + 1]?.runs[0];
+    const split = first?.text.match(/^([ً-ْ]+[ء-يٱ-ۓ]) (\p{P})$/u);
+    if (
+      last &&
+      first &&
+      split &&
+      last.gapBefore === "space" &&
+      /^[ء-يٱ-ۓ]$/u.test(last.text) &&
+      last.baseline === first.baseline &&
+      last.font === first.font &&
+      last.x > first.x &&
+      last.x + last.width < first.x + first.width
+    ) {
+      text = text.replace(` ${last.text} ${first.text}`, ` ${split[1]}${last.text}${split[2]}`);
+    }
+    // Zero-advance ASCII overstrikes inside touching RTL letters are
+    // unmapped marks. Never discard a spacing symbol or guess its value.
+    for (const [j, r] of line.runs.entries()) {
+      const prev = line.runs[j - 1],
+        next = line.runs[j + 1];
+      const advance = (advances.get(r.font) ?? 0) * r.size;
+      if (
+        r.text === "ا" &&
+        r.dir === "rtl" &&
+        r.gapBefore === "space" &&
+        prev?.dir === "rtl" &&
+        prev.font === r.font &&
+        /[ء-يٱ-ۓ]$/u.test(prev.text) &&
+        r.width > 0 &&
+        r.width < advance / 2 &&
+        Math.abs(prev.x - r.x - advance) < r.size / 32
+      ) {
+        text = text.replace(`${prev.text} ${r.text}`, prev.text + r.text);
+      }
+      if (
+        r.width !== 0 ||
+        r.dir !== "ltr" ||
+        r.gapBefore !== "space" ||
+        !/^[!-~]$/u.test(r.text) ||
+        !prev ||
+        !next ||
+        next.gapBefore !== "none" ||
+        prev.dir !== "rtl" ||
+        next.dir !== "rtl" ||
+        prev.font !== r.font ||
+        next.font !== r.font ||
+        !/[ء-يٱ-ۓ]$/u.test(prev.text) ||
+        !/^[ء-يٱ-ۓ]/u.test(next.text) ||
+        r.x <= next.x ||
+        r.x >= next.x + next.width ||
+        Math.abs(prev.x - next.x - next.width) > r.size / 32
+      )
+        continue;
+      text = text.replace(`${prev.text} ${r.text}${next.text}`, prev.text + next.text);
+    }
+  }
+  return text;
 }

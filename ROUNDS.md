@@ -233,3 +233,6 @@ out.
 | WP-FH | 2026-12-22 | PDF, source code. Keep complete character-cell gaps and blank lines between code rows and style preformatted blocks in monospace (W-41, W-106). |
 | WP-FI | 2026-12-22 | PDF, conversion messages. Explain why scan text layers and missing character mappings make reading unreliable (W-91, W-92). |
 | WP-FJ | 2026-12-22 | PDF, opening pages. Open at the reflowed text when the generated cover duplicates an article page. Keep the image available through the cover landmark (W-82, W-112, W-113). |
+| WP-FK | 2026-12-22 | PDF, parallel passages. Restore the order of misplaced vowel signs and rejoin split RTL letters using glyph positions (W-1620). |
+| WP-FL | 2026-12-22 | PDF, equation descriptions. Read powers within each fraction term and preserve numeric scripts matching the display number (W-1644, W-124). |
+| WP-FM | 2026-12-22 | PDF, continued tables. Keep repeated decimal measurements in the first data row out of column headings (W-602). |
