@@ -20,8 +20,11 @@ const MAX_LABEL_DISTANCE = 2;
 const COLUMN_GAP = 1;
 const WRAP_PITCH = 1.4;
 
-function paragraph(lines: Line[]): ParagraphBlock {
-  const pageIndex = lines[0]!.pageIndex;
+type LocatedParagraph = ParagraphBlock & { box: Box; lines: Line[] };
+function paragraph(lines: Line[]): LocatedParagraph {
+  const first = lines[0];
+  if (!first) throw new Error("Empty reference paragraph");
+  const pageIndex = first.pageIndex;
   return {
     kind: "paragraph",
     pageIndex,
@@ -42,15 +45,16 @@ function shortcuts(page: PageLines): ParagraphBlock[] | undefined {
     .map((i) => i.box)
     .filter((b) => b.width > page.width * RULE_SHARE && b.width > b.height)
     .sort((a, b) => a.y - b.y);
-  if (banners.length < 2) return;
+  const first = banners[0];
+  if (!first || banners.length < 2) return;
   const lines = page.lines.filter((l) => !l.furniture && !/^[-\s]+$/u.test(l.text));
-  if (lines.some((l) => l.baseline < bottom(banners[0]!))) return;
+  if (lines.some((l) => l.baseline < bottom(first))) return;
   const result: ParagraphBlock[] = [];
   for (const [i, b] of banners.entries()) {
     const band = lines
       .filter((l) => l.baseline >= bottom(b) && l.baseline < (banners[i + 1]?.y ?? Infinity))
       .sort(down);
-    const cells: ParagraphBlock[] = [];
+    const cells: LocatedParagraph[] = [];
     let pairs = 0;
     const rows = new Map<number, Line[]>();
     for (const l of band) {
@@ -59,6 +63,8 @@ function shortcuts(page: PageLines): ParagraphBlock[] | undefined {
       rows.set(l.row, r);
     }
     for (const [row, group] of rows) {
+      const source = group[0];
+      if (!source) return;
       const runs = group.flatMap((l) => l.runs).sort((a, b) => a.x - b.x);
       if (row === band[0]?.row && runs.every((r) => !r.style.bold)) {
         for (const l of group) cells.push({ ...paragraph([l]), className: "heading-like" });
@@ -82,10 +88,10 @@ function shortcuts(page: PageLines): ParagraphBlock[] | undefined {
           .join("")
           .trim();
         const parts = [...action, r];
-        const line = { ...group[0]!, text: label + " " + r.text, runs: parts, box: union(parts) };
+        const line = { ...source, text: `${label} ${r.text}`, runs: parts, box: union(parts) };
         const cell = paragraph([line]);
         cell.content = [
-          { kind: "text", text: label + " " },
+          { kind: "text", text: `${label} ` },
           { kind: "text", text: r.text, style: { keyboard: true, bold: true } },
         ];
         cells.push(cell);
@@ -95,16 +101,17 @@ function shortcuts(page: PageLines): ParagraphBlock[] | undefined {
       if (action.length) return;
     }
     if (pairs < MIN_PAIRS) return;
-    const lanes = new Map<number, ParagraphBlock[]>();
-    for (const cell of cells.sort((a, b) => a.box!.x - b.box!.x)) {
-      const x = cell.box!.x;
-      const anchor = [...lanes.keys()].find((k) => x - k < cell.lines![0]!.size) ?? x;
+    const lanes = new Map<number, LocatedParagraph[]>();
+    for (const cell of cells.sort((a, b) => a.box.x - b.box.x)) {
+      const x = cell.box.x;
+      const source = cell.lines[0];
+      if (!source) return;
+      const anchor = [...lanes.keys()].find((k) => x - k < source.size) ?? x;
       const members = lanes.get(anchor) ?? [];
       members.push(cell);
       lanes.set(anchor, members);
     }
-    for (const members of lanes.values())
-      result.push(...members.sort((a, b) => a.box!.y - b.box!.y));
+    for (const members of lanes.values()) result.push(...members.sort((a, b) => a.box.y - b.box.y));
   }
   for (const l of page.lines)
     if (!l.furniture && /^[-\s]+$/u.test(l.text)) {
@@ -120,8 +127,9 @@ function columns(lines: Line[]): Line[][] {
   const groups: Line[][] = [];
   let end = -Infinity;
   for (const l of [...lines].sort((a, b) => a.box.x - b.box.x)) {
-    if (l.box.x > end + COLUMN_GAP * l.size) groups.push([]);
-    groups.at(-1)!.push(l);
+    const last = groups.at(-1);
+    if (!last || l.box.x > end + COLUMN_GAP * l.size) groups.push([l]);
+    else last.push(l);
     end = Math.max(end, right(l.box));
   }
   return groups.map((g) => g.sort(down));
@@ -195,7 +203,7 @@ function form(page: PageLines): ParagraphBlock[] | undefined {
       ...prev,
       box: union([prev.box, dot.box]),
       runs: [...prev.runs, ...dot.runs],
-      text: prev.text + " .",
+      text: `${prev.text} .`,
     };
     lines.splice(lines.indexOf(dot), 1);
   }
@@ -244,7 +252,7 @@ function form(page: PageLines): ParagraphBlock[] | undefined {
         const p = paragraph(group);
         const kinds = group.flatMap((l) => marks.get(l) ?? []);
         if (kinds.length) p.fields = kinds;
-        if (group.at(-1)!.runs.every((r) => r.style.bold)) p.className = "bold";
+        if (group.at(-1)?.runs.every((r) => r.style.bold)) p.className = "bold";
         blocks.push(p);
         group = [];
       };

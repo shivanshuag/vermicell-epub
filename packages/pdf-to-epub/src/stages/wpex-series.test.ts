@@ -25,7 +25,7 @@ function series() {
   };
   const lines: Line[] = [line("First", 192, 31), line("Second", 272, 31)];
   for (const [j, text] of ["ID", "A", "B", "Mode", "Early", "Late", "Early", "Late"].entries())
-    lines.push(line(text, columns[j]! + 2, 47));
+    lines.push(line(text, Number(columns[j]) + 2, 47));
   for (let i = 0; i < 4; i++) {
     const y = 64 + i * 18;
     if (!(i % 2)) lines.push(line(String(i + 1), 18, y + 9), line("√", i === 0 ? 55 : 95, y + 9));
@@ -52,8 +52,9 @@ it("reads repeated labels, paired stubs and centred checkmarks under the segment
 });
 it("requires identical subheadings before claiming any caption text", () => {
   const { float, p } = series();
-  const last = p.lines.filter((l) => l.text === "Late").at(-1)!;
-  last.runs[0]!.text = "Later";
+  const last = p.lines.findLast((l) => l.text === "Late")?.runs[0];
+  if (!last) throw new Error("missing test label");
+  last.text = "Later";
   expect(seriesGrid(p, float, 10)).toBeUndefined();
   expect(float.caption).toHaveLength(2);
 });

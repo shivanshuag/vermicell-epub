@@ -1104,13 +1104,14 @@ export function seriesGrid(page: PageLines, f: FloatRegion, B: number): TableGri
   const same = (a: Box, b: Box) =>
     Math.abs(a.x - b.x) < RULE_JOIN && Math.abs(right(a) - right(b)) < RULE_JOIN;
   const cols = parts.filter((b) => Math.abs(b.y - f.box.y) < RULE_JOIN).sort((a, b) => a.x - b.x);
+  const top = cols[0];
   if (
+    !top ||
     cols.length < 5 ||
     parts.length < cols.length * 3 ||
-    cols.some((c, i) => i && right(cols[i - 1]!) > c.x + RULE_JOIN)
+    cols.some((c, i) => right(c) > (cols[i + 1]?.x ?? Infinity) + RULE_JOIN)
   )
     return;
-  const top = cols[0]!;
   const levels = parts
     .filter((b) => same(b, top) && b.y > top.y + RULE_JOIN)
     .sort((a, b) => a.y - b.y);
@@ -1158,8 +1159,9 @@ export function seriesGrid(page: PageLines, f: FloatRegion, B: number): TableGri
     }
     for (const run of line.runs) {
       const j = column(run);
-      if (j < 0) return;
-      labels[j]!.push({ line, run, box: run });
+      const label = labels[j];
+      if (!label) return;
+      label.push({ line, run, box: run });
     }
   }
   if (labels.some((c) => !c.length)) return;
@@ -1173,8 +1175,12 @@ export function seriesGrid(page: PageLines, f: FloatRegion, B: number): TableGri
       continue;
     }
     let end = i + 1;
-    while (end < cols.length && grouped[end] && cols[end]!.x - right(cols[end - 1]!) <= RULE_JOIN)
+    while (grouped[end]) {
+      const prev = cols[end - 1];
+      const col = cols[end];
+      if (!prev || !col || col.x - right(prev) > RULE_JOIN) break;
       end++;
+    }
     const titles = groups.filter((l) => column(l.box) >= i && column(l.box) < end);
     if (titles.length !== 1 || end - i < 2) return;
     spans.push(i);
@@ -1211,16 +1217,22 @@ export function seriesGrid(page: PageLines, f: FloatRegion, B: number): TableGri
       // Stub and checkmarks centred across the two data rows apply to both.
       const k = rows.findIndex((r, i) => !(i % 2) && y > r && y < (rows[i + 1] ?? r));
       if (k < 0 || (j > 0 && !/^[√✓✔]$/u.test(a.run.text))) return;
-      data[k]![j]!.push(a);
-      data[k + 1]![j]!.push(a);
+      const first = data[k]?.[j];
+      const second = data[k + 1]?.[j];
+      if (!first || !second) return;
+      first.push(a);
+      second.push(a);
     } else {
       const k = rows.findLastIndex((r) => r <= y + RULE_JOIN);
+      const cell = data[k]?.[j];
+      const baseline = rows[k];
       if (
-        k < 0 ||
-        (j >= start && Math.abs(rows[k]! - y) > RULE_JOIN && !BRACKETED.test(a.run.text))
+        !cell ||
+        baseline === undefined ||
+        (j >= start && Math.abs(baseline - y) > RULE_JOIN && !BRACKETED.test(a.run.text))
       )
         return;
-      data[k]![j]!.push(a);
+      cell.push(a);
     }
   }
   if (data.some((r) => !r[0]?.length || r.slice(start - 1).some((c) => !c.length))) return;
