@@ -983,6 +983,17 @@ and gives up; the files are in the dependency we already ship.
 
 ### S3 Lines (per page, raw-item entry only)
 
+**W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative
+whose numerator is a differential sign and denominator is the same sign and
+a variable needs brackets around the denominator when linearized. Keep each
+term's scripts inside its brackets. Match the paired sign to avoid treating an
+ordinary multi-letter name as a product.
+
+**W-1641 A fraction ending in a spaced digit.** *(New in WP-EW, S3.)*
+When a single digit has trailing blank space, measure its share of the run
+against the fraction bar. Otherwise the blank can leave a final digit outside
+the denominator. Keep the entire measured run for placement.
+
 **W-11 Grouping runs into lines.** Runs belong to the same line when:
 - their baselines differ by less than `BASELINE_TOL` × the smaller size; or
 - their vertical spans overlap by more than `ROW_OVERLAP` of the smaller height.
@@ -2752,6 +2763,10 @@ gate or is split by size (W-86).
 
 ### S11 Inline styles (per page)
 
+**W-1642 A negative scalar after equality.** *(New in WP-EW, S11.)* Read an
+en dash starting a numeric run just after a separate equals sign as minus.
+Leave ranges and punctuation alone.
+
 **W-59 Font-name parsing.** For each font:
 1. Prefer pdf.js font flags when the version exposes them (`bold`, `black`, `italic`,
    `isMonospace`, `isSerifFont` via `commonObjs`). Otherwise use the name.
@@ -3509,6 +3524,22 @@ split at gaps of `TAB_GAP_EM`) count at least three short ones (at most `TABLE_C
 words) lined up within `TABLE_ALIGN_TOL` with a cell edge of the rows already taken, and at
 least half of its cells so, is a table row even when one wide cell (a description) passes the
 prose test. *Why:* such tables were read as body text, their cells run across the rows.
+
+**W-1643 A numbered system in one marked-content sequence.** *(New in WP-EW, S16.)*
+When several equations belong to one PDF marked-content sequence beside an
+equation number, include every member in the display. An unclaimed interval
+label might otherwise trim the crop through the rows. Require repeated equalities,
+a single number beside the last row, and no crossing prose or other equations.
+Leave untagged displays to the usual geometric tests.
+
+**W-1644 Labelled fraction displays.** *(New in WP-EW, S16.)* A named
+equation with a colon, an equality, a drawn fraction bar with stacked terms,
+and a number aligned to another printed equation number can have the last
+digit and its parentheses split across lines. Reunite the number, keep its
+text and draw the expression together. For a single baseline of fractions
+with unambiguous terms, linearize each term in its own horizontal interval
+before writing the alternative. Do not infer a fraction from an underline,
+a nested display or a table rule.
 
 **W-124 Float alt text.** *(New in X4 round; S16, refines W-114's alt text.)* A float picture's
 alt is:

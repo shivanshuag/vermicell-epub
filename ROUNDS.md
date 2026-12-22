@@ -219,3 +219,4 @@ out.
 | WP-ET | 2026-12-22 | PDF, compact tables. Keep measurements in the first row as data so small screens do not repeat them as labels. Keep the last rows ahead of the next page's caption when joining paragraphs (changes W-1590 and W-47). |
 | WP-EU | 2026-12-22 | PDF, illustrated parallel texts. Keep matching scene layouts out of slide detection and preserve the illustrations alongside both passages (W-1620). |
 | WP-EV | 2026-12-22 | PDF, heading levels, column order and repeated footnote text. Keep numbered children below their parents, drop formula fragments from navigation, and keep a hanging heading in its own column (W-1630, W-22, W-25). |
+| WP-EW | 2026-12-22 | PDF maths. Keep the final digit below a fraction bar, group differential denominators and read a negative sign after equality. Keep numbered systems and their conditions together, recover labelled displays and describe their stacked fractions in reading order (W-1640 through W-1644). |
