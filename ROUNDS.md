@@ -227,3 +227,5 @@ out.
 | WP-FB | 2026-12-22 | PDF, blank forms and keyboard reference cards. Associate static control marks with selectable printed labels and pair keyboard inputs with actions across merged cells (W-1690, W-1691). |
 | WP-FC | 2026-12-22 | PDF leaflets. Keep licence marks with their notices, move repeated marginal graphics to section boundaries, draw stacked illustrations in full and pair tear-off cards with their reverse sides and labelled blanks (W-1700 through W-1703). |
 | WP-FD | 2026-12-22 | PDF, illustrated translations. Keep smaller scenes with long passages, retain language and direction on verse and headings, and keep links before trailing blank pages (W-1620, W-104). |
+| WP-FE | 2026-12-22 | PDF, printed form columns. Keep a side field with its qualification where a divider ends at the neighbouring column (W-1690). |
+| WP-FF | 2026-12-22 | PDF, illustrated credits. Preserve small badges when the picture and the terms below share a link (W-69). |

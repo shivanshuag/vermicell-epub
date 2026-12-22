@@ -2440,11 +2440,16 @@ column within a band. Emit static, accessible marks in the same paragraph
 as each label. Skip this path for filled or unsupported controls or if a
 label cannot be matched. Widget values are never copied to the EPUB.
 
-
 *(Changed in WP-FB.)* A repeated number column to the right of dot leaders
 identifies a calculation grid. Keep the ordinary table and heading path for
 that page. Grouping its prompts as field labels instead merged successive
 calculations and removed the section headings from navigation.
+
+*(Changed in WP-FE.)* A horizontal divider may separate two questions
+on the left without dividing a field on the right. Join touching strokes at the
+same height. Where the divider ends at a continuing vertical rule and both rows
+have a clear gutter, finish the left questions before reading the right field
+and its qualification. Use one point of tolerance for adjoining strokes.
 
 **W-1691 Keyboard reference cards.** *(New in WP-FB.)* Under successive
 wide image banners, a heading row and complete alternating sequences of
@@ -3053,6 +3058,11 @@ a line, and it ends the sentence above.
 **W-69 Ornament images.** An image of at most `ORNAMENT_MAX_EM` × `ORNAMENT_MAX_EM`, centred,
 alone between paragraphs, is a scene break, even when it repeats across pages. It is an
 exception to W-21. *Origin:* new.
+
+*(Changed in WP-FF.)* On a landscape final page after a translation
+credit, keep a small linked badge as a picture when the wording below it
+links to the same destination. Treating it as an ornament loses the badge
+and inserts a scene break in the credits.
 
 **W-70 Gap scene breaks.** A vertical gap between two body paragraphs in the same region of
 more than `SCENE_GAP_PP` × PP, and more than 2 × LP, that does not touch a heading, figure,
