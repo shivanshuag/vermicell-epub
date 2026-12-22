@@ -1682,6 +1682,22 @@ English for the second. Set direction separately on each paragraph.
 Unlabelled editions retain the ordinary script heuristic. An illustrated
 presentation with ornamental passage dividers could also meet this test.
 
+*(Changed in WP-FD, W-1620.)* A narrower illustration beside a long
+passage may finish before the divider. Require alignment to the top of
+the opening line within half its font size, and at least one third of
+the page's shorter side in each dimension. Keep the matching picture
+before the first passage even if tall characters extend above it. Keep
+style-derived headings inside the scene. Apply the declared languages
+to headings and verse lines as well as paragraphs. Use the last
+nonempty page for the translation credit. Confirm paired title breaks
+against the repeated titles in the credits.
+Where a passage has no explicit title role, discard a title-page style
+that would otherwise leave the scene’s opening passage in front matter.
+
+*(Changed in WP-FD, W-104.)* Trailing empty pages start after the final
+text row of a multiline block so the last row keeps its original page
+and its PDF links.
+
 **W-22 Watermark lines.** A line with identical normalised text that appears anywhere on at
 least `WATERMARK_MIN_FRACTION` of pages ("Licensed to …", "Downloaded from …") is removed, wherever
 it sits on the page. *Origin:* new.
