@@ -2347,3 +2347,10 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `PROSE_COLUMN_ROWS` (WP-EP) | 6 | src/stages/s6-reading-order.ts | minimum depth of each source column | rows | W-1610 | twice COLUMN_MIN_ROWS to exclude short labels and captions |
 | `SCENE_MIN_SHARE` (WP-EU) | 1/3 | src/stages/parallel-text.ts | minimum extent of a facing illustration along each page axis | fraction of width and height | W-1620 | distinguish a scene occupying most of one side of the spread from an ornament |
 | `PAIRED_GUTTER_EM` (WP-EX) | COLUMN_GAP_EM / 3 | src/stages/s16-tables.ts | minimum whitespace between aligned values beneath independent labels | body em | W-1650 | at least TABLE_MIN_ROWS pairs corroborate a narrow gutter |
+| `PANEL_CENTRE_EM` (WP-EZ) | 2 | src/stages/s16-floats.ts | centre tolerance for panels over a shared caption | body em | W-1671 | allow space for a short legend |
+| `AXIS_LABEL_EM` (WP-EZ) | 3 | src/stages/s16-floats.ts | margin for tick labels | body em | W-1672 | retain small numeric ticks outside the axis |
+| `TICK_ROWS` (WP-EZ) | 3 | src/stages/s16-floats.ts | minimum scale marks | ticks | W-1672 | two intervals distinguish an axis from a pair of labels |
+| `INSET_IMAGE_SHARE` (WP-EZ) | 0.8 | src/stages/s16-floats.ts | minimum inset extent per axis | fraction | W-1674 | a narrow border leaves most of its area to the graphic |
+| `MIN_PANELS` (WP-FA) | 3 | src/stages/s16-posters.ts | minimum number of parallel panels | panels | W-1680 | require repeated gutters |
+| `MIN_RULES` (WP-FA) | 4 | src/stages/s16-posters.ts | minimum number of levels with matching horizontal rules | levels | W-1680 | distinguish panels with an interior section from ordinary headings |
+| `MIN_MARKS` (WP-FA) | 3 | src/stages/s16-posters.ts | minimum number of like marks near labels | marks | W-1682 | corroborate map symbols beyond a pair |

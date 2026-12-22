@@ -3180,6 +3180,46 @@ starts a caption too: the bold runs that open the line are exactly "Table 1" (or
 and plain text with letters follows ("**Table 1** Conventional breast cancer …", in a medical journal).
 Prose that names a table ("Table 1 shows") is not set in bold.
 
+**W-1670 One caption per image.** *(New in WP-EZ, S16.)* A pair of adjacent
+photos below the same paragraph can be mistaken for one figure. Require a
+different numbered caption aligned below each image. Keep subsequent caption
+lines within the corresponding image width. A common caption leaves the pair
+together.
+
+
+**W-1671 Vector panels with one caption.** *(New in WP-EZ, S16.)* For aligned
+panels under one centred figure label in East Asian text, keep the panels
+in one picture. A separator between paths can divide the legend words from
+their keys. Use the text column's edges when they line up with the panel
+group so labels drawn as outlines survive.
+
+
+**W-1672 Captioned line charts.** *(New in WP-EZ, S16.)* A standalone figure
+number followed by a bold title can introduce a chart with few vector paths.
+Require a horizontal axis, several aligned numeric ticks and a wide plotted
+stroke above it. Keep the ticks, units and series in the picture, stop before
+the notes, and keep the title with its label. A section title alone does not
+suffice.
+
+
+**W-1673 Numbered captions above a drawing.** *(New in WP-EZ, S16.)*
+An explicit numbered figure title centred directly above a drawing belongs
+to the drawing. Keep both lines together and make the title its alternative.
+
+
+**W-1674 Layered graphics.** *(New in WP-EZ, S16.)* When a smaller image
+is inset inside one backing image, occupying most of both dimensions and
+without other content centred there, draw the two layers as one region.
+This keeps the visible border, rather than emitting two copies of the
+foreground. Leave sheets of thumbnails and text laid over pictures alone.
+
+
+**W-1675 Overlaid photo credits.** *(New in WP-EZ, S16.)* When one explicitly
+credited photo holds one other paragraph, read those paragraphs directly
+after the photo. Preserve their block and link identities. Keep a photo
+beside it ahead of a nearby inset illustration. Avoid text-heavy backgrounds
+and do not infer credits from unrelated text.
+
 **W-114 Float regions.** *(New in paper round.)* After S5 and before S6, find on each page the
 rectangles whose text does not read as prose, and output each as a picture of that part of the
 page (rendered, not extracted):
@@ -3687,6 +3727,30 @@ it. epub-narrow's "dense" mode now takes the size and scale from the hints, leav
 marked `photo` upright. (Changed in fix round) No kind skips the letter count: a `chart` or
 `diagram` with few labels stays upright, as only much small text gains from a turn.
 *Origin:* new.
+
+**W-1680 Numbered poster panels.** On a single illustrated page, repeated sets
+of at least three disjoint horizontal rules on four or more levels can define
+parallel panels. Require sequential headings, a separate title and introduction,
+a spanning footer, and a deep final row of plots in every panel. Read the
+introduction by column and each panel to completion. Within a row, read each
+label and its values down the stack before crossing a gutter.
+
+
+**W-1681 Illustrated panel figures.** Require a vertical axis and at least two
+prose introductions followed by smaller numeric labels. Retain each plot through
+its outer ticks, with its source labels as selectable caption text. Keep layered
+photos together in the panel above or below the data. Use source lettering for
+photo captions, including tilted lettering. Never promote tick labels to headings.
+
+
+**W-1682 Illustrated summary and map.** Require an illustrated backdrop, two
+upper headings, a pair of prominent counts, a side column, a map with at least
+three matching marks and nearby labels, and two parallel outcome headings
+with a smaller starred note. Read centered stacks downwards. Keep the map marks
+and place names together and mask adjacent prose already given as text. Read
+the small note after the comparison and the sidebar before the footer image.
+For both poster forms, require every source line exactly once and every crop
+available before replacing ordinary reflow.
 
 **W-132 A picture is kept as the page shows it.** *(New in speed round; S16, after W-79.
 "Blank" changed in the pale-picture round; cut back to four steps in its review: the text-free
