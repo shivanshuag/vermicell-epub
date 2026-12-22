@@ -135,6 +135,58 @@ function columns(lines: Line[]): Line[][] {
   return groups.map((g) => g.sort(down));
 }
 
+// W-1690. A rule ending at a continuing vertical edge divides the
+// questions on its left. It does not split a field on the other side.
+const RULE_TOLERANCE = 1;
+function* formColumns(page: PageLines, lines: Line[]) {
+  const paths = (page.paths ?? []).map((p) => p.box);
+  const horizontal = paths
+    .filter((b) => b.height < RULE_TOLERANCE)
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const rules = horizontal.filter((b) => b.width > page.width * RULE_SHARE);
+  const bands: Line[][] = [];
+  let start = -Infinity;
+  for (const end of [...rules.map((b) => b.y), Infinity]) {
+    bands.push(lines.filter((l) => l.baseline >= start && l.baseline < end));
+    start = end;
+  }
+  for (const [i, band] of bands.entries()) {
+    const rule = rules[i],
+      next = bands[i + 1];
+    if (rule && band.length && next?.length) {
+      // A printed border can be drawn in several touching segments.
+      let edge = right(rule);
+      for (const b of horizontal) {
+        if (b.y === rule.y && b.x <= edge + RULE_TOLERANCE) edge = Math.max(edge, right(b));
+      }
+      const divider = paths.find(
+        (b) =>
+          b.width < RULE_TOLERANCE &&
+          Math.abs(b.x - edge) < RULE_TOLERANCE &&
+          b.y < rule.y - RULE_TOLERANCE &&
+          bottom(b) > rule.y + RULE_TOLERANCE,
+      );
+      if (divider) {
+        const left = (l: Line) => right(l.box) <= divider.x;
+        const side = (l: Line) => l.box.x >= divider.x;
+        // Require a clear gutter across both rows. Leave spanning text in order.
+        if (
+          band.some(left) &&
+          band.some(side) &&
+          next.some(left) &&
+          [...band, ...next].every((l) => left(l) || side(l))
+        ) {
+          yield* columns(band.filter(left));
+          // Defer the side column so consecutive partial rules continue it.
+          next.push(...band.filter(side));
+          continue;
+        }
+      }
+    }
+    yield* columns(band);
+  }
+}
+
 function labelFor(field: BlankWidget, lines: Line[]) {
   const b = field.box;
   const option = field.kind === "checkbox" || field.kind === "radio";
@@ -251,45 +303,35 @@ function form(page: PageLines): ParagraphBlock[] | undefined {
     labels.push(f.kind);
     marks.set(l, labels);
   }
-  const rules = (page.paths ?? [])
-    .map((p) => p.box)
-    .filter((b) => b.width > page.width * RULE_SHARE && b.height < 1)
-    .map((b) => b.y)
-    .sort((a, b) => a - b);
   const blocks: ParagraphBlock[] = [];
-  let start = -Infinity;
-  for (const y of [...rules, Infinity]) {
-    const band = lines.filter((l) => l.baseline >= start && l.baseline < y);
-    start = y;
-    for (const col of columns(band)) {
-      let group: Line[] = [];
-      const flush = () => {
-        if (!group.length) return;
-        const p = paragraph(group);
-        const kinds = group.flatMap((l) => marks.get(l) ?? []);
-        if (kinds.length) p.fields = kinds;
-        if (group.at(-1)?.runs.every((r) => r.style.bold)) p.className = "bold";
-        blocks.push(p);
-        group = [];
-      };
-      for (const l of col) {
-        const prev = group.at(-1);
-        const centered =
-          prev && Math.abs(l.box.x + right(l.box) - (prev.box.x + right(prev.box))) < l.size;
-        if (
-          prev &&
-          (prev.row === l.row ||
-            l.baseline - prev.baseline > WRAP_PITCH * l.size ||
-            (marks.has(l) && !marks.get(l)?.includes("text")) ||
-            marks.get(prev)?.includes("text") ||
-            (!centered && Math.abs(l.box.x - prev.box.x) > l.size * MAX_LABEL_DISTANCE) ||
-            /^\d+\.\s/u.test(l.text))
-        )
-          flush();
-        group.push(l);
-      }
-      flush();
+  for (const col of formColumns(page, lines)) {
+    let group: Line[] = [];
+    const flush = () => {
+      if (!group.length) return;
+      const p = paragraph(group);
+      const kinds = group.flatMap((l) => marks.get(l) ?? []);
+      if (kinds.length) p.fields = kinds;
+      if (group.at(-1)?.runs.every((r) => r.style.bold)) p.className = "bold";
+      blocks.push(p);
+      group = [];
+    };
+    for (const l of col) {
+      const prev = group.at(-1);
+      const centered =
+        prev && Math.abs(l.box.x + right(l.box) - (prev.box.x + right(prev.box))) < l.size;
+      if (
+        prev &&
+        (prev.row === l.row ||
+          l.baseline - prev.baseline > WRAP_PITCH * l.size ||
+          (marks.has(l) && !marks.get(l)?.includes("text")) ||
+          marks.get(prev)?.includes("text") ||
+          (!centered && Math.abs(l.box.x - prev.box.x) > l.size * MAX_LABEL_DISTANCE) ||
+          /^\d+\.\s/u.test(l.text))
+      )
+        flush();
+      group.push(l);
     }
+    flush();
   }
   return blocks;
 }
