@@ -230,3 +230,5 @@ out.
 | WP-FE | 2026-12-22 | PDF, printed form columns. Keep a side field with its qualification where a divider ends at the neighbouring column (W-1690). |
 | WP-FF | 2026-12-22 | PDF, illustrated credits. Preserve small badges when the picture and the terms below share a link (W-69). |
 | WP-FG | 2026-12-22 | PDF, grouped displays. Keep a system with its brace and detached number and link the equation label to the full system (W-1643, W-103). |
+| WP-FH | 2026-12-22 | PDF, source code. Keep complete character-cell gaps and blank lines between code rows and style preformatted blocks in monospace (W-41, W-106). |
+| WP-FI | 2026-12-22 | PDF, conversion messages. Explain why scan text layers and missing character mappings make reading unreliable (W-91, W-92). |

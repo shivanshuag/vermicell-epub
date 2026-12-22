@@ -2321,6 +2321,12 @@ CJK fonts are fixed-pitch, so every line of a Chinese book read as code.
 
 *(Changed in WP-BC.)* W-1080: a paragraph of one mono line is a code block too.
 
+*(Changed in WP-FH.)* Within a code block keep literal spaces. For a
+left-to-right gap spanning 2 to 16 character cells within 0.2 cell, restore
+that many spaces if the words still match the line. Use at least two
+similar baseline steps of 1 to 2 em to estimate line pitch. A gap of twice
+that pitch restores a blank line. Allow 1.5 points of rounding error.
+
 ### S10 Block types (per page)
 
 **W-42 Heading candidates.** A paragraph is a heading candidate when it has at most
@@ -6375,6 +6381,10 @@ the faithful version. See Q-07.
 *(Changed in round A.)* An image-only page that draws its text (a slide's title over its photo,
 a plate's caption in a born-digital book) is not counted as scanned; see W-01.
 
+*(Changed in WP-FI.)* When a scan includes a separate text layer, explain
+the risk of lost or reordered words. For W-92, mention replacement characters
+only if they alone exceed the existing limit.
+
 **W-92 Give up: garbled text, maths, vertical writing.** Give up when any of these holds:
 - garble characters exceed `GARBLE_MAX_FRACTION`, or letters make up less than
   `MIN_LETTER_FRACTION` of non-space characters (W-02);
@@ -7004,6 +7014,9 @@ Q-14.
   `text-align: justify`, `margin` or `padding` on `body`, `p`, headings or the default paragraph.
   No colours, no absolute units (px, pt) anywhere except image size limits.
 - **Only these semantic classes** are styled, in em or percent:
+  - `pre` and nested `code` use a monospace font (WP-FH). Preformatted
+    blocks wrap, align left with no first-line indent, and have a thin left
+    border and 0.5 em padding on that side.
   - `.center`, `.right` (alignment, W-39);
   - `.small` (`font-size: smaller`) and `.small-caps` (`font-variant: small-caps`);
   - `blockquote` and `.verse` (a left margin in em). *(Changed after KOReader review.)* A verse
