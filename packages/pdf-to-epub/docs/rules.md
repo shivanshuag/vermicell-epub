@@ -2415,6 +2415,24 @@ they are grouped by topic below.
 
 ### S12 Cross-page joins (whole book)
 
+**W-1690 Blank form controls.** *(New in WP-FB.)* On a mixed blank form
+with at least four displayed widgets, match each checkbox or option to
+adjacent printed text and each text or signature field to text beside or
+above it. Keep segmented entries under the same label where the source
+prints a dash between them. Read across horizontal bands and down each
+column within a band. Emit static, accessible marks in the same paragraph
+as each label. Skip this path for filled or unsupported controls or if a
+label cannot be matched. Widget values are never copied to the EPUB.
+
+
+**W-1691 Keyboard reference cards.** *(New in WP-FB.)* Under successive
+wide image banners, a heading row and complete alternating sequences of
+actions and bold keyboard combinations identify shortcut cards. Read down
+each column, joining source runs within an action and writing each input
+as kbd inside the same paragraph as its action. Keep the source banner
+pictures. Dashed separators enter the furniture ledger. A single unmatched
+row leaves the page on the ordinary path.
+
 **W-47 Continue a paragraph across a page or column.** Join the last body paragraph P of one
 page (or column) to the first body paragraph N of the next when all of these hold:
 - the earlier page or column is **full**: P ends within `ORPHAN_LINES` × LP of the body bottom;
@@ -3136,6 +3154,33 @@ expect front matter to be present but compact.
 
 A very thin image (aspect ratio above `RULE_ASPECT`) is a rule. It is used as a note-zone
 separator (W-33) or a scene-break cue, and never output. *Why:* background tints and rules are common in modern PDFs.
+
+**W-1700 Copyright marks.** *(New in WP-FC, S16.)* A small horizontal
+badge immediately to the left of a copyright line belongs with the notice.
+Allow it below the area cutoff, keeping the minimum pixel dimensions.
+Place it before the notice without consuming the linked text.
+
+
+**W-1701 Marginal graphics.** *(New in WP-FC, S16.)* On a two-page leaflet
+with a repeated masthead, a pair of footer graphics and the next masthead
+can interrupt a section ending one paragraph into the second page. Move
+these uncaptioned graphics together to the following heading boundary.
+
+
+**W-1702 Stacked illustrations.** *(New in WP-FC, S16.)* A narrow vertical
+image may overlay only part of the drawings behind its repeated labels.
+When they align and repeat at equal intervals, use half the pitch beyond
+each end label's centre and trim away the neighbouring left text at the
+gutter. Keep the original box when the spacing does not agree.
+
+
+**W-1703 Duplex cards.** *(New in WP-FC, S14.)* Two matching lower-page
+cuts with a central divider can identify paired tear-off cards. Require
+repeated reverse instructions, aligned empty fields with distinct right-
+to-left labels, and no crossing text. Group the right front with the left
+reverse and the left front with the right reverse before forming chapters.
+Use the nearest box centre to join wrapped labels across verse groups.
+Retain one static write-in space per label as in W-1690.
 
 **W-80 Placement and size.** Insert each figure into the block stream of its region, before the
 first block whose top is below the image's top, within its column.

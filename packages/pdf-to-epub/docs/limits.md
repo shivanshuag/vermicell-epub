@@ -2354,3 +2354,12 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `MIN_PANELS` (WP-FA) | 3 | src/stages/s16-posters.ts | minimum number of parallel panels | panels | W-1680 | require repeated gutters |
 | `MIN_RULES` (WP-FA) | 4 | src/stages/s16-posters.ts | minimum number of levels with matching horizontal rules | levels | W-1680 | distinguish panels with an interior section from ordinary headings |
 | `MIN_MARKS` (WP-FA) | 3 | src/stages/s16-posters.ts | minimum number of like marks near labels | marks | W-1682 | corroborate map symbols beyond a pair |
+| `MIN_FIELDS` (WP-FB) | 4 | src/stages/s9-reference.ts | least controls on a mixed blank form | controls | W-1690 | require multiple choices and text fields to establish the form |
+| `MAX_LABEL_DISTANCE` (WP-FB) | 2 | src/stages/s9-reference.ts | maximum gap or continuation indent for adjacent labels | local em | W-1690 | avoid attaching a distant label to a field |
+| `WRAP_PITCH` (WP-FB) | 1.4 | src/stages/s9-reference.ts | maximum baseline gap on a wrapped label | local em | W-1690 | allow ordinary leading within a label |
+| `COLUMN_GAP` (WP-FB) | 1 | src/stages/s9-reference.ts | minimum persistent gutter | local em | W-1690 | distinguish a gutter from word spacing |
+| `RULE_SHARE` (WP-FB) | 0.5 | src/stages/s9-reference.ts | shortest band divider or card banner | page width | W-1690, W-1691 | distinguish a spanning heading from a small icon |
+| `MIN_PAIRS` (WP-FB) | 4 | src/stages/s9-reference.ts | minimum complete keyboard pairs in each banner | pairs | W-1691 | require consistent rows across successive cards |
+| Margin strip (WP-FC) | 10% | src/stages/s16-images.ts | farthest masthead or footer from the page edge | page height | W-1701 | confine moves to marginal graphics |
+| Label spacing (WP-FC) | 2 | src/stages/s16-images.ts | minimum distance between label centres | label height | W-1702 | leave room for separate illustrations |
+| Field width (WP-FC) | 50% | src/stages/s14-cards.ts | minimum write-in box length | card width | W-1703 | exclude narrow checkboxes |
