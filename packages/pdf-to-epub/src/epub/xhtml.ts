@@ -365,7 +365,10 @@ function renderList(list: ListBlock, id: string, ctx: RenderContext): string {
       const nested = item.children ? renderList(item.children, "", ctx) : "";
       // W-1258: the space after the marker sits inside its box, so the text still reads
       // "1. Text" to search and speech while the box sets where the text starts.
-      return `<li><span class="lbl">${escapeXml(markers[i] as string)} </span>${renderInlines(item.content, ctx)}${nested}</li>`;
+      const anchor = item.anchorId ? ` id="${safeId(item.anchorId)}"` : "";
+      const mark = escapeXml(markers[i] as string);
+      const label = item.markerHref ? `<a href="${escapeXml(item.markerHref)}">${mark}</a>` : mark;
+      return `<li${anchor}><span class="lbl">${label} </span>${renderInlines(item.content, ctx)}${nested}</li>`;
     })
     .join("");
   // The printed marker is in the text (.lbl), so the reader's own bullets are switched off.

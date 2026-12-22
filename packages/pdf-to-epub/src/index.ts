@@ -81,7 +81,12 @@ import {
   possiblePlot,
 } from "./stages/s16-page-pictures.ts";
 import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.ts";
-import { markTitleBlocks, moveLicenceNotes, titleFromPages } from "./stages/s16-title.ts";
+import {
+  markTitleBlocks,
+  moveLicenceNotes,
+  panelColumns,
+  titleFromPages,
+} from "./stages/s16-title.ts";
 import { qualityGate, textInPictures } from "./stages/s17-quality.ts";
 import { assemble } from "./stages/s18-assemble.ts";
 import {
@@ -1215,7 +1220,7 @@ async function convertOnce(
           const lines = p.lines.filter(
             (l) => !l.furniture || l.floatTail || (l.float && tables.has(l.float)),
           );
-          return { index: p.index, links: p.links, textFloats: tables, lines };
+          return { index: p.index, links: p.links, textFloats: tables, lines, panelLines: p.lines };
         }),
         linePitch: stats.linePitch,
         skip: usedLinks,
@@ -1230,6 +1235,9 @@ async function convertOnce(
     warnings.push(...links.warnings);
     const pageTitle = titleFromPages(pages, stats.bodySize);
     blocks = moveLicenceNotes(markTitleBlocks(blocks, pageTitle));
+    const panels = pages.length === 1 && pages[0] ? panelColumns(blocks, pages[0].lines) : blocks;
+    const usePanelHeadings = panels !== blocks && !nav.length;
+    blocks = panels;
     const { metadata, sources } = resolveMetadata(
       options.metadata ?? {},
       info.metadata,
@@ -1257,7 +1265,7 @@ async function convertOnce(
         unlistedPages: furniture.numbering
           .filter((n) => n.listed === false)
           .map((n) => n.pageIndex),
-        nav,
+        nav: usePanelHeadings ? undefined : nav,
         chapterStarts: headings.chapterStarts,
         images: figures.images,
         cover,

@@ -479,6 +479,8 @@ export function assemble(input: AssembleInput): AssembleResult {
     const file = `${ch.id}.xhtml`;
     for (const b of ch.blocks) {
       fileOf.set(b.id, file);
+      if (b.kind === "list")
+        for (const item of b.items) if (item.anchorId) fileOf.set(item.anchorId, file);
       if (b.kind === "note") {
         fileOf.set(safeId(b.noteId), file);
         anchorFiles[safeId(b.noteId)] = file;
@@ -543,6 +545,14 @@ export function assemble(input: AssembleInput): AssembleResult {
           }
         }
       }
+      if (copy.kind === "list")
+        for (const item of copy.items) {
+          if (item.markerHref?.startsWith("#")) {
+            changed = true;
+            item.markerHref = href(item.markerHref.slice(1));
+            if (!item.markerHref) unwrapped++;
+          }
+        }
       if (copy.kind === "figure" && copy.href?.startsWith("#")) {
         changed = true;
         const to = href(copy.href.slice(1));

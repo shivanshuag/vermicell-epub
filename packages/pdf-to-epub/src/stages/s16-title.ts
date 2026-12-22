@@ -367,6 +367,44 @@ const OPENING =
  */
 export function moveLicenceNotes(blocks: Block[]): Block[] {
   const out = blocks.slice();
+  // W-129: finish a copyright notice that wraps to the next page's
+  // sidebar before reading the article column that runs alongside it.
+  const start = out.findIndex(
+    (b) =>
+      b.pageIndex === 0 &&
+      b.kind === "paragraph" &&
+      b.small &&
+      /©/u.test(blockPlain(b)) &&
+      /,\s*$/u.test(blockPlain(b)),
+  );
+  const first = out.findIndex((b) => b.pageIndex === 1);
+  const side = out[start]?.box;
+  const next = out[first];
+  if (
+    side &&
+    first > start + 1 &&
+    next?.kind === "paragraph" &&
+    /^\p{Ll}/u.test(blockPlain(next).trim()) &&
+    out.slice(start + 1, first).every((b) => b.box && b.box.x > side.x + side.width)
+  ) {
+    let end = first;
+    for (; end < out.length; end++) {
+      const b = out[end];
+      if (
+        b?.pageIndex !== 1 ||
+        b.kind !== "paragraph" ||
+        !b.small ||
+        !b.box ||
+        Math.abs(b.box.x - side.x) > SAME_SIZE_TOL * side.width ||
+        b.box.width > side.width * (1 + SAME_SIZE_TOL)
+      )
+        break;
+    }
+    if (end > first && out[end]?.pageIndex === 1 && (out[end]?.box?.x ?? 0) > side.x + side.width) {
+      out.splice(start + 1, 0, ...out.splice(first, end - first));
+      return out;
+    }
+  }
   for (let i = 0; i < out.length; i++) {
     const b = out[i] as Block;
     if (b.pageIndex >= FRONT_MATTER_PAGES) break;
@@ -399,4 +437,88 @@ export function moveLicenceNotes(blocks: Block[]): Block[] {
     i -= 1 + gapBefore;
   }
   return out;
+}
+
+// W-1662: two labels in a banner mark the columns of a short handout.
+// The region order may have treated the left column as a floating inset.
+export function panelColumns(blocks: Block[], lines: Line[]): Block[] {
+  const title = blocks.find((b) => b.kind === "paragraph" && b.role === "title");
+  if (
+    title?.kind !== "paragraph" ||
+    title.language ||
+    !blocks.some((b) => b.kind === "figure" && b.caption?.some((c) => c.kind === "text" && c.href))
+  )
+    return blocks;
+  const at = blocks.findIndex(
+    (b) =>
+      b.kind === "figure" &&
+      b.float === "figure" &&
+      !b.caption &&
+      !b.href &&
+      !b.alt &&
+      lines.filter((l) => l.float === b.id).length === 2,
+  );
+  const banner = blocks[at];
+  if (!banner?.box || at <= blocks.indexOf(title) || banner.pageMarkers?.length) return blocks;
+  const [a, b] = lines.filter((l) => l.float === banner.id).sort((x, y) => x.box.x - y.box.x);
+  if (
+    !a ||
+    !b ||
+    a.dir === "rtl" ||
+    b.dir === "rtl" ||
+    Math.abs(a.baseline - b.baseline) > a.size ||
+    a.box.x + a.box.width >= b.box.x
+  )
+    return blocks;
+  const mid = banner.box.x + banner.box.width / 2;
+  if (a.box.x + a.box.width > mid || b.box.x < mid || banner.box.height >= banner.box.width)
+    return blocks;
+  const rest = blocks.slice(at + 1);
+  const left = rest.filter((o) => o.box && o.box.x + o.box.width < mid);
+  const right = rest.filter((o) => o.box && o.box.x > mid);
+  if (
+    !left.length ||
+    !right.length ||
+    left.length + right.length !== rest.length ||
+    rest.some((o) => o.kind === "heading")
+  )
+    return blocks;
+  const heading = (l: Line, id: string): Block => ({
+    kind: "heading",
+    id,
+    lines: [l],
+    pageIndex: l.pageIndex,
+    box: l.box,
+    content: [{ kind: "text", text: l.text }],
+    navLabel: l.text,
+    source: "style",
+    chapterStart: false,
+    level: 2,
+  });
+  const byTop = (x: Block, y: Block) => (x.box?.y ?? 0) - (y.box?.y ?? 0);
+  return [
+    ...blocks.slice(0, at).map(
+      (o): Block =>
+        o === title
+          ? {
+              kind: "heading",
+              id: title.id,
+              content: title.content,
+              pageIndex: title.pageIndex,
+              lines: title.lines,
+              box: title.box,
+              pageMarkers: title.pageMarkers,
+              align: title.align === "left" ? undefined : title.align,
+              level: 1,
+              source: "style",
+              chapterStart: false,
+              navLabel: inlineText(title.content),
+            }
+          : o,
+    ),
+    heading(a, banner.id),
+    ...left.sort(byTop),
+    heading(b, `${banner.id}-right`),
+    ...right.sort(byTop),
+  ];
 }

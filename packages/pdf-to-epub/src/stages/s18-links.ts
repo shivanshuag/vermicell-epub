@@ -14,6 +14,7 @@ export interface LinkPage {
   links: PdfLink[];
   /** W-103 (changed in WP-K2): floats written as text tables (W-130): their lines are linked too. */
   textFloats?: Set<string>;
+  panelLines?: Line[];
 }
 
 export interface PlaceLinksInput {
@@ -434,7 +435,69 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
     }
   }
 
+  // W-1660: list labels aren't text inlines. Locate their source and destination
+  // separately, so a marker cannot borrow matching digits from a caption or DOI.
+  const markers = new Map<number, { b: number; item: number; line: Line; number: string }[]>();
+  blocks.forEach((block, b) => {
+    if (block.kind !== "list") return;
+    block.items.forEach((it, item) => {
+      const number = /^\[?(\d+)[.)\]]?$/u.exec(it.marker.trim())?.[1];
+      const line = it.lines?.[0];
+      if (!number || !line) return;
+      const list = markers.get(line.pageIndex) ?? [];
+      list.push({ b, item, line, number });
+      markers.set(line.pageIndex, list);
+    });
+  });
+  const marked = new Set<number>();
+  const mark = (b: number, item: number, attrs: { anchorId?: string; markerHref?: string }) => {
+    let block = blocks[b];
+    if (block?.kind !== "list") return;
+    if (!marked.has(b)) {
+      block = { ...block, items: block.items.slice() };
+      blocks[b] = block;
+      marked.add(b);
+    }
+    const original = block.items[item];
+    if (original) block.items[item] = { ...original, ...attrs };
+  };
+  // W-1661: distinct named resources on separate rows of the same image.
+  const handled = new Set<PdfLink>();
+  const panelPages = new Map(
+    input.pages.filter((p) => p.links.length >= 2).map((p) => [p.index, p]),
+  );
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== "figure" || !b.float || b.caption || b.grid || b.float === "equation") continue;
+    const page = panelPages.get(b.pageIndex);
+    const lines = page?.panelLines?.filter((l) => l.float === b.id && l.text.trim()) ?? [];
+    if (!page || lines.length < 2) continue;
+    const labels = new Map<Line, PdfLink>();
+    for (const link of page.links) {
+      if (!link.url || !/^https?:/iu.test(link.url) || input.skip?.has(link)) continue;
+      const hits = lines.filter((l) => overlaps(l.box, link.box));
+      if (
+        hits.length === 1 &&
+        hits[0] &&
+        anchorInBox(hits, link.box)?.text.trim() === hits[0].text.trim()
+      )
+        labels.set(hits[0], link);
+    }
+    if (new Set([...labels.values()].map((l) => l.url)).size < 2) continue;
+    const caption: Inline[] = [];
+    for (const line of lines) {
+      if (caption.length) caption.push({ kind: "break" });
+      const link = labels.get(line);
+      if (link) handled.add(link);
+      caption.push({ kind: "text", text: line.text, href: link?.url });
+    }
+    blocks[i] = { ...b, caption };
+  }
+
   for (const { page, link } of all) {
+    if (handled.has(link)) {
+      external++;
+      continue;
+    }
     let href: string | undefined;
     if (link.url) {
       if (/^(https?:|mailto:)/i.test(link.url)) href = link.url;
@@ -488,6 +551,47 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       );
       if (hit) href = `#${hit.id}`;
     }
+    const whole =
+      anchor && /^(fig(?:ure)?|tab(?:le)?)\.?\s*(\d+[a-z]?)$/iu.exec(anchor.text.trim());
+    if (whole && link.target) {
+      const hit = captionedFloat(
+        blocks,
+        link.target.pageIndex,
+        whole[1] as string,
+        whole[2] as string,
+        link.target.pageIndex === page.index ? link.box : undefined,
+      );
+      if (hit?.kind === "figure" || hit?.kind === "verse") href = `#${hit.id}`;
+    }
+    if (eq && !kind && link.target) {
+      const number = eq[1];
+      const source = markers
+        .get(page.index)
+        ?.find(
+          (m) =>
+            m.number === number &&
+            overlaps(m.line.box, link.box) &&
+            Math.abs(m.line.box.x - link.box.x) <= m.line.size,
+        );
+      if (source) {
+        mark(source.b, source.item, { markerHref: href });
+        internal++;
+        continue;
+      }
+      const y = link.target.y;
+      const hits = markers
+        .get(link.target.pageIndex)
+        ?.filter(
+          (m) =>
+            m.number === number && y !== undefined && Math.abs(m.line.box.y - y) <= m.line.size,
+        );
+      if (hits?.length === 1 && hits[0]) {
+        const { b, item } = hits[0];
+        const anchorId = `${blocks[b]?.id}-item-${item + 1}`;
+        mark(b, item, { anchorId });
+        href = `#${anchorId}`;
+      }
+    }
     let placed = false;
     if (anchor) placed = wrapText(blocks, onPage(page.index), cloned, page.index, anchor, href);
     else {
@@ -496,6 +600,35 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
         (b) =>
           b.kind === "figure" && b.pageIndex === page.index && b.box && overlaps(b.box, link.box),
       );
+      // W-1661: ISO 27729 identifiers are sometimes printed as an icon by the name.
+      if (fig < 0 && link.url && /^https?:\/\/[^/]+\/(?:\d{4}-){3}\d{3}[\dX]$/iu.test(link.url)) {
+        const l = page.lines.find(
+          (l) =>
+            overlaps(l.box, link.box) &&
+            Math.abs(l.box.x + l.box.width - link.box.x) < l.size &&
+            /^\p{Lu}[\p{L}\p{M} .’-]+$/u.test(l.text),
+        );
+        if (l) {
+          const matches = onPage(page.index).filter((i) => {
+            const block = blocks[i];
+            return (
+              block?.kind === "paragraph" &&
+              block.box &&
+              overlaps(block.box, l.box) &&
+              block.lines?.some((o) => o.baseline === l.baseline)
+            );
+          });
+          if (matches.length === 1)
+            placed = wrapText(
+              blocks,
+              matches,
+              cloned,
+              page.index,
+              { text: l.text, before: "" },
+              href,
+            );
+        }
+      }
       if (fig >= 0) {
         const b = blocks[fig] as Block & { kind: "figure" };
         if (!b.href) {
@@ -571,6 +704,7 @@ function captionedFloat(
   for (const b of onPage)
     if (b.kind === "figure" && b.caption && head.test(inlineText(b.caption))) return b;
   for (const [i, b] of onPage.entries()) {
+    if (b.kind === "verse" && head.test(blockText(b))) return b;
     if (b.kind !== "paragraph" || !head.test(blockText(b))) continue;
     if (source && b.box && overlaps(b.box, source)) continue;
     // A figure's caption sits under it, a table's over it; failing that, the other side.

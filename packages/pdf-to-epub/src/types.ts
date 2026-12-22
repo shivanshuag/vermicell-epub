@@ -928,6 +928,9 @@ export interface CodeBlock extends BlockBase {
 }
 
 export interface ListItem {
+  /** W-1660: PDF annotations can target the item or link from its marker. */
+  anchorId?: string;
+  markerHref?: string;
   marker: string;
   content: Inline[];
   children?: ListBlock;

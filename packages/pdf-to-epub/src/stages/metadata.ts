@@ -197,7 +197,8 @@ function trimAuthor(a: Author): Author {
   return out;
 }
 
-const PLACEHOLDER_TITLE = /^(untitled|document|title|book|new document|untitled document)\s*\d*$/i;
+const PLACEHOLDER_TITLE =
+  /^(untitled|document|title|book|new document|untitled document|pr[eé]sentation powerpoint|powerpoint presentation)\s*\d*$/i;
 const APP_PREFIX =
   /^(microsoft (word|powerpoint|excel)|libreoffice|openoffice|adobe [a-z]+|pages)\s*-/i;
 
