@@ -4017,8 +4017,8 @@ export function detectPageFloats(
     if (c.kind === "table" && c.caption?.kind === "figure") {
       const own = captions.find(
         (cap) =>
-          !cap.used &&
           cap.kind === "table" &&
+          !cands.some((other) => other.caption === cap) &&
           bottom(cap.box) > bottom(c.caption?.box ?? c.box) &&
           Math.abs(bottom(cap.box) - c.box.y) <= B &&
           xOverlap(cap.box, c.box) > 0,
