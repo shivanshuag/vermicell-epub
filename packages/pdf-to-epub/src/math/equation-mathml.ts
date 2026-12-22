@@ -5,15 +5,15 @@
 
 import { styled, unstyle } from "./alphanumerics.ts";
 import {
+  canonical,
+  doubt,
   type EqGlyph,
   type EqNode,
   type EquationLayout,
-  type Item,
-  type Tok,
-  canonical,
-  doubt,
   equationTextSize,
+  type Item,
   layoutTree,
+  type Tok,
 } from "./equation-layout.ts";
 import { mathmlCanonical } from "./mathml-reading.ts";
 
@@ -407,7 +407,7 @@ function tableMl(n: Extract<EqNode, { t: "table" }>): string {
   const colOf = (x: EqNode) => {
     const m = (x.x0 + x.x1) / 2;
     const k = cols.findIndex((c) => m >= c.a - 0.01 && m <= c.b + 0.01);
-    return k < 0 ? 0 : k;
+    return Math.max(k, 0);
   };
   const cells = body.map((row) => cols.map((_, k) => row.filter((x) => colOf(x) === k)));
   const aligns = cols.map((_, k) => {

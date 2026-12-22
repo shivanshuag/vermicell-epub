@@ -176,9 +176,9 @@ export function mathGlyphs(
           // a ligature (ﬀ, ﬁ in a word of text): one glyph a letter, its advance shared
           const letters = [...unicode];
           const step = (at.x1 - at.x0) / letters.length;
-          letters.forEach((c, k) =>
-            out.push({ ...at, text: c, x0: at.x0 + k * step, x1: at.x0 + (k + 1) * step }),
-          );
+          letters.forEach((c, k) => {
+            out.push({ ...at, text: c, x0: at.x0 + k * step, x1: at.x0 + (k + 1) * step });
+          });
         } else out.push({ ...at, text: unicode });
       }
       const advance = w + st.tc + (glyph.isSpace ? st.tw : 0);
