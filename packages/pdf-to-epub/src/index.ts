@@ -80,6 +80,7 @@ import {
   placePagePictures,
   possiblePlot,
 } from "./stages/s16-page-pictures.ts";
+import { posterFlow } from "./stages/s16-posters.ts";
 import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.ts";
 import {
   markTitleBlocks,
@@ -1093,6 +1094,21 @@ async function convertOnce(
     Object.assign(figures.images, placedFloats.images);
     report.images += placedFloats.placed;
 
+    const single = pages.length === 1 ? pages[0] : undefined;
+    const draw = source.render;
+    const poster =
+      single?.triage.kind === "text" && draw
+        ? await timedAsync("s16", () => posterFlow(single, draw, pastCap))
+        : undefined;
+    if (poster) {
+      blocks = poster.blocks;
+      headings.nav = [];
+      headings.chapterStarts = [];
+      figures.images = poster.images;
+      figures.tablesAsImages = figures.tablesAsRows = 0;
+      report.images = Object.keys(poster.images).length;
+      addRules(poster.rules);
+    }
     const textPages = pages.filter((p) => p.triage.kind === "text" && bodyLines(p).length > 0);
     const scan = isbnScanPages(textPages);
     const backFrom =
@@ -1233,7 +1249,7 @@ async function convertOnce(
     const nav = mapMathLetters(headings.nav, mathLetters);
     addRules(mathLetterRules(mathLetters));
     warnings.push(...links.warnings);
-    const pageTitle = titleFromPages(pages, stats.bodySize);
+    const pageTitle = poster ? poster.title : titleFromPages(pages, stats.bodySize);
     blocks = moveLicenceNotes(markTitleBlocks(blocks, pageTitle));
     const panels = pages.length === 1 && pages[0] ? panelColumns(blocks, pages[0].lines) : blocks;
     const usePanelHeadings = panels !== blocks && !nav.length;
@@ -1265,7 +1281,7 @@ async function convertOnce(
         unlistedPages: furniture.numbering
           .filter((n) => n.listed === false)
           .map((n) => n.pageIndex),
-        nav: usePanelHeadings ? undefined : nav,
+        nav: poster || usePanelHeadings ? undefined : nav,
         chapterStarts: headings.chapterStarts,
         images: figures.images,
         cover,
