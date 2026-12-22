@@ -222,7 +222,8 @@ function renderBlock(block: Block, ctx: RenderContext): string {
               const span = c.span && c.span > 1 ? ` colspan="${c.span}"` : "";
               const value = renderInlines(c.content, ctx);
               if (header) return `<th${span}${span ? "" : ' scope="col"'}>${value}</th>`;
-              if (!i && labels.has(cells) && !span) return `<th scope="row">${value}</th>`;
+              if (c.rowHeader || (!i && labels.has(cells) && !span))
+                return `<th scope="row">${value}</th>`;
               return `<td${span}>${value}</td>`;
             })
             .join("")}</tr>`;

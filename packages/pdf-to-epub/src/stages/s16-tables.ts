@@ -6,7 +6,7 @@
 // there is no grid and the float stays a picture.
 
 import { TABLE_MIN_ROWS } from "../constants.ts";
-import type { Box, Inline, Line, LineRun, PageLines, TableGrid } from "../types.ts";
+import type { Box, FloatRegion, Inline, Line, LineRun, PageLines, TableGrid } from "../types.ts";
 import { linesToInlines } from "./s18-inlines.ts";
 
 const right = (b: Box) => b.x + b.width;
@@ -1085,4 +1085,167 @@ export function cellInlines(lines: Line[]): Inline[] {
     ...(i ? [{ kind: "break" as const }] : []),
     ...linesToInlines(p),
   ]);
+}
+// W-1651: some ruled tables draw the same cell-wide strokes above and
+// below the headings and under the data. A fourth, partial set separates
+// group headings from repeated sets of column labels.
+export function seriesGrid(page: PageLines, f: FloatRegion, B: number): TableGrid | undefined {
+  const parts = (page.paths ?? [])
+    .map((p) => p.box)
+    .filter(
+      (b) =>
+        b.height <= RULE_THICK &&
+        b.width >= B &&
+        b.y >= f.box.y - RULE_JOIN &&
+        b.y <= bottom(f.box) + RULE_JOIN &&
+        right(b) > f.box.x &&
+        b.x < right(f.box),
+    );
+  const same = (a: Box, b: Box) =>
+    Math.abs(a.x - b.x) < RULE_JOIN && Math.abs(right(a) - right(b)) < RULE_JOIN;
+  const cols = parts.filter((b) => Math.abs(b.y - f.box.y) < RULE_JOIN).sort((a, b) => a.x - b.x);
+  if (
+    cols.length < 5 ||
+    parts.length < cols.length * 3 ||
+    cols.some((c, i) => i && right(cols[i - 1]!) > c.x + RULE_JOIN)
+  )
+    return;
+  const top = cols[0]!;
+  const levels = parts
+    .filter((b) => same(b, top) && b.y > top.y + RULE_JOIN)
+    .sort((a, b) => a.y - b.y);
+  if (levels.length !== 2) return;
+  const [cut, base] = levels.map((b) => b.y);
+  if (
+    !cut ||
+    !base ||
+    cols.some((c) =>
+      levels.some((b) => !parts.some((p) => same(p, c) && Math.abs(p.y - b.y) < RULE_JOIN)),
+    )
+  )
+    return;
+  const partial = parts.filter((p) => p.y > top.y + RULE_JOIN && p.y < cut - RULE_JOIN);
+  const middle = partial[0]?.y;
+  if (!middle || partial.some((p) => Math.abs(p.y - middle) > RULE_JOIN)) return;
+  if (partial.length >= cols.length) return;
+  const grouped = cols.map((c) => partial.some((p) => same(c, p)));
+  if (grouped[0] || !grouped.at(-1)) return;
+  const column = (b: Box) =>
+    cols.findIndex((c) => b.x + b.width / 2 >= c.x && b.x + b.width / 2 < right(c));
+  const own = page.lines.filter((l) => l.float === f.id);
+  const taken = (f.caption ?? []).filter((l) => l.baseline > top.y);
+  const all = [...taken, ...own];
+  if (
+    all.some(
+      (l) =>
+        l.dir === "rtl" ||
+        l.baseline <= top.y ||
+        l.baseline === cut ||
+        (taken.includes(l) && l.baseline > cut),
+    )
+  )
+    return;
+  const head = all.filter((l) => l.baseline < cut);
+  const row = () => cols.map(() => [] as Atom[]);
+  const labels = row();
+  const groups: Line[] = [];
+  for (const line of head) {
+    const col = column(line.box);
+    if (col < 0) return;
+    if (grouped[col] && line.baseline < middle) {
+      groups.push(line);
+      continue;
+    }
+    for (const run of line.runs) {
+      const j = column(run);
+      if (j < 0) return;
+      labels[j]!.push({ line, run, box: run });
+    }
+  }
+  if (labels.some((c) => !c.length)) return;
+  const upper: TableGrid["rows"][number] = [];
+  const lower = labels.map((c) => ({ lines: cellLines(c) }));
+  const spans: number[] = [];
+  for (let i = 0; i < cols.length; ) {
+    if (!grouped[i]) {
+      upper.push({ lines: [] });
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    while (end < cols.length && grouped[end] && cols[end]!.x - right(cols[end - 1]!) <= RULE_JOIN)
+      end++;
+    const titles = groups.filter((l) => column(l.box) >= i && column(l.box) < end);
+    if (titles.length !== 1 || end - i < 2) return;
+    spans.push(i);
+    upper.push({ span: end - i, lines: titles });
+    i = end;
+  }
+  // Require two adjacent measures indexed by the same sequence.
+  const start = spans.at(-2),
+    next = spans.at(-1);
+  if (start === undefined || next === undefined || next - start !== cols.length - next) return;
+  const keys = labels.map((c) =>
+    c
+      .map((a) => a.run.text)
+      .join("")
+      .trim(),
+  );
+  if (keys.slice(next).some((k, i) => !k || k !== keys[start + i])) return;
+  const body = own.filter((l) => l.baseline > cut && l.baseline < base);
+  const notes = own.filter((l) => l.baseline >= base);
+  const values = body.flatMap((line) => line.runs.map((run) => ({ run, line, box: run })));
+  const rows = values
+    .filter((a) => column(a.box) === cols.length - 1 && /^[-−+]?\d/u.test(a.run.text))
+    .map((a) => a.line.baseline)
+    .sort((a, b) => a - b);
+  if (rows.length < TABLE_MIN_ROWS) return;
+  const data = rows.map(row);
+  const paired =
+    start > 1 && !grouped[start - 1] && values.some((a) => /^[√✓✔]$/u.test(a.run.text));
+  for (const a of values) {
+    const j = column(a.box);
+    if (j < 0) return;
+    const y = a.line.baseline;
+    if (paired && j < start - 1) {
+      // Stub and checkmarks centred across the two data rows apply to both.
+      const k = rows.findIndex((r, i) => !(i % 2) && y > r && y < (rows[i + 1] ?? r));
+      if (k < 0 || (j > 0 && !/^[√✓✔]$/u.test(a.run.text))) return;
+      data[k]![j]!.push(a);
+      data[k + 1]![j]!.push(a);
+    } else {
+      const k = rows.findLastIndex((r) => r <= y + RULE_JOIN);
+      if (
+        k < 0 ||
+        (j >= start && Math.abs(rows[k]! - y) > RULE_JOIN && !BRACKETED.test(a.run.text))
+      )
+        return;
+      data[k]![j]!.push(a);
+    }
+  }
+  if (data.some((r) => !r[0]?.length || r.slice(start - 1).some((c) => !c.length))) return;
+  // Commit caption ownership only once the full grid checks out.
+  if (taken.length) {
+    f.caption = f.caption?.filter((l) => !taken.includes(l));
+    for (const l of taken) {
+      delete l.caption;
+      l.float = f.id;
+      l.furniture = "float";
+    }
+    f.box = { ...f.box, width: right(f.box) - top.x, x: top.x };
+  }
+  return {
+    head: 2,
+    rows: [
+      upper,
+      lower,
+      ...data.map((r) =>
+        r.map((c, j) => ({
+          lines: cellLines(c),
+          ...(j === 0 || (paired && j === start - 1) ? { rowHeader: true } : {}),
+        })),
+      ),
+    ],
+    ...(notes.length ? { notes } : {}),
+  };
 }

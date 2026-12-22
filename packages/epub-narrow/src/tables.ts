@@ -319,19 +319,38 @@ function asRows(table: El, labelSep: string): El | undefined {
   // W-1650: preserve association with the row header in measurement tables.
   // Each column heading remains visible beside the value it names. Avoid
   // claiming a rectangular table for grouped, empty or spanning cells.
-  const measured =
-    attr(table.parent as El, "data-kind") === "table" &&
-    head.length > 0 &&
-    groups.length === width &&
+  // W-1651: paired measurements repeat the shared stubs and marks. Keep
+  // explicit empty positions so each variable stays in the same column.
+  const paired =
+    head.length === 2 &&
+    body.length > 0 &&
     body.every((ri) => {
       const cells = cellsOf((rows[ri] as Row).tr);
       return (
         cells.length === width &&
-        cells.every(
-          (c, i) => plain(c) && (i === 0 ? attr(c, "scope") === "row" : local(c) === "td"),
+        cells.filter((c) => attr(c, "scope") === "row").length === 2 &&
+        cells.some((c) => /^[√✓✔]$/u.test(plain(c))) &&
+        cells.every((c, i) =>
+          i === 0
+            ? attr(c, "scope") === "row"
+            : local(c) === "td" || (i > 1 && attr(c, "scope") === "row"),
         )
       );
     });
+  const measured =
+    attr(table.parent as El, "data-kind") === "table" &&
+    head.length > 0 &&
+    groups.length === width &&
+    (paired ||
+      body.every((ri) => {
+        const cells = cellsOf((rows[ri] as Row).tr);
+        return (
+          cells.length === width &&
+          cells.every(
+            (c, i) => plain(c) && (i === 0 ? attr(c, "scope") === "row" : local(c) === "td"),
+          )
+        );
+      }));
   const out = el("div", { class: "narrow-table" });
   if (measured) setAttr(out, "role", "table");
   const id = attr(table, "id");
@@ -438,7 +457,7 @@ function asRows(table: El, labelSep: string): El | undefined {
         if (value.length) value.push(text(" "));
         value.push(...contentOf(c, false));
       }
-      if (!value.length) continue;
+      if (!value.length && !(measured && paired)) continue;
       const again =
         head.length > 0 &&
         labelCells(g)
@@ -447,7 +466,12 @@ function asRows(table: El, labelSep: string): El | undefined {
       const lbl = head.length ? label(g, again) : [];
       const block = hasBlocks(value);
       const p = el(block || measured ? "div" : "p", { class: "narrow-cell" });
-      if (measured) setAttr(p, "role", "cell");
+      if (measured)
+        setAttr(
+          p,
+          "role",
+          paired && cells.some((c) => attr(c, "scope") === "row") ? "rowheader" : "cell",
+        );
       if (lbl.length) {
         append(p, el("b", { class: labelClass(again) }, [...lbl, text(labelSep)]));
         append(p, text(" "));

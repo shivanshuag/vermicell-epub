@@ -539,7 +539,14 @@ export interface TableGrid {
   notes?: Line[];
   /** W-1048: a banner over the columns ("Dependent variable: …"), written above the table. */
   lead?: Line[];
-  rows: Array<Array<{ lines: Line[]; span?: number; choices?: { box: Box; label: string }[] }>>;
+  rows: Array<
+    Array<{
+      lines: Line[];
+      span?: number;
+      rowHeader?: boolean;
+      choices?: { box: Box; label: string }[];
+    }>
+  >;
 }
 
 /** Everything per-page that later passes need; raw items are released after S3. */
@@ -1003,7 +1010,7 @@ export interface FigureBlock extends BlockBase {
   /** W-130: a table written as an HTML table instead of its picture (`imageId` is then ""). */
   grid?: {
     head: number;
-    rows: Array<Array<{ content: Inline[]; span?: number }>>;
+    rows: Array<Array<{ content: Inline[]; span?: number; rowHeader?: boolean }>>;
     /** Written under the table. */
     notes?: Inline[];
     /** W-1048: a banner over the columns, written above the table. */

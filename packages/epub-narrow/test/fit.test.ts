@@ -172,3 +172,20 @@ it("keeps scoped measurement rows associated with their labels in cards", () => 
   expect(html.match(/role="cell"/g)).toHaveLength(4);
   expect(html.match(/Speed:/g)).toHaveLength(2);
 });
+
+it("retains the two row labels and blank variable positions in paired measurement cards", () => {
+  const value = "0.12345678901234567890123456789012345";
+  const markup =
+    '<figure data-kind="table"><table><thead><tr><th></th><th colspan="2">Inputs</th><th></th><th colspan="2">Results</th></tr><tr><th>Group</th><th>One</th><th>Two</th><th>Method</th><th>Early</th><th>Late</th></tr></thead><tbody>' +
+    ["A", "B"]
+      .map(
+        (mode) =>
+          `<tr><th scope="row">1</th><td>√</td><td></td><th scope="row">${mode}</th><td>${value}</td><td>${value}</td></tr>`,
+      )
+      .join("") +
+    "</tbody></table></figure>";
+  const { html } = fit(markup);
+  expect(html.match(/role="rowheader"/g)).toHaveLength(4);
+  expect(html.match(/role="cell"/g)).toHaveLength(8);
+  expect(html.match(/Two:/g)).toHaveLength(2);
+});

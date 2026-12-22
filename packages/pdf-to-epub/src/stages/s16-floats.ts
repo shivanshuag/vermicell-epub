@@ -83,7 +83,7 @@ import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
 import { ruledRtlTables } from "./s16-ruled-rtl.ts";
 import { sideCaptions } from "./s16-side-captions.ts";
-import { COLUMN_GAP_EM, cellInlines, joinedBorders, tableGrid } from "./s16-tables.ts";
+import { COLUMN_GAP_EM, cellInlines, joinedBorders, seriesGrid, tableGrid } from "./s16-tables.ts";
 import { inlineText, linesToInlines } from "./s18-inlines.ts";
 
 export interface FloatMetrics {
@@ -4522,7 +4522,7 @@ export function detectPageFloats(
   for (const f of [...regions]) {
     // W-130: a table of real text keeps its cells.
     if (f.kind === "table") {
-      const grid = f.grid ?? tableGrid(page, f.id, f.box, B);
+      const grid = f.grid ?? seriesGrid(page, f, B) ?? tableGrid(page, f.id, f.box, B);
       if (grid) f.grid = grid;
       // W-139 (new in WP-T): a table found by its geometry alone whose cells do not make a
       // grid is drawn only when most of its pieces are numbers; words (a grid of teasers in
@@ -6129,6 +6129,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
             row.map((c) => ({
               content: cellInlines(c.lines),
               ...(c.span ? { span: c.span } : {}),
+              ...(c.rowHeader ? { rowHeader: true } : {}),
             })),
           ),
         }
