@@ -544,18 +544,25 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
     // "Figure (2b)" to the whole figure, not to the "(a)" label under it).
     const kind = anchor ? FLOAT_WORD.exec(anchor.before)?.[1] : undefined;
     if (eq && kind && link.target) {
-      // A destination already on a picture (one part of a figure drawn in parts) stays.
+      // Keep a panel target unless its caption explicitly names the other
+      // kind of float and the named picture has its own caption on this page.
       const landed = href?.startsWith("#") ? byId.get(href.slice(1)) : undefined;
       const onFloat = landed?.kind === "figure" && landed.float !== "equation";
-      const hit = onFloat
-        ? undefined
-        : captionedFloat(
-            blocks,
-            link.target.pageIndex,
-            kind,
-            eq[1] as string,
-            link.target.pageIndex === page.index ? link.box : undefined,
-          );
+      const label = onFloat && landed.caption ? inlineText(landed.caption) : "";
+      const conflicts = /^fig/i.test(kind)
+        ? /^\s*tab(?:le|\.)?\s*\d/i.test(label)
+        : /^\s*fig(?:ure|\.)?\s*\d/i.test(label);
+      const hit =
+        onFloat && !conflicts
+          ? undefined
+          : captionedFloat(
+              blocks,
+              link.target.pageIndex,
+              kind,
+              eq[1] as string,
+              link.target.pageIndex === page.index ? link.box : undefined,
+              onFloat,
+            );
       if (hit) href = `#${hit.id}`;
     } else if (eq && link.target && !namesOther(anchor as Anchor, eq[1] as string, href, byId)) {
       const pageIndex = link.target.pageIndex;
@@ -721,6 +728,7 @@ function captionedFloat(
   kind: string,
   label: string,
   source?: Box,
+  attachedOnly = false,
 ): Block | undefined {
   const number = /^\d+/.exec(label)?.[0];
   if (!number) return undefined;
@@ -732,6 +740,7 @@ function captionedFloat(
   // A mention ("Figure 2 shows…") can precede the actual figure on the same page.
   for (const b of onPage)
     if (b.kind === "figure" && b.caption && head.test(inlineText(b.caption))) return b;
+  if (attachedOnly) return undefined;
   for (const [i, b] of onPage.entries()) {
     if (b.kind === "verse" && head.test(blockText(b))) return b;
     if (b.kind !== "paragraph" || !head.test(blockText(b))) continue;

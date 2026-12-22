@@ -3868,7 +3868,8 @@ unreadable on a phone; real cells can be reflowed later (a "header: value" form)
 *Origin:* new.
 
 *(Changed in WP-FP.)* A single stub centred beside a multiline cell
-within a ruled band holds the lines together. In an unruled table the
+within a ruled band holds the lines together when only one column wraps.
+Parallel stacks can represent distinct rows. In an unruled table the
 last numbered entry can have equally spaced lines above and below the
 stub. Require two preceding numbered entries, a larger gap between
 entries and complete lines in all other columns. Keep a sequence of
@@ -8436,6 +8437,8 @@ A link whose text is a number (with an optional letter, in brackets or not) afte
 "Fig." or "Table" goes to the float whose caption opens with that kind and number on the
 destination's page. An attached caption takes precedence over a paragraph starting with
 the same label. The paragraph containing the annotation cannot serve as its own caption.
+*(Changed in WP-FR.)* Keep an existing panel target unless its caption names the opposite
+kind of float and an attached caption on the same page matches both kind and number.
 A separate caption names the float before it for figures or after it for tables. An
 uncaptioned picture before the caption can be the diagram itself even if its grid was
 classified as a table. A neighbour with its own different numbered caption cannot take

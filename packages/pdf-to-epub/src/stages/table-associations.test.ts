@@ -193,3 +193,18 @@ it("keeps sparse rows separated by explicit borders", () => {
   expect(g?.rows[1]?.[0]?.lines).toEqual([]);
   expect(g?.rows[3]?.[1]?.lines[0]?.text).toBe("Gold");
 });
+
+it("splits aligned entries in several columns sharing a centred stub", () => {
+  const g = grid(
+    [
+      ...row(90, ["Region", "Town", "County"]),
+      ...row(110, ["", "Alder", "Lake"]),
+      ...row(122, ["West", "Birch", "Hill"]),
+      ...row(134, ["", "Cherry", "Reed"]),
+      ...row(156, ["East", "Oak", "Wood"]),
+    ],
+    3,
+    [80, 96, 142, 165],
+  );
+  expect(g?.rows).toHaveLength(5);
+});

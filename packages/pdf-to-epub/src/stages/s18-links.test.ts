@@ -98,6 +98,55 @@ describe("W-103 citation links (link round)", () => {
     expect(snapped("(a)(b)", ")(")).toBeUndefined();
   });
 
+  it.each([
+    ["Table 4. Heights.", "#chart"],
+    ["", "#panel"],
+  ])(
+    "redirects a misplaced figure link only when the landed caption contradicts it (%s)",
+    (title, href) => {
+      const text = "Fig. 3";
+      const picture: Block = {
+        kind: "figure",
+        id: "panel",
+        pageIndex: 1,
+        imageId: "img",
+        width: 1,
+        alt: "",
+        box: { x: 60, y: 340, width: 250, height: 80 },
+        float: "table",
+        caption: title ? [{ kind: "text", text: title }] : undefined,
+      };
+      const out = placeLinks({
+        blocks: [
+          para(text),
+          {
+            ...picture,
+            id: "chart",
+            float: "figure",
+            box: { x: 60, y: 70, width: 250, height: 100 },
+            caption: [{ kind: "text", text: "Figure 3. Results." }],
+          },
+          picture,
+        ],
+        pages: [
+          {
+            index: 0,
+            lines: [line(text, 60, 150, { runs: [run("Fig. ", 60, 150), run("3", 85, 150)] })],
+            links: [
+              { box: { x: 85, y: 140, width: 5, height: 12 }, target: { pageIndex: 1, y: 340 } },
+            ],
+          },
+          { index: 1, lines: [], links: [] },
+        ],
+      });
+      expect((out.blocks[0] as ParagraphBlock).content).toContainEqual({
+        kind: "text",
+        text: "3",
+        href,
+      });
+    },
+  );
+
   it("uses the figure number when a link overlaps a panel label (W-1460, W-1332)", () => {
     const text = "Fig. 1(c)";
     const runs = [run("Fig. ", 60, 150), run("1(", 85, 150), run("c)", 95, 150)];

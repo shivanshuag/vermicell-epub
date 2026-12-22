@@ -516,12 +516,16 @@ function gridOf(
           const [min, max] = ranges.get(col) ?? [Infinity, -Infinity];
           ranges.set(col, [Math.min(min, a.run.baseline), Math.max(max, a.run.baseline)]);
         }
+        // Several stacked columns can be distinct rows sharing a stub.
+        // Suppress cuts only when one cell wraps beside single-line entries.
+        const wrapped = [...ranges.values()].filter(
+          ([min, max]) => max - min > 0.7 * stub.run.size,
+        );
+        const span = wrapped[0];
         if (
-          [...ranges.values()].some(
-            ([min, max]) =>
-              max - min > 0.7 * stub.run.size &&
-              Math.abs((min + max) / 2 - stub.run.baseline) < 0.2 * stub.run.size,
-          )
+          wrapped.length === 1 &&
+          span &&
+          Math.abs((span[0] + span[1]) / 2 - stub.run.baseline) < 0.2 * stub.run.size
         )
           for (const a of band) centred.add(a);
       }
