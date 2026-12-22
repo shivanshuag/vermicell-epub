@@ -6890,7 +6890,9 @@ bare number elsewhere on the page as the reference marker.
 
 **W-1661 Multiple links in a pictured panel.** If two or more distinct web annotations
 cover separate lines in one pictured panel, preserve each link on its own selectable
-line and include the other lines as context. Avoid making the whole picture a link.
+line and include the other lines as context. If one of the labels includes only
+the beginning of its destination URL, leave the original picture handling in
+place. A wrapped address can make a fragment look like a complete label.
 A web identifier beside an author name may use that name when the tiny annotation has
 no text of its own.
 

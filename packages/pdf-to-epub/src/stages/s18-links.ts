@@ -483,6 +483,15 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
         labels.set(hits[0], link);
     }
     if (new Set([...labels.values()].map((l) => l.url)).size < 2) continue;
+    // A printed URL can wrap across several lines covered by a single
+    // annotation. Its first line alone cannot label the destination.
+    if (
+      [...labels].some(([line, link]) => {
+        const url = /https?:\/\/\S+/iu.exec(line.text)?.[0];
+        return url && link.url?.startsWith(url) && link.url.length > url.length;
+      })
+    )
+      continue;
     const caption: Inline[] = [];
     for (const line of lines) {
       if (caption.length) caption.push({ kind: "break" });
