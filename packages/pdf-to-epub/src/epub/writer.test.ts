@@ -2,6 +2,8 @@ import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { sampleBook } from "../../test/book.ts";
 import { epubcheck, hasEpubcheck } from "../../test/epubcheck.ts";
+import { grayPng } from "../../test/pdf.ts";
+import type { Block } from "../types.ts";
 import { updateEpubMetadata } from "./update.ts";
 import { stylesheet, writeEpub, zipEpub } from "./writer.ts";
 import { entry, readZip } from "./zip.ts";
@@ -130,6 +132,49 @@ describe("EPUB writer", () => {
   it.skipIf(!hasEpubcheck)("passes EPUBCheck", async () => {
     expect(await epubcheck(writeEpub(sampleBook()))).toEqual([]);
     expect(await epubcheck(writeEpub(sampleBook({ cover: undefined, pageList: [] })))).toEqual([]);
+  });
+});
+
+describe("W-1611 a chapter with MathML", () => {
+  const book = () => {
+    const base = sampleBook();
+    const [first, ...rest] = base.chapters;
+    if (!first) throw new Error("sample book has no chapters");
+    const equation: Block = {
+      kind: "figure",
+      id: "e1",
+      pageIndex: 0,
+      imageId: "eq1",
+      width: 1,
+      alt: "Equation (1): a over b",
+      float: "equation",
+      widthEm: 4,
+      number: "1",
+      mathml:
+        '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mfrac><mi>a</mi><mi>b</mi></mfrac></math>',
+    };
+    return sampleBook({
+      chapters: [{ ...first, blocks: [...first.blocks, equation] }, ...rest],
+      images: { eq1: { href: "images/p1-1.png", mediaType: "image/png", bytes: grayPng(40, 12) } },
+    });
+  };
+
+  it("marks only that chapter as holding MathML (EPUB 3 manifest property)", () => {
+    const opf = text(writeEpub(book()), "OEBPS/content.opf");
+    expect(opf).toContain(
+      '<item id="ch001" href="ch001.xhtml" media-type="application/xhtml+xml" properties="mathml"/>',
+    );
+    expect(opf).toContain(
+      '<item id="ch002" href="ch002.xhtml" media-type="application/xhtml+xml"/>',
+    );
+  });
+
+  it("writes no mathml property for a book without MathML", () => {
+    expect(text(writeEpub(sampleBook()), "OEBPS/content.opf")).not.toContain('"mathml"');
+  });
+
+  it.skipIf(!hasEpubcheck)("passes EPUBCheck", async () => {
+    expect(await epubcheck(writeEpub(book()))).toEqual([]);
   });
 });
 

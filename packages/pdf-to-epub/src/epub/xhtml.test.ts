@@ -58,3 +58,40 @@ describe("a contents entry with a link inside (W-250)", () => {
     expect(html).toContain('<a href="ch004.xhtml#p12-b1">Annex</a>');
   });
 });
+
+describe("W-1611 a display equation as MathML", () => {
+  const images = {
+    eq1: { href: "images/p1-1.png", mediaType: "image/png" as const, bytes: new Uint8Array() },
+  };
+  const equation = (mathml?: string): Block =>
+    ({
+      kind: "figure",
+      id: "e1",
+      pageIndex: 0,
+      imageId: "eq1",
+      width: 1,
+      alt: "Equation (2): a over b",
+      float: "equation",
+      widthEm: 6,
+      number: "2",
+      ...(mathml ? { mathml } : {}),
+    }) as Block;
+  const math =
+    '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mfrac><mi>a</mi><mi>b</mi></mfrac></math>';
+
+  it("writes the MathML in place of the picture, keeping the number, with alt text and altimg", () => {
+    const html = renderBlocks([equation(math)], { images });
+    expect(html).toContain(
+      '<div id="e1" class="equation"><math alttext="Equation (2): a over b" altimg="images/p1-1.png" xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mfrac>',
+    );
+    expect(html).toContain('</math><span class="eqno">(2)</span></div>');
+    expect(html).not.toContain("<img");
+    expect(linkDepth(html)).toBe(0);
+  });
+
+  it("keeps the picture when there is no MathML", () => {
+    const html = renderBlocks([equation()], { images });
+    expect(html).toContain('<img src="images/p1-1.png"');
+    expect(html).not.toContain("<math");
+  });
+});

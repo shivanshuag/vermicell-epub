@@ -216,9 +216,15 @@ export function epubEntries(book: EpubBook): ZipEntry[] {
   let scriptStack = false;
   for (const chapter of book.chapters) {
     const href = `${chapter.id}.xhtml`;
-    manifest.push({ id: chapter.id, href, mediaType: "application/xhtml+xml" });
-    spine.push(chapter.linear === false ? { id: chapter.id, linear: false } : { id: chapter.id });
     const xhtml = chapterXhtml(chapter, book);
+    // W-1611: a chapter holding MathML says so in the manifest (EPUB 3).
+    manifest.push({
+      id: chapter.id,
+      href,
+      mediaType: "application/xhtml+xml",
+      ...(xhtml.includes("<math ") ? { properties: "mathml" } : {}),
+    });
+    spine.push(chapter.linear === false ? { id: chapter.id, linear: false } : { id: chapter.id });
     // W-1231: a screenplay's look is written only into books that have script elements.
     if (xhtml.includes(' class="script-')) script = true;
     // W-1305: so is the look of run-in heads.

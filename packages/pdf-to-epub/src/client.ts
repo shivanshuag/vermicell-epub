@@ -24,6 +24,8 @@ export function convertInWorker(
   options: {
     metadata?: MetadataInput;
     pdfjs?: PdfjsOptions;
+    /** W-1611: display equations as MathML where read surely (`ConvertOptions.mathml`). */
+    mathml?: boolean;
     onProgress?: (event: ProgressEvent) => void;
     signal?: AbortSignal;
   } = {},
@@ -79,6 +81,7 @@ export function convertInWorker(
       bytes: buffer,
       metadata: options.metadata,
       pdfjs: options.pdfjs,
+      ...(options.mathml ? { mathml: true } : {}),
     };
     worker.postMessage(request, [buffer]);
   });

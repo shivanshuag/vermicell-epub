@@ -220,6 +220,16 @@ function renderBlock(block: Block, ctx: RenderContext): string {
         // first and floated right, readers without floats (CrossPoint) showed it above.
         // W-92 (changed in X4 round): a citation set after the maths follows as linked text.
         const tail = block.tail?.length ? ` ${renderInlines(block.tail, ctx)}` : "";
+        // W-1611: an equation read surely from its glyphs is MathML in place of the picture,
+        // which stays in the book as its altimg (no reader is known to show it in MathML's
+        // place: the option is for readers that render MathML).
+        if (block.mathml) {
+          const math = block.mathml.replace(
+            /^<math /,
+            `<math alttext="${escapeXml(block.alt)}" altimg="${escapeXml(img.href)}" `,
+          );
+          return `<div${id} class="equation">${math}${tail}${no}</div>`;
+        }
         return `<div${id} class="equation">${image}${tail}${no}</div>`;
       }
       return `<figure${id}${clsAttr}>${image}${caption}</figure>`;

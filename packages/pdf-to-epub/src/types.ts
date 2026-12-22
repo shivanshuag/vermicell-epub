@@ -5,6 +5,8 @@
 // Coordinates are PDF points with the origin at the top left of the page and y growing
 // downward (rules §1.1). Extractors convert before handing data over.
 
+import type { EqGlyph } from "./math/equation-layout.ts";
+
 /** An axis-aligned rectangle, top-left origin. */
 export interface Box {
   x: number;
@@ -179,6 +181,11 @@ interface PageBase {
    * the way an OCR layer sits over a scan), when the extractor can see the drawing (pdf.js can).
    */
   glyphPaint?: { visible: number; invisible: number };
+  /**
+   * W-1611: each glyph's own box, font and (TeX's cmex) name, in page points, for display
+   * equations written as MathML. Only when asked for (`ConvertOptions.mathml`).
+   */
+  mathGlyphs?: EqGlyph[];
 }
 
 /**
@@ -521,6 +528,8 @@ export interface FloatRegion {
   textPt?: number;
   /** W-131: a plot (axis numbers along its edges), not a diagram. */
   chart?: boolean;
+  /** W-1611: a display equation's MathML, read from its glyphs, when asked for and sure. */
+  mathml?: string;
   /** W-131: page x (pt) where a display equation may be split: top-level =, +, −. */
   breaks?: number[];
 }
@@ -552,6 +561,8 @@ export interface PageLines {
   paths?: PathBox[];
   /** W-114: float regions (figures, tables, equations, algorithm boxes), set before S6. */
   floats?: FloatRegion[];
+  /** W-1611: the extractor's glyph boxes, until equation floats have their MathML. */
+  mathGlyphs?: EqGlyph[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -969,6 +980,8 @@ export interface FigureBlock extends BlockBase {
   number?: string;
   /** W-92 (changed in X4 round): text written right after the picture (a citation, "[14]."). */
   tail?: Inline[];
+  /** W-1611: a display equation written as this MathML instead of its picture. */
+  mathml?: string;
   /**
    * W-131: hints for a later pass (a narrow-screen one): the picture's text size at print
    * size, its scale, what it shows, and where an equation may be split (image px).
@@ -1206,6 +1219,14 @@ export interface ConvertOptions {
    * reported (Node), W-94's budget of CPU time per page applies and this is not used.
    */
   wallCapMs?: number;
+  /**
+   * W-1611: write display equations as MathML, read from the PDF's glyphs, where the reading is
+   * sure; others keep their pictures. Off by default: several readers show MathML as run-together
+   * text (plain Kobo EPUBs, PocketBook, some e-ink readers). Needs the pdf.js extractor's
+   * glyph boxes: the default extractor reads them when this is set; a pdf.js extractor passed in
+   * needs `pdfjsExtractor({ mathGlyphs: true })`; with any other every equation keeps its picture.
+   */
+  mathml?: boolean;
 }
 
 export type ConvertResult =
