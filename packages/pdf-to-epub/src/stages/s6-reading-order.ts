@@ -2107,14 +2107,16 @@ function besideSpans(pieces: Piece[], gutters: Gutter[], em: number): Piece[] {
     if (!p.spanning) return p;
     const first = columnOf(p.line.box.x);
     const last = columnOf(p.line.box.x + p.line.box.width);
-    // W-25: a hanging section number may cross the middle, but the
-    // other column already has its own line on the same baseline.
+    // W-25: an all-caps section title can hang into the gutter of a
+    // two-column page. A capital initial alone also matches references.
     const gap = gutters[first];
     if (
+      gutters.length === 1 &&
       gap &&
       last === first + 1 &&
       p.line.box.x > gap.left &&
       /^\s*\d+(?:\.\d+)*\.\s+\p{Lu}/u.test(p.line.text) &&
+      !/\p{Ll}/u.test(p.line.text) &&
       pieces.some(
         (q) =>
           !q.spanning &&
@@ -2124,7 +2126,9 @@ function besideSpans(pieces: Piece[], gutters: Gutter[], em: number): Piece[] {
       )
     )
       return { ...p, column: last, spanning: false };
-    if (first === 0 && last === gutters.length) return p;
+    // A partial span needs at least three columns. A display line
+    // ending just inside a single gutter can still divide bands.
+    if (gutters.length === 1 || (first === 0 && last === gutters.length)) return p;
     const beside = pieces.some(
       (q) =>
         !q.spanning &&

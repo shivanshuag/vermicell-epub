@@ -869,9 +869,31 @@ describe("W-807 a credit set between the columns (WP-AN)", () => {
   });
 });
 
-it("keeps an outdented numbered title beside the end of the other column", () => {
+// Opposing intrusions on separate rows keep the gutter at x 250–280.
+// A lone intrusion would just narrow the measured gutter.
+function withOutdent(title: string): Line[] {
   const lines = twoColumns(20);
-  lines[1] = line("5. CONCLUSIONS", 261, 100, { width: 160, row: 0 });
+  lines[1] = line(title, 261, 100, { width: 160, row: 0 });
+  lines[20] = line("Another item", 50, 220, { width: 222, size: 14, row: 10 });
+  return lines;
+}
+
+it("keeps an outdented numbered title beside the end of the other column", () => {
+  const lines = withOutdent("5. CONCLUSIONS");
   const text = textOf(orderPage(page(0, lines)));
-  expect(text.indexOf("5. CONCLUSIONS")).toBe(20);
+  expect(text.indexOf("5. CONCLUSIONS")).toBe(10);
+});
+
+it("does not promote a hanging bibliography entry to an outdented title", () => {
+  const lines = withOutdent("7. Morgan, Ruth (July");
+  const text = textOf(orderPage(page(0, lines)));
+  expect(text.indexOf("7. Morgan, Ruth (July")).toBe(1);
+});
+
+it("keeps a display line ending inside a single gutter as a band boundary", () => {
+  const lines = twoColumns(20);
+  lines[10] = line("New section", 50, 160, { width: 211, size: 14, row: 5 });
+  lines[21] = line("Another item", 259, 220, { width: 180, size: 14, row: 10 });
+  const text = textOf(orderPage(page(0, lines)));
+  expect(text.indexOf("New section")).toBe(10);
 });
