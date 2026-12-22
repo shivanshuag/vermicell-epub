@@ -26,6 +26,12 @@ function zipEntries(zip: Uint8Array): Array<[string, number]> {
 }
 
 describe("EPUB writer", () => {
+  it("wraps unbroken text and confines wide tables to their own scroll area", () => {
+    const css = stylesheet();
+    expect(css).toContain("body { overflow-wrap: anywhere; }");
+    expect(css).toContain("figure.float-table { overflow-x: auto; }");
+  });
+
   it("puts an uncompressed mimetype first, at the fixed offset readers expect", () => {
     const epub = writeEpub(sampleBook());
     const entries = zipEntries(epub);

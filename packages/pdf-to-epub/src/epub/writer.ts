@@ -73,7 +73,9 @@ const SCRIPT_STACK_CSS = `
 export function stylesheet(): string {
   // W-922 (WP-AU): headings are set ragged, never justified; before .center/.right so those win.
   // W-1124 (WP-BE): so are Thai, Lao, Khmer and Myanmar paragraphs (`.ragged`).
+  // W-135: the user can enlarge text after table fitting. Keep overflow local.
   return `@namespace epub "http://www.idpf.org/2007/ops";
+body { overflow-wrap: anywhere; }
 h1, h2, h3, h4, h5, h6, .heading-like { text-align: left; }
 .ragged { text-align: left; }
 .center { text-align: center; }
@@ -96,6 +98,7 @@ img { max-width: 100%; }
 .equation { text-align: center; margin: 0.6em 0; }
 p.reference { text-indent: -1.5em; padding-left: 1.5em; text-align: left; margin: 0 0 0.3em; }
 figure.float-figure, figure.float-table, figure.float-algorithm { margin: 1em 0; }
+figure.float-table { overflow-x: auto; }
 figure.float-table table { border-collapse: collapse; font-size: 0.9em; margin: 0.4em 0; }
 figure.float-table th, figure.float-table td { border-top: thin solid; border-bottom: thin solid; padding: 0.15em 0.4em; text-align: left; vertical-align: top; }
 figure.float-table th { font-weight: bold; }
