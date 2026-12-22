@@ -95,7 +95,7 @@ function readMath(n: XNode | undefined): string {
     case "mover":
     case "munderover": {
       // an arrow over a symbol is left out on both sides
-      if (n.tag === "mover" && b?.tag === "mo" && /^[←→↔⃗⟵⟶⟷]$/.test(b.text.trim()))
+      if (n.tag === "mover" && b?.tag === "mo" && /^(?:[←→↔⟵⟶⟷]|\u20d7)$/.test(b.text.trim()))
         return readMath(a);
       const acc = accentOf(b);
       if (

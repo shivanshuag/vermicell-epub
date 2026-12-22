@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PathBox } from "../types.ts";
-import { layoutIn, mathGlyphs, type MathOps, mathRules } from "./math-glyphs.ts";
+import { layoutIn, type MathOps, mathGlyphs, mathRules } from "./math-glyphs.ts";
 
 // Operator codes as a stand-in for pdf.js's OPS: the walk only compares them.
 const OPS: MathOps = {
