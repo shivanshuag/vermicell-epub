@@ -245,6 +245,32 @@ describe("W-1163 a card holding a photo and running text is a backdrop", () => {
     expect(held(p, caption)).toBe(0);
   });
 
+  it.each([
+    ["a data image", 230, 80],
+    ["a displayed equation", 150, 18],
+  ] as const)("keeps a titled inset's paragraphs separate from %s", (_, width, height) => {
+    const title = line("Worked problem", 50, 114, { size: 8 });
+    const text = prose(0, 8, 142, 50, 315).map((l) =>
+      line(l.text, 50, l.baseline, { size: 9, width: 315 }),
+    );
+    const caption = line("Table 1. Data", 120, 260 + height, { size: 8 });
+    const p = page(0, [title, ...text, caption], {
+      images: [image("data", 90, 250, width, height)],
+      paths: [fill(40, 100, 340, 250), fill(40, 100, 340, 22)],
+    });
+    detectPageFloats(p, m);
+    expect(held(p, [title, ...text])).toBe(0);
+    expect(p.floats?.some((f) => f.box.y < 230)).toBe(false);
+  });
+
+  it("keeps sparse labels under a title bar in the diagram", () => {
+    const { p, text } = build(true);
+    p.lines.push(line("Flow diagram", 50, 111, { size: 8 }));
+    p.paths?.push(fill(40, 100, 340, 14));
+    detectPageFloats(p, m);
+    expect(held(p, text)).toBe(text.length);
+  });
+
   it("leaves a card of short labels beside a photo to the figure (should not fire)", () => {
     const { p, text } = build(true);
     detectPageFloats(p, m);

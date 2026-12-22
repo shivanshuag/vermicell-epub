@@ -98,6 +98,41 @@ export function tableGrid(
     : gridOf(page, floatId, box, B, { take: false, took: false }, columnGutters);
 }
 
+// W-130: the last numbered entry can have a stub centred vertically
+// beside several lines. Look for matching stacks above and below it,
+// with tighter spacing than the gap between successive entries.
+function joinCentredTail(rows: Atom[][][], B: number) {
+  const centre = rows.findLastIndex((row) => row[0]?.length);
+  const half = rows.length - 1 - centre;
+  const first = centre - half;
+  if (half < 1 || first < 2) return;
+  const number = (i: number) => Number(rows[i]?.[0]?.[0]?.run.text.trim().match(/^\d+/u)?.[0]);
+  if (number(centre) !== number(first - 1) + 1 || number(first - 1) !== number(first - 2) + 1)
+    return;
+  const stack = rows.slice(first);
+  if (stack.some((r, i) => (i !== half && r[0]?.length) || r.slice(1).some((c) => !c.length)))
+    return;
+  const y = (i: number) => rows[i]?.[1]?.[0]?.run.baseline ?? NaN;
+  const pitch = y(first + 1) - y(first);
+  if (!(pitch > 0 && pitch <= 1.5 * B && y(first) - y(first - 1) > 1.35 * pitch)) return;
+  const stub = rows[centre]?.[0]?.[0];
+  if (!stub || Math.abs(stub.run.baseline - y(centre)) > 0.2 * B) return;
+  if (
+    !stack.every((r, i) =>
+      r
+        .slice(1)
+        .every((c) =>
+          c.every(
+            (a) => a.run.script || Math.abs(a.run.baseline - y(first) - i * pitch) <= 0.2 * B,
+          ),
+        ),
+    )
+  )
+    return;
+  const merged = (stack[0] as Atom[][]).map((_, c) => stack.flatMap((r) => r[c] ?? []));
+  rows.splice(first, stack.length, merged);
+}
+
 function gridOf(
   page: PageLines,
   floatId: string,
@@ -463,12 +498,33 @@ function gridOf(
     // crosses every column between them (labels centred on a long cell are not split).
     const cuts = [...hRules];
     const edges = [-Infinity, ...hRules, Infinity];
+    const centred = new Set<Atom>();
     for (let k = 0; k + 1 < edges.length; k++) {
       const lo = edges[k] as number;
       const hi = edges[k + 1] as number;
       const first = atoms
         .filter((a) => !a.run.script && colOf(a.box) === 0)
         .filter((a) => midY(a) > lo && midY(a) < hi);
+      // W-130: a single stub centred beside a wrapped cell in a ruled grid.
+      // Capitalised list items and adjacent centred cells can look like row starts.
+      const stub = first[0];
+      if (vRules.length && stub && first.every((a) => onLevel(a, stub.run.baseline))) {
+        const band = main0.filter((a) => midY(a) > lo && midY(a) < hi);
+        const ranges = new Map<number, [number, number]>();
+        for (const a of band) {
+          const col = colOf(a.box);
+          const [min, max] = ranges.get(col) ?? [Infinity, -Infinity];
+          ranges.set(col, [Math.min(min, a.run.baseline), Math.max(max, a.run.baseline)]);
+        }
+        if (
+          [...ranges.values()].some(
+            ([min, max]) =>
+              max - min > 0.7 * stub.run.size &&
+              Math.abs((min + max) / 2 - stub.run.baseline) < 0.2 * stub.run.size,
+          )
+        )
+          for (const a of band) centred.add(a);
+      }
       const entries: Atom[][] = [];
       const keyed = new Set<Atom>();
       for (const a of [...first].sort(
@@ -579,7 +635,7 @@ function gridOf(
     for (let i = 1; i < levels.length; i++) {
       const a = levels[i] as Atom;
       const p = levels[i - 1] as Atom;
-      if (!startsRow(a) || held(a)) continue;
+      if (centred.has(a) || !startsRow(a) || held(a)) continue;
       // A raised term above the row's main baseline is part of it.
       if (
         recovered &&
@@ -650,15 +706,32 @@ function gridOf(
     });
     return best;
   };
+  // W-1650: a long label can cross the inferred midpoint of a wide
+  // gap. If each column has its own left-aligned heading on this
+  // baseline, keep even split words together in their original cell.
+  const alignedHeads = new Map<Line, number>();
+  if (!vRules.length) {
+    const heads = atoms.filter((a) => !bandOf(a) && onLevel(a, firstBaseline));
+    for (const a of heads) {
+      const b = a.line.box;
+      const col = extent.findIndex(([x]) => Math.abs(b.x - x) < 0.3 * B);
+      const end = extent[col + 1]?.[0] ?? Infinity;
+      if (col >= 0 && right(b) < end && a.line.runs.length === 1 && !ruleUnder(a))
+        alignedHeads.set(a.line, col);
+    }
+    if (new Set(alignedHeads.values()).size !== cols) alignedHeads.clear();
+  }
   for (const a of atoms) {
     const row = bandOf(a);
-    const col = row === 0 && !vRules.length ? headCol(a.box) : colOf(a.box);
+    const col =
+      row === 0 && !vRules.length ? (alignedHeads.get(a.line) ?? headCol(a.box)) : colOf(a.box);
     cells[row]?.[col]?.push(a);
   }
   // A band with no text (between a rule and the frame) is no row.
   for (let r = cells.length - 1; r >= 0; r--)
     if ((cells[r] as Atom[][]).every((c) => !c.length)) cells.splice(r, 1);
   if (cells.length < 2) return undefined;
+  if (!vRules.length && !hRules.length && cols >= 3) joinCentredTail(cells, B);
   // W-1043 (new in WP-BA): a first row whose every cell runs on into the cell under it (its
   // first line set level with it, at its left edge, centre or right edge, starting in lower
   // case or after a hyphen) is the top line of cells wrapped over two lines: the head's "Groups
@@ -830,6 +903,7 @@ function gridOf(
         to = Math.max(...covered);
       }
     }
+    if (r === 0 && alignedHeads.has(a.line)) continue;
     if (to > from) {
       const r0 = spans[r] as number[];
       r0[from] = Math.max(r0[from] ?? 1, to - from + 1);
@@ -937,6 +1011,69 @@ function gridOf(
       cells.slice(1).filter(measured).length >= 2
     )
       head = 0;
+  }
+  // W-602: a numbered inventory reads down the columns with no
+  // separate headings, sometimes leaving the last column short.
+  if (head === 1 && cols >= 2 && !rtl && cells[0]?.every((c) => c.length)) {
+    let last = -1;
+    const ordered = cells[0].every((_, k) =>
+      cells.every((row) => {
+        const cell = row[k] ?? [];
+        if (!cell.length) return true;
+        const n = Number(cellText(cell).match(/^#(\d+)\s+\p{L}/u)?.[1]);
+        if (!(n > last)) return false;
+        last = n;
+        return true;
+      }),
+    );
+    if (ordered) head = 0;
+  }
+  // W-1650: group labels just above a frame can cross column rules.
+  // Require matching child headings and one ruled label per group.
+  const groups = over.length - 1;
+  const width = groups > 1 ? (cols - 1) / groups : 0;
+  const labels = [...over].sort((a, b) => a.box.x - b.box.x);
+  const children = cells[0]?.slice(1).map(cellText) ?? [];
+  if (
+    head === 1 &&
+    !rtl &&
+    !lead.length &&
+    groups >= 2 &&
+    Number.isInteger(width) &&
+    width >= 2 &&
+    vRules.length === cols - 1 &&
+    labels[0] &&
+    colOf(labels[0].box) === 0 &&
+    children.every((t, i) => t && t === children[i % width]) &&
+    labels.every((a, i) => {
+      const left = vRules[(i - 1) * width] ?? box.x;
+      const rightEdge = vRules[i * width] ?? right(box);
+      return (
+        a.box.x >= left &&
+        right(a.box) <= rightEdge &&
+        Math.abs(a.run.baseline - (labels[0] as Atom).run.baseline) <= 0.5 * B &&
+        horizontal.some(
+          (p) =>
+            p.y > a.run.baseline &&
+            p.y < a.run.baseline + 1.5 * B &&
+            Math.abs(p.x - left) < RULE_JOIN &&
+            Math.abs(right(p) - rightEdge) < RULE_JOIN,
+        )
+      );
+    })
+  ) {
+    cells.unshift(
+      Array.from({ length: cols }, (_, i) =>
+        i === 0
+          ? labels.slice(0, 1)
+          : (i - 1) % width === 0
+            ? [labels[1 + (i - 1) / width] as Atom]
+            : [],
+      ),
+    );
+    spans.unshift((cells[0] as Atom[][]).map((c, i) => (i === 0 ? 1 : c.length ? width : 0)));
+    over.length = 0;
+    head = 2;
   }
   return {
     head,

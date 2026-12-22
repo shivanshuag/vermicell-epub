@@ -3824,6 +3824,13 @@ Han and kana tables. Short distinct stubs with measurements in the remaining
 columns become row headers. Preserve row and cell roles in the corresponding
 row cards. Numeric data can resemble a row key, so exclude unheaded tables.
 
+*(Changed in WP-FP.)* Keep a heading together across the inferred midpoint
+of a gap when every column has a separate label aligned to its left edge.
+An explicit rule under a group still determines its span. A label above
+the frame can span a group when each group has its own matching border
+segment and repeats the same sequence of child headings. Keep both levels
+in the table head.
+
 **W-1651 Repeated groups of measurements.** *(New in WP-EX.)* Three
 matching segmented borders define column widths when the partial border
 between the first two separates group names from repeated subheadings.
@@ -3853,6 +3860,14 @@ than 2 rows, a word below the header crossing a boundary, two full-size words st
 cell, or more than half the cells empty. *Why:* a table drawn as one wide picture is
 unreadable on a phone; real cells can be reflowed later (a "header: value" form) and searched.
 *Origin:* new.
+
+*(Changed in WP-FP.)* A single stub centred beside a multiline cell
+within a ruled band holds the lines together. In an unruled table the
+last numbered entry can have equally spaced lines above and below the
+stub. Require two preceding numbered entries, a larger gap between
+entries and complete lines in all other columns. Keep a sequence of
+three or more numbered lines in a data cell as an ordered list when
+the numbering begins at one and proceeds without gaps.
 
 *(Changed in fix round.)* Rules covering half the table's width (the short rules under group
 headings, together) cut rows too. A short rule just under a header word (booktabs' cmidrule)
@@ -4880,6 +4895,13 @@ with it: left alone, it and its photos became the new figure, and its crop held 
 fill the card lies on is no ink on the card, even when its centre falls on it. *Origin:* new. *Why:* a tinted box with a row of portraits over their quotes, or a photo
 beside paragraphs, was one cluster through the card; its picture held the quotes.
 
+*(Changed in WP-FP.)* A titled inset can occupy most of its page.
+Allow less text outside the fill when a labelled bar follows the top
+edge across its width and at least four lines below it are clear of
+graphics, span at least 70% of the inset width and contain seven or
+more words each. Exclude the background and bar from the picture
+cluster so the embedded images remain separate from the text.
+
 **W-1164 Photos with running text over them are placed without a crop.** *(New in WP-BH; S16
 step 2; next to W-868.)* An uncaptioned cluster with images and lines inside it, on a page that
 draws its text (not a scan's hidden layer), whose pieces are pictures only (no drawn piece but
@@ -5733,6 +5755,11 @@ bracket): the table has no header row. Short labels with stops (quarters such as
 or "2° tr. 3° tr.") are no sentence. *Why:* a table carried over from the page before starts
 with a row of data; as `<thead>` its name and description were bold, and a narrow screen's row blocks (W-135) wrote
 every later row under them as "header: value".
+
+*(Changed in WP-FP.)* When all populated cells begin with a hash,
+a number and a label, and the numbers increase down each column
+and across to the next, keep the first row as data. Require a full
+first row and retain blank positions in later rows.
 
 *(Changed in WP-FM.)* Demote a single left-to-right header when its
 stub has at least two words of three or more letters, its other cells

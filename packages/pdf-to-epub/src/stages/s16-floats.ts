@@ -1772,7 +1772,32 @@ function textCards(page: PageLines, m: FloatMetrics, lines: Line[]): Set<PathBox
         letters(l) >= SIDE_TEXT_LINE_WORDS &&
         !centreIn(l.box, p.box, 0),
     );
-    if (off.reduce((n, l) => n + letters(l), 0) < total) continue;
+    if (off.reduce((n, l) => n + letters(l), 0) < total) {
+      // W-1163: a titled inset can occupy most of the page. Its title
+      // bar and several long lines clear of the graphics distinguish
+      // it from a background tint or the labels of a diagram.
+      const bar = paths.find(
+        (q) =>
+          q.fill &&
+          q !== p &&
+          q.box.height < 3 * m.linePitch &&
+          Math.abs(q.box.y - p.box.y) < 2 &&
+          Math.abs(q.box.x - p.box.x) < 2 &&
+          Math.abs(right(q.box) - right(p.box)) < 2 &&
+          lines.some((l) => centreIn(l.box, q.box, 0) && letters(l) >= 2),
+      );
+      if (
+        !bar ||
+        free.filter(
+          (l) =>
+            l.box.y >= bottom(bar.box) &&
+            l.box.width >= 0.7 * p.box.width &&
+            letters(l) >= FLOAT_PROSE_MIN_WORDS,
+        ).length < SIDE_TEXT_MIN_LINES
+      )
+        continue;
+      out.add(bar);
+    }
     out.add(p);
     // Its outline, and a rule on it over half its height or width (an edge, a timeline beside
     // its steps), drawn as paths of their own, go with it.

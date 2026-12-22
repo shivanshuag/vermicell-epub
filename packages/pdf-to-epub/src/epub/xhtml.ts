@@ -220,7 +220,7 @@ function renderBlock(block: Block, ctx: RenderContext): string {
           `<tr>${cells
             .map((c, i) => {
               const span = c.span && c.span > 1 ? ` colspan="${c.span}"` : "";
-              const value = renderInlines(c.content, ctx);
+              const value = header ? renderInlines(c.content, ctx) : renderCell(c.content, ctx);
               if (header) return `<th${span}${span ? "" : ' scope="col"'}>${value}</th>`;
               if (c.rowHeader || (!i && labels.has(cells) && !span))
                 return `<th scope="row">${value}</th>`;
@@ -445,6 +445,29 @@ function renderScriptStack(inlines: Inline[], start: number) {
       "</sup></span></span>",
     end,
   };
+}
+
+// W-130: a complete sequence of numbered lines inside one data cell.
+// Keep line breaks if a marker is missing or looks like a decimal value.
+function renderCell(content: Inline[], ctx: RenderContext): string {
+  const plain = () => renderInlines(content, ctx);
+  const first = content[0];
+  if (first?.kind !== "text" || !/^1\.\s+\p{L}/u.test(first.text)) return plain();
+  const items: Inline[][] = [];
+  let item: Inline[] | undefined;
+  for (const inline of content) {
+    if (inline.kind === "break") {
+      item = undefined;
+    } else if (!item) {
+      if (inline.kind !== "text") return plain();
+      const marker = inline.text.match(/^(\d+)\.\s+(?=\p{L})/u);
+      if (!marker || Number(marker[1]) !== items.length + 1) return plain();
+      item = [{ ...inline, text: inline.text.slice(marker[0].length) }];
+      items.push(item);
+    } else item.push(inline);
+  }
+  if (!item || items.length < 3) return plain();
+  return `<ol>${items.map((part) => `<li>${renderInlines(part, ctx)}</li>`).join("")}</ol>`;
 }
 
 export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
