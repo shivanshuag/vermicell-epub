@@ -662,6 +662,213 @@ const isHRule = (p: PathBox, m: FloatMetrics) =>
 const isVRule = (p: PathBox, m: FloatMetrics) =>
   p.box.width <= RULE_MAX_THICK_PT && p.box.height >= m.bodySize;
 
+const PANEL_CENTRE_EM = 2;
+const AXIS_LABEL_EM = 3;
+const TICK_ROWS = 3;
+const INSET_IMAGE_SHARE = 0.8;
+
+/** W-1670…1674: follow explicit caption geometry after graphics clustering. */
+function captionedGraphics(
+  page: PageLines,
+  lines: Line[],
+  cands: Candidate[],
+  m: FloatMetrics,
+  captionLines: Set<Line>,
+) {
+  const B = m.bodySize;
+  const sorted = [...lines].sort((a, b) => a.baseline - b.baseline);
+  const named = (l: Line) =>
+    CAPTION_START.test(l.text.trim()) && KIND_OF_CAPTION(l.text.trim()) === "figure";
+  const cap = (rows: Line[]): Caption => ({
+    kind: "figure",
+    box: union(rows.map((l) => l.box)),
+    lines: rows,
+  });
+  const mark = (rows: Line[]) => {
+    for (const l of rows) captionLines.add(l);
+  };
+  const within = (l: Line, b: Box) => l.box.x >= b.x - 1 && right(l.box) <= right(b) + 1;
+
+  // Independent, aligned captions are stronger evidence than a narrow gap between photos.
+  for (const c of [...cands]) {
+    if (c.kind !== "figure" || !c.raster) continue;
+    const pics = page.images
+      .filter((i) => holdsBox(c.box, i.box))
+      .sort((a, b) => a.box.x - b.box.x);
+    const [a, b] = pics;
+    if (pics.length !== 2 || !a || !b || right(a.box) > b.box.x || Math.abs(a.box.y - b.box.y) > B)
+      continue;
+    const captions = pics.map(({ box }) => {
+      const under = sorted.filter((l) => within(l, box) && l.box.y >= bottom(box) - 1);
+      const head = under[0];
+      if (!head || !named(head) || head.box.y - bottom(c.box) > CAPTION_MAX_GAP_LP * m.linePitch)
+        return [];
+      const rows = [head];
+      for (const next of under.slice(1)) {
+        const prev = rows.at(-1) as Line;
+        if (
+          sentenceEnd(prev.text) ||
+          next.baseline - prev.baseline > m.linePitch + B ||
+          next.size !== head.size ||
+          Math.abs(next.box.x - head.box.x) > B ||
+          named(next)
+        )
+          break;
+        rows.push(next);
+      }
+      return rows;
+    });
+    if (captions.some((rows) => !rows.length)) continue;
+    const [left, rightCap] = captions.map((rows) => rows[0] as Line);
+    if (
+      !left ||
+      !rightCap ||
+      Math.abs(left.baseline - rightCap.baseline) > B ||
+      left.text.match(CAPTION_START)?.[0] === rightCap.text.match(CAPTION_START)?.[0]
+    )
+      continue;
+    if (c.caption?.lines.some((l) => !captions.flat().includes(l))) continue;
+    const replacements = pics.map(({ box }, i) => {
+      const rows = captions[i] as Line[];
+      mark(rows);
+      return { ...c, box, caption: cap(rows) };
+    });
+    cands.splice(cands.indexOf(c), 1, ...replacements);
+  }
+  // A shared centred caption. Legend outlines in the gaps belong to this same picture.
+  for (const label of lines.filter((l) => /^[図圖图]\s*\d+\s+\S/u.test(l.text.trim()))) {
+    const panels = cands.filter(
+      (c) =>
+        c.drawn &&
+        c.kind === "figure" &&
+        !c.raster &&
+        !c.caption &&
+        label.box.y >= bottom(c.box) - 1 &&
+        label.box.y - bottom(c.box) <= CAPTION_MAX_GAP_LP * m.linePitch,
+    );
+    if (panels.length < 2) continue;
+    const box = union(panels.map((p) => p.box));
+    const mid = (b: Box) => b.x + b.width / 2;
+    if (
+      Math.abs(mid(box) - mid(label.box)) > PANEL_CENTRE_EM * B ||
+      panels.some((p) => box.height - p.box.height > B)
+    )
+      continue;
+    const column = sorted.find(
+      (l) =>
+        Math.abs(mid(l.box) - mid(label.box)) <= B &&
+        l.box.x <= box.x &&
+        right(l.box) >= right(box) &&
+        box.x - l.box.x <= FIGURE_PAIR_GAP_EM * B &&
+        right(l.box) - right(box) <= FIGURE_PAIR_GAP_EM * B,
+    );
+    const whole = column ? { ...box, x: column.box.x, width: column.box.width } : box;
+    if (
+      lines.some((l) => centreIn(l.box, whole)) ||
+      cands.some((c) => !panels.includes(c) && near(c.box, whole, 0))
+    )
+      continue;
+    for (const panel of panels) cands.splice(cands.indexOf(panel), 1);
+    mark([label]);
+    cands.push({ kind: "figure", drawn: true, box: whole, caption: cap([label]) });
+  }
+  // A standalone label, bold title, and a plotted path over an axis with numeric ticks.
+  const paths = (page.paths ?? []).filter((p) => p.stroke && !p.furniture);
+  for (const label of sorted.filter((l) => named(l) && CAPTION_LABEL.test(l.text.trim()))) {
+    const aligned = sorted.filter(
+      (l) => l.baseline > label.baseline && Math.abs(l.box.x - label.box.x) <= B,
+    );
+    const title: Line[] = [];
+    for (const l of aligned) {
+      if (!boldLine(l) || l.baseline - (title.at(-1) ?? label).baseline > m.linePitch + B) break;
+      title.push(l);
+    }
+    if (!title.length) continue;
+    const header = cap([label, ...title]);
+    const ticks: Line[] = [];
+    for (const l of aligned.slice(title.length)) {
+      if (l.size >= label.size || words(l.text) > 1) break;
+      if (/^\d+(?:[.,]\d+)?%?$/.test(l.text.trim())) ticks.push(l);
+    }
+    if (ticks.length < TICK_ROWS) continue;
+    const last = ticks.at(-1) as Line;
+    const axis = paths.find(
+      (p) =>
+        isHRule(p, m) &&
+        Math.abs(p.box.y - last.baseline) < B &&
+        p.box.x > label.box.x &&
+        p.box.x < right(label.box) &&
+        p.box.width > header.box.width / 2,
+    )?.box;
+    if (!axis) continue;
+    if (
+      !paths.some(
+        ({ box: b }) =>
+          b.y > bottom(header.box) &&
+          bottom(b) <= axis.y + B &&
+          b.height > B &&
+          xOverlap(axis, b) > axis.width / 2,
+      )
+    )
+      continue;
+    const width = Math.max(header.box.width, right(axis) - label.box.x);
+    const column = { ...header.box, width };
+    const labels = lines.filter(
+      (l) =>
+        l.box.x >= label.box.x - 1 &&
+        right(l.box) <= right(column) + AXIS_LABEL_EM * B &&
+        l.box.y >= bottom(header.box) - 1 &&
+        l.box.y <= axis.y + AXIS_LABEL_EM * B &&
+        l.size < label.size &&
+        (l.box.y <= axis.y || !/\p{L}{3}/u.test(l.text)),
+    );
+    const box = union([axis, ...labels.map((l) => l.box)]);
+    if (lines.some((l) => !labels.includes(l) && centreIn(l.box, box))) continue;
+    const overlap = cands.filter((c) => near(c.box, box, 0));
+    if (overlap.some((c) => c.kind !== "figure" || (c.caption && !c.caption.lines.includes(label))))
+      continue;
+    for (const old of overlap) cands.splice(cands.indexOf(old), 1);
+    mark(header.lines);
+    cands.push({ kind: "figure", drawn: true, box, caption: header });
+  }
+  // W-1674: the inner layer and its border are one visible graphic.
+  for (const { box, mask } of page.images) {
+    if (mask || cands.some((c) => near(c.box, box, 0))) continue;
+    const nested = page.images.filter((i) => i.box !== box && !i.mask && holdsBox(box, i.box));
+    const inner = nested[0]?.box;
+    if (
+      nested.length !== 1 ||
+      !inner ||
+      inner.width < INSET_IMAGE_SHARE * box.width ||
+      inner.height < INSET_IMAGE_SHARE * box.height ||
+      inner.width >= box.width ||
+      inner.height >= box.height
+    )
+      continue;
+    if (
+      lines.some((l) => centreIn(l.box, box)) ||
+      page.images.some((i) => i.box !== box && i.box !== inner && centreIn(i.box, box))
+    )
+      continue;
+    cands.push({ kind: "figure", drawn: true, box });
+  }
+  // W-1673: a numbered title above a diagram. Exclude images with another caption.
+  for (const image of page.images) {
+    const box = image.box;
+    if (image.mask || cands.some((c) => near(c.box, box, 0))) continue;
+    const over = sorted.filter(
+      (l) =>
+        within(l, box) &&
+        bottom(l.box) <= box.y &&
+        box.y - bottom(l.box) <= CAPTION_MAX_GAP_LP * m.linePitch &&
+        Math.abs(l.box.x + l.box.width / 2 - box.x - box.width / 2) < B,
+    );
+    if (!over[0] || !/^Gambar\s+\d+(?:\.\d+)*[.:]\s/iu.test(over[0].text)) continue;
+    mark(over);
+    cands.push({ kind: "figure", drawn: true, raster: true, box, caption: cap(over) });
+  }
+}
+
 interface Candidate {
   kind: FloatRegion["kind"];
   box: Box;
@@ -3976,6 +4183,7 @@ export function detectPageFloats(
   ))
     cands.push({ kind: "table", box, drawn: false, compactGrid: grid });
 
+  captionedGraphics(page, lines, cands, m, captionLines);
   const taken = new Set<Line>();
   // W-821: what each taken line was before (an Artifact label keeps its kind if let go).
   const was = new Map<Line, Line["furniture"]>();
@@ -6201,6 +6409,70 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
     }
     blocks = [...blocks.slice(0, at), figure, ...labels, ...blocks.slice(at)];
     result.placed++;
+  }
+  // W-1675: a credit and a short passage overlaid on a photo can end up in
+  // different columns. Move both blocks intact so links still have targets.
+  for (const credit of blocks.filter(
+    (b) =>
+      b.kind === "paragraph" &&
+      b.box &&
+      /^Photo(?:graph)?\s*:/iu.test(inlineText(b.content).trim()),
+  )) {
+    const photo = blocks.find(
+      (b) =>
+        b.pageIndex === credit.pageIndex &&
+        b.kind === "figure" &&
+        !b.float &&
+        !b.caption &&
+        b.box &&
+        credit.box &&
+        holdsBox(b.box, credit.box),
+    );
+    if (!photo?.box) continue;
+    const box = photo.box;
+    const overlays = blocks.filter(
+      (b) =>
+        b.pageIndex === photo.pageIndex && b.kind === "paragraph" && b.box && holdsBox(box, b.box),
+    );
+    if (overlays.length !== 2) continue;
+    if (overlays.some((b) => b.kind === "paragraph" && b.content.some((i) => i.kind === "page")))
+      continue;
+    const inside = blocks.filter(
+      (b) =>
+        b.kind !== "heading" && b.pageIndex === photo.pageIndex && b.box && holdsBox(box, b.box),
+    );
+    if (inside.length !== overlays.length + 1) continue;
+    blocks = blocks.filter((b) => !overlays.includes(b));
+    blocks.splice(
+      blocks.indexOf(photo) + 1,
+      0,
+      ...overlays.sort((a, b) => (a.box as Box).y - (b.box as Box).y),
+    );
+  }
+  // W-1670: columns sometimes put the right caption first. Restore the numbered
+  // order only for adjacent, aligned pictures whose printed numbers agree with it.
+  for (let i = 1; i < blocks.length; i++) {
+    const a = blocks[i - 1],
+      b = blocks[i];
+    if (
+      a?.kind !== "figure" ||
+      b?.kind !== "figure" ||
+      a.pageIndex !== b.pageIndex ||
+      !a.caption ||
+      !b.caption ||
+      !a.box ||
+      !b.box ||
+      a.pageMarkers ||
+      b.pageMarkers
+    )
+      continue;
+    if (right(b.box) > a.box.x || Math.abs(a.box.y - b.box.y) > B) continue;
+    const n = (caption: Inline[]) =>
+      Number(CAPTION_START.exec(inlineText(caption))?.[0].match(/\d+/)?.[0]);
+    if (n(a.caption) === n(b.caption) + 1) {
+      blocks[i - 1] = b;
+      blocks[i] = a;
+    }
   }
   blocks = floatsAfterSentence(blocks);
   // W-70 (changed in X4 round): a gap scene break next to a placed float was the float's space

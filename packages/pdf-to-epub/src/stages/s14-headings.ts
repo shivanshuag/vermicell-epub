@@ -427,6 +427,18 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     navFlat = outlineBylines(blocks, navFlat, fire, stats.bodySize);
   } else {
     source = "style";
+    // W-1671, W-1672: a centred panel caption or a title following a figure label
+    // can have a heading face. Its own figure already claims the text.
+    for (const [i, b] of blocks.entries()) {
+      if (b.kind !== "heading" || !b.lines?.length) continue;
+      const first = b.lines[0] as Line;
+      if (!first.caption || !b.lines.every((l) => l.caption === first.caption)) continue;
+      if (
+        blocks[i - 1]?.lines?.at(-1)?.caption === first.caption ||
+        /^[図圖图]\s*\d+\s+\S/u.test(first.text.trim())
+      )
+        blocks[i] = demote(b, undefined);
+    }
     rankStyles(blocks, keys, fire, stats.bodySize, pieces);
     numberedRunIns(blocks, fire);
     numberedWholeHeads(blocks, stats, fire);
