@@ -178,6 +178,8 @@ function form(page: PageLines): ParagraphBlock[] | undefined {
         page.lines.some((other) => !other.furniture && other.row === l.row)),
   );
   for (const number of lines.filter((l) => /^\d+\.?$/u.test(l.text.trim()))) {
+    // A previous merge on this row can have consumed this numbered fragment.
+    if (!lines.includes(number)) continue;
     const next = lines.find(
       (l) =>
         l.row === number.row &&
@@ -206,6 +208,20 @@ function form(page: PageLines): ParagraphBlock[] | undefined {
       text: `${prev.text} .`,
     };
     lines.splice(lines.indexOf(dot), 1);
+  }
+  // W-1690: repeated line numbers beyond dot leaders belong to a calculation
+  // grid. Reflowing the entire page as labels loses its section navigation.
+  const numberedRows = new Set<number>();
+  for (const l of lines) {
+    if (!/(?:\.\s*){3,}$/u.test(l.text)) continue;
+    if (
+      lines.some(
+        (n) => n.row === l.row && n.box.x >= right(l.box) && /^\d+[a-z]?$/iu.test(n.text.trim()),
+      )
+    ) {
+      numberedRows.add(l.row);
+      if (numberedRows.size > 1) return;
+    }
   }
   const marks = new Map<Line, NonNullable<ParagraphBlock["fields"]>>();
   let previous: { field: BlankWidget; label: Line } | undefined;

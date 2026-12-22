@@ -82,3 +82,14 @@ it("requires printed labels for every control", () => {
   p.widgets?.push({ kind: "signature", box: { x: 200, y: 400, width: 40, height: 50 } });
   expect(referencePage(p)).toBeUndefined();
 });
+
+it("leaves numbered calculation columns to table and heading detection", () => {
+  const p = form();
+  for (const y of [200, 220]) {
+    const prompt = line("Deduction . . . .", 10, y);
+    const number = line(String(y), 170, y);
+    prompt.row = number.row = y;
+    p.lines.push(prompt, number);
+  }
+  expect(referencePage(p)).toBeUndefined();
+});

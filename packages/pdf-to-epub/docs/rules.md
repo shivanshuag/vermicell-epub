@@ -2441,6 +2441,11 @@ as each label. Skip this path for filled or unsupported controls or if a
 label cannot be matched. Widget values are never copied to the EPUB.
 
 
+*(Changed in WP-FB.)* A repeated number column to the right of dot leaders
+identifies a calculation grid. Keep the ordinary table and heading path for
+that page. Grouping its prompts as field labels instead merged successive
+calculations and removed the section headings from navigation.
+
 **W-1691 Keyboard reference cards.** *(New in WP-FB.)* Under successive
 wide image banners, a heading row and complete alternating sequences of
 actions and bold keyboard combinations identify shortcut cards. Read down
