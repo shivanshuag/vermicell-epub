@@ -42,6 +42,24 @@ describe("S5 page furniture", () => {
     expect(heads.map((l) => l?.furniture)).toEqual(Array(6).fill(undefined));
   });
 
+  it("keeps numbered labels side by side even when their numbers count up like folios", () => {
+    const pages = NAMES8.map((name, i) => {
+      const p = bookPage(i, `#${i + 1} ${name}`, `#${i + 1}`);
+      p.lines.splice(
+        1,
+        0,
+        line(`#${i + 17} ${NAMES8[(i + 2) % NAMES8.length]}`, 210, 40, { size: 9, pageIndex: i }),
+      );
+      return p;
+    });
+    const r = detectFurniture(pages);
+    for (const p of r.pages) {
+      expect(p.lines[0]?.furniture).toBeUndefined();
+      expect(p.lines[1]?.furniture).toBeUndefined();
+      expect(p.lines.at(-1)?.furniture).toBe("page-number");
+    }
+  });
+
   it("drops a stamp's repeated code tokens and keeps a single one (W-125, new in X4 round)", () => {
     const stamp = [0, 1, 2, 3, 4].map((k) => line("a1111111111", 36, 300 + 11.5 * k));
     const body = [0, 1, 2].map((k) => line(bodyText(0, k), 100, 300 + 12 * k));

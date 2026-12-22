@@ -1644,6 +1644,12 @@ on page 7, "2. How understanding has advanced …" on page 8, …) has a constan
 section headings were removed as page numbers and their contents entries landed on the text
 below.
 
+*(Changed in WP-FP.)* Exclude labels that start with a hash and
+number followed by words when another label on the same row
+has a different number. A sequence of such entries can share a
+constant offset with the page index. A standalone page number
+with a hash remains a candidate.
+
 *(Changed in WP-R.)* A folio line on a page with nothing to repeat against (a one-page document, a page cut from a magazine): a row set apart at a page edge (W-17), smaller than the body by more than SAME_SIZE_TOL, of a bare number (arabic or roman) at one end and pieces of at most RUNNING_HEAD_MAX_WORDS words with letters ("Tech Notes, November 2013 … 15"). The number is a page number and the rest a running head. Before, the title stayed in and read as the first line of the next column's paragraph, which then came out in its small size. The number must be in its neighbour's size (within SAME_SIZE_TOL) and a column gutter (COLUMN_MIN_GUTTER_EM) away from it: a footnote marker before a URL ("⁷ https://…") is not a folio.
 
 *(Changed in WP-K.)* A line in display type (at least `DISPLAY_TYPE_RATIO`, 1.5, × B) is never

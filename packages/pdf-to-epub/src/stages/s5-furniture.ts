@@ -235,9 +235,21 @@ export function detectFurniture(
   // (Changed in WP-K) A folio is never display type: a cover's "Key stage 2" in 50 pt counted
   // as page 1's number.
   const display = (l: Line) => shape.size > 0 && l.size >= DISPLAY_TYPE_RATIO * shape.size;
+  // W-18: a row of numbered labels can follow a regular page offset.
+  // Check the original marker before pageNumbers strips punctuation.
+  const itemNumber = (l: Line) => l.text.trim().match(/^#(\d+)\s+\p{L}/u)?.[1];
+  const inventory = (c: Candidate) => {
+    const n = itemNumber(c.line);
+    if (!n) return false;
+    return pages[c.page]?.lines.some((l) => {
+      if (l.row !== c.line.row || l === c.line) return false;
+      const other = itemNumber(l);
+      return other !== undefined && other !== n;
+    });
+  };
   const numbers = pageNumbers(
     [...candidates, ...sideFolios(pages, shape.size), ...edgeFolios(pages, candidates)].filter(
-      (c) => !display(c.line),
+      (c) => !display(c.line) && !inventory(c),
     ),
     pages.length,
     options.pageLabels,
