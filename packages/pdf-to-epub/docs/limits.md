@@ -2345,3 +2345,4 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `PAIR_WORD_EM` (WP-EJ) | 0.1 | src/extract/tracked.ts | minimum character spacing across a separately positioned pair at an extracted word break | × font size | W-1550 | twice the tracking threshold. The observed narrow word gaps start at 0.117 em. |
 | `PROSE_COLUMNS` (WP-EP) | 3 | src/stages/s6-reading-order.ts | adjacent columns needed to recover prose split into strips | columns | W-1610 | two similar gutters corroborate the column width |
 | `PROSE_COLUMN_ROWS` (WP-EP) | 6 | src/stages/s6-reading-order.ts | minimum depth of each source column | rows | W-1610 | twice COLUMN_MIN_ROWS to exclude short labels and captions |
+| `SCENE_MIN_SHARE` (WP-EU) | 1/3 | src/stages/parallel-text.ts | minimum extent of a facing illustration along each page axis | fraction of width and height | W-1620 | distinguish a scene occupying most of one side of the spread from an ornament |

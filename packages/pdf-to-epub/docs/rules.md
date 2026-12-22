@@ -1658,6 +1658,19 @@ hash, recurs on at least `REPEAT_IMAGE_MIN_FRACTION` of pages is furniture (logo
 header ornaments). One exception: a small centred image that repeats *between paragraphs* is a
 scene-break ornament (W-69). *Origin:* new. *Why:* otherwise every page repeats a logo.
 
+*(Changed in WP-EU, W-1620.)* An illustrated parallel text page has a large
+picture beside two passages divided by a line of ornaments. Where a majority
+of pages have that structure, the repeated landscape layout is evidence of
+a facing translation. Keep the book out of the slide refusal (W-93).
+Identical picture dimensions and placement alone do not identify a repeated
+logo in this layout (W-21). Keep the illustration with both passages.
+
+Where the cover declares a language paired with English and the translation
+credit supplies a language code, use the code for the first passage and
+English for the second. Set direction separately on each paragraph.
+Unlabelled editions retain the ordinary script heuristic. An illustrated
+presentation with ornamental passage dividers could also meet this test.
+
 **W-22 Watermark lines.** A line with identical normalised text that appears anywhere on at
 least `WATERMARK_MIN_FRACTION` of pages ("Licensed to …", "Downloaded from …") is removed, wherever
 it sits on the page. *Origin:* new.
@@ -2493,6 +2506,22 @@ joins with **no** space if the book's mid-line majority style is unspaced dashes
 space if the majority is spaced. *Why:* it avoids "word— word" in an unspaced book.
 
 ### S14 Headings, chapters and levels (whole book)
+
+**W-1630 Section levels in style inference.** Explicit dotted numbers take precedence
+over matching type when the direct parent is still active. Recover a parent and its
+first child set as two verse lines only with a following sibling heading. A repeated
+group in a distinct face between same-level peers can mark unnumbered children.
+Do not override outlines or tagged levels. Centred fragments made of figures or
+short indexed variables in body type stay text and do not enter navigation.
+
+*(Changed in WP-EV.)* W-22 keeps a repeated continuation of a numbered footnote
+when it sits immediately below the opening line at the same size and indent.
+W-25 keeps a numbered heading with its own column when a hanging number reaches
+just past the gutter and the opposite column has text on the same row.
+W-71 ignores a decimal prefix on a wrapped note line. W-1210 keeps a final
+indented clause in body type only when the preceding note line ends in a colon,
+the bullet uses the learned note size and the body raises the marker. W-118
+allows a bold lower-case subsection marker in a chain below a section.
 
 **W-54 Source precedence.** Take heading levels from the first source that is usable:
 1. tagged headings (W-15);
@@ -7024,6 +7053,11 @@ on a 6-inch reader; a stacked row reads as a short list. The fixed five-column c
 used is gone: a five-column table of sentences now stacks, and a seven-column table of numbers
 stays a table. *Accessibility:* a kept table keeps its `th` headers; row blocks keep each value
 next to its header in text, so a screen reader speaks "Header: value" without table navigation.
+
+*(Changed in WP-EX, W-135.)* At enlarged text sizes the reader may have less
+space than the table fit allowed. Permit emergency breaks in long words and URLs.
+Keep any remaining horizontal scrolling local to a table figure. Keep every
+character, link target and cell. A reader ignoring overflow still has the usual fit.
 
 **W-1230 A screenplay is found by its typed indents.** *(New in WP-BX; `s9-screenplay.ts`
 `findScreenplay`, called after S5.)* A script typed to the screenplay convention sets every line
