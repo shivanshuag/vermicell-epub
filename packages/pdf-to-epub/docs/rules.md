@@ -3939,7 +3939,8 @@ marked `photo` upright. (Changed in fix round) No kind skips the letter count: a
 `diagram` with few labels stays upright, as only much small text gains from a turn.
 *Origin:* new.
 
-**W-1680 Numbered poster panels.** On a single illustrated page, repeated sets
+**W-1680 Numbered poster panels.** *(New in WP-FA.)*
+On a single illustrated page, repeated sets
 of at least three disjoint horizontal rules on four or more levels can define
 parallel panels. Require sequential headings, a separate title and introduction,
 a spanning footer, and a deep final row of plots in every panel. Read the
@@ -3947,14 +3948,16 @@ introduction by column and each panel to completion. Within a row, read each
 label and its values down the stack before crossing a gutter.
 
 
-**W-1681 Illustrated panel figures.** Require a vertical axis and at least two
+**W-1681 Illustrated panel figures.** *(New in WP-FA.)*
+Require a vertical axis and at least two
 prose introductions followed by smaller numeric labels. Retain each plot through
 its outer ticks, with its source labels as selectable caption text. Keep layered
 photos together in the panel above or below the data. Use source lettering for
 photo captions, including tilted lettering. Never promote tick labels to headings.
 
 
-**W-1682 Illustrated summary and map.** Require an illustrated backdrop, two
+**W-1682 Illustrated summary and map.** *(New in WP-FA.)*
+Require an illustrated backdrop, two
 upper headings, a pair of prominent counts, a side column, a map with at least
 three matching marks and nearby labels, and at least two comparison columns
 with a shared heading line. Smaller text outside the map must have a note
