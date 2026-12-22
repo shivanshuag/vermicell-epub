@@ -45,10 +45,23 @@ describe("W-1590 compact unruled tables", () => {
     const p = page(0, [...prose(0, 0, 14, 46), ...compact(cells), ...prose(0, 22, 10, 341)]);
     const floats = detectPageFloats(p, floatMetrics([p]));
     const table = floats.find((f) => f.kind === "table");
+    expect(table?.grid?.head).toBe(1);
     expect(
       table?.grid?.rows.map((row) => row.map((cell) => cell.lines.map((l) => l.text).join(" "))),
     ).toEqual(cells);
     expect(p.lines.filter((l) => !l.furniture)).toHaveLength(24);
+  });
+
+  it("keeps measurements in the first row as data when only row labels are present", () => {
+    const cells = [
+      ["Oak", "3", "0.8"],
+      ["Elm", "2", "0.6"],
+      ["Ash", "8", "0.7"],
+    ];
+    const p = page(0, [...prose(0, 0, 14, 46), ...compact(cells), ...prose(0, 22, 10, 341)]);
+    const table = detectPageFloats(p, floatMetrics([p])).find((f) => f.kind === "table");
+    expect(table?.grid?.head).toBe(0);
+    expect(table?.grid?.rows).toHaveLength(3);
   });
 
   it("reads already split cells with short symbolic values under word labels", () => {

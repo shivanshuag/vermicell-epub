@@ -32,7 +32,7 @@ export interface JoinPage {
   /** W-80 (round A): the page's display equations (S16 float regions), page points. */
   equations?: Box[];
   /** W-47 (WP-J): the page's other float regions (figures, tables), caption included. */
-  floats?: Box[];
+  floats?: (Box & { headerless?: boolean })[];
   /** W-641: the page holds a picture (a float region or a large image). */
   pictured?: boolean;
 }
@@ -56,7 +56,7 @@ interface Segment {
   page: number;
   noteTop?: number;
   equations?: Box[];
-  floats?: Box[];
+  floats?: JoinPage["floats"];
   blocks: Block[];
   /** The segment follows another column of the same page. */
   column: boolean;
@@ -477,10 +477,10 @@ export function equationBelow(last: Line, seg: { blocks: Block[]; equations?: Bo
 }
 
 /**
- * W-47 (WP-J): the top of the first float region below `last` that overlaps its column's span
+ * W-47 (WP-J): the first float region below `last` that overlaps its column's span
  * across the page, or undefined.
  */
-function floatBelow(last: Line, seg: Segment): number | undefined {
+function floatBelow(last: Line, seg: Segment) {
   const fs = seg.floats ?? [];
   if (!fs.length) return undefined;
   const boxes = seg.blocks.flatMap((b) =>
@@ -490,8 +490,9 @@ function floatBelow(last: Line, seg: Segment): number | undefined {
   const left = Math.min(...boxes.map((b) => b.x));
   const right = Math.max(...boxes.map((b) => b.x + b.width));
   const mid = last.box.y + last.box.height / 2;
-  const tops = fs.filter((f) => f.y > mid && f.x < right && f.x + f.width > left).map((f) => f.y);
-  return tops.length ? Math.min(...tops) : undefined;
+  return fs
+    .filter((f) => f.y > mid && f.x < right && f.x + f.width > left)
+    .sort((a, b) => a.y - b.y)[0];
 }
 
 function margins(stats: BookStats, pageIndex: number): MarginStats {
@@ -598,7 +599,8 @@ function shouldJoin(
   // W-47 (changed in WP-J): a figure or table below the paragraph, in its column, ends the
   // column there: a column that runs down to a float set across the foot of the page (or of
   // its band) is full, and its text goes on at the top of the next column.
-  let bodyBottom = Math.min(noteBottom, floatBelow(pl, pSeg) ?? noteBottom);
+  const below = floatBelow(pl, pSeg);
+  let bodyBottom = Math.min(noteBottom, below?.y ?? noteBottom);
   // W-640: a block set apart right below the paragraph, in its column, ends the column there.
   if (cross) bodyBottom = Math.min(bodyBottom, apartBelow(pl, p, cross.after) ?? bodyBottom);
   if (bottom(pl) < bodyBottom - ORPHAN_LINES * lp) return "W-49";
@@ -613,6 +615,8 @@ function shouldJoin(
   // paragraphs, opens with a capital, a number or a quote (a name, "I", a year).
   const lowerRunsOn =
     !endsSentence(inlineText(p.content)) && /^\p{Ll}/u.test(inlineText(n.content).trimStart());
+  // W-1590: joining a row label to the next caption strands the intervening data after it.
+  if (below?.headerless && !lowerRunsOn) return undefined;
   const runsOn = lowerRunsOn || capitalRunsOn(p, n, nSeg, stats);
   if (
     !nSeg.column &&

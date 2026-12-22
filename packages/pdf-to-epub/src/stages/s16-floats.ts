@@ -4850,7 +4850,8 @@ function compactTables(
           ),
       )
     )
-      out.push({ box, grid });
+      // W-1590: a grid accepted on row labels alone starts with data.
+      out.push({ box, grid: hasHeading ? grid : { ...grid, head: 0 } });
   }
   return out;
 }

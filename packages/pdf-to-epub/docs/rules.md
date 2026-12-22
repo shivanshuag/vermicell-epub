@@ -3305,6 +3305,12 @@ header also permits short symbolic cells and already-separated cells. Leave draw
 unlabelled aligned formulas and likely contents rows alone. Accept the rectangle only when
 the ordinary text-table builder returns every cell on its own row with the same source text.
 
+*(Changed in WP-ET.)* Keep the first row as data when the rectangle passed on row
+labels alone. Treating those measurements as headings repeated them on small screens.
+Under W-47, keep a headerless table below the last line in its column ahead of a new
+paragraph on the next page or column. Joining across the rows moved them past the
+next caption. Allow a lower-case continuation so ordinary prose can still run on.
+
 **W-139 Tables found by their geometry.** *(New in WP-T, round 2; S16, step 3b of W-114.)* A
 table with no caption the pattern knows ("Table 4 Baseline characteristics", with no stop after
 the number) and no rules is found from its rows. On the lines no other float holds, take S3's

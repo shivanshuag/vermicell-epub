@@ -30,6 +30,26 @@ const run = (pages: Block[][], targets = []) =>
   });
 
 describe("S12 cross-page joins (W-47…W-49)", () => {
+  it.each([
+    [true, 50, "Results for the second group", 0],
+    [false, 50, "Results for the second group", 1],
+    [true, 400, "Results for the second group", 1],
+    [true, 50, "and continued along the road", 1],
+  ] as const)("respects intervening table rows (%s, %i, %s)", (headerless, x, first, joins) => {
+    const result = joinPages({
+      pages: [
+        {
+          index: 0,
+          blocks: [endingPage(0, "Values for the first group")],
+          floats: [{ x, y: 540, width: 200, height: 40, headerless }],
+        },
+        { index: 1, blocks: [startingPage(1, first)] },
+      ],
+      stats: stats(),
+    });
+    expect(result.joins.crossPage).toBe(joins);
+  });
+
   it("joins a sentence that continues on the next page, with the page marker inside", () => {
     const r = run([
       [endingPage(0, "and so we walked on towards the")],
