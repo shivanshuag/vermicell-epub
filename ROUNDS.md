@@ -238,4 +238,5 @@ out.
 | WP-FM | 2026-12-22 | PDF, continued tables. Keep repeated decimal measurements in the first data row out of column headings (W-602). |
 | WP-FN | 2026-12-22 | PDF photo journals. Keep labels on composed photographs, reflow captions and longer passages and preserve visual panels (W-93). |
 | WP-FO | 2026-12-22 | PDF, inline equations. Recover same-font scripts and legacy TeX operators, join vertical extenders and keep powers with bracketed fractions (W-1710…W-1713). |
+| WP-FQ | 2026-12-22 | PDF, text fidelity. Preserve scientific labels, printed mathematical symbols, compound words, spaces across font changes and repeated sentences beside illustrations (W-664, W-1720, W-119, W-07, W-19). |
 | WP-FR | 2026-12-22 | PDF, figures. Keep multi-panel captions with their pictures and rotated margin furniture outside chart crops (W-62, W-114, W-1411). |

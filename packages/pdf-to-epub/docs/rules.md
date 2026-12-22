@@ -275,6 +275,11 @@ feeds W-59.
   word glued to a Roman numeral ("S E C T I O N I I I" → "SECTIONIII"), split the numeral off
   again: "SECTION III". Chapter words: CHAPTER, PART, BOOK, VOLUME, SECTION, ACT, CANTO.
 
+*(Changed in WP-FQ.)* A left-to-right item of single spaced letters can start and end
+inside words where the font changes twice. Preserve its word spaces if each end touches a
+letter in another font, at the same angle, baseline and size (within the font-change space
+threshold). The item boundaries alone give no evidence of a letter-spaced heading.
+
 Ligatures and unmapped glyphs are covered in full by W-108. *Why:* this is standard. Keeping line-final soft hyphens gives W-50 a certain "this
 was a break, not a hyphen" signal.
 
@@ -405,6 +410,28 @@ the list length:
 
 *Origin:* new. *Why:* Devanagari conjuncts and reordered vowel signs, and CJK characters drawn
 with a radical's glyph, come out wrong from the glyph map; ActualText is the author's text.
+
+*(Changed in WP-FQ.)* Also check ActualText for an empty marked span immediately after
+a visible hyphen following a letter. Some writers put a blank in that span which pdf.js
+reports as the first character of the next word. Remove one leading space before a letter
+only when the span maps to U+00AD and the two upright left-to-right items touch within
+0.01 em on the same baseline in the same font and size. Keep the printed hyphen.
+
+**W-1720 Misencoded mathematical symbols.** *(New in WP-FQ, extractor.)* For a simple
+Type 1 subset with at most twelve positive widths, inspect the outline already loaded by
+pdf.js for a single-character item in its own font. Require the original slot to equal
+the extracted character code throughout the page, with no custom glyph name for it.
+Skip missing or ambiguous outlines. Use two independent checks.
+
+- A colon between touching digits of the same font on the same baseline reads as a
+  decimal point only when its outline is one small, roughly round contour at the
+  baseline. A second dot preserves a colon in times and ratios.
+- A lowercase d immediately followed by a smaller, lowered alphanumeric index reads
+  as delta only when the outline has a lower bowl and counter with a hook bending
+  left over the bowl and curling down to its right. An upright or sloping stem stays d.
+
+*Why:* The text layer may preserve a math font's Latin slot assignments even when the
+printed symbols differ. Nearby numbers or a subscript alone cannot establish the reading.
 
 **W-720 A blank ActualText span is no cluster.** *(New in WP-AJ; extractor, W-119.)* A span
 whose ActualText is blank (a space, or only control characters) writes no item, and it is not
@@ -1651,6 +1678,12 @@ kept no chapter headings before.
 (2026-05-11)") keeps its digits in its key: folded, every changelog version heading at the top
 of its page was the same key and repeated by its count of numbers. One number alone ("1.0"
 before a head's title) still folds. A Sphinx manual's changelog lost its 80 version headings.
+
+*(Changed in WP-FQ.)* On a landscape page a repeated sentence may be a story refrain.
+Keep a top candidate ending in sentence punctuation if it is the only line of letters
+apart from furniture, beside a picture at least a third of the page in each dimension,
+with their tops aligned within one line size. Exclude it from the repeated-head and slot
+tests. The ordinary page-number test still applies.
 
 *(Changed in WP-K.)* A running head is one line. A top-edge line that runs on into the line
 just below it (within `HEAD_WRAP_GAP`, 1.5, × its size, in its size and font, overlapping it
@@ -5940,6 +5973,11 @@ words even in a law book.
 more than the existing script shift threshold (W-12), measured at the larger run’s size.
 Letters at different script levels can otherwise look like a mixed-case word and cause a font’s
 indices and variables to be uppercased. Runs of different sizes on the same baseline still join.
+
+*(Changed in WP-FQ.)* Require at least one case change outside the regular pattern
+of a lowercase stem followed by a single capital. A font dedicated to scientific labels
+can contain many such words with meaningful capital suffixes. They still count toward
+the thresholds when the font also shows irregular changes.
 
 **W-665 A date-stamped file name is no outline title.** *(New in WP-AG; S14 `CODE_ENTRY`;
 changes W-159.)* An outline entry of one token that opens with four digits or more glued to four

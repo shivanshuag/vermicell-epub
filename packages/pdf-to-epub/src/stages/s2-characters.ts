@@ -113,7 +113,7 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     // W-1340: a symbol font's codes under 32 are its relations and operators (OMS), not
     // control characters to strip.
     if (TEX_SYMBOL_FONT.test(fontName) && hasLowCodes(raw)) raw = omsLowCodes(raw);
-    let text = cleanText(raw);
+    let text = cleanText(raw, raw.includes(" ") && betweenFallbackLetters(page, order));
     // W-1300: TeX symbol and maths-italic glyphs the text layer gave as their codes.
     if (TEX_SYMBOL_FONT.test(fontName) && /[67<=]/.test(text)) text = texSymbols(text);
     else if (TEX_MATH_ITALIC_FONT.test(fontName)) text = operatorNames(text.replace(/`/g, "ℓ"));
@@ -764,7 +764,32 @@ const CJK_SPACED = new RegExp(
 
 const SPACED_SIGN = new RegExp(`(?<=\\S) +(?=${FOLLOWING_SIGN.source})`, "gu");
 
-export function cleanText(text: string): string {
+// W-07: an item starting and ending inside words is a font fragment. Its edges
+// do not delimit a tracked word, even when every letter in it stands alone.
+function betweenFallbackLetters(page: ItemsPage, order: number): boolean {
+  const left = page.items[order - 1],
+    item = page.items[order],
+    right = page.items[order + 1];
+  if (!left || !right || !item || !/^\p{L}(?: \p{L}){2,}$/u.test(item.text)) return false;
+  const tol = SPACE_MIN_EM_FONT_CHANGE * item.size;
+  return (
+    [left, right].every(
+      (o) =>
+        o.font !== item.font &&
+        o.dir === "ltr" &&
+        o.angle === item.angle &&
+        Math.abs(o.baseline - item.baseline) < tol &&
+        Math.abs(o.size - item.size) < tol,
+    ) &&
+    item.dir === "ltr" &&
+    /\p{L}$/u.test(left.text) &&
+    /^\p{L}/u.test(right.text) &&
+    Math.abs(left.x + left.width - item.x) < tol &&
+    Math.abs(item.x + item.width - right.x) < tol
+  );
+}
+
+export function cleanText(text: string, fragment = false): string {
   // W-143 (WP-L2): each script profile's normalisation (Arabic and Hebrew presentation forms).
   let out = normaliseText(text)
     .replace(LIGATURES, (ch) => ch.normalize("NFKC"))
@@ -773,7 +798,7 @@ export function cleanText(text: string): string {
     .replace(ADOBE_PIECE, fromAdobePiece)
     .replace(EXOTIC_SPACES, " ")
     .replace(CONTROLS, "")
-    .replace(SPACED_LETTERS, closeSpacedLetters)
+    .replace(SPACED_LETTERS, fragment ? (s) => s : closeSpacedLetters)
     // W-08 (changed in language round): spaces between CJK characters are letter-spacing.
     .replace(CJK_SPACED, "")
     // W-1121: nor before a Thai or Lao vowel sign that follows its consonant.

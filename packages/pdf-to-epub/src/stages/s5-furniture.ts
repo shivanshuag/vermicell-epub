@@ -263,8 +263,27 @@ export function detectFurniture(
   // text is the entry's title is kept, unless the page's body has that title too (a chapter's
   // running head over its heading).
   const headingRows = outlineHeadings(pages, candidates, options.outlineTargets ?? []);
+  // W-19: a refrain can occupy the entire text column next to a picture.
+  // Do not count it as evidence for a head or its slot.
+  const refrain = (c: Candidate) => {
+    const p = pages[c.page],
+      l = c.line;
+    if (!p || c.edge !== "top" || p.width <= p.height || !/[.!?。！？]$/u.test(l.text.trim()))
+      return false;
+    return (
+      p.images.some(
+        ({ box: b, mask }) =>
+          !mask &&
+          b.height >= p.height / 3 &&
+          b.width >= p.width / 3 &&
+          Math.abs(b.y - l.box.y) < l.size &&
+          (l.box.x >= b.x + b.width || l.box.x + l.box.width <= b.x),
+      ) && p.lines.every((o) => o === l || o.furniture || !/\p{L}/u.test(o.text))
+    );
+  };
   const open = candidates.filter(
-    (c) => !c.line.furniture && wordCount(c.line.text) > 0 && !headingRows.has(c.line),
+    (c) =>
+      !c.line.furniture && wordCount(c.line.text) > 0 && !headingRows.has(c.line) && !refrain(c),
   );
   const byText = new Map<string, number[]>();
   for (const c of open) {

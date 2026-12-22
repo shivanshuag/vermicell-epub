@@ -36,6 +36,7 @@ import type {
   RenderOptions,
 } from "../types.ts";
 import { type ActualTextReader, actualTextReader } from "./actual-text.ts";
+import { restoreMathSymbols } from "./math-symbols.ts";
 import { closeTracking, type Drawn, drawnOp, type GlyphOrMove, letterSpaced } from "./tracked.ts";
 
 export interface PdfjsOptions {
@@ -811,6 +812,8 @@ async function readPage(
     (id) => trueTypeFont(page, id),
   );
 
+  restoreMathSymbols(items, (id, ch) => symbolPath(page, drawn.glyphs, id, ch));
+
   // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
   // fifth of a tagged book's conversion (speed round).
   const { links, widgets } = await readAnnotations(page, viewport, resolve);
@@ -868,12 +871,54 @@ const isMarker = (e: TextEntry): e is Exclude<TextEntry, GlyphEntry> => "type" i
 const SYMPTOM =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the symptom.
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u2E80-\u2FDF\uFFFD\uE000-\uF8FF\uFB50-\uFDFF\uFE70-\uFEFF]/u;
+// W-119: pdf.js can attach a discretionary hyphen's blank placeholder to
+// the following word, leaving an empty marked span. Require a visible hyphen,
+// a touching continuation on the same baseline, and the span's own mapping.
+function softBreakContinuation(entries: TextEntry[], i: number): GlyphEntry | undefined {
+  const left = entries[i - 1],
+    end = entries[i + 1],
+    right = entries[i + 2];
+  if (
+    !left ||
+    isMarker(left) ||
+    left.hasEOL ||
+    !/\p{L}[-‐]$/u.test(left.str) ||
+    !end ||
+    !isMarker(end) ||
+    end.type !== "endMarkedContent" ||
+    !right ||
+    isMarker(right) ||
+    !/^ \p{L}/u.test(right.str) ||
+    left.fontName !== right.fontName ||
+    left.dir !== "ltr" ||
+    right.dir !== "ltr"
+  )
+    return;
+  const [a, b, c, d, x, y] = left.transform;
+  const [e, f, g, h, u, v] = right.transform;
+  if (
+    a === e &&
+    a > 0 &&
+    !b &&
+    !c &&
+    !f &&
+    !g &&
+    d === h &&
+    y === v &&
+    Math.abs(x + left.width - u) < 0.01 * a
+  )
+    return right;
+}
+
 function needsActualText(entries: TextEntry[]): boolean {
   let depth = 0;
-  for (const e of entries) {
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i] as TextEntry;
     if (isMarker(e)) {
-      if (e.type === "beginMarkedContentProps") depth++;
-      else if (e.type === "endMarkedContent") depth = Math.max(0, depth - 1);
+      if (e.type === "beginMarkedContentProps") {
+        if (softBreakContinuation(entries, i)) return true;
+        depth++;
+      } else if (e.type === "endMarkedContent") depth = Math.max(0, depth - 1);
     } else if (depth > 0 && (SYMPTOM.test(e.str) || (e.width === 0 && /^\p{L}+$/u.test(e.str)))) {
       return true;
     }
@@ -908,6 +953,14 @@ export function applyActualText(
     if (!isMarker(e) || e.type !== "beginMarkedContentProps") continue;
     const actual = list[k++];
     if (actual === undefined) continue;
+    if (actual === "\u00ad") {
+      const next = softBreakContinuation(entries, i);
+      if (next) {
+        out.push(entries[i + 1] as TextEntry, { ...next, str: next.str.slice(1) });
+        i += 2;
+        continue;
+      }
+    }
     // The span's own entries, up to its matching end; spans inside it are covered by it.
     let depth = 1;
     let nested = 0;
@@ -1411,6 +1464,42 @@ export function namedGlyphs<T extends { text: string; font: string }>(
   });
 }
 
+// W-1720: only sparse simple Type 1 subsets with an unambiguous code on
+// this page. PDF.js generates paths for the glyphs the page actually uses.
+function symbolPath(
+  page: PDFPageProxy,
+  glyphs: NamedGlyph[],
+  id: string,
+  ch: string,
+): Float32Array | undefined {
+  if (!page.commonObjs.has(id)) return;
+  const font = page.commonObjs.get(id) as {
+    type?: string;
+    composite?: boolean;
+    widths?: number[];
+    toFontChar?: Map<number, number>;
+  } | null;
+  const code = ch.charCodeAt(0);
+  if (
+    font?.type !== "Type1" ||
+    font.composite ||
+    !Array.isArray(font.widths) ||
+    !font.widths[code] ||
+    font.widths.filter((w) => w > 0).length > 12 ||
+    fontDifferences(page, id)?.has(code)
+  )
+    return;
+  if (!(font.toFontChar instanceof Map)) return;
+  const slot = font.toFontChar.get(code);
+  if (slot === undefined || !Number.isInteger(slot) || slot < 0 || slot > 0x10ffff) return;
+  const key = `${id}_path_${String.fromCodePoint(slot)}`;
+  if (!page.commonObjs.has(key)) return;
+  const seen = glyphs.filter((g) => g.font === id && g.text === ch);
+  if (!seen.length || seen.some((g) => g.originalCharCode !== code)) return;
+  const path = (page.commonObjs.get(key) as { path?: ArrayLike<number> } | null)?.path;
+  if (path && ArrayBuffer.isView(path) && path.length <= 1024) return Float32Array.from(path);
+}
+
 /** W-721: whether pdf.js loaded the font as a TrueType font (simple or CID-keyed). */
 function trueTypeFont(page: PDFPageProxy, id: string): boolean {
   if (!page.commonObjs.has(id)) return false;
@@ -1695,7 +1784,7 @@ export function pageGlyphs(
         const at: Pick<NamedGlyph, "moved" | "originalCharCode"> = moved ? { moved } : {};
         if (
           originalCharCode !== undefined &&
-          (/^[A-Zhi]$/.test(unicode) || unicode.charCodeAt(0) < 0x20)
+          (/^[A-Zhid:]$/.test(unicode) || unicode.charCodeAt(0) < 0x20)
         ) {
           at.originalCharCode = originalCharCode;
         }

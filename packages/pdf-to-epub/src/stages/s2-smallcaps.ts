@@ -160,6 +160,7 @@ const CASELESS_MIN_WORDS = 10;
 export function caselessFonts(input: PageLines[]): { pages: PageLines[]; fonts: string[] } {
   const words = new Map<string, number>();
   const flips = new Map<string, number>();
+  const irregular = new Set<string>();
   for (const page of input)
     for (const line of page.lines) {
       let previous: LineRun | undefined;
@@ -169,7 +170,11 @@ export function caselessFonts(input: PageLines[]): { pages: PageLines[]; fonts: 
         const font = previous.font;
         for (const w of text.match(/\p{L}{4,}/gu) ?? []) {
           words.set(font, (words.get(font) ?? 0) + 1);
-          if (/\p{Ll}\p{Lu}/u.test(w)) flips.set(font, (flips.get(font) ?? 0) + 1);
+          if (/\p{Ll}\p{Lu}/u.test(w)) {
+            flips.set(font, (flips.get(font) ?? 0) + 1);
+            // A lowercase stem with a capital suffix alone is regular notation, e.g. gene symbols.
+            if (!/^\p{Ll}+\p{Lu}$/u.test(w)) irregular.add(font);
+          }
         }
       };
       for (const run of line.runs) {
@@ -191,7 +196,12 @@ export function caselessFonts(input: PageLines[]): { pages: PageLines[]; fonts: 
       flush();
     }
   const fonts = [...flips]
-    .filter(([f, n]) => n >= CASELESS_MIN_WORDS && n >= CASELESS_MIN_SHARE * (words.get(f) ?? 0))
+    .filter(
+      ([f, n]) =>
+        irregular.has(f) &&
+        n >= CASELESS_MIN_WORDS &&
+        n >= CASELESS_MIN_SHARE * (words.get(f) ?? 0),
+    )
     .map(([f]) => f);
   if (!fonts.length) return { pages: input, fonts };
   const caseless = new Set(fonts);
