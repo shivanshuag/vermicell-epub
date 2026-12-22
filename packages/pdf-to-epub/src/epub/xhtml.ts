@@ -80,7 +80,11 @@ export interface RenderContext {
 }
 
 /** W-144: lang and dir attributes for a block whose script is not the book's. */
-function scriptAttrs(inner: string, ctx: RenderContext): string {
+function scriptAttrs(inner: string, ctx: RenderContext, language?: string): string {
+  if (language) {
+    const tag = escapeXml(language);
+    return ` lang="${tag}" xml:lang="${tag}" dir="${isRtlLanguage(language) ? "rtl" : "ltr"}"`;
+  }
   if (ctx.language === undefined) return "";
   const m = blockMarkup(inner.replace(/<[^>]*>/g, ""), ctx.language);
   const lang = m.lang ? ` lang="${m.lang}" xml:lang="${m.lang}"` : "";
@@ -125,7 +129,7 @@ function renderBlock(block: Block, ctx: RenderContext): string {
       // W-1124: Thai, Lao, Khmer and Myanmar paragraphs are set ragged, never justified.
       if (!block.align && breaksOnlyAtSpaces(inner.replace(/<[^>]*>/g, ""))) classes.push("ragged");
       const cls = classes.length ? ` class="${classes.join(" ")}"` : "";
-      const p = `<p${id}${cls}${scriptAttrs(inner, ctx)}>${block.dropcap ? markDropcap(inner) : inner}</p>`;
+      const p = `<p${id}${cls}${scriptAttrs(inner, ctx, block.language)}>${block.dropcap ? markDropcap(inner) : inner}</p>`;
       return block.blockquote ? `<blockquote>${p}</blockquote>` : p;
     }
     case "heading": {

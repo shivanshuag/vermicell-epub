@@ -36,6 +36,8 @@ import type {
   PdfMetadata,
 } from "../types.ts";
 
+import { sceneImage } from "./parallel-text.ts";
+
 export interface BookTriageInput {
   pages: PageTriage[];
   outline: OutlineEntry[];
@@ -344,6 +346,7 @@ export interface SlidePage {
   /** Median text size over the page's characters, and the largest. */
   size: number;
   maxSize: number;
+  parallel?: boolean;
 }
 
 export function slidePage(page: { width: number; height: number; lines: Line[] }): SlidePage {
@@ -359,6 +362,7 @@ export function slidePage(page: { width: number; height: number; lines: Line[] }
     height: page.height,
     words,
     size: sizes[Math.floor(sizes.length / 2)] ?? 0,
+    parallel: !!sceneImage(page),
     maxSize: sizes.at(-1) ?? 0,
   };
 }
@@ -401,6 +405,8 @@ export function slideDeck(
     texted.filter((p) => p.maxSize > SLIDE_TITLE_RATIO * p.size).length / texted.length >=
     SLIDE_MIN_TITLED;
   if (!program && !(screen && titled)) return undefined;
+  // W-1620: large print in two passages beside a scene is common in bilingual books.
+  if (pages.filter((p) => p.parallel).length > pages.length / 2) return undefined;
   return {
     code: "slides",
     rule: "W-93",

@@ -19,6 +19,7 @@ import { SourceCache } from "./extract/cache.ts";
 import { pdfjsExtractor } from "./extract/pdfjs.ts";
 import { turnedRenderer, turnVerticalPage } from "./script/vertical.ts";
 import { imageType, resolveMetadata, sha256 } from "./stages/metadata.ts";
+import { markParallelText } from "./stages/parallel-text.ts";
 import { scriptSignals, triagePage } from "./stages/s1-page-triage.ts";
 import { cleanPrebuiltLines, cleanRuns } from "./stages/s2-characters.ts";
 import { finishDropcaps } from "./stages/s2-dropcaps.ts";
@@ -1245,6 +1246,8 @@ async function convertOnce(
       },
     );
     report.metadata = sources;
+    const parallel = markParallelText(blocks, pages);
+    if (parallel) addRules({ "W-1620": parallel });
     const out = timed("s18", () =>
       assemble({
         blocks,

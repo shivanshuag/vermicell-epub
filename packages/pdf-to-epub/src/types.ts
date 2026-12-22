@@ -850,6 +850,8 @@ export interface BlockBase {
 }
 
 export interface ParagraphAttrs {
+  /** W-1620: language declared in the parallel text's credits. */
+  language?: string;
   /** "left" (W-128): flush left although its class would centre it (a title page's text). */
   align?: "center" | "right" | "left";
   blockquote?: boolean;

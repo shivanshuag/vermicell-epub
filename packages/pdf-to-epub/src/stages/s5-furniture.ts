@@ -1,3 +1,4 @@
+import { sceneImage } from "./parallel-text.ts";
 // S5 Page furniture (W-17…W-22, with the page-number mapping W-104 needs). Whole book: what
 // repeats at the top and bottom of pages (running heads, page numbers), repeated images and
 // watermarks. Lines are tagged one by one, never cut by a band (W-20).
@@ -1528,6 +1529,8 @@ function repeatedImages(pages: PageLines[]): Record<number, string[]> {
     if (g.pages.size < min) continue;
     for (const { page, image } of g.members) {
       if (isOrnament(image, pages[page] as PageLines)) continue;
+      // W-1620: scene illustrations share a frame and resolution, not their contents.
+      if (sceneImage(pages[page] as PageLines) === image) continue;
       out[page] = [...(out[page] ?? []), image.id];
     }
   }
