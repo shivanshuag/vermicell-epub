@@ -304,10 +304,12 @@ function gridOf(
       if (kept.length > seps.length) seps = kept;
     }
   }
+  let recovered = false;
   // W-1650: a wrapped header may hide distinct data columns separated by
   // narrower spaces. Require independent labels across each proposed cut,
   // plus paired data on multiple rows immediately to either side.
   if (!columnGutters && !vRules.length && hRules.length && seps.length >= 2) {
+    const oldCount = seps.length;
     const firstRule = hRules[0] as number;
     const headers = atoms.filter((a) => midY(a) < firstRule);
     const data = atoms.filter((a) => midY(a) > firstRule);
@@ -330,6 +332,22 @@ function gridOf(
       if (new Set(matched.map((t) => t.line.baseline)).size >= TABLE_MIN_ROWS) seps.push(x);
     }
     seps.sort((a, b) => a - b);
+    recovered = seps.length > oldCount;
+    // A gap between the body cells may run through a wider column
+    // label. Centre it on the whitespace common to header and body if
+    // no data cell changes column and all the labels are on one line.
+    if (
+      recovered &&
+      extra.length === seps.length &&
+      headers.every(
+        (h) => Math.abs(h.run.baseline - (headers[0] as Atom).run.baseline) < 0.3 * h.run.size,
+      ) &&
+      extra.every((x, i) => {
+        const old = seps[i] as number;
+        return data.every((t) => right(t.box) <= Math.min(x, old) || t.box.x >= Math.max(x, old));
+      })
+    )
+      seps = extra;
   }
   // W-984 (new in WP-AX): a framed table of one column, its rows ruled (a list of conditions
   // under shaded group heads), is a table of one column, not a picture of its words.
@@ -452,6 +470,7 @@ function gridOf(
         .filter((a) => !a.run.script && colOf(a.box) === 0)
         .filter((a) => midY(a) > lo && midY(a) < hi);
       const entries: Atom[][] = [];
+      const keyed = new Set<Atom>();
       for (const a of [...first].sort(
         (x, y) => x.run.baseline - y.run.baseline || x.box.x - y.box.x,
       )) {
@@ -476,8 +495,26 @@ function gridOf(
         }
         const others = [...level.values()].map((o) => o.run.text.trim());
         const lower = (t: string) => /^\p{Ll}/u.test(t);
+        // Recovering two lower-case columns can make a complete numbered
+        // row look like a continuation of the previous one.
+        const key = last?.[0];
+        const complete =
+          recovered &&
+          Number.isFinite(lo) &&
+          level.size === seps.length &&
+          !!key &&
+          ((/^\d+$/u.test(a.run.text.trim()) &&
+            /^\d+$/u.test(key.run.text.trim()) &&
+            a.run.text.trim() !== key.run.text.trim()) ||
+            (Math.abs(a.box.x - key.box.x) < 0.3 * a.run.size &&
+              /^\p{Lu}$/u.test(a.run.text.trim()) &&
+              /^\p{Lu}$/u.test(key.run.text.trim()) &&
+              a.run.text.trim() !== key.run.text.trim() &&
+              /^\p{Lu}/u.test(level.get(1)?.run.text ?? "")));
+        if (complete) keyed.add(a);
         const carries =
           !!prev &&
+          !complete &&
           (lowerHalves.has(a) ||
             // W-1650: a continuation in uncased text within one ruled row.
             (Number.isFinite(lo) &&
@@ -511,6 +548,19 @@ function gridOf(
             midY(o) > lo &&
             midY(o) < hi,
         );
+        // A shared stub can cover multiple measurement lines. Split just
+        // before the next complete keyed row, not at a gap inside the group.
+        if (keyed.has(b) && between.length) {
+          const prev = between.reduce((p, q) => (p.run.baseline > q.run.baseline ? p : q));
+          const aligned = between.filter((o) => onLevel(o, prev.run.baseline));
+          if (
+            new Set(aligned.map((o) => colOf(o.box))).size >= 2 &&
+            b.run.baseline - prev.run.baseline >= 0.75 * size
+          ) {
+            cuts.push((midY(prev) + midY(b)) / 2);
+            continue;
+          }
+        }
         if (between.length && between.every((o) => BRACKETED.test(o.run.text.trim()))) {
           cuts.push((Math.max(...between.map((o) => bottom(o.box))) + b.box.y) / 2);
           continue;
@@ -530,6 +580,14 @@ function gridOf(
       const a = levels[i] as Atom;
       const p = levels[i - 1] as Atom;
       if (!startsRow(a) || held(a)) continue;
+      // A raised term above the row's main baseline is part of it.
+      if (
+        recovered &&
+        p.line.runs.some((r) => r.script) &&
+        p.run.size < a.run.size &&
+        a.run.baseline - p.run.baseline < 0.75 * a.run.size
+      )
+        continue;
       const cut = (p.run.baseline + a.run.baseline) / 2 - 0.35 * a.run.size;
       if (!hRules.some((y) => y > p.run.baseline && y < a.run.baseline)) cuts.push(cut);
     }

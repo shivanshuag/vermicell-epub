@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { line, page } from "../../test/lines.ts";
+import { line, page, run } from "../../test/lines.ts";
 import { joinedBorders, tableGrid } from "./s16-tables.ts";
 
 const row = (y: number, labels: string[]) =>
@@ -67,4 +67,75 @@ it("requires separate headings and repeated values for a narrow gutter", () => {
     "7",
   ]);
   expect(ruled(["Type", "Count", "", "Days"])?.rows[1]).toHaveLength(3);
+});
+
+describe("W-1650 row boundaries after finding a narrow data column", () => {
+  const labels = ["Identifier", "Route", "Status", "Source"];
+  const narrow = "abcdefghijklmn".slice(0, 13);
+  it("keeps numbered rows with lowercase data and avoids spanning a wide stub label", () => {
+    const g = grid(
+      [
+        ...row(90, labels),
+        ...row(105, ["1", narrow, "open", "east"]),
+        ...row(117, ["2", narrow, "open", "west"]),
+        ...row(129, ["4", narrow, "open", "south"]),
+      ],
+      [80, 94, 140],
+    );
+    expect(g?.rows[0]?.map((c) => c.lines[0]?.text)).toEqual(labels);
+    expect(g?.rows.slice(1).map((r) => r[0]?.lines.map((l) => l.text))).toEqual([
+      ["1"],
+      ["2"],
+      ["4"],
+    ]);
+  });
+  it("keeps a continued phrase with its previous row when the other columns wrap", () => {
+    const g = grid(
+      [
+        ...row(90, labels),
+        ...row(105, ["Northern", narrow, "open", "east"]),
+        ...row(117, ["district", narrow, "until", "noon"]),
+        ...row(129, ["Southern", narrow, "Open", "West"]),
+      ],
+      [80, 94, 140],
+    );
+    expect(g?.rows[1]?.[0]?.lines.map((l) => l.text)).toEqual(["Northern", "district"]);
+  });
+  it("keeps aligned measurements under their shared key until the next keyed row", () => {
+    const g = grid(
+      [
+        ...row(90, labels),
+        ...row(105, ["A", "Main", "open", "east"]),
+        ...row(117, ["", "", narrow, "west"]),
+        ...row(129, ["", "", narrow, "south"]),
+        ...row(141, ["B", "Spare", narrow, "north"]),
+      ],
+      [80, 94, 150],
+    );
+    expect(g?.rows.slice(1).map((r) => r[3]?.lines.map((l) => l.text))).toEqual([
+      ["east", "west", "south"],
+      ["north"],
+    ]);
+  });
+  it("keeps raised terms with their own data row below the header", () => {
+    const term = {
+      ...line("", 265, 101, {
+        runs: [run("2", 265, 105, { script: "sub" }), run("3", 271, 101, { size: 7 })],
+      }),
+      float: "t",
+    };
+    const g = grid(
+      [
+        ...row(90, labels),
+        term,
+        ...row(105, ["1", "Ready", "ABCDEFGHIJKLM", ""]),
+        ...row(117, ["2", "Ready", "ABCDEFGHIJKLM", "5"]),
+        ...row(129, ["3", "Ready", "ABCDEFGHIJKLM", "6"]),
+        ...row(141, ["4", "Ready", "ABCDEFGHIJKLM", "7"]),
+      ],
+      [80, 94, 150],
+    );
+    expect(g?.rows).toHaveLength(5);
+    expect(g?.rows[1]?.[3]?.lines[0]?.text).toContain("3");
+  });
 });
