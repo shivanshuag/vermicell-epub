@@ -1138,7 +1138,7 @@
   },
   "papers/acl-dropout/ours": {
     "score": {
-      "total": 91,
+      "total": 92,
       "parts.front": 1,
       "parts.headings": 0.8409,
       "parts.paragraphs": 1,
@@ -1148,7 +1148,7 @@
       "parts.tables": 1,
       "parts.equations": 0.5,
       "parts.footnotes": 1,
-      "parts.references": 0.9737,
+      "parts.references": 1,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1182,7 +1182,7 @@
   },
   "papers/acl-dropout/ours-forced": {
     "score": {
-      "total": 91,
+      "total": 92,
       "parts.front": 1,
       "parts.headings": 0.8409,
       "parts.paragraphs": 1,
@@ -1192,7 +1192,7 @@
       "parts.tables": 1,
       "parts.equations": 0.5,
       "parts.footnotes": 1,
-      "parts.references": 0.9737,
+      "parts.references": 1,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1236,7 +1236,7 @@
       "parts.tables": 1,
       "parts.equations": 1,
       "parts.footnotes": 1,
-      "parts.references": 0.9714,
+      "parts.references": 1,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1280,7 +1280,7 @@
       "parts.tables": 1,
       "parts.equations": 1,
       "parts.footnotes": 1,
-      "parts.references": 0.9714,
+      "parts.references": 1,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1314,17 +1314,17 @@
   },
   "papers/amsart-gibbs/ours": {
     "score": {
-      "total": 77,
+      "total": 78,
       "parts.front": 0.6667,
       "parts.headings": 0.8889,
       "parts.paragraphs": 1,
       "parts.hyphens": 1,
-      "parts.furniture": 0.25,
+      "parts.furniture": 0.3333,
       "parts.figures": 1,
       "parts.tables": 1,
       "parts.equations": 0.3333,
       "parts.footnotes": 0.8333,
-      "parts.references": 0.68,
+      "parts.references": 0.72,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1358,17 +1358,17 @@
   },
   "papers/amsart-gibbs/ours-forced": {
     "score": {
-      "total": 77,
+      "total": 78,
       "parts.front": 0.6667,
       "parts.headings": 0.8889,
       "parts.paragraphs": 1,
       "parts.hyphens": 1,
-      "parts.furniture": 0.25,
+      "parts.furniture": 0.3333,
       "parts.figures": 1,
       "parts.tables": 1,
       "parts.equations": 0.3333,
       "parts.footnotes": 0.8333,
-      "parts.references": 0.68,
+      "parts.references": 0.72,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1402,7 +1402,7 @@
   },
   "papers/iclr-knob/ours": {
     "score": {
-      "total": 83,
+      "total": 84,
       "parts.front": 1,
       "parts.headings": 0.9545,
       "parts.paragraphs": 1,
@@ -1412,7 +1412,7 @@
       "parts.tables": 1,
       "parts.equations": 0,
       "parts.footnotes": 1,
-      "parts.references": 0.9714,
+      "parts.references": 0.9857,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1446,7 +1446,7 @@
   },
   "papers/iclr-knob/ours-forced": {
     "score": {
-      "total": 83,
+      "total": 84,
       "parts.front": 1,
       "parts.headings": 0.9545,
       "parts.paragraphs": 1,
@@ -1456,7 +1456,7 @@
       "parts.tables": 1,
       "parts.equations": 0,
       "parts.footnotes": 1,
-      "parts.references": 0.9714,
+      "parts.references": 0.9857,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1583,12 +1583,12 @@
       "parts.headings": 0.9722,
       "parts.paragraphs": 1,
       "parts.hyphens": 0.7,
-      "parts.furniture": 0.0128,
+      "parts.furniture": 0.0135,
       "parts.figures": 1,
       "parts.tables": 1,
       "parts.equations": 1,
       "parts.footnotes": 1,
-      "parts.references": 0.9394,
+      "parts.references": 0.9697,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1627,12 +1627,12 @@
       "parts.headings": 0.9722,
       "parts.paragraphs": 1,
       "parts.hyphens": 0.7,
-      "parts.furniture": 0.0128,
+      "parts.furniture": 0.0135,
       "parts.figures": 1,
       "parts.tables": 1,
       "parts.equations": 1,
       "parts.footnotes": 1,
-      "parts.references": 0.9394,
+      "parts.references": 0.9697,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1666,9 +1666,9 @@
   },
   "papers/plos-llcl/ours": {
     "score": {
-      "total": 94,
+      "total": 99,
       "parts.front": 1,
-      "parts.headings": 0.5714,
+      "parts.headings": 0.9286,
       "parts.paragraphs": 1,
       "parts.hyphens": 1,
       "parts.furniture": 1,
@@ -1710,9 +1710,9 @@
   },
   "papers/plos-llcl/ours-forced": {
     "score": {
-      "total": 94,
+      "total": 99,
       "parts.front": 1,
-      "parts.headings": 0.5714,
+      "parts.headings": 0.9286,
       "parts.paragraphs": 1,
       "parts.hyphens": 1,
       "parts.furniture": 1,
@@ -1842,7 +1842,7 @@
   },
   "papers/tricol-tidepools/ours": {
     "score": {
-      "total": 93,
+      "total": 94,
       "parts.front": 0.6667,
       "parts.headings": 0.9474,
       "parts.paragraphs": 1,
@@ -1852,7 +1852,7 @@
       "parts.tables": 1,
       "parts.equations": 1,
       "parts.footnotes": 1,
-      "parts.references": 0.75,
+      "parts.references": 0.8333,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },
@@ -1886,7 +1886,7 @@
   },
   "papers/tricol-tidepools/ours-forced": {
     "score": {
-      "total": 93,
+      "total": 94,
       "parts.front": 0.6667,
       "parts.headings": 0.9474,
       "parts.paragraphs": 1,
@@ -1896,7 +1896,7 @@
       "parts.tables": 1,
       "parts.equations": 1,
       "parts.footnotes": 1,
-      "parts.references": 0.75,
+      "parts.references": 0.8333,
       "parts.epubcheck": 1,
       "epubcheck.errors": 0
     },

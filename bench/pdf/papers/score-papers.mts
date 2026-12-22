@@ -134,7 +134,11 @@ export function readEpub(bytes: Uint8Array): Epub {
   const links: Link[] = [];
   const footnoteIds = new Set<string>();
   for (const item of spine) {
-    const html = text(item.href).replace(/<head[\s\S]*?<\/head>/i, "");
+    // XML declarations and doctypes can otherwise become a text block at
+    // every chapter boundary, including after the final reference.
+    const source = text(item.href);
+    const start = source.search(/<body(?:\s|>)/i);
+    const html = start >= 0 ? source.slice(start) : source.replace(/<head[\s\S]*?<\/head>/i, "");
     let buf = "";
     let supsub = 0;
     let pendingIds: string[] = [];
