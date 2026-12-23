@@ -204,6 +204,7 @@ export function laterPageUrls(doc: Document, pageUrl: string): string[] {
 export const READING_SPEED = 238;
 
 export const STYLESHEET = `@namespace epub "http://www.idpf.org/2007/ops";
+body { overflow-wrap: anywhere; }
 h1, h2, h3, h4, h5, h6 { text-align: left; text-indent: 0; hyphens: none; -webkit-hyphens: none; }
 header.title-block { margin-bottom: 1.5em; text-align: left; }
 header.title-block h1 { margin-bottom: 0.3em; }

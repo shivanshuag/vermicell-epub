@@ -8781,6 +8781,11 @@ not indented (`p.goes-on`). *Origin:* new. *Why:* "where x is …" looked like a
 becomes `div.indented`, or plain displays when it holds formulas only. *Origin:* new. *Why:* its
 lines became ordinary paragraphs. *How it could go wrong:* deep nesting narrows the lines.
 
+**W-1820 Long words of a web page break at the margin.** *(New in WP-GF; html-to-epub,
+`STYLESHEET` in `packages/html-to-epub/src/index.ts`.)* `overflow-wrap: anywhere` on the body, as in
+books from PDFs. *Origin:* new. *Why:* long addresses and formulas ran off narrow screens. *How it
+could go wrong:* a reader that ignores the property shows no change.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.
