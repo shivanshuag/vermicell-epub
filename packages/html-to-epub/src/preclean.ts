@@ -23,6 +23,7 @@ import {
   textOf,
   unwrap,
 } from "./dom.ts";
+import { markFormulas, TEX_SIGN } from "./math.ts";
 import { chartSvgs, SVG_MARK } from "./svg.ts";
 
 export { GALLERY_MARK };
@@ -139,6 +140,7 @@ export function unwrapInline(doc: Document): void {
   spaceBadges(doc);
   spaceTimes(doc);
   editorCode(doc);
+  markFormulas(doc);
 }
 
 /**
@@ -3392,6 +3394,7 @@ export function dropIcons(doc: Document): number {
     const src = img.getAttribute("src") ?? "";
     if (/emoji|smiley|math/i.test(`${img.getAttribute("class") ?? ""} ${src}`)) continue;
     if (img.hasAttribute("data-h2e-math")) continue;
+    if (TEX_SIGN.test((img.getAttribute("alt") ?? "").trim())) continue;
     const line = img.closest("li, dd, dt, td, th, p");
     if (!line || !/\p{L}/u.test(textOf(line))) continue;
     img.remove();

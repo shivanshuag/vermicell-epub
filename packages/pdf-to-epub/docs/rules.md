@@ -8742,6 +8742,45 @@ came out as pictures. *How it could go wrong:* an uncaptioned picture with no al
 a site's category page goes; an illustration linked to its entry, with alt text or a caption
 link, stays.
 
+**W-1816 A formula as a line that keeps its grouping.** *(New in WP-GF; html-to-epub, `texLine`
+and `mathLine` in `packages/html-to-epub/src/math.ts`.)* A formula given as MathML or TeX (its
+text alternative, its annotation, a picture's alt from a service that draws TeX) is read into a
+small tree and written as text. Scripts are `<sup>` and `<sub>`; what is set smaller again inside
+one is written on its line ("a^(n+1)"). Brackets are added where height carried the meaning: a
+fraction's terms ("(a + b)/c", "a/(bc)"), the whole fraction beside a factor or under a script, a
+root over more than one sign ("√(x + 1)"). A formula with no safe line is refused: matrices, cases,
+arrays other than relations set under each other, limits stacked on arrows, braces under terms,
+accents over several letters, commands not known. It then shows the page's own picture of it, else
+its TeX, else its signs as before. Lines aligned on their relation are lines, with a remark or a
+second formula beside one set apart. Bold and slanted mathematical letters, which few fonts have,
+are written as plain ones, bold in `<b>`; a number the TeX gives goes to the end of its line. *Origin:* new. *Why:* the signs were printed in a row, so x² read
+"x2" and a fraction's terms ran together, or the raw TeX was printed. *How it could go wrong:* a
+name of several letters that the page typed as single letters is read as their product; brackets are
+added more often than a reader needs.
+
+**W-1817 Formulas that a script draws.** *(New in WP-GF; html-to-epub, `markFormulas` in
+`packages/html-to-epub/src/math.ts`.)* On a page that loads a formula script, or has boxes named for
+one, TeX between its marks (`\( \)`, `\[ \]`, `$$ $$`, over line breaks too) is a formula. `$ $`
+is one only where the page's settings say so. Code and links are left alone. A formula drawn before
+the page was saved is read from its MathML or TeX, once, and the drawn copy goes. *Origin:* new.
+*Why:* the raw TeX was printed. *How it could go wrong:* settings kept in another file leave `$ $` as
+it stands. Where a page sets one letter in both of TeX's script faces, which Unicode does not tell apart,
+the formulas with the rarer face (`\mathscr`) show their TeX (`markScripts`). A small picture
+whose alt is one TeX command (`\oiint`) is a sign of its formula, not an icon, and is printed as
+that sign. Words with no command between two displays are words (`PROSE`).
+
+**W-1818 A display formula and its sentence.** *(New in WP-GF; html-to-epub, `onlyFormula` and
+`markContinuations` in `packages/html-to-epub/src/sanitize.ts`.)* A line that holds a formula and at
+most its number is set as a display (`p.formula`), and so is each row of a table that is named for
+equations and has no head. The paragraph after it that opens with a small letter goes on with the sentence and is
+not indented (`p.goes-on`). *Origin:* new. *Why:* "where x is …" looked like a new paragraph.
+*How it could go wrong:* scripts without small letters show no such sign and stay as they were.
+
+**W-1819 Descriptions with no term are an indented block.** *(New in WP-GF; html-to-epub, `dl` in
+`packages/html-to-epub/src/sanitize.ts`.)* A list of only `dd` is how a wiki indents lines: it
+becomes `div.indented`, or plain displays when it holds formulas only. *Origin:* new. *Why:* its
+lines became ordinary paragraphs. *How it could go wrong:* deep nesting narrows the lines.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

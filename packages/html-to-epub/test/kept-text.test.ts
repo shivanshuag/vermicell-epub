@@ -96,8 +96,8 @@ describe("text kept that was left out", () => {
     );
     const x = article((await convert(html)).epub as Uint8Array);
     expect(x).toContain("Recall that the N-th roots");
-    expect(x).toContain("z_k=e^{i2\\pi k/N}");
-    expect(x).toContain("z_k=w^k");
+    expect(x).toContain("z<sub>k</sub> = e<sup>i2πk/N</sup>");
+    expect(x).toContain("z<sub>k</sub> = w<sup>k</sup>");
     expect(x).not.toContain("Embedded content");
   });
 

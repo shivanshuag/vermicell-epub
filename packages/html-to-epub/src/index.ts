@@ -214,6 +214,9 @@ figure img, p img { max-width: 100%; }
 img { max-width: 100%; height: auto; max-height: 24em; max-height: 60vh; }
 p.picture { text-indent: 0; text-align: center; margin: 0.5em 0; }
 p.picture-first { text-indent: 0; }
+p.formula { text-indent: 0; text-align: left; margin: 0.5em 0 0.5em 1.2em; }
+p.goes-on { text-indent: 0; }
+div.indented { margin-left: 1.2em; }
 header.title-block + figure img { max-height: 18em; max-height: 45vh; }
 p.continues { margin-top: 2em; text-indent: 0; font-style: italic; }
 figcaption, p.caption { font-size: 0.85em; text-align: center; margin-top: 0.3em; }

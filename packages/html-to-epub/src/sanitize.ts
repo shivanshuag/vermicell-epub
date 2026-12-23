@@ -22,6 +22,7 @@ import {
 } from "./dom.ts";
 import { emojiAsText } from "./emoji.ts";
 import { type Note, opensWithLabel } from "./footnotes.ts";
+import { KEEP_TEX, mathLine, TEX_MARK, TEX_SIGN, texLine, texOf } from "./math.ts";
 import { BOX_PITCH, DESCRIPTION, TOP_RANK } from "./preclean.ts";
 import { SVG_MARK } from "./svg.ts";
 
@@ -517,7 +518,7 @@ class Sanitiser {
   }
 
   run(): Sanitised {
-    let body = this.flow(this.article, true);
+    let body = markContinuations(this.flow(this.article, true));
     let notes = "";
     if (this.noteOrder.length) {
       const items: Array<{ group?: string; html: string; rank: number; at: number }> = [];
@@ -633,12 +634,18 @@ class Sanitiser {
   flow(parent: Node, wrap: boolean): string {
     let out = "";
     let buf = "";
+    let from: Node[] = [];
     const flush = () => {
       const t = tidyInline(buf);
+      const nodes = from;
       buf = "";
+      from = [];
       if (!t) return;
       if (wrap) {
-        if (onlyImages(t)) out += `<figure>${t}</figure>\n`;
+        if (nodes.some(holdsFormula) && onlyFormula(nodes)) {
+          out += `<p class="formula">${t}</p>\n`;
+          this.stats.paragraphs++;
+        } else if (onlyImages(t)) out += `<figure>${t}</figure>\n`;
         else {
           out += `<p>${t}</p>\n`;
           this.stats.paragraphs++;
@@ -648,6 +655,7 @@ class Sanitiser {
     for (const child of Array.from(parent.childNodes)) {
       if (child.nodeType === TEXT) {
         buf += escapeText(collapse(child.textContent ?? ""));
+        from.push(child);
         continue;
       }
       if (!isElement(child) || this.skip(child)) continue;
@@ -656,7 +664,10 @@ class Sanitiser {
         flush();
         const b = this.block(child, wrap);
         out += wrap ? b : lineBreak(out, b) + b;
-      } else buf += this.inline(child);
+      } else {
+        buf += this.inline(child);
+        from.push(child);
+      }
     }
     flush();
     return out;
@@ -668,6 +679,7 @@ class Sanitiser {
     if (t === "code" && (el.textContent ?? "").includes("\n") && !el.closest("p, li, td, th"))
       return true;
     if (t === "math" && el.getAttribute("display") === "block") return true;
+    if (el.hasAttribute(TEX_MARK)) return false;
     // A custom element (web component: the tag has a hyphen) holding headings, paragraphs or
     // lists is a container, not phrasing: flattening it would run them into one paragraph.
     if (t.includes("-") && Array.from(el.querySelectorAll("*")).some((d) => BLOCK_TAGS.has(tag(d))))
@@ -697,6 +709,10 @@ class Sanitiser {
         }
         const inner = tidyInline(this.inlineChildren(el));
         if (!inner) return id ? `<div${idAttr}></div>\n` : "";
+        if (el.querySelector(FORMULA_NODES) && onlyFormula([el])) {
+          this.stats.paragraphs++;
+          return `<p class="formula"${idAttr}>${inner}</p>\n`;
+        }
         if (onlyImages(inner)) return `<figure${idAttr}>${inner}</figure>\n`;
         this.stats.paragraphs++;
         // Lines kept as written (verse, an address) from a whole-document caller (document.ts).
@@ -776,7 +792,7 @@ class Sanitiser {
           idAttr,
         );
       case "math":
-        return `<p${idAttr}>${escapeText(mathText(el))}</p>\n`;
+        return `<p class="formula"${idAttr}>${mathText(el)}</p>\n`;
       default: {
         // A discussion thread's blocks (thread.ts): the link, the opening post, each comment
         // with its depth class, and the small author · time line.
@@ -900,6 +916,15 @@ class Sanitiser {
     }
     const kept = parts.filter(([, v]) => v);
     const valid = kept.length > 1 && kept[0]?.[0] === "dt" && kept[kept.length - 1]?.[0] === "dd";
+    // A list of descriptions with no term is how a wiki indents a line (W-1819): an indented
+    // block. One that holds only formulas is set as they are.
+    if (wrap && kept.length && kept.every(([t]) => t === "dd")) {
+      const dds = all(el, "dd").filter((d) => d.closest("dl") === el);
+      const inner = dds.map((d) => this.flow(d, true)).join("");
+      if (!inner.trim()) return "";
+      if (dds.every((d) => !textOf(d).trim() || onlyFormula([d]))) return id2div(idAttr, inner);
+      return `<div class="indented"${idAttr}>\n${inner}</div>\n`;
+    }
     if (!valid) return this.flow(el, wrap);
     return `<dl${idAttr}>\n${kept.map(([t, v]) => `<${t}>${v}</${t}>`).join("\n")}\n</dl>\n`;
   }
@@ -1138,6 +1163,23 @@ class Sanitiser {
           .replace(/\s+$/, ""),
       )}</code></pre>\n`;
     }
+    // Formulas aligned by a table: a line each, its number after it (W-1818).
+    if (
+      wrap &&
+      EQUATION_TABLE.test(classAndId(el)) &&
+      el.querySelector(FORMULA_NODES) &&
+      !el.querySelector("th")
+    ) {
+      const lines = all(el, "tr").map((tr) => {
+        const ids = [tr, tr.parentElement ?? tr].map((e) => this.idFor(e)).filter(Boolean);
+        const cells = Array.from(tr.children)
+          .map((c) => tidyInline(this.inlineChildren(c)))
+          .filter(Boolean);
+        const at = ids.map((i) => `<span id="${i}"></span>`).join("");
+        return cells.length ? `<p class="formula">${at}${cells.join(" ")}</p>\n` : "";
+      });
+      if (!el.querySelector("table table")) return id2div(idAttr, lines.join(""));
+    }
     const rows: Array<{ section: "thead" | "tbody" | "tfoot"; tr: Element }> = [];
     const visit = (parent: Element, section: "thead" | "tbody" | "tfoot") => {
       for (const c of Array.from(parent.children)) {
@@ -1221,7 +1263,8 @@ class Sanitiser {
     if (t === "br") return "<br/>";
     if (t === "wbr") return "";
     if (t === "img") return this.image(el, this.inLink > 0);
-    if (t === "math") return escapeText(mathText(el));
+    if (t === "math") return mathText(el);
+    if (el.hasAttribute(TEX_MARK)) return texText(el);
     if (t === "a") return this.link(el);
     const id = this.idFor(el);
     if (t === "ruby" || t === "rt") {
@@ -1313,12 +1356,14 @@ class Sanitiser {
     const cls = classAndId(img);
     // Emoji and maths images read better as their text.
     if (/(^|\s)(emoji|wp-smiley)(\s|$)/.test(cls) || /\/emoji\//.test(src)) return escapeText(alt);
-    if (
-      /mwe-math-fallback/.test(cls) ||
-      /\/math\/render\//.test(src) ||
-      img.hasAttribute("data-h2e-math")
-    )
-      return escapeText(latexText(alt));
+    // A picture drawn from TeX, its alt: text that keeps the formula's grouping, else the
+    // picture itself (W-1816). An alt that is no TeX is the page's own text for it.
+    const drawn = drawnFromTex(img) && !!alt;
+    if (drawn) {
+      const line = texLine(alt);
+      if (line !== undefined) return line;
+      if (img.hasAttribute("data-h2e-math") && !TEX_SOURCE.test(alt)) return escapeText(alt);
+    } else if (wikiFormula(img)) return "";
     const num = (k: string) => {
       const v = Number.parseInt(img.getAttribute(k) ?? "", 10);
       return Number.isFinite(v) && v > 0 ? v : undefined;
@@ -1328,7 +1373,7 @@ class Sanitiser {
     // holders), or an author photo.
     const w = num("width");
     const h = num("height");
-    const formula = formulaPicture(img);
+    const formula = drawn || formulaPicture(img);
     // A tree's pictures (treeTables) are small by design: one side of 40 px will do.
     if (
       !formula &&
@@ -1347,7 +1392,7 @@ class Sanitiser {
     )
       return "";
     if (alt && this.opts.authors?.some((a) => a.toLowerCase() === alt.toLowerCase())) return "";
-    const ref: ImageRef = { url: src, alt, inLink, w, h };
+    const ref: ImageRef = { url: src, alt: drawn ? latexText(alt) : alt, inLink, w, h };
     if (formula) ref.formula = true;
     // The page's hero put back beside the headline: dropped, not linked, if unusable.
     if (img.hasAttribute("data-h2e-lead")) ref.lead = true;
@@ -1554,18 +1599,101 @@ function codeText(el: Node): string {
   return out.replace(/ /g, " ");
 }
 
+/**
+ * A MathML formula as text (W-1816): a line that keeps its grouping, from the MathML or the TeX
+ * kept with it. A formula with no safe line shows its TeX, and without one its signs.
+ */
 function mathText(el: Element): string {
-  const alt = el.getAttribute("alttext");
-  return alt ? latexText(alt) : textOf(el);
+  const tex = texOf(el);
+  if (tex && el.hasAttribute(KEEP_TEX)) return escapeText(latexText(tex));
+  const line = mathLine(el);
+  if (line !== undefined) return line;
+  return tex ? (texLine(tex) ?? escapeText(latexText(tex))) : escapeText(textOf(el));
+}
+/** A formula the page prints as TeX (markFormulas): a line of text, or the TeX as it stands. */
+function texText(el: Element): string {
+  const tex = textOf(el);
+  return (el.hasAttribute(KEEP_TEX) ? undefined : texLine(tex)) ?? escapeText(collapse(tex));
 }
 
+/** One formula: MathML, marked TeX, or a picture of one. */
+const isFormula = (el: Element): boolean =>
+  tag(el) === "math" ||
+  el.hasAttribute(TEX_MARK) ||
+  (tag(el) === "img" && wikiFormula(el)) ||
+  (tag(el) === "img" && formulaPicture(el));
+const holdsFormula = (n: Node) =>
+  isElement(n) && (isFormula(n) || !!n.querySelector(FORMULA_NODES));
+const FORMULA_NODES = `math, img, [${TEX_MARK}]`;
+/** What stands beside a formula on its own line: its number, and the sentence's punctuation. */
+const BESIDE_FORMULA = /^[\s.,;:\u200b\u2060]*(\(?[A-Z]?\.?\d+([.\-–]\d+)*[a-z]?\)?)?[\s.,;:]*$/;
+
+/** A line that holds a formula and nothing else but its number. */
+function onlyFormula(nodes: Node[]): boolean {
+  let formulas = 0;
+  let rest = "";
+  const visit = (n: Node): boolean => {
+    if (n.nodeType === TEXT) rest += n.textContent ?? "";
+    else if (isElement(n)) {
+      if (isFormula(n)) formulas++;
+      else if (tag(n) === "img") return false;
+      else return Array.from(n.childNodes).every(visit);
+    }
+    return true;
+  };
+  return nodes.every(visit) && formulas > 0 && BESIDE_FORMULA.test(rest);
+}
+
+/** TeX source: a command, or a braced or signed super- or subscript. */
+const TEX_SOURCE = /\\[a-z]+|[\^_]/i;
+
+/** A wiki's picture of a formula, with the TeX as its alt. */
+function wikiFormula(img: Element): boolean {
+  return (
+    /mwe-math-fallback/.test(img.getAttribute("class") ?? "") ||
+    /\/math\/render\//.test(img.getAttribute("src") ?? "") ||
+    img.hasAttribute("data-h2e-math")
+  );
+}
+/** A picture whose alt is by its name or its service the TeX it was drawn from. */
+function drawnFromTex(img: Element): boolean {
+  return (
+    wikiFormula(img) ||
+    FORMULA_SOURCE.test(img.getAttribute("src") ?? "") ||
+    TEX_SIGN.test((img.getAttribute("alt") ?? "").trim()) ||
+    /(^|\s)(latex|tex)(\s|$)/i.test(img.getAttribute("class") ?? "")
+  );
+}
+
+/** A table that only sets formulas on lines of their own, by its name ("align" says how any
+ * table stands). */
+const EQUATION_TABLE = /(^|[\s_-])(eqn|equation(group)?)([\s_-]|$)/i;
+
+/**
+ * The paragraph after a display formula that goes on with its sentence (W-1818): it opens with a
+ * small letter, and is no new paragraph to indent.
+ */
+function markContinuations(html: string): string {
+  return html
+    .replace(
+      /(<p class="formula"[^>]*>[^\n]*)<\/p>\n<p>(\([\dA-Za-z.\-–]{1,8}\))<\/p>/g,
+      "$1 \u00a0 $2</p>",
+    )
+    .replace(
+      /(<p class="formula"[^>]*>[^\n]*<\/p>\n(?:<\/?div[^>]*>\n)*)<p(?=[ >])(?![^>]*class=)([^>]*)>(?=(?:<(?:i|em|b|strong|a|span)\b[^>]*>)*\p{Ll})/gu,
+      '$1<p class="goes-on"$2>',
+    );
+}
 function latexText(s: string): string {
   // "{\displaystyle …}" (a wiki's alt) or "\[ … \]" / "\( … \)" (a formula's delimiters).
   const inner =
     /^\s*\{\\displaystyle\s*([\s\S]*)\}\s*$/.exec(s)?.[1] ??
     /^\s*\\[[(]\s*([\s\S]*?)\s*\\[\])]\s*$/.exec(s)?.[1] ??
     s;
-  return inner.replace(/\\,|\\;|\\!/g, " ").trim();
+  return inner
+    .replace(/\\,|\\;|\\!/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function norm(s: string): string {
