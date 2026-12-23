@@ -2434,3 +2434,6 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `RING_RAISED_EM` (WP-GD) | 0.03 | src/extract/math-fonts.ts | the least height of a ring's foot above the baseline | em | W-1788 | a letter "o" overshoots the baseline; the ring operator sits about 0.05 em above it |
 | `RING_MAX_EM` (WP-GD) | 0.55 | src/extract/math-fonts.ts | the widest a ring may be | em | W-1788 | TeX's ring operator is 0.4 em; a capital "O" is 0.7 em or more |
 | `RING_AXIS_EM` (WP-GD) | 0.15–0.4 | src/extract/math-fonts.ts | the heights a ring's centre must lie between | em | W-1788 | the maths axis is 0.25 em; a degree sign's centre is above 0.5 em |
+| `NEGATION_BASELINE_EM` (WP-GE) | 0.25 | src/extract/negation.ts | how far apart a negation slash's baseline and its relation's may be | × the slash's size | W-1790 | TeX centres the slash on the relation's baseline; a script sits 0.3 em or more off |
+| `NEGATION_SIZE_RATIO` (WP-GE) | 1.4 | src/extract/negation.ts | how much larger or smaller than the slash its relation may be | ratio | W-1790 | \not is set at the relation's size; a script's slash is 0.7 of the text's |
+| `NEGATION_LEAD_EM` (WP-GE) | 0.1 | src/extract/negation.ts | how far before the relation's item a slash of no width may start | × the relation's size | W-1790 | \not's box starts at the relation's left edge, rounding aside |

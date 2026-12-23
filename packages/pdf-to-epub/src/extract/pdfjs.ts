@@ -40,6 +40,7 @@ import { type ActualTextReader, actualTextReader } from "./actual-text.ts";
 import { readFontGlyphs, suspectText, unreadText } from "./math-fonts.ts";
 import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
+import { composeNegations, dropSizeVariants } from "./negation.ts";
 import { closeTracking, type Drawn, drawnOp, type GlyphOrMove, letterSpaced } from "./tracked.ts";
 
 export interface PdfjsOptions {
@@ -824,12 +825,15 @@ async function readPage(
     });
     for (const font of symbols) if (font.name === name) font.namedCapitals = letters;
   }
-  const items = spaceGlyphs(
+  const spaced = spaceGlyphs(
     namedGlyphs(read, (id) => fontDifferences(page, id)),
     (id) => trueTypeFont(page, id),
   );
 
-  restoreMathSymbols(items, (id, ch) => symbolPath(page, drawn.glyphs, id, ch));
+  restoreMathSymbols(spaced, (id, ch) => symbolPath(page, drawn.glyphs, id, ch));
+  // W-1791 and W-1790: a wide accent's size selector goes; a negation slash drawn over its
+  // sign becomes the negated sign.
+  const items = composeNegations(dropSizeVariants(spaced));
 
   // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
   // fifth of a tagged book's conversion (speed round).

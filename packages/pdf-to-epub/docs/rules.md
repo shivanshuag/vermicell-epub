@@ -594,6 +594,29 @@ out as pictures whose alternative text was U+FFFD, which cannot be searched or r
 *Could go wrong:* "⊥" has no middle bar, "†" no foot, "Ŧ" its bar at the top, a letter "o"
 sits on the baseline, and a capital "O" is wider: none reads as these.
 
+**W-1790 A negation slash over a relation is the negated relation.** *(New in WP-GE, extractor,
+with W-1353 and W-12.)* TeX's \not and the slash of \notin are glyphs of their own: the text
+layer holds the relation and a slash beside it ("∈" then "/"), or a combining long solidus
+(U+0338) of no width just before the relation's item ("̸" then "= 0."). A slash item whose middle
+lies on the first glyph of one item on its baseline (within `NEGATION_BASELINE_EM` of the
+slash's size, the sizes within `NEGATION_SIZE_RATIO` of each other, from `NEGATION_LEAD_EM`
+before the item's start) whose first character Unicode composes with U+0338 into one character
+becomes that character ("≠", "∉", "≢", "≮"), and the slash goes. A slash over a letter, a digit,
+two candidates or none stays. *Origin:* new; W-1353 joins a slash that ends a run in S3, this
+one the separate slash items the extractor gives. *Why:* "x ∈/ K" and "a ̸= 0" read wrong and
+break search; the combining solidus joined the character before it ("ã̸"). *Could go wrong:* a
+fraction slash between digits ("1/2") is over no relation and stays; a "/" set over "=" on
+purpose is very rare and would read as "≠", which looks the same.
+
+**W-1791 A wide accent's size selector goes.** *(New in WP-GE, extractor, with W-116.)* A TeX
+engine maps the larger sizes of a maths font's wide accents to the spacing accent followed by a
+variation selector naming the size (U+FE01 to U+FE0D): "˜︁", "ˆ︂". After a spacing accent (a
+modifier symbol, or the modifier letters ˆ ˇ ˉ) the selector goes, so W-116 and W-12 set the
+accent on its letter ("r̃"). Brackets, roots and big operators with a selector keep it.
+*Origin:* new. *Why:* the selector stopped W-116 from seeing an accent, so "r̃" came out as
+"˜︁ r" with the accent on a line of its own, tearing the sentence. *Could go wrong:* no standard
+variation sequence uses a spacing accent, so nothing a font meant is lost.
+
 **W-720 A blank ActualText span is no cluster.** *(New in WP-AJ; extractor, W-119.)* A span
 whose ActualText is blank (a space, or only control characters) writes no item, and it is not
 the "span before" that the next span's repeat test compares with. *Origin:* new. *Why:* two
