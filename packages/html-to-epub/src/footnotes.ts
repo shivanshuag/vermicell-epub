@@ -9,7 +9,7 @@
 // plus any short numeric or symbol link to a later anchor. Notes are copied out, marked in the
 // page, and written as EPUB notes (pop-ups) after the article.
 
-import { all, isElement, tag, textOf } from "./dom.ts";
+import { all, isElement, linkDensity, tag, textOf } from "./dom.ts";
 
 export interface Note {
   key: string;
@@ -20,6 +20,9 @@ export interface Note {
   group?: string;
   /** Where its list stands in the page, to set the lists in the page's order. */
   groupAt?: number;
+  /** The list it stands in on the page, when that list is written again whole, and its place. */
+  list?: number;
+  listAt?: number;
 }
 
 export interface Notes {
@@ -32,6 +35,16 @@ const EXPLICIT_REF =
 const REF_ID =
   /^(fnref|fn-?ref|ref-?fn|footnote-?ref|footnote-anchor|cite_ref|noteref|easy-footnote|ftnref|_ftnref|endnote-?ref|r-?fn)/i;
 const LABEL = /^[[(]?\s*(\d{1,3}|[a-z]|[ivx]{1,5}|[*†‡§¶#]+)\s*[\])]?$/i;
+/** Ids and classes of notes and reference entries ("fn3", "cite_note-4", "bib.bib12", "ref-CR7"). */
+const NOTE_MARK =
+  /(^|[\s_.:-])(fn|ftn|f?en|foot-?notes?|end-?notes?|side-?notes?|notes?|cite|citations?|ref|refs|references?|bib|bibr?|biblio|bibitem|bibliography|cr)(?=[\s_.:-]|\d|$)/i;
+/** Classes of a numbered statement, equation or listing of the text, which links cite by number. */
+const NUMBERED_PART =
+  /(^|[\s_-])(theorems?|lemmas?|propositions?|corollar(y|ies)|definitions?|remarks?|conjectures?|proofs?|equations?|equationgroup|eqn|algorithms?|listings?)(?=[\s_-]|$)/i;
+const HEADINGS = "h1, h2, h3, h4, h5, h6";
+const DRAWN = "figure, table, img, picture, svg, video";
+/** Elements round a target that tell what it is (noteMark). */
+const MARK_LEVELS = 3;
 const BACK = /^(↩︎?|↩|\^|↑|⏎|back|return|↩︎?)$/i;
 const BACK_CLASS =
   /(backlink|footnote-back|reversefootnote|footnote-return|mw-cite-backlink|footnote-number|fn-back|backref)/i;
@@ -53,6 +66,86 @@ const shortHeading = (t: string) =>
   !!t.trim() &&
   t.trim().split(/\s+/).length <= NOTES_HEADING_WORDS &&
   t.trim().length <= NOTES_HEADING_CHARS;
+
+/** The target, or the list or box round it, is marked as a note or a reference entry. */
+function noteMark(target: Element): boolean {
+  let e: Element | null = target;
+  for (let n = 0; e && n < MARK_LEVELS; n++, e = e.parentElement) {
+    if (/^(body|main|article)$/.test(tag(e))) return false;
+    if (NOTE_MARK.test(e.getAttribute("id") ?? "")) return true;
+    if (tag(e) === "a" && NOTE_MARK.test(e.getAttribute("name") ?? "")) return true;
+    if (NOTE_MARK.test(e.getAttribute("class") ?? "")) return true;
+    if (/^doc-(endnotes?|footnote|biblio(entry|graphy))$/.test(e.getAttribute("role") ?? ""))
+      return true;
+  }
+  return false;
+}
+
+/** The text that opens at `target`: its own, or what follows an empty anchor. */
+function textAt(target: Element): string {
+  const own = textOf(target).trim();
+  const box = target.parentElement;
+  if (own.length > 12 || !box) return own;
+  let t = own;
+  for (let n = target.nextSibling; n && t.length < 40; n = n.nextSibling) t += n.textContent ?? "";
+  const prev = target.previousSibling;
+  if (prev?.nodeType === 3 && /[[(]\s*$/.test(prev.textContent ?? "")) t = `[${t}`;
+  return t.trim();
+}
+
+/** `text` opens with the label as notes print it: "[3] …", "3. …", "3) …", "* …". */
+export function opensWithLabel(text: string, label: string): boolean {
+  const l = label.replace(/^[[(]\s*|\s*[\])]$/g, "");
+  if (!l) return false;
+  const at = /^\s*[[(]?\s*/.exec(text)?.[0].length ?? 0;
+  if (text.slice(at, at + l.length).toLowerCase() !== l.toLowerCase()) return false;
+  const next = text.slice(at + l.length);
+  return /^[*†‡§¶#]/.test(l) ? true : /^\s*[\]).:]/.test(next);
+}
+
+/**
+ * Is what a short link leads to a note? Papers link the numbers in "Section 3", "Fig. 1",
+ * "Theorem 2" and "(4)" too, and those targets are the text itself. Told from the target and
+ * the link together (W-1800):
+ * - a heading, figure, table, caption, or a numbered statement or equation is no note, nor
+ *   anything inside a heading, unless it is marked as one (some sites set each note as a table);
+ * - an anchor set just before a heading, figure or table is that block's;
+ * - a box that holds a heading is a part of the text, unless the link itself is marked as a note's;
+ *   one that holds a figure, table or picture is, unless link or target is marked as a note's;
+ * - a bare number, or one in round brackets, not raised, needs a target that is marked as a note,
+ *   links back, or (outside lists, whose items the text cites too) opens with that number.
+ */
+function isNote(
+  ref: Element,
+  target: Element,
+  label: string,
+  link: { explicit: boolean; sup: boolean },
+): boolean {
+  const marked = noteMark(target);
+  const refId = ref.getAttribute("id") ?? ref.closest("sup")?.getAttribute("id") ?? "";
+  const backs =
+    !!refId && all(target, "a[href]").some((a) => a.getAttribute("href") === `#${refId}`);
+  const sure = link.explicit || backs;
+  if (target.closest(HEADINGS)) return false;
+  if (!marked && !sure) {
+    if (target.closest("figure, figcaption, caption")) return false;
+    if (/^(table|tr|tbody|img|picture|svg|math)$/.test(tag(target))) return false;
+    if (NUMBERED_PART.test(target.getAttribute("class") ?? "")) return false;
+  }
+  if (!sure && !textOf(target).trim()) {
+    // An empty anchor: whose is it? The block it opens, when no words come between.
+    let n: Node | null = target.nextSibling;
+    while (n && !isElement(n) && !(n.textContent ?? "").trim()) n = n.nextSibling;
+    if (n && isElement(n) && /^(h[1-6]|figure|table|section)$/.test(tag(n))) return false;
+  }
+  const box = BLOCK.test(tag(target)) ? target : undefined;
+  if (box && !sure) {
+    if (box.querySelector(HEADINGS)) return false;
+    if (!marked && box.querySelector(DRAWN)) return false;
+  }
+  if (sure || marked || link.sup || /^\[/.test(label)) return true;
+  return !target.closest("li") && opensWithLabel(textAt(target), label);
+}
 
 /** The superscript a note link sits in, or the one that is its whole text (a > sup). */
 function supOf(a: Element): Element | null {
@@ -105,6 +198,7 @@ export function findFootnotes(doc: Document): Notes {
     if (!explicit && !generic) continue;
     if (!label || label.length > 12) continue;
     if (!textOf(target) && !target.parentElement) continue;
+    if (!isNote(a, target, label, { explicit, sup: !!sup })) continue;
     found.push({ ref: a, target, label });
   }
   // A generic match needs company: one stray numeric link is not a notes system.
@@ -180,18 +274,39 @@ export function findFootnotes(doc: Document): Notes {
   // The container holding the notes, and its heading, are dropped from the article: the notes
   // are written again, cleaned, in a section of their own.
   const groups = new Map<Element, Element[]>();
+  let lists = 0;
+  /** The note each entry holds: a list's item, or the note's own block. */
+  const keys = new Map<Element, string>();
   for (const b of blocks) {
-    const p = b.parentElement;
+    // An item that holds one note and little else (its links to other sites' records) is the
+    // list's entry; the note's block is a paragraph or a run of words inside it.
+    const li = tag(b) === "li" ? null : b.closest("li");
+    const one = li && [...blocks].filter((x) => li.contains(x)).length === 1;
+    const entry = one && textOf(li).length <= textOf(b).length * 1.5 + 200 ? li : b;
+    const p = entry.parentElement;
     if (!p) continue;
-    groups.set(p, [...(groups.get(p) ?? []), b]);
+    keys.set(entry, b.getAttribute("data-h2e-note") ?? "");
+    groups.set(p, [...(groups.get(p) ?? []), entry]);
   }
   for (const [parent, list] of groups) {
     let container: Element | null = parent;
+    const listed = noteList(parent);
     if (
       /^(body|html|main|article)$/.test(tag(container)) ||
-      textOf(container).length > notesText(list) * 1.5 + 200
-    )
+      (!listed && textOf(container).length > notesText(list) * 1.5 + 200)
+    ) {
+      for (const e of list)
+        if (!e.hasAttribute("data-h2e-note")) e.setAttribute("data-h2e-notes", "1");
       continue;
+    }
+    wholeList(parent, list, keys, notes, ++lists, order);
+    // Words between the notes that are none of them (a line on the sources over the list, an
+    // entry nothing cites among runs of text) stay in the text: only the notes are taken out.
+    if (besideNotes(parent, keys) >= BESIDE_WORDS) {
+      for (const e of list)
+        if (!e.hasAttribute("data-h2e-note")) e.setAttribute("data-h2e-notes", "1");
+      continue;
+    }
     // Climb while the wrapper holds little besides the notes (div.reflist > ol.references).
     while (
       container.parentElement &&
@@ -229,7 +344,7 @@ export function findFootnotes(doc: Document): Notes {
           : undefined;
     if (title)
       for (const b of list) {
-        const note = notes.get(b.getAttribute("data-h2e-note") ?? "");
+        const note = notes.get(keys.get(b) ?? "");
         if (!note) continue;
         note.group = title.replace(/\s+/g, " ").trim();
         note.groupAt = order.get(b) ?? 0;
@@ -287,6 +402,79 @@ export function findFootnotes(doc: Document): Notes {
   return { notes, heading: heading ?? named };
 }
 
+/** A list whose every item is marked as a note or a reference: written again whole. */
+function noteList(parent: Element): boolean {
+  if (!/^(ol|ul)$/.test(tag(parent))) return false;
+  const items = [...parent.children].filter((e) => tag(e) === "li" && textOf(e).trim());
+  return items.every((li) =>
+    [li, ...all(li, "[id], a[name]")].some(
+      (e) =>
+        NOTE_MARK.test(e.getAttribute("id") ?? e.getAttribute("name") ?? "") ||
+        (e === li && NOTE_MARK.test(e.getAttribute("class") ?? "")),
+    ),
+  );
+}
+
+/**
+ * A list of notes or references is written again as the page has it (W-1801): its entries in the
+ * page's order, and those nothing cites too, for the list itself is left out of the text.
+ */
+function wholeList(
+  parent: Element,
+  cited: Element[],
+  keys: Map<Element, string>,
+  notes: Map<string, Note>,
+  list: number,
+  order: Map<Element, number>,
+): void {
+  // (spans are the runs cut out of a block by segment: what is between them is not a note)
+  const kinds = new Set(cited.map(tag).filter((t) => t !== "span"));
+  const entries = [...parent.children].filter((e) => keys.has(e) || kinds.has(tag(e)));
+  for (const [i, e] of entries.entries()) {
+    let note = notes.get(keys.get(e) ?? "");
+    if (!note) {
+      if (!textOf(e).trim() || e.querySelector(HEADINGS)) continue;
+      const content = e.cloneNode(true) as Element;
+      cleanBackLinks(content, new Set());
+      dropRecordLinks(content);
+      const key = String(notes.size + 1);
+      const label = /^\s*[[(]?\s*(\d{1,3})\s*[\]).]/.exec(textOf(e))?.[1];
+      note = { key, label: label ?? (tag(parent) === "ol" ? String(i + 1) : ""), content };
+      notes.set(key, note);
+      keys.set(e, key);
+      e.setAttribute("data-h2e-note", key);
+      cited.push(e);
+    }
+    note.list = list;
+    note.listAt = order.get(e) ?? 0;
+  }
+}
+
+/** Words a list of notes holds outside its notes and headings. */
+function besideNotes(parent: Element, keys: Map<Element, string>): number {
+  let words = 0;
+  for (const n of Array.from(parent.childNodes)) {
+    if (isElement(n) && (keys.has(n) || n.matches(HEADINGS) || linkDensity(n) > 0.5)) continue;
+    if (isElement(n) && n.querySelector("[data-h2e-note]")) continue;
+    words += (n.textContent ?? "").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  }
+  return words;
+}
+/** Words beside the notes that are text of their own (besideNotes). */
+const BESIDE_WORDS = 5;
+
+/** A row of links to a reference's records elsewhere ("View article", "Google Scholar") goes. */
+function dropRecordLinks(entry: Element): void {
+  for (const row of all(entry, "ul, ol, p, div").reverse()) {
+    const text = textOf(row).trim();
+    if (!text || row.contains(entry) || !entry.contains(row)) continue;
+    if (textOf(entry).trim().length < text.length + 20) continue;
+    if (text.length < RECORD_LINKS_CHARS && linkDensity(row) > 0.9) row.remove();
+  }
+}
+/** Longest row of links to a reference's records (dropRecordLinks). */
+const RECORD_LINKS_CHARS = 120;
+
 function notesText(list: Element[]): number {
   return list.reduce((n, el) => n + textOf(el).length, 0);
 }
@@ -322,6 +510,12 @@ function extract(
     if (!others.length && textOf(outer).length < 4000) source = outer.cloneNode(true) as Element;
     else ({ content: source, wrapper: block } = segment(target, targets, doc));
   }
+  cleanBackLinks(source, refIds);
+  return { content: source, block };
+}
+
+/** Takes a note's links back to the text out of a copy of it. */
+function cleanBackLinks(source: Element, refIds: Set<string>): void {
   for (const a of all(source, "a")) {
     const href = a.getAttribute("href") ?? "";
     const text = textOf(a);
@@ -342,7 +536,6 @@ function extract(
     }
   }
   for (const el of all(source, ".mw-cite-backlink, .footnote-back, .reversefootnote")) el.remove();
-  return { content: source, block };
 }
 
 /**

@@ -74,7 +74,7 @@ const PNG_TRY_JPEG = 600_000;
 /** Pictures larger than this many pixels are left out rather than decoded (64 megapixels). */
 const MAX_DECODE_PIXELS = 64_000_000;
 
-export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
+export function prepareImage(bytes: Uint8Array, maxSide: number, formula = false): Prepared {
   const info = sniff(bytes);
   const { width: w, height: h } = info;
   if (info.type === "avif")
@@ -84,8 +84,8 @@ export function prepareImage(bytes: Uint8Array, maxSide: number): Prepared {
     return { ok: false, reason: `format ${info.type}` };
   if (!w || !h) return { ok: false, reason: "unreadable" };
   if (w <= 2 || h <= 2) return { ok: false, reason: "tracking pixel", width: w, height: h };
-  if (w < 48 && h < 48) return { ok: false, reason: "tiny", width: w, height: h };
-  if (Math.min(w, h) <= 8) return { ok: false, reason: "spacer", width: w, height: h };
+  if (!formula && w < 48 && h < 48) return { ok: false, reason: "tiny", width: w, height: h };
+  if (!formula && Math.min(w, h) <= 8) return { ok: false, reason: "spacer", width: w, height: h };
   const big = Math.max(w, h) > maxSide;
   // A GIF within the limits is kept as it is (animation included); a bigger one keeps its
   // first frame, downscaled and stored as PNG or JPEG.
@@ -242,6 +242,8 @@ export interface ImageRequest {
   url: string;
   w?: number;
   h?: number;
+  /** A formula set as a picture: kept however small, and not counted in `maxImages` (W-1810). */
+  formula?: boolean;
   /** Smaller copies (the page's srcset), widest first: tried in turn when `url` fails. */
   smaller?: string[];
   /** Larger copies the page links to: tried when `url` gives a thumbnail (images/larger.ts). */
@@ -402,6 +404,7 @@ export async function processImages(
     unique.push(r);
   }
   const todo: ImageRequest[] = [];
+  let formulas = 0;
   for (const r of unique) {
     if (
       (!/^data:/i.test(r.url) && TRACKING.test(r.url)) ||
@@ -413,10 +416,13 @@ export async function processImages(
     } else if (!fetchImage && svgFromDataUrl(r.url) === undefined) {
       byUrl.set(r.url, { dropped: "no fetcher" });
       report.push({ url: reportUrl(r.url), status: "dropped", reason: "no fetcher" });
-    } else if (todo.length >= limits.maxImages) {
+    } else if (!r.formula && todo.length - formulas >= limits.maxImages) {
       byUrl.set(r.url, { dropped: "image limit" });
       report.push({ url: reportUrl(r.url), status: "dropped", reason: "image limit" });
-    } else todo.push(r);
+    } else {
+      todo.push(r);
+      if (r.formula) formulas++;
+    }
   }
   // Fetch and prepare with bounded concurrency; results are used in document order.
   const prepared = new Array<Prepared | undefined>(todo.length);
@@ -462,7 +468,7 @@ export async function processImages(
             ? await prepareSvg(bytes, fetchImage, limits.maxImageSide, drawing)
             : sniff(bytes).type === "avif"
               ? await prepareDecoded(bytes, limits.maxImageSide, decodeImage)
-              : prepareImage(bytes, limits.maxImageSide);
+              : prepareImage(bytes, limits.maxImageSide, r.formula);
       };
       let p = await fetchOne(r.url);
       // A copy that failed or was too large to fetch (a full-size original over the

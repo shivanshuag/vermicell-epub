@@ -8595,6 +8595,125 @@ the only mark on the banners was the sponsor's link. The look stops at once when
 after the label is empty (a slot whose message did not load). *How it could go wrong:* an
 uncaptioned picture of the article right after a sponsor's label whose message is missing goes.
 
+**W-1326 An advertisement named by its alt text goes.** *(New in WP-DP; html-to-epub,
+`sponsorPictures`.)* An uncaptioned picture alone in a link whose alt text ends with "AD",
+"advert", "advertisement" or "sponsored" goes. *Origin:* new. *Why:* an advertisement placed in
+the text by an ad plugin, its only mark its alt text, was kept. *How it could go wrong:* a linked
+picture whose description ends with the era "AD" goes.
+
+**W-1327 A "follow us" banner goes.** *(New in WP-DP; html-to-epub, `sponsorPictures`.)* An
+uncaptioned picture alone in a link to a social network's profile or channel page (a channel,
+an `@name` or a bare name, not a video, a post, a search or a share; no query but tracking)
+goes. *Origin:* new. *Why:* a news site's "join our
+channel" card was kept in the text. *How it could go wrong:* a portrait linked to its subject's
+profile goes when it has no caption.
+
+**W-1800 What a short link leads to: a note, or a part of the text.** *(New in WP-GF;
+html-to-epub, `isNote` in `packages/html-to-epub/src/footnotes.ts`.)* A paper links the numbers in
+"Section 3", "Fig. 1", "Theorem 2" and "(4)" as it links its references. Whether the target is a
+note is told from the target and the link together. A heading, figure, table, caption, or a
+numbered statement or equation is no note, unless it is marked as one. An empty anchor before such
+a block is that block's. A box that holds a heading is a part of the text unless the link is marked
+as a note's; one that holds a figure, table or picture is, unless link or target is marked. A bare
+number that is not raised needs a target marked as a note, or one that links back or opens with
+that number. *Origin:* new. *Why:* whole sections, figures and theorems of papers were moved into
+the notes and left out of the text. *How it could go wrong:* a site that marks neither its links
+nor its notes, and prints no number at the note, keeps its notes as a list in the text.
+
+**W-1801 A list of notes keeps the page's order.** *(New in WP-GF; html-to-epub, `wholeList` and
+`noteList` in `packages/html-to-epub/src/footnotes.ts`.)* A list whose every item is marked as a
+note or a reference is written whole and in its own order, the entries nothing cites included. Lines
+between its notes that are none of them stay in the text (`besideNotes`). A note with no list is
+written where it is first cited. *Origin:* new. *Why:* references came in the order of citation
+under their printed numbers (44, 56, 28), and uncited ones were lost. *How it could go wrong:* a
+long bibliography that the text hardly cites is now in the book in full.
+
+**W-1802 A note's number is printed once.** *(New in WP-GF; html-to-epub, `dropPrintedLabel` in
+`packages/html-to-epub/src/sanitize.ts`.)* The number a note opens with goes when it is the number
+its link back shows. Only a label that opens the note, in an element of its own or set off by a
+bracket, full stop or colon. *Origin:* new. *Why:* "44 [44] D. Author …". *How it could go wrong:*
+a note whose own words open with its number and a full stop loses that number.
+
+**W-1803 A section named like furniture.** *(New in WP-GF; html-to-epub, `textSection` in
+`packages/html-to-epub/src/preclean.ts`.)* A box with a class such as "related" or "toc" stays when
+it opens with a heading that is no pitch, and its name is made of that heading's words, or it says
+only that the contents list it, or only that it is not printed and it holds prose. Its class and id
+are set aside while Readability runs, for it reads them the same way. *Origin:* new. *Why:* a
+paper's "Related Work" was removed as related articles, and every short section of another's as a
+contents list. *How it could go wrong:* a site's own box whose class repeats its heading; a list of
+site headings in the common languages keeps those out.
+
+**W-1804 A table in a pop-up.** *(New in WP-GF; html-to-epub, `popupTables` in
+`packages/html-to-epub/src/preclean.ts`.)* A table of data in a pop-up that the text opens, with no
+form or pitch in it, goes where the page opens it. *Origin:* new. *Why:* the text held only a
+thumbnail and every pop-up is removed. *How it could go wrong:* a table that the text also shows as
+a picture is there in both forms.
+
+**W-1805 A figure set in a button.** *(New in WP-GF; html-to-epub, `holdsFigure` in
+`packages/html-to-epub/src/preclean.ts`.)* A button that holds a figure with a caption of its own is
+unwrapped. A button's bare picture still goes. *Origin:* new. *Why:* figures that open larger at a
+click were removed with their buttons. *How it could go wrong:* a captioned card set as a button.
+
+**W-1806 Text under a figure's caption.** *(New in WP-GF; html-to-epub, `figureText` in
+`packages/html-to-epub/src/sanitize.ts`.)* What the page names as the picture's description, and
+the lines beside the caption that are sentences, are written with the caption, or after the figure
+when long (FIGURE_TEXT_CHARS). Credits, labels, controls and what the caption says already are not.
+*Origin:* new. *Why:* a figure kept its picture and caption only. *How it could go wrong:* a
+sentence that belongs to the page's viewer.
+
+**W-1807 A folded box of the text.** *(New in WP-GF; html-to-epub, `foldedBox` and `foldedAnswer`
+in `packages/html-to-epub/src/preclean.ts`.)* A box hidden until its button opens it stays when it
+is inside the article, opens with a heading or stands right after the heading whose button names
+it, holds a paragraph of prose, asks nothing of the reader and is no second copy. *Origin:* new.
+*Why:* answers and background boxes were lost. *How it could go wrong:* a folded box that the site
+wrote for every page and words as prose.
+
+**W-1808 Blocks left out between kept neighbours.** *(New in WP-GF; html-to-epub, `restoreRows` in
+`packages/html-to-epub/src/index.ts`.)* When Readability takes one box or paragraph inside the text
+and joins only paragraphs to it, the headings, lists, tables and lead-in lines of the same row go
+back to their places, if ROW_KEPT or more blocks of the row were kept. Boxes of links and pitches do
+not. *Origin:* new. *Why:* an introduction and several lists and headings were lost. *How it could
+go wrong:* an unmarked line about the site between two paragraphs goes back too.
+
+**W-1809 The first part of an article in two parts.** *(New in WP-GF; html-to-epub,
+`restoreOpening` in `packages/html-to-epub/src/index.ts`.)* When only the second part was kept (the
+posts of a live page), the prose of the first goes back before it, if the page names its box the
+article's body and it has OPENING_PARAGRAPHS or more paragraphs. *Origin:* new. *Why:* the report
+above a live page's posts was lost. *How it could go wrong:* a second story in a box of that name.
+
+**W-1810 A formula set as a picture is a word of its sentence.** *(New in WP-GF; html-to-epub,
+`formulaPicture` in `packages/html-to-epub/src/sanitize.ts`.)* A picture named for a formula, or
+drawn from TeX by a service, is kept however small and does not count towards the limit on the
+number of pictures. The limit on bytes stays; where the picture is missing, its alternative text is
+printed as text. *Origin:* new. *Why:* one-letter symbols were dropped as icons, and past a hundred
+formulas the rest of a page's pictures were dropped. *How it could go wrong:* an icon in a box named
+"formula".
+
+**W-1812 A numbered remark is no reader's comment.** *(New in WP-GF; html-to-epub, `remarkBox` in
+`packages/html-to-epub/src/preclean.ts`.)* A box named "remark" stays when its class also names a
+theorem, or its first word is Remark and its class names no other furniture. *Origin:* new. *Why:*
+Readability reads "remark" as comments. *How it could go wrong:* a comment that opens with "Remark".
+
+**W-1813 A heading with nothing under it that is no empty section.** *(New in WP-GF; html-to-epub,
+`dropEmptySections` in `packages/html-to-epub/src/index.ts`.)* A heading followed by another stays
+when the page ranks the second one lower, when it is one of the speaker's lines of an interview
+(SPOKEN_HEADINGS or more headings of its rank, half of them or more, are sentences), or when a video
+was all its section held, which then leaves its link. *Origin:* new. *Why:* an interviewer's lines
+and the titles of parts vanished. *How it could go wrong:* a run of teaser titles that are all
+sentences.
+
+**W-1814 The box of a figure's picture.** *(New in WP-GF; html-to-epub, `figurePictureBox` in
+`packages/html-to-epub/src/index.ts`.)* In a figure with a caption, the box of the picture is not
+dropped as mostly links because a short link ("Full size image") stands under it. *Origin:* new.
+*Why:* with W-1800 a paper's figures stay in the text, where Readability emptied them. *How it could
+go wrong:* a captioned card whose picture is not itself a link.
+
+**W-1815 A box that the page names a figure.** *(New in WP-GF; html-to-epub, `figureOf` in
+`packages/html-to-epub/src/preclean.ts`.)* A box of class "figure" with one picture, a caption and
+paragraphs of description becomes a figure (picture and caption) and the paragraphs after it. Its
+links to download the picture go. *Origin:* new. *Why:* the paragraphs made it no figure, and the
+picture and caption were lost. *How it could go wrong:* a box of text that is only named a figure.
+
 **W-1323 An appeal drawn as a picture goes.** *(New in WP-DP; html-to-epub, `sponsorPictures`.)*
 A picture whose alt text is an appeal ("Support us", "Donate", "Subscribe", "Become a member")
 goes with every uncaptioned copy of the same picture on the page; and a picture with no alt text
@@ -8622,19 +8741,6 @@ no alt text and no other link with words to the same page beside it (a caption).
 came out as pictures. *How it could go wrong:* an uncaptioned picture with no alt text linked to
 a site's category page goes; an illustration linked to its entry, with alt text or a caption
 link, stays.
-
-**W-1326 An advertisement named by its alt text goes.** *(New in WP-DP; html-to-epub,
-`sponsorPictures`.)* An uncaptioned picture alone in a link whose alt text ends with "AD",
-"advert", "advertisement" or "sponsored" goes. *Origin:* new. *Why:* an advertisement placed in
-the text by an ad plugin, its only mark its alt text, was kept. *How it could go wrong:* a linked
-picture whose description ends with the era "AD" goes.
-
-**W-1327 A "follow us" banner goes.** *(New in WP-DP; html-to-epub, `sponsorPictures`.)* An
-uncaptioned picture alone in a link to a social network's profile or channel page (a channel,
-an `@name` or a bare name, not a video, a post, a search or a share; no query but tracking)
-goes. *Origin:* new. *Why:* a news site's "join our
-channel" card was kept in the text. *How it could go wrong:* a portrait linked to its subject's
-profile goes when it has no caption.
 
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In

@@ -2363,3 +2363,14 @@ checker's own (letter spacing, run-together words, broken text layers).
 | Margin strip (WP-FC) | 10% | src/stages/s16-images.ts | farthest masthead or footer from the page edge | page height | W-1701 | confine moves to marginal graphics |
 | Label spacing (WP-FC) | 2 | src/stages/s16-images.ts | minimum distance between label centres | label height | W-1702 | leave room for separate illustrations |
 | Field width (WP-FC) | 50% | src/stages/s14-cards.ts | minimum write-in box length | card width | W-1703 | exclude narrow checkboxes |
+| MARK_LEVELS (WP-GF) | 3 | html-to-epub/src/footnotes.ts | boxes round a link's target that may name it a note | boxes | W-1800 | new |
+| BESIDE_WORDS (WP-GF) | 5 | html-to-epub/src/footnotes.ts | fewest words beside a list's notes that are text of their own | words | W-1801 | new |
+| RECORD_LINKS_CHARS (WP-GF) | 120 | html-to-epub/src/footnotes.ts | longest row of links to a reference's records | characters | W-1801 | new |
+| PICTURE_LINK_CHARS (WP-GF) | 60 | html-to-epub/src/index.ts | longest text beside a figure's picture in its box | characters | W-1814 | new |
+| ROW_KEPT (WP-GF) | 3 | html-to-epub/src/index.ts | kept blocks of a row that show it is the text's | blocks | W-1808 | new |
+| OPENING_PARAGRAPHS (WP-GF) | 3 | html-to-epub/src/index.ts | fewest paragraphs of a first part put back | paragraphs | W-1809 | new |
+| SPOKEN_HEADINGS (WP-GF) | 3 | html-to-epub/src/index.ts | fewest headings of a rank that are sentences in an interview | headings | W-1813 | new |
+| FOLD_PROSE (WP-GF) | 100 | html-to-epub/src/preclean.ts | characters of a paragraph that make a folded box text | characters | W-1807 | new |
+| SECTION_PROSE (WP-GF) | 40 | html-to-epub/src/preclean.ts | characters of a paragraph that make a box named like furniture a section | characters | W-1803 | new |
+| FIGURE_TEXT_CHARS (WP-GF) | 300 | html-to-epub/src/sanitize.ts | longest text set with a figure's caption; longer follows the figure | characters | W-1806 | new |
+| FIGURE_TEXT_WORDS (WP-GF) | 5 | html-to-epub/src/sanitize.ts | fewest words in a line of a figure's text | words | W-1806 | new |

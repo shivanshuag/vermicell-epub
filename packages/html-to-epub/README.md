@@ -250,6 +250,10 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    caption; a linked picture
    whose alt text ends with "AD" or "advertisement"; and a picture-only link to a social
    network's profile or channel.
+   Text that only looks like furniture is kept: a section whose class repeats its own heading
+   ("Related Work"), a table in a pop-up that the text opens, a captioned figure set in a button,
+   and a folded box with a heading and prose (W-1803 to W-1807). A short link to a heading,
+   figure, table, theorem or equation is a link to that part, not to a note (W-1800).
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back (with no such
    figure, the picture nearest the headline, a figure or a plain picture in a box, after it
@@ -354,6 +358,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    with no link; links under half its text), or a box holding only such a table.
    Empty brackets left by the clean-up go only when no word follows them at once: "a []T" is
    a type.
+   Headings, lists and lines that Readability left out between kept blocks go back to their
+   places (W-1808), and so does the first part of an article in two parts (W-1809).
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that

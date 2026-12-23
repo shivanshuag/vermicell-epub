@@ -51,6 +51,7 @@ import {
   neutralProseBox,
   pictureGalleries,
   pictureTables,
+  popupTables,
   postClean,
   removeBoilerplate,
   replaceEmbeds,
@@ -366,6 +367,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const candidates = collectCandidates(doc, pageUrl);
   // Read before the clean-up, which drops the JSON-LD scripts that declare it.
   const recipe = declaresRecipe(doc);
+  // (Before the clean-up of links with no address, which the openers are.)
+  popupTables(doc);
   unwrapInline(doc);
   fixUrlsAndImages(doc, pageUrl);
   markPromoPictures(doc, pageUrl);
@@ -417,10 +420,14 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     head: boxHeading(el) ?? galleryHeading(el),
     item: listItem(el),
     side: !!el.closest("aside, nav, footer, form"),
+    body: el.closest(ARTICLE_BODY),
+    story: el.closest("article"),
+    stories: outermost(el, "article"),
   });
   const blocks = [...order].map(toBlock);
   const loose = heroImgs.map(toBlock);
   const lists = textLists(doc);
+  const rows = textRows(blocks);
   // Readability changes the page as it reads it; keep a copy for a second look (below).
   const spare = doc.cloneNode(true) as Document;
   // Readability throws on shapes it does not expect: that is no article found, not a crash.
@@ -539,6 +546,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     restoreFigures(article, blocks);
     restoreProse(article, blocks);
     restoreLists(article, lists);
+    restoreRows(article, rows);
+    restoreOpening(article, blocks);
     // Code class names set aside before Readability (shieldCodeClasses), in the text it kept
     // and in what was put back from the copies taken before it.
     restoreCodeClasses(article);
@@ -753,6 +762,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       }
       if (ref.lead) return "";
       const reason = got?.dropped ?? "";
+      // A formula is part of its sentence: its description when there is no picture of it.
+      if (ref.formula && ref.alt) return escapeText(ref.alt);
       if (/tracking|tiny|spacer/.test(reason)) return "";
       // An SVG with no alt text is decoration (theme shapes, icons).
       if (/svg/.test(reason) && !ref.alt) return "";
@@ -941,6 +952,22 @@ interface ReadabilityInside {
 }
 
 /**
+ * The box of the picture in a figure that has a caption (W-1814): the picture and a short link
+ * under it ("Full size image"), which reads as mostly links. The caption outside it says that the
+ * picture is the text's. Not a picture that is itself a link to somewhere (a card's).
+ */
+function figurePictureBox(node: Element): boolean {
+  const figure = node.closest("figure");
+  if (!figure || node === figure || !node.querySelector("img")) return false;
+  const caption = figure.querySelector("figcaption");
+  if (!caption || node.contains(caption) || !textOf(caption).trim()) return false;
+  if (node.querySelector("h1, h2, h3, h4, h5, h6, li, a img")) return false;
+  return textOf(node).trim().length <= PICTURE_LINK_CHARS;
+}
+/** Longest text beside a figure's picture in its box (figurePictureBox). */
+const PICTURE_LINK_CHARS = 60;
+
+/**
  * Readability, except that it drops the first h1 or h2 whose words are mostly in the title
  * only when the title's words are mostly in it too: a section heading such as "Try X" under
  * the title "X does Y" is the text's, not the title again. (The title heading itself is
@@ -989,6 +1016,8 @@ function reader(
         if (!filter) return true;
         // A picture's caption in a box of its own (captionBox), weighed down by its class.
         if (captionBox(node)) return false;
+        // The box of a captioned figure's picture, whose only words link to a larger copy.
+        if (figurePictureBox(node)) return false;
         // A chart with no more than a source link beside it (chartBox).
         if (chartBox(node)) return false;
         // A code sample's box (a live sandbox's panes: files, code, a preview), whose class
@@ -1073,10 +1102,21 @@ function codeBox(node: Element): boolean {
  * up is such a box (the player's own box inside the box with its title).
  */
 function embedBox(node: Element): boolean {
-  if (titledEmbed(node)) return true;
+  if (titledEmbed(node) || soleEmbed(node)) return true;
   let up = node.parentElement;
-  for (let i = 0; up && i < 3; i++, up = up.parentElement) if (titledEmbed(up)) return true;
+  for (let i = 0; up && i < 3; i++, up = up.parentElement)
+    if (titledEmbed(up) || soleEmbed(up)) return true;
   return false;
+}
+/**
+ * A video that is all a section holds (W-1813): a box with one embed's link and nothing else,
+ * between the section's heading and the next one.
+ */
+function soleEmbed(node: Element): boolean {
+  const embeds = all(node, "[data-h2e-embed]");
+  if (embeds.length !== 1 || spoken(node) !== spoken(embeds[0])) return false;
+  const heading = (e: Element | null) => !!e && /^h[2-6]$/.test(tag(e));
+  return heading(node.previousElementSibling) && heading(node.nextElementSibling);
 }
 function titledEmbed(node: Element): boolean {
   const embeds = all(node, "[data-h2e-embed]");
@@ -1252,6 +1292,11 @@ interface Block {
   item?: { li: Element; list: Element; items: number; out: boolean };
   /** In a sidebar, the page's navigation or footer or a form, before Readability. */
   side: boolean;
+  /** The box the page names the article's body, and the article element, that it sits in. */
+  body: Element | null;
+  story: Element | null;
+  /** The outermost article element around it. */
+  stories: Element | null;
   /** Its parent and grandparent in the page, before Readability (which moves elements). */
   up: Element | null;
   up2: Element | null;
@@ -1889,6 +1934,186 @@ function restoreLists(article: Element, lists: TextList[]): void {
   }
 }
 
+/** One box of the text's blocks in a row (textRows): what it is, and a copy of what can go back. */
+interface Slot {
+  key: string;
+  kind: "heading" | "list" | "table" | "p" | "other";
+  clone?: Element;
+}
+/** Characters by which a kept block is known again (restoreRows). */
+const SLOT_KEY = 48;
+/** Kept blocks of a row that show the row is the article's text (restoreRows). */
+const ROW_KEPT = 3;
+function outermost(el: Element, name: string): Element | null {
+  let found: Element | null = null;
+  for (let e = el.closest(name); e; e = e.parentElement?.closest(name) ?? null) found = e;
+  return found;
+}
+const slotKey = (e: Element) =>
+  textOf(e)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * The boxes that hold the page's paragraphs, each as the row of its blocks, before Readability
+ * (for restoreRows). A block may sit in a wrapper of its own.
+ */
+function textRows(blocks: Block[]): Slot[][] {
+  const boxes = new Set<Element>();
+  for (const b of blocks)
+    if (b.kind === "p" && !b.side && b.text.length >= SLOT_KEY)
+      for (const box of [b.up, b.up2])
+        if (box && box.childElementCount >= 2 && !box.closest(NOT_ROWS)) boxes.add(box);
+  const rows: Slot[][] = [];
+  for (const box of boxes) {
+    const row: Slot[] = [];
+    for (const el of Array.from(box.children)) {
+      const key = slotKey(el);
+      if (!key) continue;
+      const slot: Slot = { key, kind: "other" };
+      // The block itself, out of wrappers that hold nothing else.
+      let own = el;
+      while (own.childElementCount === 1 && /^(div|section)$/.test(tag(own))) {
+        const only = own.firstElementChild as Element;
+        if (slotKey(only) !== key) break;
+        own = only;
+      }
+      // (The row's box is in none of these: NOT_ROWS.)
+      if (/^(aside|nav|footer|form|header)$/.test(tag(el)) || own.hasAttribute("data-h2e-recipe"))
+        row.push(slot);
+      else {
+        const t = tag(own);
+        if (/^h[2-6]$/.test(t)) slot.kind = "heading";
+        else if (t === "ul" || t === "ol") slot.kind = "list";
+        else if (t === "table") slot.kind = "table";
+        else if (t === "p") slot.kind = "p";
+        if (slot.kind !== "other" && goesBack(own, slot.kind))
+          slot.clone = own.cloneNode(true) as Element;
+        row.push(slot);
+      }
+    }
+    if (row.length >= 2) rows.push(row);
+  }
+  return rows;
+}
+const NOT_ROWS = "aside, nav, footer, form, header, figure, table, ul, ol, blockquote, details";
+
+/** Words in a paragraph that ask the reader to do something for the site (goesBack). */
+const CALL =
+  /subscrib|sign(ing)? ?up|log ?in\b|donat|support (us|our)|become a (paid |paying )?(member|supporter)|follow us|share this|abonn|suscr|view (this|it) in (your|a) browser|forwarded (this|to you)/i;
+
+/** A block of a row that is the text's by what it holds, wherever its neighbours are kept. */
+function goesBack(el: Element, kind: Slot["kind"]): boolean {
+  const text = textOf(el).replace(/\s+/g, " ").trim();
+  // (A paragraph is prose: a newsletter's own first lines may say that it is one.)
+  if ((kind === "p" ? CALL.test(text) : BOX_PITCH.test(text)) || linkDensity(el) >= 0.3)
+    return false;
+  if (el.querySelector("form, input, button, iframe")) return false;
+  if (kind === "heading") return !!text;
+  if (kind === "list") return countWords(text) >= SUMMARY_ITEM_WORDS;
+  if (kind === "table")
+    return all(el, "tr").filter((tr) => all(tr, "td, th").length >= 2).length >= 2;
+  // A paragraph of prose, or the line that leads into a list.
+  return countWords(text) >= 15 || (countWords(text) >= 4 && /[:：]$/.test(text));
+}
+
+/**
+ * Blocks of the text that Readability left out because it kept their neighbours one by one
+ * (W-1808): when a box inside the text, or one long paragraph, scores above the box that holds
+ * the whole text, it is taken, and of its siblings only paragraphs join it. The headings, the
+ * lists, the tables and the lines that lead into them go back to their places between kept
+ * blocks of the same row (ROW_KEPT or more of them kept), and a paragraph of prose that opens
+ * the row goes back before its first kept block. A box of links or a pitch does not.
+ */
+function restoreRows(article: Element, rows: Slot[][]): void {
+  const page = article.querySelector("#readability-page-1") ?? article;
+  const kids = new Map<string, { el: Element; length: number }>();
+  for (const el of Array.from(page.children)) {
+    const key = slotKey(el);
+    if (key.length < SLOT_KEY / 2) continue;
+    const k = key.slice(0, SLOT_KEY);
+    if (!kids.has(k)) kids.set(k, { el, length: key.length });
+  }
+  if (!kids.size) return;
+  let text: string | undefined;
+  for (const row of rows) {
+    // Kept as a block of its own (its clean-up may have shortened it), not the row's own box.
+    const kept = row.map((s) => {
+      const kid = kids.get(s.key.slice(0, SLOT_KEY));
+      return kid && kid.length <= s.key.length ? kid.el : undefined;
+    });
+    const n = new Set(kept.filter(Boolean)).size;
+    if (!n) continue;
+    text ??= slotKey(article);
+    let waiting: Slot[] = [];
+    let begun = false;
+    for (const [i, slot] of row.entries()) {
+      const at = kept[i];
+      if (!at) {
+        if (!slot.clone || text.includes(slot.key)) {
+          // A heading said elsewhere in the text is looked at by itself.
+          if (!slot.clone || slot.kind !== "heading" || hasHeading(article, slot.key)) continue;
+        }
+        if (
+          begun ? n >= ROW_KEPT : slot.kind === "p" && !/[:：]$/.test(slot.clone.textContent ?? "")
+        )
+          waiting.push(slot);
+        continue;
+      }
+      for (const s of waiting)
+        at.before(article.ownerDocument.importNode(s.clone as Element, true));
+      waiting = [];
+      begun = true;
+    }
+  }
+}
+const hasHeading = (article: Element, key: string) =>
+  all(article, "h1, h2, h3, h4, h5, h6").some((h) => slotKey(h) === key);
+
+/** Boxes that a page names the article's body (restoreOpening). */
+const ARTICLE_BODY =
+  '[itemprop="articleBody"], [class*="article-body" i], [class*="articleBody" i], [class*="entry-content" i]';
+/** Fewest paragraphs of prose in an opening part put back (restoreOpening). */
+const OPENING_PARAGRAPHS = 3;
+
+/**
+ * The first part of an article in two parts, when Readability kept only the second (W-1809): a
+ * report above the posts of a live page, each part in a column of its own. Its paragraphs of
+ * prose go back, each before the kept block that follows it in the page, when the page itself
+ * names the box of OPENING_PARAGRAPHS or more of them the article's body and they are in the same
+ * article element as the kept text (or the posts' own elements are inside that one).
+ */
+function restoreOpening(article: Element, blocks: Block[]): void {
+  const nodes = new Map<string, Element>();
+  for (const p of all(article, "p")) {
+    const t = textOf(p).replace(/\s+/g, " ").trim();
+    if (t && !nodes.has(t)) nodes.set(t, p);
+  }
+  const paras = blocks.filter((b) => b.kind === "p" && countWords(b.text) >= 15 && !b.side);
+  const named = paras.find((b) => b.body);
+  if (!named?.story || nodes.has(named.text)) return;
+  const own = (b: Block) => b.story === named.story;
+  const same = (b: Block) => b.stories === named.stories;
+  // The text Readability kept: the first kept paragraph of another article element inside the
+  // page's own; when it has none, the first kept one.
+  const posts = paras.findIndex((b) => nodes.has(b.text) && !own(b) && same(b));
+  const end = posts >= 0 ? posts : paras.findIndex((b) => nodes.has(b.text));
+  if (end < OPENING_PARAGRAPHS) return;
+  const part = paras
+    .slice(paras.indexOf(named), end)
+    .filter((b) => own(b) && !nodes.has(b.text) && !b.el.closest(STRAY_NOT_TEXT) && !inBio(b))
+    .filter((b) => !BOX_PITCH.test(b.text) && linkedLength(b.clone) < 0.5 * b.text.length);
+  if (part.filter((b) => b.body).length < OPENING_PARAGRAPHS) return;
+  const page = article.querySelector("#readability-page-1") ?? article;
+  for (const b of part) {
+    const next = paras.slice(paras.indexOf(b) + 1).find((x) => nodes.has(x.text));
+    let at = next && nodes.get(next.text);
+    while (at?.parentElement && at.parentElement !== page) at = at.parentElement;
+    if (!at || !page.contains(at)) return;
+    at.before(article.ownerDocument.importNode(b.clone, true));
+  }
+}
+
 /**
  * The box of `b` is a later sibling of the box of `prev` (the last kept paragraph) in the page,
  * with no paragraph between them, and holds two or more paragraphs of prose (15 or more words,
@@ -2045,8 +2270,23 @@ async function fetchCover(
  * Headings left with nothing under them (their link lists were removed) go too. A heading at the
  * very end that is a sentence (CLOSING_WORDS or more words, ending in a full stop, a question or
  * an exclamation mark: a closing line set large) is no empty section: it stays as a line in bold.
+ * Nor is a heading empty (W-1813)
+ * - over one that the page itself ranks lower (an h1 over an h2, both set as h2 here): it opens
+ *   the part that the next one is in;
+ * - that is a speaker's line: in an interview that sets one speaker's lines as headings, two can
+ *   follow each other. SPOKEN_HEADINGS or more headings of its rank, and half of them or more,
+ *   are sentences, and so is this one.
  */
 function dropEmptySections(html: string, headings: Heading[]): string {
+  const ranks = new Map(headings.map((h) => [h.id, h.rank ?? h.level]));
+  const sentence = (t: string) =>
+    t.split(/\s+/).length >= CLOSING_WORDS && /[.!?…:]["'”’»)]*$/u.test(t.trim());
+  const spoken = (level: number) => {
+    const of = headings.filter((h) => h.level === level);
+    const said = of.filter((h) => sentence(h.text)).length;
+    return said >= SPOKEN_HEADINGS && said * 2 >= of.length;
+  };
+  const interview = new Map([2, 3, 4, 5, 6].map((l) => [l, spoken(l)]));
   const re = /<h([2-6]) id="([^"]+)">((?:(?!<\/h\1>)[\s\S])*)<\/h\1>\n(?=<h([2-6])[ >]|\s*$)/g;
   for (;;) {
     let changed = false;
@@ -2055,6 +2295,16 @@ function dropEmptySections(html: string, headings: Heading[]): string {
       const next = m[4] as string | undefined;
       const at = m.find((x) => typeof x === "number") as number;
       if (next && Number(next) > Number(level)) return all;
+      if (next) {
+        const under = /^<h[2-6] id="([^"]+)"/.exec(
+          html.slice(at + all.length, at + all.length + 300),
+        );
+        const below = under ? ranks.get(under[1] as string) : undefined;
+        if (below !== undefined && below > (ranks.get(id) ?? 6)) return all;
+        const said = inner.replace(/<[^>]+>/g, "").trim();
+        if (next === level && !/<a /.test(inner) && sentence(said) && interview.get(Number(level)))
+          return all;
+      }
       const i = headings.findIndex((h) => h.id === id);
       if (i >= 0) headings.splice(i, 1);
       changed = true;
@@ -2105,6 +2355,8 @@ function titleBlock(m: ArticleMetadata, minutes: number): string {
   return lines.join("\n");
 }
 
+/** Fewest headings of a rank that are sentences for them to be a speaker's (dropEmptySections). */
+const SPOKEN_HEADINGS = 3;
 /** Fewest words in a closing line set as a heading (dropEmptySections). */
 const CLOSING_WORDS = 4;
 

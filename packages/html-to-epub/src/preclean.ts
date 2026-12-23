@@ -782,6 +782,183 @@ function buttonHeading(h: Element): boolean {
   return !!t && textOf(h).trim() === t;
 }
 
+/** A button that holds a figure with a caption of its own words. */
+function holdsFigure(button: Element): boolean {
+  return all(button, "figure").some(
+    (f) =>
+      !!f.querySelector("img, picture, table") && !!textOf(f.querySelector("figcaption")).trim(),
+  );
+}
+
+/** The heading that opens a box, past empty anchors and one or two wrappers. */
+function openingHeading(el: Element): Element | undefined {
+  let box = el;
+  for (let depth = 0; depth < 3; depth++) {
+    const first = [...box.children].find((c) => textOf(c).trim());
+    if (!first) return undefined;
+    if (/^h[2-6]$/.test(tag(first))) return first;
+    if (!/^(div|section|header)$/.test(tag(first))) return undefined;
+    box = first;
+  }
+  return undefined;
+}
+
+/**
+ * A folded box of the text: hidden from screen readers until its button opens it, inside the
+ * article, opened by a heading, with a paragraph of prose; it asks nothing of the reader, is
+ * named for no furniture, and is no second copy of text the page shows elsewhere.
+ */
+function foldedBox(el: Element): boolean {
+  if (!/^(div|section)$/.test(tag(el)) || !el.closest("article, main")) return false;
+  if (el.closest('[role="dialog"], nav, aside, footer, header, form, figure, [hidden]'))
+    return false;
+  if (JUNK.test(classAndId(el)) || el.querySelector("form, input, iframe")) return false;
+  const h = openingHeading(el);
+  if (!h || BOX_PITCH.test(textOf(el)) || linkDensity(el) >= 0.3) return false;
+  const p = all(el, "p").find((x) => textOf(x).trim().length >= FOLD_PROSE);
+  if (!p) return false;
+  const own = textOf(p).trim();
+  return all(el.ownerDocument, "p").filter((x) => textOf(x).trim() === own).length === 1;
+}
+/** The folded box that the button in the heading right before it opens. */
+function foldedAnswer(el: Element, heading: Element | undefined): boolean {
+  if (!heading || el.previousElementSibling !== heading) return false;
+  if (el.closest("nav, aside, footer, header, form, figure, table")) return false;
+  if (JUNK.test(classAndId(el)) || el.querySelector("form, input, iframe")) return false;
+  if (SITE_HEADING.test(textOf(heading).trim()) || BOX_PITCH.test(textOf(el))) return false;
+  return (
+    linkDensity(el) < 0.3 && all(el, "p").some((p) => textOf(p).trim().length >= SECTION_PROSE)
+  );
+}
+/** Characters of a paragraph that make a folded box a part of the text (foldedBox). */
+const FOLD_PROSE = 100;
+
+/** Boxes named for these are the site's, whatever heading they carry (textSection). */
+const SITE_BOX =
+  /newsletter|subscri|sign-?up|opt-?in|sponsor|advert|promo|donat|cookie|cta|buy-?box|share|sharing|follow|disqus|author-(bio|box)|breadcrumb|pagination|post-?footer|masthead|menu|nav/i;
+/** A heading over readers' words or over links to other pages, in the common languages. */
+const SITE_HEADING =
+  /\(\d+\)\s*$|^(comments?|commentaires?|kommentare|comentarios|coment\u00e1rios|commenti|reviews?|avis|related (reading|news|topics|links|items|coverage|recipes|products)|social media|table of contents|contents)\b/iu;
+
+/**
+ * A section of the text whose wrapper only seems named for furniture (W-1803). It opens with a
+ * heading that is no pitch and no site heading, and:
+ * - its name is made from that heading's words, with the publisher's counter after them
+ *   ("Related Work_a3" over "2. Related Work"): it names the section's topic; or
+ * - "toc-section" and the like say that the section is listed in the contents: it holds text of
+ *   its own, where a contents list holds links; or
+ * - its mark says only that it is not printed, and it holds prose without links, pictures or forms.
+ */
+function textSection(el: Element, ci: string): boolean {
+  if (!/^(div|section)$/.test(tag(el))) return false;
+  const h = openingHeading(el);
+  if (!h) return false;
+  const title = textOf(h).trim();
+  if (JUNK_TEXT.test(title) || SITE_HEADING.test(title) || BOX_PITCH.test(title)) return false;
+  if (el.querySelector("form, input, iframe") || linkDensity(el) >= 0.3) return false;
+  const id = slug(el.getAttribute("id") ?? "");
+  const words = slug(title).replace(/^(\p{N}+-)+/u, "");
+  if (words.includes("-") && id.replace(/-\p{L}?\p{N}+$/u, "") === words)
+    return !SITE_BOX.test(el.getAttribute("class") ?? "");
+  const rest = (name: RegExp) => !JUNK.test(ci.replace(name, " "));
+  const prose = (chars: number) =>
+    all(el, "p").some((p) => textOf(p).trim().length >= chars && linkDensity(p) < 0.5);
+  if (rest(/(^|\s)toc-(section|entry|item|target)(?=\s|$)/gi))
+    return prose(SECTION_PROSE) || !!el.querySelector("dl, table, ul, ol");
+  if (rest(/(^|\s)([\p{L}-]*-)?(no-?print|hidden-print|print-hidden)(?=\s|$)/giu))
+    return (
+      !el.querySelector("img, picture, button") &&
+      prose(SECTION_PROSE) &&
+      !BOX_PITCH.test(textOf(el))
+    );
+  return false;
+}
+/** Set on such a box until Readability is about to run (shieldHeadingIds). */
+const SECTION_MARK = "data-h2e-section";
+/** Characters of a paragraph that make such a box a section of the text (textSection). */
+const SECTION_PROSE = 40;
+
+/**
+ * Tables that the page keeps in a pop-up (W-1804): a thumbnail or a link in the text opens the
+ * box, and the text itself has no copy. The table goes where the page opens it, after the box of
+ * its title when the title is printed there, and the word on the opener ("Thumbnail") goes. Only
+ * a pop-up that something in the text opens and that holds a table of data and no form or
+ * pitch: a sign-in, cookie or sharing box has none. (A pop-up picture is the larger copy of a
+ * thumbnail the text shows.)
+ */
+export function popupTables(doc: Document): number {
+  const boxes = all(
+    doc,
+    '[id][class*="modal" i], [id][class*="popup" i], [id][role="dialog"]',
+  ).filter((b) => b.querySelector("table"));
+  if (!boxes.length) return 0;
+  const inBox = (e: Element) => boxes.some((b) => b.contains(e)) || !!e.closest('[role="dialog"]');
+  let n = 0;
+  for (const box of boxes) {
+    if (box.querySelector("form, input, iframe") || boxes.some((b) => b !== box && b.contains(box)))
+      continue;
+    const tables = all(box, "table").filter((t) => t.querySelectorAll("tr").length >= 2);
+    if (!tables.length || linkDensity(box) >= 0.5) continue;
+    if (tables.some((t) => BOX_PITCH.test(textOf(t)))) continue;
+    const id = `#${box.getAttribute("id")}`;
+    const openers = all(
+      doc,
+      "[data-bs-target], [data-target], [aria-controls], a[href^='#']",
+    ).filter(
+      (e) =>
+        !inBox(e) &&
+        (["data-bs-target", "data-target", "href"].some((k) => e.getAttribute(k) === id) ||
+          `#${e.getAttribute("aria-controls")}` === id),
+    );
+    // The one set apart from the text's lines (the thumbnail), else the first that names it.
+    const opener = openers.find((o) => !inLine(o)) ?? openers[0];
+    if (!opener) continue;
+    for (const x of all(box, "button, [class*='icon' i], [class*='close' i]"))
+      if (!x.querySelector("table")) x.remove();
+    const head = box.querySelector("[class*='header' i], h1, h2, h3, h4, h5, h6");
+    const title = head && !head.querySelector("table") ? wordKey(textOf(head)) : "";
+    const line = opener.closest("p, li, td, dd") ?? opener;
+    let at: Element = inLine(opener) ? line : opener;
+    // The box beside the opener that prints the table's title.
+    let titled = false;
+    if (title)
+      for (let up: Element | null = at, i = 0; up && i < 5; i++, up = up.parentElement) {
+        if (/^(body|main|article)$/.test(tag(up))) break;
+        if (!wordKey(textOf(up)).includes(title)) continue;
+        at = up;
+        titled = true;
+        break;
+      }
+    const holder = doc.createElement("div");
+    if (head && title && !titled) {
+      const p = doc.createElement("p");
+      while (head.firstChild) p.appendChild(head.firstChild);
+      holder.appendChild(p);
+    }
+    head?.remove();
+    // The content without the pop-up's own wrappers, whose names would remove it again.
+    for (const e of [box, ...all(box, "[class]")])
+      if (POPUP.test(classAndId(e))) {
+        e.removeAttribute("class");
+        e.removeAttribute("role");
+        if (e !== box) e.removeAttribute("id");
+      }
+    while (box.firstChild) holder.appendChild(box.firstChild);
+    box.remove();
+    at.after(holder);
+    if (!inLine(opener) && !opener.querySelector("img") && textOf(opener).trim().length < 20)
+      opener.remove();
+    n++;
+  }
+  return n;
+}
+const wordKey = (t: string) =>
+  t
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join(" ");
+
 export function removeBoilerplate(root: Document | Element, removed: string[]): void {
   const doc = "documentElement" in root ? root : root.ownerDocument;
   const scope: ParentNode = "documentElement" in root ? root : root;
@@ -789,6 +966,8 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
   const live = (e: Element) => (root as Node).contains(e);
   /** Headings whose text was a button's (see below). */
   const tabNames = new Set<Element>();
+  /** Such headings by the id of the box their button opens. */
+  const opens = new Map<string, Element>();
   const title = pageTitle(doc);
   /** The article's own header (see articleHeader). */
   const ownHeader = (el: Element) => !!title && articleHeader(el, title);
@@ -812,6 +991,24 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
       el.removeAttribute("hidden");
       continue;
     }
+    // A picture and its caption set in a button that opens the picture larger (W-1805): the
+    // figure is the article's, the button only how it behaves. (A button's bare picture is an
+    // icon, or a second copy in an index of the figures.)
+    if (tag(el) === "button" && holdsFigure(el)) {
+      unwrap(el);
+      continue;
+    }
+    // A titled box of prose in the text, folded until the reader opens it (W-1807).
+    if (el.getAttribute("aria-hidden") === "true" && foldedBox(el)) {
+      el.removeAttribute("aria-hidden");
+      continue;
+    }
+    // So too the answer under a question that is a button, folded by the plain `hidden`: the box
+    // right after the heading, that the heading's button names, with a paragraph of prose.
+    if (el.hasAttribute("hidden") && foldedAnswer(el, opens.get(el.getAttribute("id") ?? ""))) {
+      el.removeAttribute("hidden");
+      continue;
+    }
     // aria-hidden footnote markers and figure parts stay.
     if (
       el.hasAttribute("aria-hidden") &&
@@ -828,6 +1025,8 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
     // beside them (the later panels usually carry their own label).
     const h = tag(el) === "button" ? el.parentElement : null;
     if (h && buttonHeading(h)) {
+      const box = el.getAttribute("aria-controls");
+      if (box) opens.set(box, h);
       const prev = h.previousElementSibling;
       if (prev && (buttonHeading(prev) || tabNames.has(prev))) {
         tabNames.add(h);
@@ -920,6 +1119,10 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
       if (el.querySelector("[data-h2e-note], [data-h2e-noteref]")) continue;
       if (ownHeader(el)) {
         headers.push(el);
+        continue;
+      }
+      if (textSection(el, ci)) {
+        el.setAttribute(SECTION_MARK, "");
         continue;
       }
       // A prose paragraph marked "paywall" (Condé Nast) or similar is still the article.
@@ -1168,6 +1371,11 @@ const READER_FURNITURE =
 /** Words Readability reads as the article's: such an id only helps its box, and stays. */
 const READER_ARTICLE = /article|body|content|entry|main|page|post|text|blog|story/i;
 
+/** Set on a heading that the page has as an h1 (shieldHeadingIds). */
+export const TOP_RANK = "data-h2e-h1";
+/** Set on the text a figure's picture names as its description (shieldHeadingIds). */
+export const DESCRIPTION = "data-h2e-description";
+
 /**
  * A heading that titles a box of cards for other pages ("More recipes": the heading, then
  * pictures and titles that are all links): the box goes as a whole, heading and all.
@@ -1244,14 +1452,51 @@ export function shieldHeadingIds(doc: Document): number {
   }
   for (const el of all(doc, "[class]")) {
     const cls = el.getAttribute("class") ?? "";
-    if (!isLightbox(el, cls)) continue;
+    if (!isLightbox(el, cls) && !remarkBox(el, cls)) continue;
     el.setAttribute("data-h2e-class", cls);
     el.removeAttribute("class");
     n++;
   }
+  // A section of the text that is only named like furniture (textSection): Readability reads its
+  // names too.
+  for (const el of all(doc, `[${SECTION_MARK}]`)) {
+    el.removeAttribute(SECTION_MARK);
+    for (const name of ["id", "class"]) {
+      const v = el.getAttribute(name) ?? "";
+      if (!READER_FURNITURE.test(v)) continue;
+      el.setAttribute(`data-h2e-${name}`, v);
+      el.removeAttribute(name);
+      n++;
+    }
+  }
+  // Readability sets every h1 as an h2; the page's own rank says that the h2 after it is below
+  // it, so the h1 is not an empty section (dropEmptySections).
+  for (const el of all(doc, "h1")) el.setAttribute(TOP_RANK, "");
+  // And a box with one paragraph becomes that paragraph: the id that a picture names as its
+  // description's goes with it (figureText).
+  for (const img of all(doc, "figure img[aria-describedby]"))
+    for (const id of (img.getAttribute("aria-describedby") ?? "").split(/\s+/)) {
+      const box = id ? doc.getElementById(id) : null;
+      if (box && img.closest("figure")?.contains(box)) box.setAttribute(DESCRIPTION, "");
+      const p = box?.childElementCount === 1 ? box.firstElementChild : null;
+      if (p && tag(p) === "p" && box?.hasAttribute(DESCRIPTION)) p.setAttribute(DESCRIPTION, "");
+    }
   n += unwrapHeadingWrappers(doc);
   n += headingsIntoBoxes(doc);
   return n;
+}
+
+/**
+ * A numbered remark of a paper ("Remark 3.2."), set as its theorems are: Readability reads
+ * "remark" as readers' comments and drops the box (W-1812). Its class also says theorem, or its
+ * own first word is Remark and its class holds no other word of furniture (a comment system
+ * names its box for itself, and opens with no such word).
+ */
+function remarkBox(el: Element, cls: string): boolean {
+  if (!/remark/i.test(cls) || !/^(div|section|p|blockquote)$/.test(tag(el))) return false;
+  if (el.querySelector("form, textarea, iframe") || linkDensity(el) >= 0.5) return false;
+  if (READER_FURNITURE.test(cls.replace(/remarks?/gi, ""))) return false;
+  return /theorem/i.test(cls) || /^\s*remarks?\b/i.test(textOf(el));
 }
 
 /**
@@ -3471,6 +3716,38 @@ const CAPTION = 'figcaption, [itemprop="caption"], [class*="caption" i]';
 const MULTI_FIGURE_MAX = 12;
 
 /**
+ * A box that the page names a figure (`class="figure"`), with one picture outside its paragraphs,
+ * its caption, and a long description in paragraphs of its own or formula pictures in its words
+ * (W-1815): the picture and the caption become a figure where the picture stands, and the
+ * paragraphs stay after it as they are. The links to download the picture in other sizes go: the
+ * picture is in the book.
+ */
+function figureOf(cap: Element): boolean {
+  const box = cap.parentElement?.closest(".figure, .fig");
+  if (!box || box.querySelector("h1, h2, h3, h4, h5, h6, figure")) return false;
+  // (Pictures in the paragraphs and the caption are formulas and symbols of the description.)
+  const [img, more] = all(box, "img").filter((i) => !i.closest("p") && !cap.contains(i));
+  if (!img || more) return false;
+  // (Without either, figuresFromCaptions makes the whole box the figure.)
+  const long = all(box, "p").some((p) => !p.closest(CAPTION) && textOf(p).trim().length > 150);
+  if (!long && all(box, "img").length === 1) return false;
+  let slot: Element = img;
+  while (slot.parentElement && slot.parentElement !== box) slot = slot.parentElement;
+  if (slot.contains(cap) || textOf(slot).trim()) return false;
+  const doc = box.ownerDocument;
+  const figure = doc.createElement("figure");
+  const fc = doc.createElement("figcaption");
+  fc.append(...Array.from(cap.childNodes));
+  slot.replaceWith(figure);
+  figure.append(img, fc);
+  cap.remove();
+  for (const e of all(box, '[class*="download" i]'))
+    if (e.isConnected && !e.contains(figure) && e.querySelector("a[href]") && !e.querySelector("p"))
+      e.remove();
+  return true;
+}
+
+/**
  * An image and its caption in plain divs (a news site's "image_large" with an itemprop caption
  * and a credit) become a <figure>, so Readability keeps them and the caption stays with the picture.
  * Stops at a box with prose, with a second image, or that is itself boilerplate (a related card);
@@ -3480,7 +3757,12 @@ export function figuresFromCaptions(doc: Document): number {
   let made = 0;
   const figures: Element[] = [];
   for (const cap of all(doc, CAPTION)) {
-    if (!cap.isConnected || cap.closest("figure") || cap.querySelector("img")) continue;
+    if (!cap.isConnected || cap.closest("figure")) continue;
+    if (figureOf(cap)) {
+      made++;
+      continue;
+    }
+    if (cap.querySelector("img")) continue;
     let box = cap.parentElement;
     for (let i = 0; box && i < 5 && tag(box) !== "body"; i++, box = box.parentElement) {
       const ci = classAndId(box).replace(/metadata/gi, "");

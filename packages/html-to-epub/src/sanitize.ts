@@ -11,6 +11,7 @@ import {
   GALLERY_MARK,
   isElement,
   LARGER_MARK,
+  linkDensity,
   PICTURE_PAGE_MARK,
   SMALLER_MARK,
   smallerOf,
@@ -20,7 +21,8 @@ import {
   textOf,
 } from "./dom.ts";
 import { emojiAsText } from "./emoji.ts";
-import type { Note } from "./footnotes.ts";
+import { type Note, opensWithLabel } from "./footnotes.ts";
+import { BOX_PITCH, DESCRIPTION, TOP_RANK } from "./preclean.ts";
 import { SVG_MARK } from "./svg.ts";
 
 export interface ImageRef {
@@ -37,6 +39,8 @@ export interface ImageRef {
   standIn?: boolean;
   /** Smaller copies from the page's srcset, widest first, tried when `url` cannot be fetched. */
   smaller?: string[];
+  /** A formula set as a picture (formulaPicture). */
+  formula?: boolean;
   /** Larger copies the page links to, tried when `url` turns out a thumbnail. */
   larger?: string[];
   /** The picture's own page on the site, whose picture is the larger copy. */
@@ -47,6 +51,8 @@ export interface Heading {
   level: number;
   text: string;
   id: string;
+  /** The page's own rank (1 for an h1), before the ranks are set to start at 2. */
+  rank?: number;
   /** The heading of a part, not a section (a group of a list, a fold's label): not in the contents. */
   minor?: boolean;
 }
@@ -514,17 +520,41 @@ class Sanitiser {
     let body = this.flow(this.article, true);
     let notes = "";
     if (this.noteOrder.length) {
-      const items: Array<{ group?: string; html: string }> = [];
+      const items: Array<{ group?: string; html: string; rank: number; at: number }> = [];
       this.inNotes = true;
-      for (const key of this.noteOrder) {
-        const note = this.opts.notes.get(key);
-        if (!note) continue;
+      const done = new Set<string>();
+      // A list's rank is its first cited note's; a list is written whole, in the page's order
+      // (W-1801), a note without a list where it is first cited.
+      const ranks = new Map<number, number>();
+      const write = (key: string, note: Note, rank: number) => {
+        if (done.has(key)) return;
+        done.add(key);
+        dropPrintedLabel(note);
         const content = this.flow(note.content, false).trim();
+        const cited = (this.refCount.get(key) ?? 0) > 0;
+        const label = escapeText(note.label);
+        const mark = cited
+          ? `<a class="note-label" href="#fnref-${key}">${label}</a> `
+          : label
+            ? `<span class="note-label">${label}</span> `
+            : "";
         items.push({
           group: note.group,
-          html: `<li id="fn-${key}" epub:type="footnote"><a class="note-label" href="#fnref-${key}">${escapeText(note.label)}</a> ${content}</li>`,
+          html: `<li id="fn-${key}" epub:type="footnote">${mark}${content}</li>`,
+          rank,
+          at: note.list === undefined ? 0 : (note.listAt ?? 0),
         });
+      };
+      for (const [i, key] of this.noteOrder.entries()) {
+        const note = this.opts.notes.get(key);
+        if (!note) continue;
+        if (note.list !== undefined && !ranks.has(note.list)) ranks.set(note.list, i);
+        write(key, note, note.list === undefined ? i : (ranks.get(note.list) ?? i));
       }
+      for (const note of [...this.opts.notes.values()])
+        if (note.list !== undefined && ranks.has(note.list))
+          write(note.key, note, ranks.get(note.list) ?? 0);
+      items.sort((a, b) => a.rank - b.rank || a.at - b.at);
       this.inNotes = false;
       const heading =
         this.opts.notesHeading && this.opts.notesHeading.length < 40
@@ -697,6 +727,7 @@ class Sanitiser {
         const hid = id ?? `h-${this.headings.length + 1}`;
         this.headings.push({
           level,
+          rank: el.hasAttribute(TOP_RANK) ? 1 : Number(t[1]),
           text: withoutEmoji(textOf(el)),
           id: hid,
           ...(this.minor || el.hasAttribute("data-h2e-minor") ? { minor: true } : {}),
@@ -1026,11 +1057,21 @@ class Sanitiser {
       if (parts.length)
         cap = `${cap ? `${cap} ` : ""}<span class="credit">${parts.join(" ")}</span>`;
     }
+    // Text that the figure prints below its caption (a description of what it shows).
+    let after = "";
+    if (caption && tokens) {
+      const more = figureText(el, caption, [...panels.values()], this.opts.title ?? "")
+        .map((c) => tidyInline(this.inlineChildren(c)))
+        .filter(Boolean);
+      const length = more.join(" ").replace(/<[^>]+>/g, "").length;
+      if (length && length <= FIGURE_TEXT_CHARS) cap = [cap, ...more].filter(Boolean).join("<br/>");
+      else after = more.map((m) => `<p class="caption">${m}</p>\n`).join("");
+    }
     if (!tokens && !cap) return "";
     // The picture beside the headline, put back: set out as the lead.
     const lead =
       imgs.length && imgs.every((i) => i.hasAttribute("data-h2e-lead")) ? ' class="lead"' : "";
-    return `<figure${idAttr}${lead}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n${this.figureRest(el, [...(caption ? [caption] : []), ...panels.values()])}`;
+    return `<figure${idAttr}${lead}>${tokens}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>\n${after}${this.figureRest(el, [...(caption ? [caption] : []), ...panels.values()])}`;
   }
 
   /**
@@ -1287,8 +1328,10 @@ class Sanitiser {
     // holders), or an author photo.
     const w = num("width");
     const h = num("height");
+    const formula = formulaPicture(img);
     // A tree's pictures (treeTables) are small by design: one side of 40 px will do.
     if (
+      !formula &&
       w &&
       h &&
       w <= 100 &&
@@ -1305,6 +1348,7 @@ class Sanitiser {
       return "";
     if (alt && this.opts.authors?.some((a) => a.toLowerCase() === alt.toLowerCase())) return "";
     const ref: ImageRef = { url: src, alt, inLink, w, h };
+    if (formula) ref.formula = true;
     // The page's hero put back beside the headline: dropped, not linked, if unusable.
     if (img.hasAttribute("data-h2e-lead")) ref.lead = true;
     const smaller = smallerOf(img.getAttribute(SMALLER_MARK));
@@ -1318,11 +1362,115 @@ class Sanitiser {
   }
 }
 
+/** Longest text of a figure's own set with its caption; more follows the figure (figureText). */
+const FIGURE_TEXT_CHARS = 300;
+/** Fewest words in a line of a figure's text (figureText). */
+const FIGURE_TEXT_WORDS = 5;
+
+/**
+ * The lines of text a figure holds beside its caption (W-1806): what the page names as the
+ * description of the picture (`aria-describedby`), and lines that are sentences. Not a
+ * credit, a label, a video's length, a control, a pitch or what the caption says already.
+ */
+function figureText(el: Element, caption: Element, panels: Element[], title: string): Element[] {
+  const norm = (s: string) =>
+    s
+      .replace(/[\s\p{P}]+/gu, " ")
+      .trim()
+      .toLowerCase();
+  const said = `${norm(textOf(caption))} ${norm(title)}`;
+  const out: Element[] = [];
+  for (const c of all(el, "p, div, span")) {
+    if (out.some((o) => o.contains(c)) || caption.contains(c) || c.contains(caption)) continue;
+    if (panels.some((p) => p.contains(c) || c.contains(p))) continue;
+    if (
+      c.querySelector(
+        "img, picture, svg, video, button, input, table, ul, ol, dl, pre, h1, h2, h3, h4, h5, h6",
+      )
+    )
+      continue;
+    const described = c.hasAttribute(DESCRIPTION);
+    // The lines themselves, not a box of several; a description's box as a whole.
+    if (!described && c.querySelector("p, div")) continue;
+    const inside = c.closest("figcaption, a, button, table, ul, ol, dl, pre, [hidden]");
+    if (inside && el !== inside && el.contains(inside)) continue;
+    if (tag(c) === "span" && c.parentElement?.closest("p")) continue;
+    let credit = false;
+    for (let up: Element | null = c; up && up !== el; up = up.parentElement)
+      if (CREDIT.test(classAndId(up)) || CAPTION.test(classAndId(up))) credit = true;
+    if (credit) continue;
+    const text = textOf(c).replace(/\s+/g, " ").trim();
+    const key = norm(text);
+    if (!key || said.includes(key) || CREDIT_LINE.test(text) || BOX_PITCH.test(text)) continue;
+    if (linkDensity(c) >= 0.5) continue;
+    if (
+      !described &&
+      (text.split(" ").length < FIGURE_TEXT_WORDS || !/[.!?…。]["'”’»)]*$/u.test(text))
+    )
+      continue;
+    if (out.some((o) => norm(textOf(o)).includes(key))) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+/** Names that a page gives a formula set as a picture, and services that draw one from TeX. */
+const FORMULA =
+  /(^|[\s_-])(latex|tex|math|formula|equation|inline-graphic|(inline|disp(lay)?)-?formula)([\s_-]|$)/i;
+const FORMULA_SOURCE = /\/latex\.php\?|\blatex\.codecogs\.com\/|\/(mathtex|mimetex)\.cgi\?/i;
+
+/**
+ * A formula set as a picture in the text (W-1810): the picture, or the box that holds only it
+ * and its number, is named for a formula, or a service that draws TeX made it. A symbol of one
+ * letter is a few pixels wide and is still a word of its sentence.
+ */
+function formulaPicture(img: Element): boolean {
+  if (FORMULA_SOURCE.test(img.getAttribute("src") ?? "")) return true;
+  const cls = (e: Element | null) => e?.getAttribute("class") ?? "";
+  if (FORMULA.test(cls(img))) return true;
+  const box = img.parentElement;
+  return !!box && FORMULA.test(cls(box)) && textOf(box).trim().length <= 12;
+}
+
 /** A thread's deepest indented level (deeper replies say their level in their meta line). */
 export const THREAD_INDENT = 8;
 
 function id2div(idAttr: string, inner: string): string {
   return idAttr ? `<div${idAttr}>\n${inner}</div>\n` : inner;
+}
+
+/**
+ * The number a note prints before its text goes when it is the number its link back shows
+ * ("44 [44] …"): the link is the label (W-1802). Only a label that opens the note: in an element
+ * of its own, or set off by a bracket, full stop or colon.
+ */
+function dropPrintedLabel(note: Note): void {
+  const l = note.label;
+  if (!l || note.content.querySelector("pre")?.contains(note.content.firstElementChild)) return;
+  let n: Node | null = note.content;
+  for (;;) {
+    let c: Node | null = n.firstChild;
+    while (c && !(c.textContent ?? "").trim() && !(isElement(c) && c.querySelector("img")))
+      c = c.nextSibling;
+    if (!c) return;
+    if (!isElement(c)) {
+      const text: string = c.textContent ?? "";
+      if (!opensWithLabel(text, l) || /^\s*[*†‡§¶#]/.test(text) !== /^[*†‡§¶#]/.test(l)) return;
+      const at = text.toLowerCase().indexOf(l.toLowerCase()) + l.length;
+      const rest = text.slice(at).replace(/^\s*[\]).:]*\s*/, "");
+      // "1.5 million …" is the note's own words.
+      if (/^\d/.test(rest) && /^\.\d/.test(text.slice(at))) return;
+      c.textContent = rest;
+      return;
+    }
+    const own = textOf(c).trim();
+    if (own.replace(/^[[(]\s*|\s*[\]).:]+$/g, "").toLowerCase() === l.toLowerCase()) {
+      if (all(note.content, "img, table").some((e) => (c as Element).contains(e))) return;
+      c.remove();
+      return;
+    }
+    n = c;
+  }
 }
 
 function wrapP(s: string): string {

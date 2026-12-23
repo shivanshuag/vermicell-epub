@@ -164,6 +164,8 @@ export async function convertDocument(
         return `<img src="${escapeAttr(got.href)}" alt="${escapeAttr(ref.alt)}"/>`;
       const reason = got?.dropped ?? "unreadable";
       dropped.push({ src: `image ${k}`, reason });
+      // A formula is part of its sentence: its description when there is no picture of it.
+      if (ref.formula && ref.alt) return escapeText(ref.alt);
       // Spacers and tracking-sized pictures are decoration; anything else is said in words.
       if (/tracking|tiny|spacer/.test(reason)) return "";
       return emojiAsText(escapeText(`[Image${ref.alt ? `: ${ref.alt}` : ""}]`));
