@@ -37,6 +37,7 @@ import type {
   RenderOptions,
 } from "../types.ts";
 import { type ActualTextReader, actualTextReader } from "./actual-text.ts";
+import { readFontGlyphs, suspectText, unreadText } from "./math-fonts.ts";
 import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
 import { closeTracking, type Drawn, drawnOp, type GlyphOrMove, letterSpaced } from "./tracked.ts";
@@ -785,9 +786,23 @@ async function readPage(
   const draws: ScriptPair[] = [];
   const images = readImages(pdfjs, ops, vt, undefined, textOrigins, draws);
   const clipped = dropClippedText(text, vt, textOrigins);
-  const read = splitPaintedScripts(
-    splitTrailingScripts(dropClusterCopies(readItems(text, vt))),
-    draws,
+  const ground: Box[] = textOrigins.some((o) => o.paper)
+    ? await annotationGround(page, viewport)
+    : [];
+  const paths = readPaths(pdfjs, ops, vt, viewport, ground);
+  // W-1784: white text on white paper shows nothing.
+  clipped.push(
+    ...dropPaperText(text, vt, textOrigins, [
+      ...ground,
+      ...paths.map((p) => p.box),
+      ...images.map((i) => i.box),
+    ]),
+  );
+  const read = seatDashes(
+    splitScriptHeads(
+      splitPaintedScripts(splitTrailingScripts(dropClusterCopies(readItems(text, vt))), draws),
+      draws,
+    ),
   );
   const fonts: Record<string, FontInfo> = {};
   for (const id of new Set(read.map((item) => item.font))) {
@@ -819,7 +834,6 @@ async function readPage(
   // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
   // fifth of a tagged book's conversion (speed round).
   const { links, widgets } = await readAnnotations(page, viewport, resolve);
-  const paths = readPaths(pdfjs, ops, vt, viewport);
   // W-1730: each glyph's own box, for formulas read from their glyphs; only on a page with
   // maths (W-03's fonts or signs) that draws a thin level rule (a fraction bar or a root's
   // top), the formulas the text runs can't place. Prose pages do no extra work.
@@ -1211,6 +1225,124 @@ export function splitPaintedScripts(items: RawItem[], draws: ScriptPair[]): RawI
       },
     ];
   });
+}
+
+/**
+ * W-1785: pdf.js can also join a script to the full-size words drawn after it in the same font,
+ * as one item at the script's size and baseline ("inc) consisting of a weak" after "k"). Where
+ * two consecutive horizontal draws show it (a short smaller one, then a larger one set back on
+ * another baseline) and the item spells the first draw followed by the second, the first draw
+ * stays the script and the rest takes the second draw's size, baseline and position, up to the
+ * item's own right edge.
+ */
+export function splitScriptHeads(items: RawItem[], draws: ScriptPair[]): RawItem[] {
+  const heads = new Map<string, ScriptPair[]>();
+  for (const pair of draws) {
+    const [a, b] = pair;
+    // a draw may end with its space ("inc " then "(restored ")
+    const head = a.text.trimEnd();
+    if (!head || /\s/u.test(head) || [...head].length > 8 || !b.text.trim() || a.font !== b.font)
+      continue;
+    if (a.x !== undefined && b.x <= a.x) continue;
+    const ratio = a.size / b.size,
+      shift = Math.abs(a.y - b.y) / b.size;
+    if (ratio <= 0.4 || ratio >= 0.85 || shift <= 0.08 || shift >= 0.6) continue;
+    const list = heads.get(head) ?? [];
+    list.push(pair);
+    heads.set(head, list);
+  }
+  if (!heads.size) return items;
+  let out: RawItem[] | undefined;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i] as RawItem;
+    const pair =
+      it.angle === 0 && it.dir === "ltr" && !it.artifact
+        ? [...heads.entries()]
+            .filter(([head]) => it.text.length > head.length && it.text.startsWith(head))
+            .flatMap(([, list]) => list)
+            .find(([a, b]) => {
+              const rest = it.text.slice(a.text.trimEnd().length).trimStart();
+              const next = b.text.trimStart();
+              return (
+                it.font === a.font &&
+                rest !== "" &&
+                (rest.startsWith(next) || next.startsWith(rest)) &&
+                (a.x === undefined || Math.abs(it.x - a.x) < 0.01) &&
+                Math.abs(it.baseline - a.y) < 0.01 &&
+                Math.abs(it.size - a.size) < 0.01 &&
+                b.x > it.x + 0.1 * a.size &&
+                b.x - it.x < 1.3 * a.size * [...a.text].length &&
+                it.x + it.width - b.x > 0.1 * b.size
+              );
+            })
+        : undefined;
+    if (!pair) {
+      out?.push(it);
+      continue;
+    }
+    const [a, b] = pair;
+    const head = a.text.trimEnd();
+    const width = b.x - it.x,
+      scale = b.size / it.size;
+    out ??= items.slice(0, i);
+    out.push(
+      { ...it, text: head, width },
+      {
+        ...it,
+        text: it.text.slice(head.length),
+        x: b.x,
+        y: b.y - (it.baseline - it.y) * scale,
+        width: it.x + it.width - b.x,
+        baseline: b.y,
+        size: b.size,
+        height: it.height * scale,
+      },
+    );
+  }
+  return out ?? items;
+}
+
+/** W-1786: how near a dash sits to what follows it, in that item's size. */
+const DASH_REACH = 0.3;
+/** W-1786: a dash no larger than what follows, within rounding (a share of its size). */
+const DASH_SAME = 0.05;
+
+/**
+ * W-1786: a lone dash or minus, no larger than the item right after it and a little off its
+ * line (a dash drawn squashed or stretched has no letter's size or baseline), belongs to that item: it takes that item's size and
+ * baseline, so a range dash stays on the line ("20–26") and an exponent's minus stays in its
+ * exponent ("s⁻¹", not a raised minus with a lowered one).
+ */
+export function seatDashes(items: RawItem[]): RawItem[] {
+  let out: RawItem[] | undefined;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i] as RawItem;
+    const nx = items[i + 1];
+    const seat =
+      nx !== undefined &&
+      /^[-‐‑–—−]$/u.test(it.text) &&
+      /^[\p{L}\p{N}]/u.test(nx.text) &&
+      it.angle === 0 &&
+      nx.angle === 0 &&
+      it.dir === "ltr" &&
+      (it.size !== nx.size || it.baseline !== nx.baseline) &&
+      it.size <= nx.size * (1 + DASH_SAME) &&
+      Math.abs(it.baseline - nx.baseline) <= DASH_REACH * nx.size &&
+      nx.x - (it.x + it.width) <= DASH_REACH * nx.size &&
+      nx.x - (it.x + it.width) >= -DASH_REACH * nx.size;
+    if (seat && nx) {
+      const scale = nx.size / it.size;
+      out ??= items.slice(0, i);
+      out.push({
+        ...it,
+        size: nx.size,
+        baseline: nx.baseline,
+        y: nx.baseline - (it.baseline - it.y) * scale,
+        height: it.height * scale,
+      });
+    } else out?.push(it);
+  }
+  return out ?? items;
 }
 
 /** W-127: a script's size and drop (em of the base) when the PDF does not say. */
@@ -1788,6 +1920,11 @@ export function pageGlyphs(
   const objects = new Map<number, object>();
   const legacyFonts = new Map<string, string>();
   const tables = new Map<string, Map<number, string> | undefined>();
+  // W-1793: per font, the glyphs whose text may be wrong (no text, or a letter for a sign)
+  const suspects = new Map<
+    string,
+    Array<{ index: number; glyph: object; code: number; text: string }>
+  >();
   let font = "";
   const stack: string[] = [];
   let moved = true;
@@ -1856,6 +1993,15 @@ export function pageGlyphs(
           at.originalCharCode = originalCharCode;
         }
         moved = false;
+        // W-1793: a glyph no name reads whose text says nothing or may stand for a sign
+        if (text === undefined && originalCharCode !== undefined && suspectText(unicode)) {
+          let list = suspects.get(font);
+          if (!list) {
+            list = [];
+            suspects.set(font, list);
+          }
+          list.push({ index: glyphs.length, glyph: g, code: originalCharCode, text: unicode });
+        }
         if (text === undefined) glyphs.push({ text: unicode, font, ...at });
         else {
           glyphs.push({ text: unicode, font, named: text, ...at });
@@ -1872,7 +2018,52 @@ export function pageGlyphs(
     glyphs[i] = rest;
     names.delete(g);
   }
+  readMathGlyphs(page, suspects, glyphs, names);
   return { glyphs, names };
+}
+
+/**
+ * W-1793, W-1794: the suspect glyphs of each font read from the font's own evidence
+ * (`readFontGlyphs`): only a font with a glyph whose text says nothing, or a Latin-1 letter
+ * broken maths fonts give for signs, is looked at; its outlines are what pdf.js already loaded.
+ */
+function readMathGlyphs(
+  page: PDFPageProxy,
+  suspects: Map<string, Array<{ index: number; glyph: object; code: number; text: string }>>,
+  glyphs: NamedGlyph[],
+  names: Map<object, string>,
+): void {
+  for (const [font, list] of suspects) {
+    if (!list.some((s) => unreadText(s.text) || /^[¼½¾ðÐÞþ]$/u.test(s.text))) continue;
+    const face = page.commonObjs.has(font)
+      ? (page.commonObjs.get(font) as {
+          isType3Font?: boolean;
+          vertical?: boolean;
+          name?: string;
+        } | null)
+      : null;
+    if (!face || face.isType3Font || face.vertical) continue;
+    const byCode = new Map<number, { code: number; text: string; path?: ArrayLike<number> }>();
+    for (const s of list) {
+      if (byCode.has(s.code)) continue;
+      const fontChar = (s.glyph as { fontChar?: string }).fontChar;
+      const key = `${font}_path_${fontChar ?? ""}`;
+      const path =
+        fontChar && page.commonObjs.has(key)
+          ? (page.commonObjs.get(key) as { path?: ArrayLike<number> } | null)?.path
+          : undefined;
+      byCode.set(s.code, { code: s.code, text: s.text, ...(path ? { path } : {}) });
+    }
+    const read = readFontGlyphs([...byCode.values()], face.name ?? "");
+    if (!read.size) continue;
+    for (const s of list) {
+      const text = read.get(s.code);
+      if (text === undefined) continue;
+      const g = glyphs[s.index] as NamedGlyph;
+      glyphs[s.index] = { ...g, named: text };
+      names.set(s.glyph, text);
+    }
+  }
 }
 
 // A name pdf.js's glyph list cannot read: a suffix after a dot, parts joined by "_", or a
@@ -2509,38 +2700,72 @@ function readImages(
     placed = true;
   };
   let font = "";
+  // W-1784: the fill colour and text render mode in force.
+  let fill = "#000000";
+  let mode = 0;
+  // W-1784: a blend mode, soft mask or transfer function in force: white may not show as white.
+  let blend = { mode: false, mask: false, transfer: false };
+  const blended = () => blend.mode || blend.mask || blend.transfer;
   let previousDraw: ScriptDraw | undefined;
+  const spellRun = (glyphs: unknown) => {
+    let text = "";
+    if (Array.isArray(glyphs))
+      for (const g of glyphs as GlyphOrMove[]) if (typeof g !== "number") text += g?.unicode ?? "";
+    return text;
+  };
   const shown = (glyphs?: unknown) => {
+    // W-1784: a run that follows on from a white one without a move: more white text, or ink.
+    const last = textOrigins?.at(-1);
+    if (!placed && last?.paper) {
+      if (mode === 0 && !blended() && PAPER_FILL.test(fill))
+        last.paperText = `${last.paperText ?? ""}${spellRun(glyphs)}`;
+      else last.inked = true;
+    }
     if (textOrigins && (placed || draws)) {
       const m = multiply(vt, multiply(ctm, tm));
       const [x, y] = apply(m, 0, 0);
       const top = apply(m, 0, fontSize)[1];
       const out = clip !== undefined && outsideClip(clip, x, y, top);
-      if (placed) textOrigins.push(out ? { x, y, top, out, clip } : { x, y, top, out });
+      const paper = mode === 0 && !blended() && PAPER_FILL.test(fill);
+      if (placed)
+        textOrigins.push({
+          x,
+          y,
+          top,
+          out,
+          ...(out ? { clip } : {}),
+          ...(paper ? { paper, paperText: spellRun(glyphs) } : {}),
+          ...(font ? { font } : {}),
+        });
       if (draws) {
-        const short =
+        const level =
           (!placed || !out) &&
           font &&
           Array.isArray(glyphs) &&
-          glyphs.length <= 15 &&
           m[1] === 0 &&
           m[2] === 0 &&
           m[0] > 0 &&
           top < y;
-        // Only retain adjacent draws across a change in size and baseline.
-        // An ineligible draw still breaks adjacency.
-        if (short) {
+        const short = level && (glyphs as unknown[]).length <= 15;
+        const spell = () => {
           let text = "";
           for (const g of glyphs as GlyphOrMove[])
             if (typeof g !== "number") text += g?.unicode ?? " ";
-          const next = { text, font, y, size: y - top };
-          if (
-            placed &&
-            previousDraw?.font === font &&
-            previousDraw.size !== next.size &&
-            previousDraw.y !== y
-          )
-            draws.push([previousDraw, { ...next, x }]);
+          return text;
+        };
+        // Only retain adjacent draws across a change in size and baseline.
+        // An ineligible draw still breaks adjacency. W-1785: the second draw of a pair may be
+        // long (a script, then the line's words at full size); only a short one starts a pair.
+        const pairs =
+          level &&
+          placed &&
+          previousDraw?.font === font &&
+          previousDraw.size !== y - top &&
+          previousDraw.y !== y;
+        if (pairs && previousDraw)
+          draws.push([previousDraw, { text: spell(), font, y, size: y - top, x }]);
+        if (short) {
+          const next = { text: spell(), font, y, size: y - top };
           previousDraw = placed ? { ...next, x } : next;
         } else previousDraw = undefined;
       }
@@ -2550,7 +2775,15 @@ function readImages(
   // W-133: the clip's bounding box on the page (y down), and whether it is exactly that box.
   let clip: Clip | undefined;
   let clipNext = false;
-  const stack: Array<{ ctm: Matrix; clip: Clip | undefined }> = [];
+  const stack: Array<{
+    ctm: Matrix;
+    clip: Clip | undefined;
+    fill?: string;
+    mode?: number;
+    blend?: typeof blend;
+    font?: string;
+    fontSize?: number;
+  }> = [];
   let inline = 0;
   const add = (id: string, m: Matrix, pixelWidth: number, pixelHeight: number, mask?: boolean) => {
     const d = multiply(vt, m);
@@ -2587,14 +2820,37 @@ function readImages(
     const args = ops.argsArray[i] as unknown[] | null;
     switch (fn) {
       case OPS.save:
-        stack.push({ ctm, clip });
+        stack.push({ ctm, clip, fill, mode, blend, font, fontSize });
         break;
       case OPS.restore: {
         const top = stack.pop();
         if (top) ({ ctm, clip } = top);
+        if (top?.fill !== undefined) fill = top.fill;
+        if (top?.mode !== undefined) mode = top.mode;
+        if (top?.blend !== undefined) blend = top.blend;
+        // The font is graphics state too: a form that sets its own leaves the page's in force.
+        if (top?.font !== undefined) font = top.font;
+        if (top?.fontSize !== undefined) fontSize = top.fontSize;
         clipNext = false;
         break;
       }
+      case OPS.setFillRGBColor:
+        if (typeof args?.[0] === "string") fill = args[0];
+        break;
+      case OPS.setFillColorN:
+        fill = PATTERN_COLOUR;
+        break;
+      case OPS.setTextRenderingMode:
+        mode = Number(args?.[0]) || 0;
+        break;
+      case OPS.setGState:
+        // W-1784: a blend mode other than normal, a soft mask or a transfer function.
+        for (const [key, value] of (args?.[0] ?? []) as Array<[string, unknown]>) {
+          if (key === "BM") blend = { ...blend, mode: value !== "source-over" };
+          else if (key === "SMask") blend = { ...blend, mask: value !== false };
+          else if (key === "TR") blend = { ...blend, transfer: value != null };
+        }
+        break;
       case OPS.transform:
         ctm = multiply(ctm, Array.from(args as number[]) as Matrix);
         break;
@@ -2725,6 +2981,13 @@ interface TextOrigin {
   out: boolean;
   /** The clip that hides it. */
   clip?: Clip;
+  /** W-1784: filled in white, with no stroke (render mode 0): ink only on a painted ground. */
+  paper?: boolean;
+  /** W-1784: the white run's text, and whether a run in ink follows it without a move. */
+  paperText?: string;
+  inked?: boolean;
+  /** The font it is drawn in (pdf.js's name, as its text items carry). */
+  font?: string;
 }
 
 /** W-133 (changed in WP-D): a run is outside the clip when its start lies left or right of it,
@@ -2793,6 +3056,110 @@ function dropClippedText(
     return false;
   });
   return joinHyphenDrops(dropped);
+}
+
+/** W-1784: how far (× the item's size) an inked run of the same item may sit above or below. */
+const PAPER_SHIFT_EM = 0.5;
+
+/** W-1784: white punctuation that may lead an item whose other runs are inked. */
+const PAPER_LEAD = /^[\p{P}\p{Zs}]+$/u;
+
+/** W-1784: a fill colour a reader cannot tell from white paper. */
+const PAPER_FILL = /^#f[a-f0-9]f[a-f0-9]f[a-f0-9]$/i;
+
+/**
+ * W-1784: drops the text filled in white (render mode 0) where nothing is painted under it: a
+ * vector shape or a picture. Such text shows nothing on the page (typesetters leave white
+ * full stops and spacers in formulas), yet would read as characters. An entry goes when every
+ * run starting at its start (within a point) is filled in white, and its box meets no painted
+ * path or picture. Text in render mode 3 or 7 (an OCR layer over a scan) is never touched;
+ * white text on a dark panel or picture stays. Each drop goes in the drop ledger.
+ */
+function dropPaperText(
+  text: TextContent,
+  vt: Matrix,
+  origins: TextOrigin[],
+  painted: Box[],
+): Array<{ rule: string; text: string; size?: number }> {
+  const dropped: Array<{ rule: string; text: string; size?: number }> = [];
+  if (!origins.some((o) => o.paper)) return dropped;
+  // A white mark can start where the next formula does: only runs in the item's font count.
+  // An inked run of the same item may sit above or below it by a script's offset.
+  const near = (x: number, y: number, width: number, size: number, font: string) => {
+    const on = origins.filter((o) => o.font === undefined || o.font === font);
+    const shift = Math.max(1, size * PAPER_SHIFT_EM);
+    return {
+      at: on.filter((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1),
+      inked: on
+        .filter(
+          (o) =>
+            !o.paper &&
+            o.x >= x - 1 &&
+            o.x < x + Math.max(width - 1, 1) &&
+            Math.abs(o.y - y) <= shift,
+        )
+        .sort((a, b) => a.x - b.x)[0],
+    };
+  };
+  // Text in ink is ground too: a dark glyph (a filled circle or box from a symbol font) with
+  // white digits on it. It counts when it is at least as big as the white text and covers its
+  // middle.
+  const glyphs: Array<Box & { size: number }> = [];
+  for (const e of text.items) {
+    if ("type" in e || !e.str.trim()) continue;
+    const m = multiply(vt, e.transform as Matrix);
+    const size = Math.hypot(m[2], m[3]);
+    const at = near(m[4], m[5], e.width, size, e.fontName).at;
+    if (at.length > 0 && at.every((o) => o.paper)) continue;
+    glyphs.push({ x: m[4], y: m[5] - size, width: e.width, height: size * 1.2, size });
+  }
+  text.items = text.items.filter((e) => {
+    if ("type" in e || !e.str) return true;
+    const m = multiply(vt, e.transform as Matrix);
+    const [, , , , x, y] = m;
+    const size = Math.hypot(m[2], m[3]);
+    const { at, inked } = near(x, y, e.width, size, e.fontName);
+    if (at.length === 0 || !at.every((o) => o.paper)) return true;
+    const box = { x, y: y - size, width: Math.max(e.width, 0.1), height: size * 1.2 };
+    const [cx, cy] = [x + box.width / 2, y - size / 2];
+    const onGlyph = glyphs.some(
+      (g) =>
+        g.size >= size && g.x <= cx && cx <= g.x + g.width && g.y <= cy && cy <= g.y + g.height,
+    );
+    if (onGlyph) return true;
+    const under = painted.some(
+      (b) =>
+        b.x < box.x + box.width &&
+        box.x < b.x + b.width &&
+        b.y < box.y + box.height &&
+        box.y < b.y + b.height,
+    );
+    if (under) return true;
+    // Ink in the same item (a white full stop, then its digits): only a white lead of
+    // punctuation goes, and the item stays.
+    if (inked || at.some((o) => o.inked)) {
+      const lead = at.length === 1 ? at[0]?.paperText : undefined;
+      if (lead && PAPER_LEAD.test(lead) && e.str.startsWith(lead) && e.str.length > lead.length) {
+        e.str = e.str.slice(lead.length);
+        if (lead.trim()) dropped.push({ rule: "W-1784", text: lead, size });
+        // The item now starts where its ink does, at the ink's size (a subscript's baseline).
+        const t = e.transform as Matrix;
+        const upright = !t[1] && !t[2] && !vt[1] && !vt[2] && vt[0] && vt[3];
+        if (inked && upright && inked.y > inked.top) {
+          const scale = (inked.y - inked.top) / size;
+          t[4] += (inked.x - x) / vt[0];
+          t[5] += (inked.y - y) / vt[3];
+          t[0] *= scale;
+          t[3] *= scale;
+          if (e.height) e.height *= scale;
+        }
+      }
+      return true;
+    }
+    if (e.str.trim()) dropped.push({ rule: "W-1784", text: e.str, size });
+    return false;
+  });
+  return dropped;
 }
 
 /** W-282: runs starting this close (pt) are drawn at the same point: a fake-bold overprint, or
@@ -2963,8 +3330,17 @@ export function readPaths(
   ops: { fnArray: number[]; argsArray: unknown[] },
   vt: Matrix,
   size?: { width: number; height: number },
+  /** W-1784: where paint is known to lie but is no path of its own: a shading with no clip
+   * paints the page, and past the cap the rest of the drawing is unknown. */
+  ground?: Box[],
 ): PathBox[] {
   const OPS = pdfjs.OPS;
+  const page = () => ({
+    x: 0,
+    y: 0,
+    width: size?.width ?? Number.MAX_SAFE_INTEGER,
+    height: size?.height ?? Number.MAX_SAFE_INTEGER,
+  });
   const paths: PathBox[] = [];
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   let fill = "#000000";
@@ -2988,7 +3364,16 @@ export function readPaths(
     ]);
     if (c) clipBy(c);
   };
-  const stack: Array<{ ctm: Matrix; fill: string; stroke: string; clip: Clip | undefined }> = [];
+  // W-1784: the stroke's width, for the ground a wide stroke paints (a table's header band
+  // drawn as one thick line).
+  let lineWidth = 1;
+  const stack: Array<{
+    ctm: Matrix;
+    fill: string;
+    stroke: string;
+    clip: Clip | undefined;
+    lineWidth: number;
+  }> = [];
   const STROKES = new Set<number>([OPS.stroke, OPS.closeStroke]);
   const FILLS = new Set<number>([OPS.fill, OPS.eoFill]);
   const BOTH = new Set<number>([
@@ -3062,23 +3447,26 @@ export function readPaths(
     const args = ops.argsArray[i] as unknown[] | null;
     switch (fn) {
       case OPS.save:
-        stack.push({ ctm, fill, stroke, clip });
+        stack.push({ ctm, fill, stroke, clip, lineWidth });
         break;
       case OPS.restore: {
         const top = stack.pop();
-        if (top) ({ ctm, fill, stroke, clip } = top);
+        if (top) ({ ctm, fill, stroke, clip, lineWidth } = top);
         clipNext = false;
         break;
       }
       case OPS.transform:
         ctm = multiply(ctm, Array.from(args as number[]) as Matrix);
         break;
+      case OPS.setLineWidth:
+        lineWidth = Number(args?.[0]) || 0;
+        break;
       case OPS.clip:
       case OPS.eoClip:
         clipNext = true;
         break;
       case OPS.paintFormXObjectBegin: {
-        stack.push({ ctm, fill, stroke, clip });
+        stack.push({ ctm, fill, stroke, clip, lineWidth });
         const matrix = args?.[0] as ArrayLike<number> | null;
         if (matrix) ctm = multiply(ctm, Array.from(matrix) as Matrix);
         // W-680: the form's bounding box clips what it draws.
@@ -3087,7 +3475,7 @@ export function readPaths(
       }
       case OPS.beginGroup: {
         // W-680: a transparency group's box clips it, as in readImages (W-280).
-        stack.push({ ctm, fill, stroke, clip });
+        stack.push({ ctm, fill, stroke, clip, lineWidth });
         const group = args?.[0] as
           | { matrix?: ArrayLike<number> | null; bbox?: ArrayLike<number> | null }
           | undefined;
@@ -3098,7 +3486,7 @@ export function readPaths(
       case OPS.endGroup:
       case OPS.paintFormXObjectEnd: {
         const top = stack.pop();
-        if (top) ({ ctm, fill, stroke, clip } = top);
+        if (top) ({ ctm, fill, stroke, clip, lineWidth } = top);
         break;
       }
       case OPS.setFillRGBColor:
@@ -3120,6 +3508,7 @@ export function readPaths(
         // which is no drawing of its own.
         const box = shadedBox();
         if (box) paths.push(box);
+        else if (!clip) ground?.push(page());
         break;
       }
       case OPS.constructPath: {
@@ -3133,15 +3522,50 @@ export function readPaths(
           if (path) clipBy(path);
         }
         if (box) paths.push(box);
+        // W-1784: a stroke paints half its width on each side of its path: a white word on
+        // a wide dark line is on ground.
+        if (box?.stroke && ground) {
+          const m = multiply(vt, ctm);
+          const half = (lineWidth * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))) / 2;
+          if (half > 0) {
+            const b = box.box;
+            ground.push({
+              x: b.x - half,
+              y: b.y - half,
+              width: b.width + 2 * half,
+              height: b.height + 2 * half,
+            });
+          }
+        }
         break;
       }
     }
   }
+  if (paths.length >= MAX_PATHS_PER_PAGE) ground?.push(page());
   return paths;
 }
 
 function apply(m: Matrix, x: number, y: number): [number, number] {
   return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+}
+
+/** W-1784: where annotations paint (all but links and popups): their ground is not read, so
+ * white text under one stays. */
+async function annotationGround(page: PDFPageProxy, viewport: Viewport): Promise<Box[]> {
+  const annotations = (await page.getAnnotations({ intent: "display" }).catch(() => [])) as Array<{
+    subtype?: string;
+    hidden?: boolean;
+    rect?: number[];
+  }>;
+  return annotations
+    .filter((a) => a.rect && !a.hidden && a.subtype !== "Link" && a.subtype !== "Popup")
+    .map((a) => {
+      const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = a.rect ?? [];
+      return rectBox([
+        ...viewport.convertToViewportPoint(x1, y1),
+        ...viewport.convertToViewportPoint(x2, y2),
+      ]);
+    });
 }
 
 async function readAnnotations(

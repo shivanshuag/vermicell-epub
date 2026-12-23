@@ -2,6 +2,7 @@
 // reader's own settings decide fonts, sizes, indents and justification (W-39, W-60).
 
 import { blockMarkup } from "../script/registry.ts";
+import { PICTURE_MARK, pictureMarksAsText } from "../stages/s3-inline-pictures.ts";
 import { plainScripts } from "../stages/s3-scripts.ts";
 import { breaksOnlyAtSpaces, RTL_LANGS } from "../stages/scripts.ts";
 import type {
@@ -18,7 +19,8 @@ import type { EpubImage } from "./model.ts";
 export function escapeXml(text: string): string {
   return (
     // W-1381: a script mark no stage wrote as markup is written in the plain form.
-    plainScripts(text)
+    // W-1782: a picture mark outside running text (an alt, a heading's entry) is its alt text.
+    plainScripts(pictureMarksAsText(text))
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -482,7 +484,7 @@ export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
           i = stack.end - 1;
           break;
         }
-        let html = wrapStyle(escapeXml(inline.text), inline.style);
+        let html = wrapStyle(inlinePictures(inline.text, ctx), inline.style);
         // An external address read from wrapped text can hold the line-break space; a URL never
         // has whitespace, so it is dropped (W-103; EPUBCheck RSC-020).
         if (inline.href && !ctx.inLink) {
@@ -519,6 +521,31 @@ export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
     }
   }
   return out;
+}
+
+/**
+ * W-1782: running text with each picture mark drawn as its picture: set on the line at the
+ * text's size, its foot as far under the baseline as the formula's. A mark whose picture was
+ * not made is its alt text.
+ */
+function inlinePictures(text: string, ctx: RenderContext): string {
+  if (!text.includes("\uFFF9")) return escapeXml(text);
+  let out = "";
+  let at = 0;
+  for (const m of text.matchAll(PICTURE_MARK)) {
+    out += escapeXml(text.slice(at, m.index));
+    at = m.index + m[0].length;
+    const id = m[1] as string;
+    const alt = m[2] as string;
+    const img = ctx.images[id];
+    if (!img?.inline) {
+      out += escapeXml(alt);
+      continue;
+    }
+    const em = (n: number) => `${Math.round(n * 100) / 100}em`;
+    out += `<img class="math-inline" src="${escapeXml(img.href)}" alt="${escapeXml(alt)}" style="width:${em(img.inline.widthEm)};vertical-align:${em(-img.inline.depthEm)}"/>`;
+  }
+  return out + escapeXml(text.slice(at));
 }
 
 function wrapStyle(html: string, style: InlineStyle | undefined): string {

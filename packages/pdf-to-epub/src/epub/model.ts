@@ -37,6 +37,8 @@ export interface EpubImage {
   href: string;
   mediaType: "image/jpeg" | "image/png" | "image/gif" | "image/svg+xml";
   bytes: Uint8Array;
+  /** W-1782: a formula's picture set on a line: its width and depth under the baseline, em. */
+  inline?: { widthEm: number; depthEm: number };
 }
 
 export interface EpubBook {

@@ -33,6 +33,7 @@ import {
   repairSymbolFonts,
 } from "./stages/s2-glyphs.ts";
 import { caselessFonts, markSmallCaps } from "./stages/s2-smallcaps.ts";
+import { type InlinePicture, markInlinePictures } from "./stages/s3-inline-pictures.ts";
 import { buildLines } from "./stages/s3-lines.ts";
 import {
   flattenOutline,
@@ -76,6 +77,7 @@ import {
   placeFigures,
   removePageBlocks,
 } from "./stages/s16-images.ts";
+import { drawInlinePictures } from "./stages/s16-inline-pictures.ts";
 import { discoverIsbn, isbnScanPages } from "./stages/s16-isbn.ts";
 import { detectLanguage } from "./stages/s16-language.ts";
 import {
@@ -375,6 +377,8 @@ async function convertOnce(
     let pages: PageLines[] = [];
     // W-150: the drop ledger, every piece of text a rule leaves out.
     const drops: Drop[] = [];
+    // W-1782: the formulas drawn as inline pictures, by id.
+    const inlinePictures = new Map<string, InlinePicture>();
     // W-158: the pages turned for vertical writing, with their own size.
     const turned = new Map<number, { width: number; height: number }>();
     let missingLineBoxes = false;
@@ -433,6 +437,7 @@ async function convertOnce(
             size: r.size,
           });
         lines = timed("s3", () => buildLines(clean, page.index));
+        for (const p of markInlinePictures(lines, page.index, 0)) inlinePictures.set(p.id, p);
       } else {
         // §1.3: pre-built lines get character cleanup only.
         if (page.lines.some((l) => !l.box || l.runs.some((r) => !r.font))) missingLineBoxes = true;
@@ -1445,6 +1450,13 @@ async function convertOnce(
     const insideScene = new Set<string>();
     const parallel = markParallelText(blocks, pages, insideScene);
     if (parallel) addRules({ "W-1620": parallel });
+    // W-1782: the inline pictures the book still holds, drawn.
+    if (inlinePictures.size) {
+      const drawn = await timedAsync("s16", () =>
+        drawInlinePictures(blocks, inlinePictures, source.render, figures.images),
+      );
+      if (drawn) addRules({ "W-1782": drawn });
+    }
     const out = timed("s18", () =>
       assemble({
         blocks,

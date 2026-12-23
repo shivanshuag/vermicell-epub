@@ -6,10 +6,12 @@ import { dirname, join } from "node:path";
 import { zlibSync } from "fflate";
 import {
   appendBezierCurve,
+  beginText,
   clip,
   closePath,
   degrees,
   endPath,
+  endText,
   grayscale,
   moveTo,
   PDFDocument,
@@ -18,7 +20,11 @@ import {
   pushGraphicsState,
   rectangle,
   StandardFonts,
+  setFillingGrayscaleColor,
+  setFontAndSize,
+  setTextMatrix,
   setTextRenderingMode,
+  showText,
   TextRenderingMode,
 } from "pdf-lib";
 import { crc32 } from "../src/epub/zip.ts";
@@ -38,6 +44,11 @@ export interface TextSpec {
   invisible?: boolean;
   /** Drawn inside a rectangle clip (top-left origin, points). */
   clip?: { x: number; y: number; width: number; height: number };
+  /** Filled in this grey (0 black … 1 white); black without. */
+  grey?: number;
+  /** More runs in the same text object, each placed from this run's start by `dx`, `dy` (y
+   * down) and filled in its own grey: pdf.js may read them as one item with it. */
+  runs?: Array<{ text: string; dx: number; dy: number; grey?: number; size?: number }>;
 }
 
 export interface ImageSpec {
@@ -127,6 +138,21 @@ export async function makePdf(pages: PageSpec[], info: { title?: string; author?
       }
     }
     for (const t of spec.texts ?? []) {
+      if (t.runs) {
+        const f = await font(t.font ?? "TimesRoman");
+        const key = page.node.newFontDictionary(f.name, f.ref);
+        page.pushOperators(beginText(), setFontAndSize(key, 1));
+        for (const r of [{ text: t.text, dx: 0, dy: 0, grey: t.grey, size: t.size }, ...t.runs]) {
+          const size = r.size ?? t.size ?? 11;
+          page.pushOperators(
+            setTextMatrix(size, 0, 0, size, t.x + r.dx, height - t.y - r.dy),
+            setFillingGrayscaleColor(r.grey ?? 0),
+            showText(f.encodeText(r.text)),
+          );
+        }
+        page.pushOperators(endText());
+        continue;
+      }
       if (t.invisible) page.pushOperators(setTextRenderingMode(TextRenderingMode.Invisible));
       if (t.clip) {
         const c = t.clip;
@@ -143,6 +169,7 @@ export async function makePdf(pages: PageSpec[], info: { title?: string; author?
         size: t.size ?? 11,
         font: await font(t.font ?? "TimesRoman"),
         rotate: t.rotate ? degrees(t.rotate) : undefined,
+        ...(t.grey !== undefined ? { color: grayscale(t.grey) } : {}),
       });
       if (t.clip) page.pushOperators(popGraphicsState());
       if (t.invisible) page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));

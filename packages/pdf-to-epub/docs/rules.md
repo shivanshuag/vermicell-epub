@@ -491,6 +491,109 @@ without doubts that is still wrong; each change is listed by the round that make
 formula is drawn as a picture yet: where the counts differ, the box, not the text, was most
 often wrong.
 
+**W-1793 A maths glyph read from its outline.** *(New in WP-GD, extractor, `math-fonts.ts`.)*
+A glyph whose font gives no text for it (a control code or U+FFFD), or gives one of the
+Latin-1 signs broken maths fonts are known to give ("¼", "½", "¾", "ð", "Ð", "Þ", "þ"), is read
+from its outline, which pdf.js already holds for drawing: two level bars of the same span read
+"=", one level bar "−", one upright bar at least `STEM_MIN_EM` tall "|" (a comma's tail is
+shorter), a level bar crossed by an upright one (or one
+contour shaped so) "+", a small round dot above the baseline "·", a narrow wedge leaning right
+"′", a tall curved contour bulging one way "(" or ")" and a tall straight one with two hooks
+"[" or "]". A letter, digit or punctuation mark the font names is read only to check it: when
+its outline cannot be that character (too few contours for "B", "8" or "="), it is changed only
+if the outline reads a sign or the font's layout (W-1794) gives one; otherwise it keeps its
+text. Only fonts with such a glyph on the page are read, and Type 3 and vertical fonts are
+left alone. *Origin:* new. *Why:* papers set in TeX's maths fonts embedded without a usable
+encoding came out with "¼" for "=", "ð" and "Þ" for parentheses, "þ" for "+" and control codes
+for the minus sign; text and the alternative text of formula pictures lost their signs.
+*Could go wrong:* an outline that only looks like a sign (a font's own dash for a hyphen): the
+rule reads only glyphs whose text is missing or known wrong, and "¼" or "þ" whose outline does
+draw that letter stays.
+
+**W-1794 A maths font read by its layout.** *(New in WP-GD, extractor, with W-1793.)* A font
+whose outlines read at least `OMS_MIN_AGREE` signs, each at the code the TeX maths symbol
+layout (OMS, TeX's cmsy fonts) gives it, and none elsewhere, is read by that layout for its
+other glyphs whose text is missing or known wrong. The layout is written from the public
+encoding tables (The TeXbook, Appendix F; LaTeX's `omsenc.def`, LPPL). *Origin:* new. *Why:*
+arrows, relations and set signs have no outline shape the rule could read with certainty, but
+a font that agrees with the layout on its bars and dots draws them at the layout's codes.
+*Could go wrong:* a font with a different layout that agrees by chance on two signs; any
+disagreement stops the layout.
+A font named as Computer Modern's maths italic (`cmmi`, `cmmib` with their size, or the
+"TeX_CM_Maths_Italic" its Type 1 version carries) is read by that font's layout, OML (The
+TeXbook, Appendix F; LaTeX's `omlenc.def`, LPPL), unless an outline reads a sign OML puts at
+another code: its Greek letters with no text and the "," and "." its map gives as ";" and ":"
+come out right. *Could go wrong:* a font renamed after another's layout; an outline at odds
+with the layout stops it.
+
+**W-1787 Only a maths font is read.** *(New in WP-GD, extractor, with W-1793.)* W-1793 and
+W-1782 touch a font only when it shows it is a maths font: it follows OMS or OML (W-1794), or
+its outlines read at least `MATHS_MIN_SIGNS` different signs ("=", "−", "+", "±", "×", "′")
+for glyphs whose text is a Latin-1 suspect, or, for glyphs with no text at all, those or a
+bracket. A bar never counts, nor a dot. Any other font keeps its text as before, unread
+glyphs included. *Origin:* new. *Why:* legacy Indic and Arabic faces map their letters to
+Latin codes: "A" draws a danda, "¼" and "½" parentheses, the hyphen has no text; read as maths,
+their pages filled with pictures and stray signs. *Could go wrong:* a broken maths font with
+one kind of sign on a page stays as it was.
+
+**W-1782 An unread glyph is drawn as a small picture.** *(New in WP-GD; S3 marks, S16 draws,
+`s3-inline-pictures.ts`, `s16-inline-pictures.ts`.)* A glyph that W-1793 and W-1794 cannot
+read but that has ink is marked unread. In its line, the unread glyph and the runs set against
+it without a space form a stretch (at most `PICTURE_MAX_CHARS` characters); the stretch is
+cut from a render of the page at `INLINE_PICTURE_PX_PER_EM` pixels per em (a page's pictures
+share renders of at most `INLINE_PICTURE_RENDER_PX` pixels), padded by `PICTURE_PAD_EM` left and
+right and `PICTURE_EDGE_EM` above and below, with other text masked out, and shown in its place as an image set on the
+line's baseline, with its width and depth in em and the best text as its alternative
+(W-1788). Where pictures are not drawn, or the stretch has a space, the
+unread glyph keeps the text its font gave (a Latin-1 suspect such as "¼" is carried as one of
+U+FFF0 to U+FFF6 for this), or U+FFFD when the font gave none: without a picture the page reads
+as it did before. *Origin:* new. *Why:* a symbol must never be dropped
+silently; a picture keeps it readable. *Could go wrong:* a picture is larger than its text in
+the file, and on a dark screen it shows the page's colours (KOReader inverts it with the page).
+
+**W-1783 A page gains at most so many inline pictures.** *(New in WP-GD, S3, with W-1782.)*
+After `INLINE_PICTURES_PER_PAGE` pictures, a page's further unread glyphs keep their font's
+text, or U+FFFD (W-1782). *Why:* a font whose glyphs are all unread would make a page of pictures.
+
+**W-1784 Text painted in the paper's colour.** *(New in WP-GD, extractor, after W-133.)* A
+text item filled white (or nearly) in an ordinary render mode, whose box meets no path or image
+painted on the page, is not shown: it is invisible on the page. It goes to the drop ledger.
+Text in render mode 3 (the invisible layer over a scan) is not touched by this rule. *Origin:*
+new. *Why:* some producers draw a white full stop after every formula, which came out as
+stray dots in the text. *Could go wrong:* white text on a dark panel drawn as an image or a
+path is kept, because its box meets that panel. An item is dropped only when every run in it
+is white. When ink follows in the same item (a white full stop, then a subscript's digits:
+".13"), the item stays; only a white lead of punctuation is cut from its start and ledgered,
+so the digits are never lost. An inked run counts as part of the item when it starts within the item's width
+and at most `PAPER_SHIFT_EM` of its size above or below (a subscript's offset), or when it
+follows on from the white run without a move.
+Where the ground under the text is not known, the text stays: "painted" takes in every path,
+image, inline image and image mask (in form XObjects and groups too, under their transforms
+and clips; a stroke as wide as its line width, half on each side), fills in a pattern colour, a shading (`sh`) as far as its clip or, with no clip,
+the whole page, the whole page when the page has more paths than are read
+(`MAX_PATHS_PER_PAGE`), the rectangle of every annotation but links and popups (their
+appearances are drawn over the page), and any text drawn in ink at least the white text's
+size whose box holds the white text's middle (a white digit on a dingbat's black disc).
+White under a blend mode other than normal, a soft mask or a transfer function is not taken
+for white. Runs are matched to items by their font, and the font in force is restored with the rest of
+the graphics state: an inked copy drawn over a white one after a form that set its own font
+still counts as ink.
+
+**W-1788 A plus-minus and a ring read from their outlines.** *(New in WP-GD, extractor, with
+W-1793.)* W-1793's outline reader also reads "±": one contour whose corners all lie on a thin
+upright stem down its middle, on a bar along its foot or on one bar across its middle, both
+bars reaching both sides and only the stem reaching the top (at most
+`PLUS_MINUS_MAX_POINTS` corners), or a plus over a straight bar of its own width; and "∘": two
+round curved outlines sharing a centre within `RING_CENTRE_EM`, one inside the other, at most
+`RING_MAX_EM` wide, clear of the baseline by `RING_RAISED_EM` and centred between
+`RING_AXIS_EM` (the maths axis). A ring higher up (a degree sign) is left unread. These signs
+do not count towards W-1787. An inline picture's alternative text (W-1782) is its readable
+part, each unread glyph a space, or the word "symbol" when no letter or digit is left: it
+never holds U+FFFD. *Origin:* new. *Why:* a plus-minus and a ring operator with no text came
+out as pictures whose alternative text was U+FFFD, which cannot be searched or read aloud.
+*Could go wrong:* "⊥" has no middle bar, "†" no foot, "Ŧ" its bar at the top, a letter "o"
+sits on the baseline, and a capital "O" is wider: none reads as these.
+
 **W-720 A blank ActualText span is no cluster.** *(New in WP-AJ; extractor, W-119.)* A span
 whose ActualText is blank (a space, or only control characters) writes no item, and it is not
 the "span before" that the next span's repeat test compares with. *Origin:* new. *Why:* two
@@ -1067,6 +1170,29 @@ into plausible widths. Require a size ratio between 0.4 and 0.85 and a baseline
 shift between 0.08 and 0.6 of the larger em. Keep the second draw’s measured
 position and scale and the original right edge. This gives S3 the geometry to
 distinguish a raised power from a lowered index.
+
+**W-1785 A script joined to the words after it.** *(New in WP-GD, extractor, after W-1710.)*
+pdf.js can join a script to the full-size text drawn after it in the same font, as one item
+at the script's size and on its baseline: "k" then an item "inc) consisting of a weak …" set as
+a subscript, so the whole line's words became the index. Where two consecutive horizontal draws
+in the same font show it (a short first draw of at most 8 characters without spaces, a second
+one larger by a ratio between 0.4 and 0.85 and on a baseline shifted by 0.08 to 0.6 of its em)
+and the item starts with the first draw's text followed by the second's, the first draw stays
+the script and the rest of the item takes the second draw's size, baseline and position, up to
+the item's own right edge. *Origin:* new. *Why:* papers set a variable's index in the body
+font, and lines of prose came out as subscripts. *Could go wrong:* an item that spells the two
+draws by chance at the same place; the first draw's size, baseline and position must match the
+item. Real scripts that hold words ("max", "inc") stay scripts: only what is drawn back at full
+size moves.
+
+**W-1786 A dash belongs to what follows it.** *(New in WP-GD, extractor, after W-1785.)* A
+lone dash, hyphen or minus item, no larger than the item right after it (within `DASH_SAME`)
+and within `DASH_REACH` of that item's size from its start and its baseline, takes that item's
+size and baseline. *Origin:* new. *Why:* producers draw a range dash or an exponent's minus as
+a hyphen squashed or stretched by its matrix: its size and baseline are no letter's, so a range
+"20–26" came out with a raised dash and "s⁻¹" as a raised minus holding a lowered one.
+*Could go wrong:* a dash meant to stand apart from a script right after it; a body-size minus
+before a smaller index is left alone, since it is larger than the index.
 
 **W-120 Bundled CMaps and standard fonts.** *(New in language round; extractor.)* pdf.js needs
 its CMaps for CID fonts with predefined encodings (Adobe-GB1, Adobe-Japan1…) and its standard
