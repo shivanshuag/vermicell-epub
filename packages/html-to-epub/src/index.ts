@@ -1117,10 +1117,11 @@ function embedBox(node: Element): boolean {
  * between the section's heading and the next one.
  */
 function soleEmbed(node: Element): boolean {
-  const embeds = all(node, "[data-h2e-embed]");
-  if (embeds.length !== 1 || spoken(node) !== spoken(embeds[0])) return false;
+  // (Its neighbours first: they are quick to check, and reading every box's text is not.)
   const heading = (e: Element | null) => !!e && /^h[2-6]$/.test(tag(e));
-  return heading(node.previousElementSibling) && heading(node.nextElementSibling);
+  if (!heading(node.previousElementSibling) || !heading(node.nextElementSibling)) return false;
+  const embeds = all(node, "[data-h2e-embed]");
+  return embeds.length === 1 && spoken(node) === spoken(embeds[0]);
 }
 function titledEmbed(node: Element): boolean {
   const embeds = all(node, "[data-h2e-embed]");
