@@ -38,7 +38,7 @@ export function fractionText(ups: Run[], downs: Run[]) {
   return { text, mathReading: { source: text, text: reading } };
 }
 
-const SUPER: Record<string, string> = {
+export const SUPER: Record<string, string> = {
   "0": "⁰",
   "1": "¹",
   "2": "²",
@@ -107,7 +107,7 @@ const SUPER: Record<string, string> = {
   φ: "ᵠ",
   χ: "ᵡ",
 };
-const SUB: Record<string, string> = {
+export const SUB: Record<string, string> = {
   "0": "₀",
   "1": "₁",
   "2": "₂",

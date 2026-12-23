@@ -433,6 +433,53 @@ Skip missing or ambiguous outlines. Use two independent checks.
 *Why:* The text layer may preserve a math font's Latin slot assignments even when the
 printed symbols differ. Nearby numbers or a subscript alone cannot establish the reading.
 
+**W-1730 Formulas read from their glyphs.** *(New in WP-GA; extractor and `src/math/`.)* On a
+page with maths (W-03's fonts or signs, or a radical sign) that also draws a thin level rule
+(a path at most `MATH_RULE_MAX_PT` thick: a fraction bar, a root's top, an overline), the
+pdf.js extractor walks the operator list it already read for the page and keeps each glyph's
+own box, font and, for TeX's extension font, its glyph name. Other pages do no extra work. A
+reader (`equation-layout.ts`) builds a tree from the glyphs and rules in a region (fractions,
+roots, accents, scripts, limits, stacked rows and aligned lines) and notes each doubt (a
+script as large as its base, a script with no base, an accent it cannot place, more than one
+line). The text writer (`equation-text.ts`) writes the tree as plain text the way S3 does
+(`a/b` with bracketed terms, Unicode or marked scripts, `√x`, `³√y`, combining accents on one
+letter), never MathML. A self-check reads the text back into the reader's canonical form; a
+difference is a doubt. Stacked rows (a binomial, a matrix), aligned lines, wide accents and
+under-limits have no plain form and are doubts. The glyphs are dropped after S3.
+*Origin:* the technique of a draft pull request that wrote MathML; MathML itself was dropped
+(e-readers do not show it). *Why:* the text runs lose the vertical layout that fractions and
+roots carry; the glyphs and rules keep it. *Could go wrong:* a layout the reader was not
+measured on (non-TeX fonts) reads with doubts, which leaves the runs' text as it was (W-1731).
+
+**W-1731 An inline fraction checked against its glyphs.** *(New in WP-GA; S3, W-1303.)* Each
+fraction S3 builds from stacked terms (W-1303) is read a second time from the glyphs and
+rules in its box (the terms' ink and the bar, which may reach past the terms), padded by
+`FORMULA_PAD_EM` of its size (W-1730). Glyph accounting
+first: the letters, digits, main operators and radical signs drawn there must be those of the
+runs' text, or there is no verdict (the box caught a neighbour's glyphs or missed one of its
+own). With the same glyphs, when the two readings agree in canonical form the runs' text
+stays; when the glyph reading has no doubt, keeps every letter and digit of the runs' text as
+written (`lettersOf`: it may move, group and script them and join an accent to its letter,
+but a "𝔗" the runs read from its font's name is not to become the glyph's "T") and differs, it
+replaces the runs' text (as the
+run's reading, `mathReading`, so the runs' own text still feeds the other rules); when the
+glyph reading doubts, the runs' text stays. So does it where the glyph reading only sets a
+script on a script ("∑ₖⁿᶜ" read as a sum to n with c lowered on it) and the runs already hold
+every letter on or off the line as drawn: the depth would come out as markup nested in the
+formula's plain text, which adds less than it costs. In the region, a radical sign counts by its middle
+below its baseline as well (TeX's hang there), and a rule only when it lies wholly inside (a
+longer rule belongs to a larger formula). Both readings are compared as trees: the runs'
+text is read back by the plain-text writer's own rules, so an unbracketed fraction term is
+what W-1342 leaves unbracketed (one symbol, a number, or letters with scripts only at their
+end), and a space ends it; a prime or star reads the same raised, lowered or level (W-1346 writes them level). A fraction set in a script (an exponent) is read against the size
+of its line: its own scripts stay at the smallest size, as big as the letters they are set on,
+which the reader doubts only on a base bigger than `INLINE_SCRIPT_FLOOR` of the line's size.
+*Why:* the runs placed an accent as a spacing mark
+before its letter ("1/(μ_d(˜t∗+K))" for "1/(μ_d(t̃∗+K))"). *Could go wrong:* a reading
+without doubts that is still wrong; each change is listed by the round that makes it. No
+formula is drawn as a picture yet: where the counts differ, the box, not the text, was most
+often wrong.
+
 **W-720 A blank ActualText span is no cluster.** *(New in WP-AJ; extractor, W-119.)* A span
 whose ActualText is blank (a space, or only control characters) writes no item, and it is not
 the "span before" that the next span's repeat test compares with. *Origin:* new. *Why:* two

@@ -5,6 +5,8 @@
 // Coordinates are PDF points with the origin at the top left of the page and y growing
 // downward (rules §1.1). Extractors convert before handing data over.
 
+import type { EqGlyph } from "./extract/math-glyphs.ts";
+
 /** An axis-aligned rectangle, top-left origin. */
 export interface Box {
   x: number;
@@ -186,6 +188,11 @@ interface PageBase {
    * the way an OCR layer sits over a scan), when the extractor can see the drawing (pdf.js can).
    */
   glyphPaint?: { visible: number; invisible: number };
+  /**
+   * W-1730: each glyph's own box, font and (TeX's cmex) name, in page points, on a page
+   * `glyphPageWanted` names (maths with thin level rules); S3 reads formulas from them.
+   */
+  mathGlyphs?: EqGlyph[];
 }
 
 /**
@@ -391,6 +398,8 @@ export interface CleanRuns {
   overprints?: Run[];
   /** W-1301: thin level strokes and fills on the page (fraction bars among them). */
   bars?: Box[];
+  /** W-1730: the page's glyph boxes (`ItemsPage.mathGlyphs`), for formulas read from glyphs. */
+  glyphs?: EqGlyph[];
 }
 
 // ---------------------------------------------------------------------------------------------

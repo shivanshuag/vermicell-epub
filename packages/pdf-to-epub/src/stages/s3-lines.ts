@@ -17,6 +17,8 @@ import {
   SUPSUB_MIN_SHIFT_EM,
   SUPSUB_SIZE_RATIO,
 } from "../constants.ts";
+import type { EqGlyph, EqRule } from "../math/equation-layout.ts";
+import { barRules, checkFormula, type FormulaVerdict } from "../math/inline-formulas.ts";
 import type { Box, CleanRuns, Gap, Line, LineRun, Run } from "../types.ts";
 import {
   closeLetterSpacing,
@@ -48,7 +50,11 @@ interface Cluster {
 export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   // W-1345: a tall bar drawn in pieces is one sign; W-1344: a radical sits on its radicand.
   const rooted = radicals(stackedBars(negations(clean.runs.map(wideAccent))), clean.bars ?? []);
-  const runs = stackedFractions(rooted.runs, rooted.bars);
+  const runs = stackedFractions(
+    rooted.runs,
+    rooted.bars,
+    clean.glyphs ? { glyphs: clean.glyphs, rules: barRules(clean.bars), pageIndex } : undefined,
+  );
   if (runs.length === 0) return [];
   const pageSize = modeBy(runs, (r) => round(r.size, 0.5), charCount) ?? 10;
 
@@ -878,6 +884,22 @@ function onlyAttached(runs: LineRun[], baseline: number): boolean {
   return any;
 }
 
+/** W-1731: the page's glyphs and rules, for formulas read again from their glyphs. */
+export interface FormulaGlyphs {
+  glyphs: EqGlyph[];
+  rules: EqRule[];
+  pageIndex: number;
+}
+
+type FormulaProbe = (
+  v: FormulaVerdict & { page: number; rule: string; box: Box; source: string },
+) => void;
+let formulaProbe: FormulaProbe | undefined;
+/** W-1731: for development probes: each formula's verdict. */
+export function probeFormulas(probe: FormulaProbe | undefined): void {
+  formulaProbe = probe;
+}
+
 /** W-1301: how far a fraction bar's ends may lie from its terms', in the terms' size. */
 const BAR_END_EM = 0.5;
 /** W-1303: how far a stacked term's foot (over) or top (under) may lie from its bar, in its size. */
@@ -1146,7 +1168,7 @@ const RAISED_FRACTION_EM = 0.15;
  * one run, "numerator/denominator" (a term of more than one word or sign in brackets), on that
  * neighbour's baseline and size. Inner bars go first, so a fraction in a term is read inside it.
  */
-export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
+export function stackedFractions(runs: Run[], bars: Box[], read?: FormulaGlyphs): Run[] {
   if (!bars.length) return runs;
   let out = runs;
   // W-1641: the blank after a digit can extend past the bar without moving its ink.
@@ -1236,6 +1258,17 @@ export function stackedFractions(runs: Run[], bars: Box[]): Run[] {
     };
     delete run.stackedLimit;
     delete run.capSize;
+    // W-1731: the fraction read again from its glyphs.
+    if (read) {
+      const ink = run.ink ?? { top: run.y, bottom: run.y + run.height };
+      // the terms' ink and the bar, which may reach past the terms
+      const x0 = Math.min(left, bar.x);
+      const x1 = Math.max(right, bar.x + bar.width);
+      const box = { x: x0, y: ink.top, width: x1 - x0, height: ink.bottom - ink.top };
+      const v = checkFormula(run.text, box, em, read.glyphs, read.rules, host.size);
+      formulaProbe?.({ page: read.pageIndex, rule: "W-1303", box, source: run.text, ...v });
+      if (v.verdict === "replace") run.mathReading = { source: run.text, text: v.text };
+    }
     const gone = new Set(terms);
     out = [...out.filter((r) => !gone.has(r)), run];
   }

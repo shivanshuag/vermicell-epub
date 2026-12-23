@@ -378,6 +378,7 @@ async function convertOnce(
     const turned = new Map<number, { width: number; height: number }>();
     let missingLineBoxes = false;
     let ligatures = 0;
+    let glyphPages = 0;
     const iterator = session.pages(signal)[Symbol.asyncIterator]();
     for (;;) {
       t0 = performance.now();
@@ -404,6 +405,7 @@ async function convertOnce(
       if (page.entry === "items") {
         const clean = timed("s2", () => {
           for (const item of page.items) ligatures += countLigatures(item.text);
+          if (page.mathGlyphs && !turnedPage) glyphPages++;
           const c = cleanRuns(page);
           // W-108 symbol-font repair, then W-109 small caps, before lines are built.
           // W-1081: symbol-font bullets first, so they never count as unmapped text.
@@ -411,7 +413,12 @@ async function convertOnce(
           const bullets = mapDingbatBullets(c.runs, fontName);
           // W-1246: the classic symbol fonts' codes read in their own encodings.
           const repaired = repairSymbolFonts(mapSymbolEncodings(bullets, fontName));
-          return { ...c, runs: markSmallCaps(repaired.runs) };
+          return {
+            ...c,
+            runs: markSmallCaps(repaired.runs),
+            // W-1730: the glyph boxes, for S3's formulas; not kept past S3.
+            ...(page.mathGlyphs && !turnedPage ? { glyphs: page.mathGlyphs } : {}),
+          };
         });
         rotated = clean.rotated;
         for (const d of page.dropped ?? [])
@@ -450,6 +457,7 @@ async function convertOnce(
       if (overTime()) return giveUp(timeout);
     }
     if (ligatures) report.rules["W-108"] = ligatures;
+    if (glyphPages) report.rules["W-1730"] = glyphPages;
     if (turned.size) {
       report.rules["W-158"] = turned.size;
       // A destination's height on a turned page is no place on it any more: its page start.

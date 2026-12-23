@@ -15,6 +15,7 @@ import type {
 import { ROTATION_TOL } from "../constants.ts";
 import { encodePng } from "../epub/png.ts";
 import { type NamedGlyph, renameByGlyphs, reorderByGlyphs } from "../script/glyph-units.ts";
+import { isMathFont } from "../stages/fonts.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import type {
   BlankWidget,
@@ -36,6 +37,7 @@ import type {
   RenderOptions,
 } from "../types.ts";
 import { type ActualTextReader, actualTextReader } from "./actual-text.ts";
+import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
 import { closeTracking, type Drawn, drawnOp, type GlyphOrMove, letterSpaced } from "./tracked.ts";
 
@@ -817,6 +819,15 @@ async function readPage(
   // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
   // fifth of a tagged book's conversion (speed round).
   const { links, widgets } = await readAnnotations(page, viewport, resolve);
+  const paths = readPaths(pdfjs, ops, vt, viewport);
+  // W-1730: each glyph's own box, for formulas read from their glyphs; only on a page with
+  // maths (W-03's fonts or signs) that draws a thin level rule (a fraction bar or a root's
+  // top), the formulas the text runs can't place. Prose pages do no extra work.
+  // (The walk reuses the operator list already read for the page: no second pdf.js pass.)
+  const glyphs =
+    withText && glyphPageWanted(items, fonts, paths, isMathFont)
+      ? mathGlyphs(pdfjs.OPS, ops, vt, (id) => mathFont(page, id), drawn.names)
+      : undefined;
   return {
     entry: "items",
     index,
@@ -826,10 +837,28 @@ async function readPage(
     ...(clipped.length ? { dropped: clipped } : {}),
     fonts,
     images,
-    paths: readPaths(pdfjs, ops, vt, viewport),
+    paths,
     glyphPaint: readGlyphPaint(pdfjs, ops),
     ...(widgets.length ? { widgets } : {}),
     links,
+    ...(glyphs?.length ? { mathGlyphs: glyphs } : {}),
+  };
+}
+
+/** W-1730: what the glyph walk needs of a font (`mathGlyphs`). */
+function mathFont(page: PDFPageProxy, id: string): MathFont {
+  const loaded = page.commonObjs.has(id)
+    ? (page.commonObjs.get(id) as {
+        name?: string;
+        isType3Font?: boolean;
+        vertical?: boolean;
+      } | null)
+    : null;
+  const differences = fontDifferences(page, id);
+  return {
+    name: loaded?.name ?? "",
+    ...(loaded?.isType3Font || loaded?.vertical ? { unplaced: true } : {}),
+    ...(differences ? { differences } : {}),
   };
 }
 
