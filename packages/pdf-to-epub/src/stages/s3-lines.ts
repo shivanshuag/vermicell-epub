@@ -1889,7 +1889,9 @@ function endsAtCap(lines: Line[], cap: Run, spaces: Box[]): { line: Line; gap: G
 const TRAILING_CAP_SIZE_TOL = 0.1;
 const TRAILING_CAP_GAP_EM = 0.5;
 
-const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+/** Right-to-left letters. The kashida (U+0640) is one too, but scripts share it ("Common"). */
+const RTL =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\u0640]/u;
 const LETTER = /\p{L}/u;
 
 const LTR_STRONG = /[0-9\p{L}]/u;

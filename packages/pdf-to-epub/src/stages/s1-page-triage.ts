@@ -126,6 +126,7 @@ export function triagePage(page: PageInput): PageTriage {
 
   const bigImage = triage.largestImageArea >= SCAN_IMAGE_AREA;
   if (triage.chars > 0 && drawsItsText(page)) triage.drawnText = true;
+  if (page.entry === "items" && page.reread) triage.reread = true;
   const textSpan = triage.chars > 0 ? (bottom - top) / page.height : 0;
   if (triage.chars === 0 && page.images.length === 0) triage.kind = "blank";
   else if (triage.chars < MIN_TEXT_CHARS && bigImage) triage.kind = "image-only";

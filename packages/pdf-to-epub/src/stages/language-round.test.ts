@@ -8,7 +8,8 @@ import { run } from "../../test/lines.ts";
 import { region, stats, line as synthLine } from "../../test/synthetic-lines.ts";
 import { writeEpub } from "../epub/writer.ts";
 import { applyActualText, dropClusterCopies } from "../extract/pdfjs.ts";
-import type { Line, PageKind, PageTriage, PageZones, RawItem } from "../types.ts";
+import { convertPdf } from "../index.ts";
+import type { ExtractorSession, Line, PageKind, PageTriage, PageZones, RawItem } from "../types.ts";
 import { fontStyle } from "./fonts.ts";
 import { scriptSignals, triagePage } from "./s1-page-triage.ts";
 import { cleanRuns, cleanText } from "./s2-characters.ts";
@@ -107,6 +108,51 @@ describe("W-121 broken text layer", () => {
     expect(brokenTextLayer([triage({ script: { ...signals, devanagari: 1000 } })], 800)).toBe(
       undefined,
     );
+  });
+  describe("a book with joined signs read only in part (W-1750)", () => {
+    const line = "हिंदी में लिखी हुई एक किताब और उसकी कहानी जो सब लोग पढ़ते हैं";
+    /** Twelve pages read from the fonts' tables, and the text the PDF itself gives. */
+    const convert = (own: string, extra: Partial<RawItem>, unread?: string[]) => {
+      const pages = (text: string, more: Partial<RawItem>) =>
+        Array.from({ length: 12 }, (_, index) => ({
+          ...itemsPage(
+            Array.from({ length: 20 }, (_, i) =>
+              item(text, 40, 60 + 14 * i, { width: 300, ...more }),
+            ),
+          ),
+          index,
+        }));
+      const read = pages(line, {}).map((p) => ({ ...p, reread: true, ...(unread && { unread }) }));
+      const session: ExtractorSession = {
+        info: {
+          pageCount: 12,
+          marked: false,
+          outline: [],
+          metadata: { xmp: {} } as ExtractorSession["info"]["metadata"],
+        },
+        async *pages(_signal, ownText) {
+          yield* ownText ? pages(own, extra) : read;
+        },
+        image: async () => undefined,
+        close: async () => {},
+      };
+      return convertPdf(new Uint8Array(1), {
+        extractor: { name: "synthetic", open: async () => session },
+      });
+    };
+    const orphans = line.replaceAll("ि", " ि");
+    it("stays refused when the PDF's own text is broken, whichever test says so", async () => {
+      expect((await convert(orphans, {}, ["ि"])).gaveUp?.code).toBe("broken-text");
+      expect((await convert(line, { width: 0 }, ["ि"])).gaveUp?.code).toBe("broken-text");
+      const lost = line.replace(/\S+/g, (w) => (w.length > 4 ? "\ue000" : w));
+      expect((await convert(lost, {}, ["ि"])).gaveUp?.code).toBe("garbled");
+    });
+    it("converts when that text is sound, or when every sign was read", async () => {
+      const kept = await convert(line, {}, ["ि"]);
+      expect(kept.gaveUp).toBeUndefined();
+      expect(kept.report.dropped?.rules["W-1750"]).toMatchObject({ kind: "sign-in-part" });
+      expect((await convert(orphans, {})).gaveUp).toBeUndefined();
+    });
   });
   it("gives up on a legacy font only when the PDF says the book is not in Latin script", () => {
     const script = { ...signals, latinLetters: 790, latinWords: 200, oddLatinWords: 40 };

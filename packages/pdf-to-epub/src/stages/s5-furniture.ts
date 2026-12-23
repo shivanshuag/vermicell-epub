@@ -1651,12 +1651,24 @@ function repeatedImages(pages: PageLines[]): Record<number, string[]> {
     Math.abs(a.y - b.y) <= REPEAT_IMAGE_POS_TOL &&
     Math.abs(a.width - b.width) <= REPEAT_IMAGE_POS_TOL &&
     Math.abs(a.height - b.height) <= REPEAT_IMAGE_POS_TOL;
+  // The groups by size in pixels and place, in cells as wide as the tolerance: a book of
+  // thousands of image pieces compares each with its neighbours only.
+  const cells = new Map<string, number[]>();
+  const cell = (at: number) => Math.floor(at / REPEAT_IMAGE_POS_TOL);
   for (const page of pages) {
     for (const image of page.images) {
       const px = `${image.pixelWidth}x${image.pixelHeight}`;
-      let group = groups.find((g) => g.px === px && close(g.box, image.box));
+      const [cx, cy] = [cell(image.box.x), cell(image.box.y)];
+      let first = Number.POSITIVE_INFINITY;
+      for (let x = cx - 1; x <= cx + 1; x++)
+        for (let y = cy - 1; y <= cy + 1; y++)
+          for (const i of cells.get(`${px}|${x}|${y}`) ?? [])
+            if (i < first && close((groups[i] as Group).box, image.box)) first = i;
+      let group = groups[first];
       if (!group) {
         group = { box: image.box, px, pages: new Set(), members: [] };
+        const key = `${px}|${cx}|${cy}`;
+        cells.set(key, [...(cells.get(key) ?? []), groups.length]);
         groups.push(group);
       }
       group.pages.add(page.index);

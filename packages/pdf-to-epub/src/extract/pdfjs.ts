@@ -15,6 +15,14 @@ import type {
 import { ROTATION_TOL } from "../constants.ts";
 import { encodePng } from "../epub/png.ts";
 import { type NamedGlyph, renameByGlyphs, reorderByGlyphs } from "../script/glyph-units.ts";
+import {
+  agreedNames,
+  inDrawingOrder,
+  nameByTables,
+  SHAPED_SCRIPT,
+  writingOrder,
+} from "../script/shaped.ts";
+import { closeUnjoined, unjoinedItems } from "../script/unjoined.ts";
 import { isMathFont } from "../stages/fonts.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import type {
@@ -36,7 +44,7 @@ import type {
   RawItem,
   RenderOptions,
 } from "../types.ts";
-import { type ActualTextReader, actualTextReader } from "./actual-text.ts";
+import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
 import { readFontGlyphs, suspectText, unreadText } from "./math-fonts.ts";
 import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
@@ -256,12 +264,21 @@ async function openSession(
   const images: ImageCache = {};
   return {
     info,
-    async *pages(signal) {
+    async *pages(signal, ownText) {
       for (let i = 0; i < doc.numPages; i++) {
         signal?.throwIfAborted();
         const page = await doc.getPage(i + 1);
         try {
-          const read = await readPage(pdfjs, page, i, resolve, withText, actualText, turns);
+          const read = await readPage(
+            pdfjs,
+            page,
+            i,
+            resolve,
+            withText,
+            actualText,
+            turns,
+            ownText,
+          );
           imageIds.set(
             i,
             read.images.map((image) => image.id),
@@ -752,6 +769,7 @@ async function readPage(
   withText = true,
   actualText?: () => ActualTextReader,
   turns?: Map<number, number>,
+  ownText = false,
 ): Promise<ItemsPage> {
   const text: TextContent = withText
     ? await page.getTextContent({ includeMarkedContent: true })
@@ -769,11 +787,23 @@ async function readPage(
 
   // W-142 (WP-L2): right-to-left items with multi-letter glyphs, reordered glyph by glyph.
   // W-1181 (WP-BP): glyphs pdf.js misread, read from their names.
+  // W-1740: and glyphs their fonts' own tables read as other than their ToUnicode maps say.
   const drawn = pageGlyphs(pdfjs, page, ops);
-  text.items = reorderGlyphItems(drawn, text.items);
+  // The spans' own text (W-119) is asked for by the items pdf.js gave, whatever the tables read.
+  const given = text.items;
+  const reread =
+    withText &&
+    !ownText &&
+    actualText !== undefined &&
+    readShapedGlyphs(page, drawn, () => actualText().shaped(index));
+  text.items = keepUnjoined(
+    joinReadMarks(shapedItems(reorderGlyphItems(drawn, text.items)), drawn.marks),
+    given,
+    drawn,
+  );
 
   // W-119: spans whose glyphs have no Unicode of their own take the span's ActualText.
-  if (actualText && needsActualText(text.items)) {
+  if (actualText && (needsActualText(text.items) || (reread && needsActualText(given)))) {
     const list = actualText().page(index);
     if (list) text.items = applyActualText(text.items, list);
   }
@@ -853,6 +883,8 @@ async function readPage(
     height: viewport.height,
     items,
     ...(clipped.length ? { dropped: clipped } : {}),
+    ...(reread ? { reread } : {}),
+    ...(drawn.unread?.length ? { unread: drawn.unread } : {}),
     fonts,
     images,
     paths,
@@ -1901,6 +1933,20 @@ export interface PageGlyphs {
   glyphs: NamedGlyph[];
   /** Each misread glyph object of the operator list, with its name's text. */
   names: Map<object, string>;
+  /** W-1740: the glyph objects of composite TrueType fonts, by their place in `glyphs`. */
+  objects?: Map<number, object>;
+  /** W-1743: the Arabic marks read from outlines. */
+  marks?: Set<string>;
+  /** W-1750: the text of each joined sign drawn that is read only in part. */
+  unread?: string[];
+  /** W-1793: the glyphs read as maths signs, by their fonts. */
+  maths?: Map<string, MathRead[]>;
+}
+
+/** W-1793: a glyph read as a maths sign: its place in `PageGlyphs.glyphs`, and its object. */
+interface MathRead {
+  index: number;
+  glyph: object;
 }
 
 /**
@@ -1930,6 +1976,8 @@ export function pageGlyphs(
     Array<{ index: number; glyph: object; code: number; text: string }>
   >();
   let font = "";
+  const coded = new Map<number, object>();
+  const composite = new Map<string, boolean>();
   const stack: string[] = [];
   let moved = true;
   const MOVES = new Set([
@@ -1968,6 +2016,8 @@ export function pageGlyphs(
       }
       const table = tables.get(font);
       const legacy = legacyFonts.get(font);
+      if (!composite.has(font)) composite.set(font, compositeTrueType(page, font) !== undefined);
+      const twoByte = composite.get(font);
       for (const g of args[0] as unknown[]) {
         if (!g || typeof g !== "object") continue;
         const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
@@ -1989,7 +2039,11 @@ export function pageGlyphs(
           }
           for (const c of `${unicode}${unicode.normalize("NFKD")}`) set.add(c);
         }
-        const at: Pick<NamedGlyph, "moved" | "originalCharCode"> = moved ? { moved } : {};
+        const at: Pick<NamedGlyph, "moved" | "originalCharCode" | "code"> = moved ? { moved } : {};
+        if (twoByte && originalCharCode !== undefined) {
+          at.code = originalCharCode;
+          coded.set(glyphs.length, g);
+        }
         if (
           originalCharCode !== undefined &&
           (/^[A-Zhid:]$/.test(unicode) || unicode.charCodeAt(0) < 0x20)
@@ -2022,8 +2076,229 @@ export function pageGlyphs(
     glyphs[i] = rest;
     names.delete(g);
   }
-  readMathGlyphs(page, suspects, glyphs, names);
-  return { glyphs, names };
+  const maths = readMathGlyphs(page, suspects, glyphs, names);
+  return { glyphs, names, objects: coded, ...(maths.size ? { maths } : {}) };
+}
+
+/** W-1740: the name of a composite (two-byte) TrueType font, or undefined for any other. */
+function compositeTrueType(page: PDFPageProxy, id: string): string | undefined {
+  if (!page.commonObjs.has(id)) return undefined;
+  const font = page.commonObjs.get(id) as {
+    name?: string;
+    type?: string;
+    composite?: boolean;
+  } | null;
+  return font?.composite && font.type === "CIDFontType2" ? (font.name ?? "") : undefined;
+}
+
+/**
+ * W-1740: names the glyphs of the page's composite TrueType fonts by what the fonts' own tables
+ * read them as, where pdf.js's text differs. Only a page with letters of a shaped script (Indic,
+ * Thai, Arabic, Hebrew) or unreadable characters in such a font has its fonts read. True when a
+ * glyph was named.
+ */
+export function readShapedGlyphs(
+  page: PDFPageProxy,
+  drawn: PageGlyphs,
+  shaped: () => ShapedFont[],
+): boolean {
+  const wanted = new Set<string>();
+  const drawnAs = new Map<string, Map<number, string>>();
+  for (const g of drawn.glyphs) {
+    if (g.code === undefined) continue;
+    const codes = drawnAs.get(g.font) ?? new Map<number, string>();
+    if (codes.get(g.code) === g.text) continue;
+    drawnAs.set(g.font, codes.set(g.code, g.text));
+    if (SHAPED_SCRIPT.test(g.text) || SYMPTOM.test(g.text)) wanted.add(g.font);
+  }
+  if (!wanted.size) return false;
+  const fonts = shaped();
+  if (!fonts.length) return false;
+  const programs = new Map<string, ShapedFont[]>();
+  const programsOf = (id: string): ShapedFont[] => {
+    let found = programs.get(id);
+    if (!found) {
+      const name = compositeTrueType(page, id)?.replace(/\s/g, "");
+      const named = fonts.filter((f) => name && f.names.includes(name));
+      // Subsets of one font under one name: the one whose map gives the text pdf.js gave. More
+      // than one can: their tables are read together, and a glyph they differ on stays unread.
+      const codes = [...(drawnAs.get(id) ?? [])];
+      const same = named.filter((f) =>
+        codes.every(([code, text]) => (f.mapped(code) ?? text) === text),
+      );
+      found = [...new Map((same.length ? same : named).map((f) => [f.program, f])).values()];
+      programs.set(id, found);
+    }
+    return found;
+  };
+  const readingsOf = (id: string) => {
+    if (!wanted.has(id)) return undefined;
+    const tables = programsOf(id)
+      .map((f) => f.readings())
+      .filter((r) => r !== undefined);
+    if (!tables.length) return undefined;
+    return (code: number) => [...new Set(tables.flatMap((read) => read(code) ?? []))];
+  };
+  // W-1793: a font read as a maths font stays one, unless its own tables read a letter of a shaped
+  // script in it: then it is a text font that draws no readable letter on this page.
+  for (const [id, reads] of drawn.maths ?? []) {
+    if (!wanted.has(id)) continue;
+    const readings = readingsOf(id);
+    const codes = [...(drawnAs.get(id)?.keys() ?? [])];
+    if (!codes.some((code) => readings?.(code).some((text) => SHAPED_SCRIPT.test(text)))) {
+      wanted.delete(id);
+      continue;
+    }
+    for (const { index, glyph } of reads) {
+      const { named: _, ...given } = drawn.glyphs[index] as NamedGlyph;
+      drawn.glyphs[index] = given;
+      drawn.names.delete(glyph);
+    }
+  }
+  if (!wanted.size) return false;
+  const named = nameByTables(drawn.glyphs, readingsOf);
+  // W-1743: a glyph without a text, in a font without tables, by its outline.
+  const outlineOf = (id: string, code: number): string | undefined => {
+    const [font, other] = programsOf(id);
+    if (!font || other || /[^\0\ufffd]/u.test(font.mapped(code) ?? "") || font.readings())
+      return undefined;
+    return font.outlined(code);
+  };
+  const marks = new Set<string>();
+  const outlined = named.map((g, i) => {
+    if (g !== drawn.glyphs[i] || g.code === undefined || !wanted.has(g.font)) return g;
+    const text = outlineOf(g.font, g.code);
+    if (text === undefined) return g;
+    if (!ARABIC_MARKS.test(text)) return { ...g, named: text };
+    marks.add(text);
+    return { ...g, named: text, mark: true };
+  });
+  // W-1750: one subset can read in full what another of the same name reads in part.
+  const inPart = (id: string, code: number) => {
+    const programs = programsOf(id);
+    if (!programs.some((f) => f.unread(code))) return false;
+    const full = programs.some((f) => !f.unread(code) && f.readings()?.(code)?.length);
+    return !full || readingsOf(id)?.(code).length !== 1;
+  };
+  drawn.unread = outlined.flatMap(({ code, font, named, text }) =>
+    code !== undefined && wanted.has(font) && inPart(font, code)
+      ? [writingOrder(named ?? text)]
+      : [],
+  );
+  if (outlined.every((g, i) => g === drawn.glyphs[i])) return false;
+  for (const [object, text] of agreedNames(drawn.glyphs, outlined, drawn.objects))
+    drawn.names.set(object, writingOrder(text));
+  drawn.glyphs = outlined;
+  if (marks.size) drawn.marks = marks;
+  return true;
+}
+
+/** W-1740: how far apart (in em) two pieces of a word may stand and still touch. */
+const PIECE_GAP = 0.1;
+
+const ARABIC_MARKS = /^[\u064b-\u0655]+$/u;
+
+/**
+ * W-1743: an Arabic mark read from its outline had no character, so pdf.js gives it as an item
+ * of its own, not with the letter drawn before it as it does other marks. It goes to that letter,
+ * in front of it, where pdf.js puts the marks of a right-to-left item.
+ */
+function joinReadMarks(entries: TextEntry[], marks: Set<string> | undefined): TextEntry[] {
+  if (!marks) return entries;
+  const out: TextEntry[] = [];
+  for (const e of entries) {
+    const before = out.at(-1);
+    if (
+      !isMarker(e) &&
+      before &&
+      !isMarker(before) &&
+      e.width === 0 &&
+      marks.has(e.str) &&
+      before.fontName === e.fontName &&
+      before.dir === "rtl" &&
+      /^\p{M}*\p{Lo}/u.test(before.str)
+    ) {
+      const [size = 0, , , , x = 0, y = 0] = before.transform as number[];
+      const [, , , , x2 = 0, y2 = 0] = e.transform as number[];
+      if (x2 >= x && x2 <= x + before.width && Math.abs(y2 - y) < Math.abs(size) / 2) {
+        out[out.length - 1] = {
+          ...before,
+          str: e.str + before.str,
+          hasEOL: before.hasEOL || e.hasEOL,
+        };
+        continue;
+      }
+    }
+    out.push(e);
+  }
+  return out;
+}
+
+/** W-1745: letters printed apart from the one they touch keep a non-joiner (`unjoinedItems`). */
+function keepUnjoined(entries: TextEntry[], given: TextEntry[], drawn: PageGlyphs): TextEntry[] {
+  if (!given.some((e) => !isMarker(e) && e.dir === "rtl")) return entries;
+  // Read from the items as pdf.js gave them, which follow the glyphs; one changed since is left.
+  const words = given.filter((e): e is GlyphEntry => !isMarker(e));
+  const found = unjoinedItems(
+    words.map((e) => {
+      const [size = 0, , , , x = 0, y = 0] = e.transform as number[];
+      return {
+        str: e.str,
+        dir: e.dir,
+        x,
+        y,
+        width: e.width,
+        size: Math.abs(size),
+        font: e.fontName,
+      };
+    }),
+    drawn.glyphs.map((g) => g.text),
+  );
+  if (!found.length) return entries;
+  const apart = new Set<TextEntry>(found.map((i) => words[i] as GlyphEntry));
+  return entries.map((e) =>
+    !isMarker(e) && apart.has(e) ? { ...e, str: closeUnjoined(e.str) } : e,
+  );
+}
+
+/** W-1740: items read from their fonts' tables, put in writing order, a syllable's pieces joined. */
+function shapedItems(entries: TextEntry[]): TextEntry[] {
+  if (!entries.some((e) => !isMarker(e) && inDrawingOrder(e.str))) return entries;
+  const out: TextEntry[] = [];
+  let last: { at: number; drawn: string } | undefined;
+  for (const e of entries) {
+    if (isMarker(e)) {
+      out.push(e);
+      continue;
+    }
+    if (!inDrawingOrder(e.str)) {
+      if (e.str !== "" || e.hasEOL) last = undefined;
+      out.push(e);
+      continue;
+    }
+    const before = last ? (out[last.at] as GlyphEntry) : undefined;
+    if (last && before && before.fontName === e.fontName) {
+      const [size = 0, , , , x = 0, y = 0] = before.transform as number[];
+      const [, , , , x2 = 0, y2 = 0] = e.transform as number[];
+      const joined = last.drawn + e.str;
+      const text = writingOrder(joined);
+      if (
+        !before.hasEOL &&
+        y === y2 &&
+        x2 >= x &&
+        x2 - x - before.width <= PIECE_GAP * Math.abs(size) &&
+        text !== `${writingOrder(last.drawn)}${writingOrder(e.str)}`
+      ) {
+        const width = Math.max(before.width, x2 + e.width - x);
+        out[last.at] = { ...before, str: text, width, hasEOL: e.hasEOL };
+        last = { at: last.at, drawn: joined };
+        continue;
+      }
+    }
+    last = { at: out.length, drawn: e.str };
+    out.push({ ...e, str: writingOrder(e.str) });
+  }
+  return out;
 }
 
 /**
@@ -2036,8 +2311,15 @@ function readMathGlyphs(
   suspects: Map<string, Array<{ index: number; glyph: object; code: number; text: string }>>,
   glyphs: NamedGlyph[],
   names: Map<object, string>,
-): void {
+): Map<string, MathRead[]> {
+  const maths = new Map<string, MathRead[]>();
+  if (!suspects.size) return maths;
+  // A font that writes a shaped script on the page is a text font (W-1740), whatever a few of
+  // its glyphs look like: an alef is an upright bar, a stretched joint a level one.
+  const scripts = new Set<string>();
+  for (const g of glyphs) if (SHAPED_SCRIPT.test(g.named ?? g.text)) scripts.add(g.font);
   for (const [font, list] of suspects) {
+    if (scripts.has(font)) continue;
     if (!list.some((s) => unreadText(s.text) || /^[¼½¾ðÐÞþ]$/u.test(s.text))) continue;
     const face = page.commonObjs.has(font)
       ? (page.commonObjs.get(font) as {
@@ -2060,14 +2342,18 @@ function readMathGlyphs(
     }
     const read = readFontGlyphs([...byCode.values()], face.name ?? "");
     if (!read.size) continue;
+    const reads: MathRead[] = [];
+    maths.set(font, reads);
     for (const s of list) {
       const text = read.get(s.code);
       if (text === undefined) continue;
       const g = glyphs[s.index] as NamedGlyph;
       glyphs[s.index] = { ...g, named: text };
       names.set(s.glyph, text);
+      reads.push({ index: s.index, glyph: s.glyph });
     }
   }
+  return maths;
 }
 
 // A name pdf.js's glyph list cannot read: a suffix after a dot, parts joined by "_", or a

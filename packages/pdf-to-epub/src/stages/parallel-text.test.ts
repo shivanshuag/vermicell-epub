@@ -196,6 +196,17 @@ describe("visual-order signs in parallel passages", () => {
     ).toContain("بِ ن کُ ،");
   });
 
+  it("W-1743: puts a hamza drawn with its vowel on its alef, as one letter", () => {
+    const a = line("\u064e\u0654ا \u064f\u0651ب", 420, 100, {
+      runs: [rtl("\u064e\u0654ا", 450), rtl("\u064f\u0651ب", 440, 5, true)],
+    });
+    expect(passage("ar", [a], [witness])).toContain("\u0623\u064e \u0628\u064f\u0651");
+    const b = line("\u064e\u0650\u0654لا \u064eلا", 420, 100, {
+      runs: [rtl("\u064e\u0650\u0654لا", 450), rtl("\u064eلا", 440, 5, true)],
+    });
+    expect(passage("ar", [b], [witness])).toContain("\u0644\u0650\u0623\u064e \u0644\u064eا");
+  });
+
   it("keeps real spacing symbols and word boundaries", () => {
     const sample = (width: number, x: number) => {
       const a = line("", 420, 100, {
@@ -213,4 +224,31 @@ describe("visual-order signs in parallel passages", () => {
     expect(sample(0, 451)).toContain("بَتا ا");
     expect(sample(2, 448)).toContain("بَ +ت ا ا");
   });
+});
+
+it("W-1743: repairs the mark order of a heading's entry in the contents list too", () => {
+  const p = spread(1);
+  p.lines[0] = line("َب", 420, 100, { dir: "rtl" });
+  const q = spread(2);
+  q.lines[0] = line("َب", 420, 100, { dir: "rtl" });
+  const heading: Block = {
+    kind: "heading",
+    id: "h",
+    pageIndex: 1,
+    lines: p.lines.slice(0, 1),
+    content: [{ kind: "text", text: "َب" }],
+    navLabel: "َب",
+    level: 1,
+    source: "style",
+    chapterStart: true,
+  };
+  const nav = [{ label: "َب", target: "h", level: 1, children: [] }];
+  const pages = [
+    page(0, [line("Arabic / English", 420, 100)]),
+    p,
+    q,
+    page(3, [line("Translated by: Lee (ar)", 420, 100)]),
+  ];
+  markParallelText([heading], pages, undefined, nav);
+  expect(nav[0]?.label).toBe("بَ");
 });

@@ -508,7 +508,10 @@ encoding came out with "¼" for "=", "ð" and "Þ" for parentheses, "þ" for "+"
 for the minus sign; text and the alternative text of formula pictures lost their signs.
 *Could go wrong:* an outline that only looks like a sign (a font's own dash for a hyphen): the
 rule reads only glyphs whose text is missing or known wrong, and "¼" or "þ" whose outline does
-draw that letter stays.
+draw that letter stays. An alef is an upright bar and a stretched joint a level one, so a font
+that writes a letter of a shaped script (Hebrew, Arabic, Indic, Thai) on the page is left to
+W-1740; a font read here is not read by W-1740, unless its own tables read such a letter in it,
+and then nothing read here stays (WP-GB).
 
 **W-1794 A maths font read by its layout.** *(New in WP-GD, extractor, with W-1793.)* A font
 whose outlines read at least `OMS_MIN_AGREE` signs, each at the code the TeX maths symbol
@@ -616,6 +619,103 @@ accent on its letter ("r̃"). Brackets, roots and big operators with a selector 
 *Origin:* new. *Why:* the selector stopped W-116 from seeing an accent, so "r̃" came out as
 "˜︁ r" with the accent on a line of its own, tearing the sentence. *Could go wrong:* no standard
 variation sequence uses a spacing accent, so nothing a font meant is lost.
+
+**W-1740 Glyphs read from their font's own tables.** *(New in WP-GB; extractor,
+`src/extract/font-tables.ts` and `src/script/shaped.ts`; extends W-1181.)* In a composite
+TrueType font with an identity encoding, whose program is in the file with its `cmap`, a glyph's
+text is checked against what the font says it is: the characters the `cmap` gives it, or, read
+backwards through `GSUB` (single, alternate, ligature and contextual substitutions, up to
+`MAX_DEPTH` deep), the characters it is shaped from. Only a page that draws letters of a shaped
+script (Hebrew, Arabic, the Indic scripts but Bengali, Thai, Lao) or unreadable characters with such a font
+has its fonts read, from the bytes already in hand; there is no second pdf.js pass. A reading is
+taken only when it is the glyph's only one and differs from the PDF's text; letters whose joined
+forms look alike (ى, ي and ی) agree. It is put into the text items as W-1181 puts a glyph's
+name. An ASCII digit
+mapped to another digit, or to nothing, is read too ("2016" came out as "7106"). A private code the
+`cmap` also gives a glyph does not count as a second reading. What is kept as the PDF has it: a
+digit of the script keeps the ASCII form it is mapped to, with the glyph's value; a
+point or a comma; a letter the font reads only as a dotless body (its dots are glyphs of their
+own); a vowel mark mapped to a space. A letter drawn in two glyphs and mapped whole to one of
+them ("أ" beside "لا") gives its mark to the glyph that holds the letter. A mark mapped with
+another its glyph does not draw ("ָּ" for "ָ") loses it only when the letter it stands on is read
+with that mark, so none is lost or doubled. In a font with one
+wrong Indic glyph every glyph is in drawing order, so the text is put back in writing order: a
+vowel sign drawn left of its syllable goes after the syllable's letters, a reph goes before
+them, the two halves of a split sign join, and Thai "ํ" and "า" become "ำ". Pieces of a word that
+touch (`PIECE_GAP`) are put in order together. ActualText (W-119) still wins where a span has it.
+*Why:* a word processor builds the ToUnicode map from the syllables it shaped and hands out their
+letters glyph by glyph, so a lam-alef is mapped to a lam ("السلم" for "السلام"), a Thai "ำ" to
+"า", digits to each other, and Indic signs come before their letters. The font still holds the
+right answer. *Could go wrong:* a font whose tables lie; a sign moved by hand under an earlier
+letter is read where it was drawn. A font with no `cmap` in the file has nothing to read and is
+left as it was, W-121 included. Bengali is left out: the one book it was tried on, a budget
+speech, gained right prose but kept wrong words from a font without tables, so W-121 still refuses it.
+
+A page repaired this way can also hold a legacy font, whose letters come out as Latin ones. With
+200 Latin letters and more than `LEGACY_PAGE_ODD_MIN_FRACTION` (0.2) of its Latin words odd ones,
+such a page counts as broken (W-121) whatever the book declares, and is kept as a picture (W-450)
+when a minority of the pages are like that. W-121's own 0.05 is too low here: an English
+reference list or budget line beside repaired text reaches it with its addresses and
+abbreviations.
+
+**W-1741 A sign the font's `cmap` leaves out.** *(New in WP-GB; `missingSigns`.)* A subset can
+drop the character of a sign that is never drawn alone (Tamil "ு", always inside a letter's
+form). When at least `MIN_SIGN_FORMS` forms of a letter and one unread glyph are all mapped to
+that letter and the same single sign, the unread glyph is that sign. Forms that disagree leave it
+unread, and a glyph the tables form themselves (a reph with an anusvara) is read from its parts. *Origin:* new.
+
+**W-1749 A mark drawn inside another sign.** *(New in WP-GB; `contextRules`, `WITH_MARK`.)* Some
+fonts draw an "ि" and the anusvara, candrabindu or reph at its syllable's end as one glyph: a
+contextual rule of the `GSUB` swaps the sign for the joined form and takes the mark away. The form
+then reads as the sign and the mark ("सिंह", not "सिह"). A rule that swaps the sign and leaves the
+mark drawn gives the sign alone. *Origin:* new.
+
+**W-1750 A joined sign read only in part.** *(New in WP-GB.)* Where a rule takes something away for
+a form and the tables leave open what it is (more than one mark, or no single reading), the form
+keeps the text it has and nothing else changes: every other glyph of the font is still read. Each
+one drawn is in the drop ledger. A book with any of them is read once more without the tables, and
+W-92, W-121 and W-157 judge that text, the PDF's own: a book they refuse stays refused rather than
+lose marks without a trace, and a book they pass keeps its repairs. *Origin:* new.
+
+**W-1742 Private codes of Thai fonts.** *(New in WP-GB; S2, `plainThaiForms`.)* On a page with
+Thai letters, U+F700 to U+F71A become the plain letters and marks they stand for. *Why:* Thai
+fonts made for Windows draw a mark moved left of a tall letter or lowered onto a bare one, and a
+letter without its tail, as glyphs with these codes; no other font shows them. *Origin:* new.
+
+**W-1743 A glyph read from its outline.** *(New in WP-GB; `outlineReadings`, `renameByGlyphs`,
+`joinReadMarks`, `parallel-text.ts`.)* Some programs write subsets with no `cmap`, `GSUB` or glyph names, and leave
+the glyphs that stand for several characters out of the ToUnicode map ("ਮੈਂ" came out as "ਮ1",
+"أُحِبُّ" without its hamza and shadda). On the pages W-1740 looks at, such a glyph of a font without
+tables is compared with the font's mapped glyphs. It is read only when every contour of it is one
+of theirs, in the places those have to each other, and the parts make one letter with its signs or
+signs alone. Arabic: marks only, because one letter body can stand for several letters. A fatha and
+a kasra are one stroke, told apart by its place over or under the hamza or shadda. The hamza is
+what "أ" has more than "ا", or a mark under the line with a vowel. The shadda is mapped, or the one
+other mark drawn with two or more different vowels. Everything else (a contour nothing explains, a
+shape two characters have, two letters in one glyph) stays as it was. An
+Arabic mark goes to the letter drawn before it, whether pdf.js dropped it (its code reads as white
+space, `<` or `>`) or made it an item of its own. In the ligature of lam and alef the hamza and its
+vowel are the alef's (W-1620). *Evidence:* narrow. It was made from Arabic and Punjabi picture
+stories and changes one other publisher's Hindi files; no third publisher was found. *Origin:* new.
+
+**W-1745 Letters printed apart.** *(New in WP-GB; extractor, `src/script/unjoined.ts`.)* An Arabic
+letter drawn in its final or isolated shape is not joined to the next. When it is a text item of its
+own, belongs to a letter that has joined shapes, and the next letter of its font touches it, a
+zero-width non-joiner (U+200C) follows it. The shape is read from the page's glyphs, since pdf.js
+gives some shapes as their base letters; the items must follow the glyphs one for one. *Why:*
+without it the reader's shaping joins a Persian verb to its prefix, which the page prints apart.
+*Evidence:* narrow, one publisher's Persian stories. *Origin:* new.
+
+**W-1746 A section's title over its first subsection's, right to left.** *(New in WP-GB; S14,
+`rightToLeftHeads`.)* A verse block of exactly two lines is two headings when both lines read from
+right to left, are wholly bold, not smaller than the body, start at one right edge (SAME_LEFT_TOL),
+are each narrower than half the measure (SHORT_TITLE_SHARE), hold a word of two letters or more, do
+not end in a stop, semicolon or colon, are set in the style of a heading of the book, and either
+the second opens with a number or letter of its own ("4.א. השווי", "1-2 التساؤل") or the pair is
+the first thing on its page with its narrower line first (a title that broke over two lines fills
+the first). *Why:* S9 reads two short lines as verse, so S14 saw no heading, and
+W-768 compares left edges, which tell nothing in right-to-left text. Two bold lines elsewhere on a
+page can be a line of a poem or one title set on two lines, so they stay. *Origin:* new.
 
 **W-720 A blank ActualText span is no cluster.** *(New in WP-AJ; extractor, W-119.)* A span
 whose ActualText is blank (a space, or only control characters) writes no item, and it is not
@@ -1454,8 +1554,10 @@ script ("fa" or "ur" over text S16 calls Arabic). *Origin:* new. *Why:* Tamil re
 **W-146 Left-to-right runs in a right-to-left row.** *(New in WP-L2; S3.)* In a row read
 right to left (W-13), a stretch of runs with left-to-right letters or digits (and neutral runs
 between two of them) is put back in left-to-right order, each run keeping its gap: "Harbour Bank
-2019" drawn as three runs no longer comes out "2019 Bank Harbour". *Origin:* new. *Why:* Latin
-names, citations and number ranges inside Arabic and Hebrew text.
+2019" drawn as three runs no longer comes out "2019 Bank Harbour". A kashida (U+0640) counts as a
+right-to-left letter, as in Unicode, so the numbers on its two sides keep the row's order: "(7 ـ 5)"
+no longer shows as "(5 ـ 7)". *Origin:* new. *Why:* Latin names, citations and number ranges inside
+Arabic and Hebrew text.
 
 **W-155 Right-to-left table cells.** *(New in WP-L3; S16, `cellLines` and `tableGrid` in
 `s16-tables.ts`. W-153 and W-154 are left for the figures round.)* In a table whose lettered

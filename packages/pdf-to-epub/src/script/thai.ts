@@ -93,6 +93,19 @@ export function splitSaraAm(text: string, next: string): [string, string] | unde
   return [text.slice(0, -1), m[1] + SARA_AM + next.slice(m[0].length)];
 }
 
+/** W-1742: the letters and marks Windows Thai fonts give codes of their own, from U+F700. */
+const SHIFTED = "ฐิีึื่้๊๋์่้๊๋์ญัํ็่้๊๋์ฺุู";
+const SHIFTED_FORM = /[\uF700-\uF71A]/gu;
+
+/**
+ * W-1742 (WP-GB): Thai fonts made for Windows draw a mark moved left of a tall letter or down
+ * onto a bare one, and a letter without its tail, as glyphs with private codes U+F700 to
+ * U+F71A. Each stands for one plain character.
+ */
+export function plainThaiForms(text: string): string {
+  return text.replace(SHIFTED_FORM, (c) => SHIFTED[c.charCodeAt(0) - 0xf700] as string);
+}
+
 export const thai: ScriptProfile = {
   code: "Thai",
   letter: /\p{Script=Thai}/u,

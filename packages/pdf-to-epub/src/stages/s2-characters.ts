@@ -18,6 +18,7 @@ import { repeatedSignDropped } from "../script/devanagari.ts";
 import { normaliseText } from "../script/registry.ts";
 import {
   marksDoubled,
+  plainThaiForms,
   repeatedThaiMarkDropped,
   settleDoubledTones,
   splitSaraAm,
@@ -50,9 +51,8 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
   let pendingAccent: string | undefined;
   // W-157 (changed in WP-BK): whether this page's fonts map every Thai mark twice, and a sara am
   // split over two items (the ring as U+FFFD at the end of one, sara aa starting the next).
-  const doubling = THAI.test(page.items.map((i) => i.text).join(""))
-    ? marksDoubled(page.items.map((i) => i.text))
-    : true;
+  const thaiPage = THAI.test(page.items.map((i) => i.text).join(""));
+  const doubling = thaiPage ? marksDoubled(page.items.map((i) => i.text)) : true;
   let carried: { order: number; text: string } | undefined;
   let pendingOver = false;
   let negated = -1;
@@ -135,6 +135,7 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     // W-1340: a symbol font's codes under 32 are its relations and operators (OMS), not
     // control characters to strip.
     if (TEX_SYMBOL_FONT.test(fontName) && hasLowCodes(raw)) raw = omsLowCodes(raw);
+    if (thaiPage) raw = plainThaiForms(raw);
     let text = cleanText(raw, raw.includes(" ") && betweenFallbackLetters(page, order));
     // W-1300: TeX symbol and maths-italic glyphs the text layer gave as their codes.
     if (TEX_SYMBOL_FONT.test(fontName) && /[67<=]/.test(text)) text = texSymbols(text);

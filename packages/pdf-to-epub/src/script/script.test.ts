@@ -131,6 +131,15 @@ describe("W-146 left-to-right runs in a right-to-left row (WP-L2)", () => {
     ]);
   });
 
+  it("reads two numbers either side of a kashida from the right, as printed", () => {
+    // A table's number, chapter first: "(7 ـ 5)" with the 7 on the right.
+    const runs = ["(", "7", "\u0640", "5", ")"].map((text) => ({
+      text,
+      gapBefore: "none" as const,
+    }));
+    expect(leftToRightRuns(runs)).toEqual(runs);
+  });
+
   it("leaves rows without two left-to-right runs in a row unchanged", () => {
     const runs = [
       { text: "انظر", gapBefore: "none" as const },

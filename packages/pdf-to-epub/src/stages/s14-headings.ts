@@ -369,6 +369,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
   const faces = faceHeads(blocks, stats, fire);
   // W-768: with a usable outline, W-54 finds verse titles by their entries (and cuts them).
   if (!input.outlineUsable) verseTitles(blocks, stats, fire);
+  rightToLeftHeads(blocks, stats, fire);
   besideTitles(blocks, fire);
   respaceHeadings(blocks, fire);
 
@@ -589,6 +590,78 @@ function hasRoomFor(l: Line, next: Line | undefined, right: number): boolean {
   if (!next || !word) return false;
   const share = (next.box.width * (word.length + 1)) / next.text.trim().length;
   return l.box.x + l.box.width + share < right;
+}
+
+/** W-1746: each of the two titles fills less than this share of the measure. */
+const SHORT_TITLE_SHARE = 0.5;
+
+/** W-1746: a line whose letters all read from right to left. */
+const readsLeftwards = (l: Line) =>
+  l.runs.some((r) => r.dir === "rtl") &&
+  l.runs.every((r) => r.dir === "rtl" || !/\p{L}/u.test(r.text));
+
+/** W-1746: a line that opens with a number or letter of its own ("1-2 ", "4.א. ", "א. "). */
+const OWN_NUMBER = /^(?:(?:\p{N}+|\p{L})[.)-])*(?:\p{N}+[.)\s-]|\p{L}[.)-])\s*\p{L}/u;
+
+/**
+ * W-1746: a section's title over its first subsection's in right-to-left text ("מתודולוגיה"
+ * over "אוכלוסיית המחקר"): two bold lines, not smaller than the body, that start at one right
+ * edge, each shorter than half the measure (so none was wrapped), in the style of headings of the
+ * book. S9 reads them as verse. They are two headings when the second has a number of its own or
+ * the pair opens its page with the shorter line first (a title that broke fills its first line);
+ * elsewhere two such lines can be verse, or one title set on two lines.
+ * W-768 looks at left edges, which tell nothing here.
+ */
+function rightToLeftHeads(blocks: Block[], stats: HeadingsInput["stats"], fire: Fire): void {
+  const headingKeys = new Set(
+    blocks
+      .filter((b) => b.kind === "heading" && !b.label)
+      .map((b) => keyString(styleKey(b, stats.bodySize))),
+  );
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i] as Block;
+    if (b.kind !== "verse" || b.lines?.length !== b.rows.length) continue;
+    const lines = b.lines;
+    if (lines.length !== 2 || !lines.every((l) => readsLeftwards(l) && allBold(l))) continue;
+    const starts = lines.map((l) => l.box.x + l.box.width);
+    if (Math.max(...starts) - Math.min(...starts) > SAME_LEFT_TOL) continue;
+    const opensPage = blocks[i - 1]?.pageIndex !== b.pageIndex;
+    const [title, sub] = lines as [Line, Line];
+    const over = opensPage && title.box.width < sub.box.width;
+    if (!over && !OWN_NUMBER.test(sub.text.trim())) continue;
+    const measure = Math.min(stats.odd?.width ?? 0, stats.even?.width ?? 0);
+    if (!lines.every((l) => l.box.width < SHORT_TITLE_SHARE * measure)) continue;
+    const heads = lines.map((line, j): HeadingBlock => {
+      const content = b.rows[j] as Inline[];
+      return {
+        kind: "heading",
+        id: j ? `${b.id}-${j + 1}` : b.id,
+        pageIndex: b.pageIndex,
+        box: line.box,
+        lines: [line],
+        level: 1,
+        content,
+        navLabel: inlinesText(content).trim(),
+        chapterStart: false,
+        source: "style",
+      };
+    });
+    const heading = (h: HeadingBlock) => {
+      const key = styleKey(h, stats.bodySize);
+      const words = h.navLabel.split(/\s+/u).length;
+      return (
+        key.ratio >= 1 &&
+        headingKeys.has(keyString(key)) &&
+        words <= HEADING_MAX_WORDS &&
+        /\p{L}{2}/u.test(h.navLabel) &&
+        !/[.;:؛۔]$/u.test(h.navLabel)
+      );
+    };
+    if (!heads.every(heading)) continue;
+    blocks.splice(i, 1, ...heads);
+    i += heads.length - 1;
+    fire("W-1746", heads.length);
+  }
 }
 
 /**

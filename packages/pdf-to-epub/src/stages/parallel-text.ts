@@ -1,4 +1,5 @@
 import type { Block, Inline, Line, PageLines, RawImage } from "../types.ts";
+import type { NavEntry } from "./s14-headings.ts";
 import { inlineText } from "./s18-inlines.ts";
 
 const SCENE_MIN_SHARE = 1 / 3;
@@ -104,6 +105,7 @@ export function markParallelText(
   blocks: Block[],
   pages: PageLines[],
   insideScene?: Set<string>,
+  nav: NavEntry[] = [],
 ): number {
   const cover = pages[0],
     end = pages.findLast((p) => p.lines.length > 0);
@@ -162,23 +164,26 @@ export function markParallelText(
   }
   if (count) {
     markTitles(blocks, cover, end, code);
-    restoreMarkOrder(blocks, pages, code);
+    restoreMarkOrder(blocks, pages, code, nav);
   }
   return count;
 }
 
 // Some shaping engines emit pre-base glyphs in paint order. Require orphan
 // signs on independent pages and reject mixed logical/visual encodings.
-function restoreMarkOrder(blocks: Block[], pages: PageLines[], code: string) {
+function restoreMarkOrder(blocks: Block[], pages: PageLines[], code: string, nav: NavEntry[]) {
+  const entries = (list: NavEntry[]): NavEntry[] =>
+    list.flatMap((n) => [n, ...entries(n.children)]);
+  const listed = entries(nav);
   const gurmukhi =
     pages.filter((p) => p.lines.some((l) => /(?:^|\s)ਿ[ਕ-ਹਖ਼-ਫ਼]/u.test(l.text))).length >= 2 &&
     !pages.some((p) => p.lines.some((l) => /ਿ(?![ਕ-ਹਖ਼-ਫ਼])/u.test(l.text)));
   const arabic =
-    pages.filter((p) => p.lines.some((l) => /(?:^|\s)[ً-ْ]+[ء-يٱ-ۓ]/u.test(l.text))).length >= 2 &&
+    pages.filter((p) => p.lines.some((l) => /(?:^|\s)[ً-ٕ]+[ء-يٱ-ۓ]/u.test(l.text))).length >= 2 &&
     !pages.some((p) =>
       p.lines.some((l) =>
         l.runs.some(
-          (r) => /[ً-ْ]/u.test(r.text) && (r.dir !== "rtl" || !/^[ً-ْ]+[ء-يٱ-ۓ][^ً-ْ]*$/u.test(r.text)),
+          (r) => /[ً-ٕ]/u.test(r.text) && (r.dir !== "rtl" || !/^[ً-ٕ]+[ء-يٱ-ۓ][^ً-ٕ]*$/u.test(r.text)),
         ),
       ),
     );
@@ -191,7 +196,7 @@ function restoreMarkOrder(blocks: Block[], pages: PageLines[], code: string) {
     for (const page of pages)
       for (const line of page.lines)
         for (const r of line.runs) {
-          if (r.text === "ا" && r.dir === "rtl")
+          if (/^[اأ]$/u.test(r.text) && r.dir === "rtl")
             advances.set(r.font, Math.max(advances.get(r.font) ?? 0, r.width / r.size));
         }
   }
@@ -201,10 +206,11 @@ function restoreMarkOrder(blocks: Block[], pages: PageLines[], code: string) {
         if (span.kind !== "text" || span.href) continue;
         if (gurmukhi) span.text = span.text.replace(/ਿ([ਕ-ਹਖ਼-ਫ਼]਼?)/gu, "$1ਿ");
         if (arabic)
-          span.text = joinOverprints(span.text, block.lines ?? [], advances).replace(
-            /([ً-ْ]+)([ء-يٱ-ۓ])/gu,
-            "$2$1",
-          );
+          span.text = joinOverprints(span.text, block.lines ?? [], advances)
+            .replace(/([ً-ٕ]+)(لا|[ء-يٱ-ۓ])/gu, (_, m: string, l: string) =>
+              l.length > 1 ? lamAlef(m) : l + m,
+            )
+            .normalize("NFC");
       }
     };
     if (block.kind === "verse") {
@@ -219,8 +225,23 @@ function restoreMarkOrder(blocks: Block[], pages: PageLines[], code: string) {
       repair(block.content);
       if (block.kind === "heading" && block.navLabel === before)
         block.navLabel = inlineText(block.content);
+      // The contents list was made from the headings before this repair.
+      for (const n of listed)
+        if (n.target === block.id && n.label === before) n.label = inlineText(block.content);
     }
   }
+}
+
+/**
+ * W-1743: the ligature of lam and alef with its marks. A hamza is the alef's, with one vowel (a
+ * kasra only when the hamza is under it); the other marks are the lam's.
+ */
+function lamAlef(marks: string): string {
+  const hamza = /[ٕٔ]/u.exec(marks)?.[0];
+  if (!hamza) return `ل${marks}ا`;
+  const rest = marks.replace(hamza, "");
+  const vowel = (hamza === "\u0655" ? /ِ/u : /[َُ]/u).exec(rest)?.[0] ?? "";
+  return `ل${rest.replace(vowel, "")}ا${hamza}${vowel}`;
 }
 
 function joinOverprints(text: string, lines: Line[], advances: Map<string, number>) {
@@ -229,7 +250,7 @@ function joinOverprints(text: string, lines: Line[], advances: Map<string, numbe
     // next run's bounding box spans both that letter and its punctuation.
     const last = line.runs.at(-1),
       first = lines[i + 1]?.runs[0];
-    const split = first?.text.match(/^([ً-ْ]+[ء-يٱ-ۓ]) (\p{P})$/u);
+    const split = first?.text.match(/^([ً-ٕ]+[ء-يٱ-ۓ]) (\p{P})$/u);
     if (
       last &&
       first &&
@@ -250,7 +271,7 @@ function joinOverprints(text: string, lines: Line[], advances: Map<string, numbe
         next = line.runs[j + 1];
       const advance = (advances.get(r.font) ?? 0) * r.size;
       if (
-        r.text === "ا" &&
+        /^[ً-ٕ]*ا$/u.test(r.text) &&
         r.dir === "rtl" &&
         r.gapBefore === "space" &&
         prev?.dir === "rtl" &&

@@ -32,6 +32,8 @@ interface Stream {
 
 /** A glyph pdf.js puts no character of in an item: white space, an invisible format mark. */
 const INVISIBLE = /^[\s\p{Cf}]*$/u;
+/** The signs pdf.js's bidi step takes out of a string that has a right-to-left letter. */
+const BIDI_DROPS = /^[<>]$/u;
 
 function streamOf(glyphs: string[], dropInvisible = false): Stream {
   let text = "";
@@ -117,12 +119,16 @@ export function reorderByGlyphs<T extends { str: string; dir: string }>(
 export interface NamedGlyph {
   /** W-1510, W-1540: original PDF slot for a capital or delimiter, before the ToUnicode mapping. */
   originalCharCode?: number;
+  /** W-1740: its character code, in a composite TrueType font. */
+  code?: number;
   /** pdf.js's string for the glyph. */
   text: string;
   /** The font the glyph was drawn with (pdf.js's font id, as text items name it). */
   font: string;
   /** The glyph name's text, to use in place of `text`. */
   named?: string;
+  /** W-1743: `named` is an Arabic mark, which belongs to the letter drawn before it. */
+  mark?: boolean;
   /** The first glyph drawn after the text position was set (a new line, or a move in one). */
   moved?: boolean;
 }
@@ -150,6 +156,10 @@ export function renameByGlyphs<
   // The strings pdf.js gave the named glyphs, per font: an item with none is not looked at,
   // unless the font has a named glyph pdf.js leaves out of its items.
   const misread = new Map<string, Set<string>>();
+  // W-1740: the same for the glyphs read from their fonts' tables, whatever font an item names:
+  // a word processor draws a line's points and Latin with a second font, and pdf.js puts both
+  // in one item under the first glyph's font.
+  const coded = new Set<string>();
   const hidden = new Set<string>();
   for (const g of glyphs) {
     if (g.named === undefined) continue;
@@ -159,7 +169,8 @@ export function renameByGlyphs<
       misread.set(g.font, set);
     }
     const text = pdfjsNormalize(g.text);
-    if (INVISIBLE.test(text)) hidden.add(g.font);
+    if (g.code !== undefined) coded.add(text);
+    if (INVISIBLE.test(text) || (g.mark && BIDI_DROPS.test(text))) hidden.add(g.font);
     else set.add(text);
   }
   if (!misread.size) return items;
@@ -169,6 +180,9 @@ export function renameByGlyphs<
   );
   let cursor = 0;
   let changed = false;
+  // W-1743: one letter with a mark and one without are the same item to pdf.js when it drops the
+  // mark, so every item is followed through the stream.
+  const inStep = glyphs.some((g) => g.mark);
   // Invisible glyphs already read into an item: two items never take the same one.
   const used = new Set<number>();
   // pdf.js gives a white glyph after an item's last one an item of its own (" "): when the
@@ -194,10 +208,14 @@ export function renameByGlyphs<
     if (!blank) owed = undefined;
     out.push(item);
     const set = misread.get(item.fontName);
-    if (!set) return;
-    if (!hidden.has(item.fontName) && ![...set].some((t) => item.str.includes(t))) return;
-    const r = renamed(item, glyphs, s, cursor, used);
+    const has = (texts: Set<string>) => [...texts].some((t) => t && item.str.includes(t));
+    if (!inStep && !(set && (hidden.has(item.fontName) || has(set))) && !has(coded)) return;
+    const r = renamed(item, glyphs, s, cursor, used, items[i + 1]?.str);
     if (!r) return;
+    if (!r.named) {
+      if (inStep) cursor = r.end;
+      return;
+    }
     cursor = r.end;
     done?.add(i);
     if (r.spaces) owed = { at: i, spaces: r.spaces };
@@ -215,7 +233,8 @@ function renamed(
   s: Stream,
   from: number,
   used: Set<number>,
-): { text: string; dir: string; end: number; spaces: number } | undefined {
+  following?: string,
+): { text: string; dir: string; end: number; spaces: number; named: boolean } | undefined {
   const visual = bidiUnits(item.str.split("")).units;
   if (visual.join("").length !== item.str.length) return undefined;
   if (bidiUnits(visual).units.join("") !== item.str) return undefined;
@@ -227,7 +246,10 @@ function renamed(
     if (at > 0 && s.glyph[at - 1] === s.glyph[at]) return false;
     if (end < s.text.length && s.glyph[end] === s.glyph[end - 1]) return false;
     for (let k = at; k < end; k++) {
-      if (glyphs[s.glyph[k] as number]?.font !== item.fontName) return false;
+      const g = glyphs[s.glyph[k] as number];
+      if (g?.font !== item.fontName && !mixed) return false;
+      if (k === at && g?.font !== item.fontName) return false;
+      if (g?.mark && used.has(s.glyph[k] as number)) return false;
     }
     return true;
   };
@@ -237,12 +259,19 @@ function renamed(
     }
     return -1;
   };
+  // W-1740: an item of two fonts is only looked for when no run of its own font matches.
+  let mixed = false;
   let at = find(from);
   if (at < 0 && from > 0) at = find(0);
+  if (at < 0 && glyphs.some((g) => g.code !== undefined && g.named !== undefined)) {
+    mixed = true;
+    at = find(from);
+    if (at < 0 && from > 0) at = find(0);
+  }
   if (at < 0) return undefined;
   const end = at + plain.length;
   const isNamed = (g: number) =>
-    glyphs[g]?.named !== undefined && glyphs[g]?.font === item.fontName && !used.has(g);
+    glyphs[g]?.named !== undefined && (mixed || glyphs[g]?.font === item.fontName) && !used.has(g);
   const invisible = (g: number) => INVISIBLE.test(pdfjsNormalize(glyphs[g]?.text ?? ""));
   // Named invisible glyphs drawn just before the item's first glyph, with only invisible glyphs
   // between (a word's start: white space before it is the space before the word), and just
@@ -256,11 +285,15 @@ function renamed(
   while (lead > 0 && !moved(lead) && invisible(lead - 1) && !used.has(lead - 1)) lead--;
   while (lead < first && !isNamed(lead)) lead++;
   let tail = lastGlyph;
-  const next = (g: number) => g < glyphs.length && !moved(g) && invisible(g);
+  // W-1743: a mark is its letter's, moved over it or not, and `<` or `>` when it is no item.
+  const next = (g: number) =>
+    glyphs[g]?.mark
+      ? invisible(g) || (BIDI_DROPS.test(glyphs[g].text) && following !== glyphs[g].text)
+      : g < glyphs.length && !moved(g) && invisible(g);
   while (next(tail + 1) && isNamed(tail + 1)) tail++;
   let named = false;
   for (let g = lead; g <= tail && !named; g++) named = isNamed(g);
-  if (!named) return undefined;
+  if (!named) return { text: item.str, dir: "", end, spaces: 0, named };
   // The glyphs from `a` to `b` (not included), all invisible: their names, and a space for each
   // run of unnamed white glyphs; or `run` (pdf.js's spaces there) when none is named.
   const between = (a: number, b: number, run: string[]): string[] => {
@@ -320,5 +353,5 @@ function renamed(
   const bidi = bidiUnits(units);
   const text = bidi.units.join("");
   const spaces = space ? 0 : Math.max(0, after - run.length);
-  return { text, dir: bidi.ltr ? "ltr" : "rtl", end, spaces };
+  return { text, dir: bidi.ltr ? "ltr" : "rtl", end, spaces, named };
 }

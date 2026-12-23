@@ -237,6 +237,9 @@ interface Pass {
   rerun?: PagePicture[];
   /** W-1256: the drawings and pictures both passes share. */
   cache?: SourceCache;
+  /** W-1750: only judge the text the PDF itself gives; `verdict` is what S4 says of it. */
+  ownText?: boolean;
+  verdict?: GiveUp;
 }
 
 /**
@@ -384,7 +387,8 @@ async function convertOnce(
     let missingLineBoxes = false;
     let ligatures = 0;
     let glyphPages = 0;
-    const iterator = session.pages(signal)[Symbol.asyncIterator]();
+    let inPart = 0;
+    const iterator = session.pages(signal, pass.ownText)[Symbol.asyncIterator]();
     for (;;) {
       t0 = performance.now();
       const next = await iterator.next();
@@ -445,6 +449,11 @@ async function convertOnce(
       }
       // W-121: script signals on the built lines, whose words match what the reader would see.
       triage.script = scriptSignals(lines.map((l) => l.text).join("\n"));
+      // W-1750: a joined sign read in part may leave a mark out of its word.
+      for (const text of (page.entry === "items" && page.unread) || []) {
+        inPart++;
+        drops.push({ rule: "W-1750", kind: "sign-in-part", pageIndex: page.index, text });
+      }
       pages.push({
         index: page.index,
         width: page.width,
@@ -480,6 +489,17 @@ async function convertOnce(
       for (const p of pages) for (const l of p.links) unplace(l.target);
     }
 
+    // W-1750: the fonts' tables left signs open, so the PDF's own text decides, by the same
+    // tests, whether its text layer is too broken to convert.
+    if (inPart) {
+      const own: Pass = { ownText: true };
+      await convertOnce(bytes, { ...options, onProgress: undefined }, own);
+      signal?.throwIfAborted();
+      const code = own.verdict?.code;
+      if (own.verdict && (code === "broken-text" || code === "garbled")) return giveUp(own.verdict);
+      if (overTime()) return giveUp(timeout);
+    }
+
     // Pass B: S4 book triage, failing fast before the heavy passes (W-16).
     stage("s4");
     const declaredLanguage = info.metadata.language ?? info.metadata.xmp["dc:language"];
@@ -491,6 +511,10 @@ async function convertOnce(
         language: declaredLanguage,
       }),
     );
+    if (pass.ownText) {
+      pass.verdict = book.giveUp;
+      return { gaveUp: book.giveUp ?? timeout, report };
+    }
     report.pages = { total: pages.length, ...book.pageKinds };
     report.sources = { tags: book.mode === "tagged", outline: book.outlineUsable, geometry: true };
     // W-92 (changed in paper round): the maths give-up waits for W-114, which turns display
@@ -1448,7 +1472,7 @@ async function convertOnce(
     );
     report.metadata = sources;
     const insideScene = new Set<string>();
-    const parallel = markParallelText(blocks, pages, insideScene);
+    const parallel = markParallelText(blocks, pages, insideScene, nav);
     if (parallel) addRules({ "W-1620": parallel });
     // W-1782: the inline pictures the book still holds, drawn.
     if (inlinePictures.size) {

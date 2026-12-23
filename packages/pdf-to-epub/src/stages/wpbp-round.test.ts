@@ -258,3 +258,23 @@ describe("W-1181 with W-924: a named glyph pdf.js left out as a soft hyphen", ()
     ]);
   });
 });
+
+describe("W-1743 renameByGlyphs: Arabic marks", () => {
+  const g = (text: string, more = {}) => ({ text, font: "f", moved: true, ...more });
+  const mark = (text: string) => g(text, { named: "َٔ", mark: true, code: 2 });
+  const item = (str: string, dir = "rtl") => ({ str, dir, fontName: "f" });
+  const strs = (items: Array<{ str: string }>) => items.map((i) => i.str);
+  it("gives a mark pdf.js dropped to the letter drawn before it, and to no other alef", () => {
+    // pdf.js drops white space, and its bidi step drops ">".
+    for (const code of ["\n", ">"]) {
+      const glyphs = [g("ا"), g("ب"), g("ا"), mark(code), g("ن"), g("ا")];
+      const out = renameByGlyphs([item("ا"), item("ب"), item("ا"), item("ن"), item("ا")], glyphs);
+      expect(strs(out)).toEqual(["ا", "ب", "َٔا", "ن", "ا"]);
+    }
+  });
+  it("reads a mark that is an item of its own there", () => {
+    const glyphs = [g("ا"), mark(">"), g("ن")];
+    const out = renameByGlyphs([item("ا"), item(">", "ltr"), item("ن")], glyphs);
+    expect(strs(out)).toEqual(["ا", "َٔ", "ن"]);
+  });
+});

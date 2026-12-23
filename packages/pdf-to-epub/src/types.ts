@@ -216,6 +216,10 @@ export interface ItemsPage extends PageBase {
   items: RawItem[];
   /** W-150: text the extractor left out (hidden by a clip, W-133), for the drop ledger. */
   dropped?: Array<{ rule: string; text: string; size?: number }>;
+  /** W-1740: some of the page's glyphs were read from their fonts' own tables. */
+  reread?: boolean;
+  /** W-1750: the text given for each joined sign that the fonts' tables read only in part. */
+  unread?: string[];
   fonts: Record<string, FontInfo>;
 }
 
@@ -266,7 +270,8 @@ export type PageRenderer = (
 /** An open document. Pages stream in order, so per-page passes can run as they arrive. */
 export interface ExtractorSession {
   info: DocumentInfo;
-  pages(signal?: AbortSignal): AsyncIterable<PageInput>;
+  /** With `ownText`, the text the PDF itself gives: no glyph is read from its font (W-1750). */
+  pages(signal?: AbortSignal, ownText?: boolean): AsyncIterable<PageInput>;
   image(pageIndex: number, id: string): Promise<ImageBytes | undefined>;
   /** Renders a page region (S16). Absent, or resolving to undefined, when no canvas exists. */
   render?: PageRenderer;
@@ -303,6 +308,8 @@ export interface PageTriage {
   script?: ScriptSignals;
   /** W-121: letters drawn by glyphs with no advance width (dots and parts mapped as letters). */
   zeroWidthLetters?: number;
+  /** W-1740: some of the page's glyphs were read from their fonts' own tables. */
+  reread?: boolean;
   /**
    * W-92 (changed in WP-BK): characters that are neither letters nor garble in any script:
    * decimal digits and dot leaders (three or more of one dot character in a row).

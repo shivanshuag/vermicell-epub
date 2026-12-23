@@ -1,4 +1,7 @@
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PDFPageProxy } from "pdfjs-dist/types/src/display/api";
 import { describe, expect, it } from "vitest";
+import type { ShapedFont } from "./actual-text.ts";
 import {
   OML,
   OMS,
@@ -7,6 +10,7 @@ import {
   readFontGlyphs,
   UNREAD_GLYPH,
 } from "./math-fonts.ts";
+import { pageGlyphs, readShapedGlyphs } from "./pdfjs.ts";
 
 // pdf.js DrawOPS: 0 move, 1 line, 2 curve, 4 close
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
@@ -236,5 +240,78 @@ describe("W-1793, W-1794 a font's misread glyphs", () => {
     expect(OMS[0x14]).toBe("≤");
     expect(OMS[0x66]).toBe("{");
     expect(OMS[0x7f]).toBe("♠");
+  });
+});
+
+describe("W-1793 and W-1740: a font has one reader", () => {
+  const { OPS } = pdfjs;
+  const FFFD = "\ufffd";
+  const paths = new Map([
+    ["e", equals],
+    ["p", plus],
+    ["b", bowl],
+  ]);
+  const page = {
+    commonObjs: {
+      has: (id: string) => id === "f1" || paths.has(id.replace("f1_path_", "")),
+      get: (id: string) =>
+        id === "f1"
+          ? { name: "Some", composite: true, type: "CIDFontType2" }
+          : { path: paths.get(id.replace("f1_path_", "")) },
+    },
+  } as unknown as PDFPageProxy;
+  const draw = (...shown: Array<[string, number, string]>) =>
+    pageGlyphs(pdfjs, page, {
+      fnArray: [OPS.beginText, OPS.setFont, OPS.showText],
+      argsArray: [
+        null,
+        ["f1", 10],
+        [
+          shown.map(([unicode, originalCharCode, fontChar]) => ({
+            unicode,
+            originalCharCode,
+            fontChar,
+            width: 500,
+          })),
+        ],
+      ],
+    });
+  const unread: Array<[string, number, string]> = [
+    [FFFD, 1, "e"],
+    [FFFD, 2, "p"],
+    [FFFD, 3, "b"],
+  ];
+  const tables = (read: Record<number, string>): ShapedFont[] => [
+    {
+      names: ["Some"],
+      program: 1,
+      mapped: () => undefined,
+      readings: () => (code) => (read[code] ? [read[code]] : undefined),
+      unread: () => false,
+      outlined: () => undefined,
+    },
+  ];
+  const named = (glyphs: ReturnType<typeof draw>) => glyphs.glyphs.map((g) => g.named ?? g.text);
+
+  it("leaves a font that writes Arabic or an Indic script to its tables", () => {
+    for (const letter of ["ب", "क"]) {
+      const drawn = draw([letter, 9, "x"], ...unread);
+      expect(named(drawn)).toEqual([letter, FFFD, FFFD, FFFD]);
+      expect(drawn.names.size).toBe(0);
+    }
+  });
+
+  it("keeps a maths font's signs whatever else its tables say", () => {
+    const drawn = draw(...unread);
+    expect(named(drawn)).toEqual(["=", "+", UNREAD_GLYPH]);
+    expect(readShapedGlyphs(page, drawn, () => tables({ 1: "x", 3: "α" }))).toBe(false);
+    expect(named(drawn)).toEqual(["=", "+", UNREAD_GLYPH]);
+  });
+
+  it("gives a font back to its tables when they read a letter of a shaped script", () => {
+    const drawn = draw(...unread);
+    expect(readShapedGlyphs(page, drawn, () => tables({ 2: "ت", 3: "ب" }))).toBe(true);
+    expect(named(drawn)).toEqual([FFFD, "ت", "ب"]);
+    expect([...drawn.names.values()].sort()).toEqual(["ب", "ت"].sort());
   });
 });

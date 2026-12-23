@@ -95,8 +95,8 @@ export class SourceCache {
     const streamed = new Map<number, string[]>();
     return {
       info: session.info,
-      async *pages(signal) {
-        for await (const page of session.pages(signal)) {
+      async *pages(signal, ownText) {
+        for await (const page of session.pages(signal, ownText)) {
           streamed.set(
             page.index,
             page.images.map((image) => image.id),

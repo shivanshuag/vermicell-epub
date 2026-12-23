@@ -11,6 +11,8 @@
 // uses anything. It reads lazily: nothing is parsed until a page shows the symptom.
 
 import { inflateSync, unzlibSync } from "fflate";
+import { outlineReadings } from "./font-outlines.ts";
+import { fontReadings } from "./font-tables.ts";
 
 type Value = number | boolean | null | Name | Ref | Uint8Array | Value[] | Dict | Stream | Keyword;
 class Name {
@@ -237,6 +239,8 @@ export function decodeTextString(bytes: Uint8Array): string {
 }
 
 const MAX_FORM_DEPTH = 8;
+/** W-1740: fonts and forms looked at for one page's fonts. */
+const MAX_RESOURCES = 2000;
 
 export interface ActualTextReader {
   /**
@@ -244,6 +248,30 @@ export interface ActualTextReader {
    * order): its ActualText, or undefined when it has none. Undefined when the page can't be read.
    */
   page(index: number): Array<string | undefined> | undefined;
+  /** W-1740: the composite (two-byte) TrueType fonts a page draws with, forms included. */
+  shaped(index: number): ShapedFont[];
+}
+
+/** W-1740: a composite font whose TrueType program is in the file. */
+export interface ShapedFont {
+  /** The PDF's names for it (/BaseFont and the descriptor's /FontName), white space left out. */
+  names: string[];
+  /** The font program's object number: fonts with the same one share it. */
+  program: number;
+  /** The text the PDF's own map (ToUnicode) gives a character code. */
+  mapped(code: number): string | undefined;
+  /**
+   * What the font's own tables read a character code as (`fontReadings`); undefined when they
+   * can't be read.
+   */
+  readings(): ((code: number) => string[] | undefined) | undefined;
+  /** W-1750: a code whose glyph draws more signs than `readings` can give. */
+  unread(code: number): boolean;
+  /**
+   * W-1743: the text of a character code that the PDF's map leaves out, read from its outline.
+   * For a font without tables to read.
+   */
+  outlined(code: number): string | undefined;
 }
 
 export function actualTextReader(bytes: Uint8Array): ActualTextReader {
@@ -253,18 +281,17 @@ export function actualTextReader(bytes: Uint8Array): ActualTextReader {
   const compressed = new Map<number, { stream: number; index: number }>();
   const cache = new Map<number, Value>();
   let objStmsLoaded = false;
-
-  const latin1 = () => {
-    let s = "";
-    const CH = 0x8000;
-    for (let i = 0; i < bytes.length; i += CH)
-      s += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + CH)));
-    return s;
-  };
+  /** W-1740: what each font program's tables read its glyphs as, once read; null when nothing. */
+  const programs = new Map<number, Map<number, string[]> | null>();
+  /** W-1750: the glyphs of each program that its tables read only in part. */
+  const inPart = new Map<number, Set<number>>();
+  /** W-1743: the same read from the glyphs' outlines. */
+  const drawings = new Map<number, Map<number, string>>();
 
   let text = "";
   const index = () => {
-    text = latin1();
+    // One character per byte; only ASCII is looked for, so which ones the high bytes give is moot.
+    text = new TextDecoder("latin1").decode(bytes);
     if (/\/Encrypt\s/.test(text)) throw new Error("encrypted");
     const re = /(?:^|[^\d])(\d+)\s+(\d+)\s+obj\b/g;
     for (let m = re.exec(text); m; m = re.exec(text)) {
@@ -486,7 +513,110 @@ export function actualTextReader(bytes: Uint8Array): ActualTextReader {
     }
   };
 
+  /** W-1740: a font dictionary as an `ShapedFont`, or undefined for any other kind. */
+  const embedded = (font: Dict): ShapedFont | undefined => {
+    const nameOf = (v: Value | undefined) => {
+      const n = deref(v);
+      return n instanceof Name ? n.name.replace(/\s/g, "") : "";
+    };
+    // The codes are glyph ids only under the two-byte identity encoding.
+    if (nameOf(font.get("Subtype")) !== "Type0" || nameOf(font.get("Encoding")) !== "Identity-H")
+      return undefined;
+    const descendants = deref(font.get("DescendantFonts"));
+    const cid = deref(Array.isArray(descendants) ? descendants[0] : undefined);
+    if (!isDict(cid) || nameOf(cid.get("Subtype")) !== "CIDFontType2") return undefined;
+    const descriptor = deref(cid.get("FontDescriptor"));
+    if (!isDict(descriptor)) return undefined;
+    const file = descriptor.get("FontFile2");
+    if (!(file instanceof Ref)) return undefined;
+    const map = deref(cid.get("CIDToGIDMap"));
+    let gids: Uint8Array | undefined;
+    if (isStream(map)) {
+      gids = streamData(map);
+      if (!gids) return undefined;
+    }
+    let codes: Map<number, string> | undefined;
+    const mapped = () => {
+      if (!codes) {
+        const map = deref(font.get("ToUnicode"));
+        codes = isStream(map) ? toUnicode(streamData(map)) : new Map<number, string>();
+      }
+      return codes;
+    };
+    const glyph = (code: number) =>
+      gids ? ((gids[2 * code] ?? 0) << 8) | (gids[2 * code + 1] ?? 0) : code;
+    const program = () => {
+      const s = get(file.num);
+      return isStream(s) ? streamData(s) : undefined;
+    };
+    const textOf = () => new Map([...mapped()].map(([code, text]) => [glyph(code), text]));
+    return {
+      mapped: (code) => mapped().get(code),
+      names: [nameOf(font.get("BaseFont")), nameOf(descriptor.get("FontName"))],
+      program: file.num,
+      readings() {
+        let read = programs.get(file.num);
+        if (read === undefined) {
+          const bytes = program();
+          const texts = textOf();
+          const unread = new Set<number>();
+          read = (bytes && fontReadings(bytes, (g) => texts.get(g), unread)) ?? null;
+          inPart.set(file.num, unread);
+          programs.set(file.num, read);
+        }
+        return read ? (code) => read?.get(glyph(code)) : undefined;
+      },
+      unread: (code) => inPart.get(file.num)?.has(glyph(code)) ?? false,
+      outlined(code) {
+        let read = drawings.get(file.num);
+        if (!read) {
+          const bytes = program();
+          const texts = textOf();
+          read = bytes ? outlineReadings(bytes, (g) => texts.get(g)) : new Map();
+          drawings.set(file.num, read);
+        }
+        return read.get(glyph(code));
+      },
+    };
+  };
+
+  /** W-1740: the fonts named by a page's resources and by those of the forms they hold. */
+  const fontsOf = (resources: Dict | undefined, out: ShapedFont[], seen: Set<Value>) => {
+    if (!resources || seen.has(resources) || seen.size > MAX_RESOURCES) return;
+    seen.add(resources);
+    const fonts = deref(resources.get("Font"));
+    if (isDict(fonts)) {
+      for (const v of fonts.values()) {
+        const font = deref(v);
+        if (!isDict(font) || seen.has(font)) continue;
+        seen.add(font);
+        const e = embedded(font);
+        if (e) out.push(e);
+      }
+    }
+    const xobjects = deref(resources.get("XObject"));
+    if (!isDict(xobjects)) return;
+    for (const v of xobjects.values()) {
+      const x = deref(v);
+      if (!isStream(x) || seen.has(x.dict)) continue;
+      const res = deref(x.dict.get("Resources"));
+      if (isDict(res)) fontsOf(res, out, seen);
+    }
+  };
+
   return {
+    shaped(i) {
+      if (failed) return [];
+      try {
+        pages ??= loadPages();
+        const out: ShapedFont[] = [];
+        fontsOf(pages[i]?.resources, out, new Set());
+        return out;
+      } catch {
+        if (!pages) failed = true;
+        return [];
+      }
+    },
     page(i) {
       if (failed) return undefined;
       try {
@@ -518,6 +648,48 @@ export function actualTextReader(bytes: Uint8Array): ActualTextReader {
       }
     },
   };
+}
+
+/** W-1741: this many codes of a ToUnicode map are read. */
+const MAX_MAPPED = 0x10000;
+
+/** W-1741: a two-byte font's ToUnicode map: character code → text. */
+function toUnicode(cmap: Uint8Array | undefined): Map<number, string> {
+  const out = new Map<number, string>();
+  if (!cmap) return out;
+  const lx = new Lexer(cmap);
+  const code = (b: Uint8Array) => b.reduce((n, x) => n * 256 + x, 0);
+  const utf16 = (b: Uint8Array) => decodeTextString(Uint8Array.of(0xfe, 0xff, ...b));
+  let range = 0; // operands a line takes: 2 in a bfchar block, 3 in a bfrange block
+  let line: Value[] = [];
+  for (let t = lx.value(); t !== undefined && out.size < MAX_MAPPED; t = lx.value()) {
+    if (t instanceof Keyword) {
+      range = t.word === "beginbfchar" ? 2 : t.word === "beginbfrange" ? 3 : 0;
+      line = [];
+      continue;
+    }
+    if (!range) continue;
+    line.push(t);
+    if (line.length < range) continue;
+    const [from, to, texts] = range === 2 ? [line[0], line[0], line[1]] : line;
+    line = [];
+    if (!(from instanceof Uint8Array) || !(to instanceof Uint8Array)) continue;
+    const first = code(from);
+    const last = Math.min(code(to), first + 0xffff);
+    for (let c = first; c <= last && out.size < MAX_MAPPED; c++) {
+      const each = Array.isArray(texts) ? texts[c - first] : texts;
+      if (!(each instanceof Uint8Array)) break;
+      const text = utf16(each);
+      const end = text.length - 1;
+      out.set(
+        c,
+        Array.isArray(texts) || c === first
+          ? text
+          : text.slice(0, end) + String.fromCharCode(text.charCodeAt(end) + c - first),
+      );
+    }
+  }
+  return out;
 }
 
 function indexOfSeq(data: Uint8Array, seq: number[], from: number): number {

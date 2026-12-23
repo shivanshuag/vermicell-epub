@@ -9,6 +9,7 @@ import {
   GARBLE_MAX_FRACTION,
   LEGACY_LATIN_MIN_FRACTION,
   LEGACY_ODD_WORD_MIN_FRACTION,
+  LEGACY_PAGE_ODD_MIN_FRACTION,
   MATH_CHAR_PAGE_FRACTION,
   MATH_PAGE_MAX_FRACTION,
   MIN_LETTER_FRACTION,
@@ -162,6 +163,16 @@ function giveUpEarly(
       return layer;
     const pages = [...new Set(bad.map((p) => p.index))].sort((a, b) => a - b);
     out.pictured = { pages, rule: layer.rule ?? "", giveUp: layer };
+  } else {
+    // W-1740: a page made good by its fonts' tables no longer counts against the book, but a
+    // legacy font beside them does against the page.
+    const bad = input.pages.filter((p) => p.reread && legacyBeside(p));
+    const textPages = input.pages.filter((p) => p.chars > 0).length;
+    if (bad.length && bad.length < PICTURED_PAGES_MAX_FRACTION * textPages) {
+      const pages = [...new Set(bad.map((p) => p.index))].sort((a, b) => a - b);
+      out.pictured = { pages, rule: "W-121", giveUp: brokenText(LEGACY_FONT) };
+      rest = input.pages.filter((p) => !bad.includes(p));
+    }
   }
 
   let chars = 0;
@@ -259,13 +270,27 @@ export function pageTextBroken(p: PageTriage, language?: string): boolean {
   if (!s) return false;
   if (s.devanagari && (1000 * s.badMatras) / s.devanagari > BROKEN_MATRA_PER_1K) return true;
   if (s.indic && (1000 * (s.badIndicSigns ?? 0)) / s.indic > BROKEN_MATRA_PER_1K) return true;
-  const lang = language?.toLowerCase().split(/[-_]/)[0] ?? "";
+  // W-1740: a page with letters read from their fonts' tables is in one of these languages,
+  // whatever the book declares; a legacy font beside them still gives its letters as Latin ones.
   return (
-    NON_LATIN_LANGS.has(lang) &&
-    s.latinLetters / Math.max(1, p.letters) > LEGACY_LATIN_MIN_FRACTION &&
-    s.oddLatinWords / Math.max(1, s.latinWords) > LEGACY_ODD_WORD_MIN_FRACTION
+    (nonLatin(language) && legacyLatin(p, LEGACY_ODD_WORD_MIN_FRACTION)) ||
+    (p.reread === true && legacyBeside(p))
   );
 }
+
+/** W-121: most of the page's letters are Latin ones, and many of its words legacy-font debris. */
+const legacyLatin = (p: PageTriage, minOdd: number): boolean =>
+  p.script !== undefined &&
+  p.script.latinLetters / Math.max(1, p.letters) > LEGACY_LATIN_MIN_FRACTION &&
+  p.script.oddLatinWords / Math.max(1, p.script.latinWords) > minOdd;
+
+/**
+ * W-1740: the same on a page with letters read from their fonts' tables. English beside them is
+ * as likely as a legacy font, and its addresses and abbreviations are odd words too, so it takes
+ * a page of debris.
+ */
+const legacyBeside = (p: PageTriage): boolean =>
+  (p.script?.latinLetters ?? 0) >= BROKEN_MIN_CHARS && legacyLatin(p, LEGACY_PAGE_ODD_MIN_FRACTION);
 
 /** Languages written in a script other than Latin (W-121). */
 const NON_LATIN_LANGS = new Set(
@@ -273,6 +298,16 @@ const NON_LATIN_LANGS = new Set(
     " ",
   ),
 );
+
+const nonLatin = (language?: string): boolean =>
+  NON_LATIN_LANGS.has(language?.toLowerCase().split(/[-_]/)[0] ?? "");
+
+const LEGACY_FONT = "a legacy font draws the letters at Latin code points";
+const brokenText = (why: string): GiveUp => ({
+  code: "broken-text",
+  rule: "W-121",
+  message: `The PDF's text layer is broken (${why}), so the text would come out wrong.`,
+});
 
 /**
  * W-121 (new in language round): the text layer maps glyphs to the wrong characters, which
@@ -310,33 +345,27 @@ export function brokenTextLayer(
     if (!p.script) continue;
     for (const k of Object.keys(t) as Array<keyof typeof t>) t[k] += p.script[k] ?? 0;
   }
-  const broken = (why: string): GiveUp => ({
-    code: "broken-text",
-    rule: "W-121",
-    message: `The PDF's text layer is broken (${why}), so the text would come out wrong.`,
-  });
   if (
     t.devanagari >= BROKEN_MIN_CHARS &&
     (1000 * t.badMatras) / t.devanagari > BROKEN_MATRA_PER_1K
   ) {
     // W-121 (changed in WP-L2): most such fonts map a vowel sign twice, not out of order.
-    return broken("its fonts map Devanagari vowel signs twice or out of order");
+    return brokenText("its fonts map Devanagari vowel signs twice or out of order");
   }
   // W-157 (WP-L3): the same test in the other scripts whose profile knows its vowel signs.
   if (t.indic >= BROKEN_MIN_CHARS && (1000 * t.badIndicSigns) / t.indic > BROKEN_MATRA_PER_1K) {
-    return broken("its fonts give vowel signs out of order or map letters to the wrong signs");
+    return brokenText("its fonts give vowel signs out of order or map letters to the wrong signs");
   }
-  const lang = language?.toLowerCase().split(/[-_]/)[0] ?? "";
   if (
-    NON_LATIN_LANGS.has(lang) &&
+    nonLatin(language) &&
     t.latinLetters >= BROKEN_MIN_CHARS &&
     t.latinLetters / Math.max(1, letters) > LEGACY_LATIN_MIN_FRACTION &&
     t.oddLatinWords / Math.max(1, t.latinWords) > LEGACY_ODD_WORD_MIN_FRACTION
   ) {
-    return broken("a legacy font draws the letters at Latin code points");
+    return brokenText(LEGACY_FONT);
   }
   if (letters >= BROKEN_MIN_CHARS && (1000 * zeroWidth) / letters > ZERO_WIDTH_LETTERS_PER_1K) {
-    return broken("its fonts map dots and parts of letters as letters of their own");
+    return brokenText("its fonts map dots and parts of letters as letters of their own");
   }
   return undefined;
 }
