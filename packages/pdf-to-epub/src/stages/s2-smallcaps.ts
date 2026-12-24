@@ -149,6 +149,25 @@ const CASELESS_MIN_SHARE = 0.25;
 /** W-664: and the fewest such words (a few "McLean"s or "iPhone"s never make a font caseless). */
 const CASELESS_MIN_WORDS = 10;
 
+/** W-664: share of letters, over a font's different flipping words, in their rarer case. */
+const CASELESS_MAX_MIXED = 0.05;
+
+/**
+ * W-664 (changed in WP-GS): in a map without case each letter has one form ("TeCHnoLogY"), in
+ * names both ("GlcNAc", "NaOH").
+ */
+function mixedCase(words: string[]): number {
+  const all = words.join("");
+  const counts = new Map<string, number>();
+  for (const c of all) counts.set(c, (counts.get(c) ?? 0) + 1);
+  let rarer = 0;
+  for (const [c, n] of counts) {
+    const lower = c.toLowerCase();
+    if (c !== lower) rarer += Math.min(n, counts.get(lower) ?? 0);
+  }
+  return rarer / Math.max(1, all.length);
+}
+
 /**
  * W-664 Caseless small caps (S2, book level). Some books set small caps in a font whose text map
  * gives some letters as capitals and the rest as lowercase, letter by letter ("CAroLine",
@@ -159,8 +178,7 @@ const CASELESS_MIN_WORDS = 10;
  */
 export function caselessFonts(input: PageLines[]): { pages: PageLines[]; fonts: string[] } {
   const words = new Map<string, number>();
-  const flips = new Map<string, number>();
-  const irregular = new Set<string>();
+  const flips = new Map<string, Map<string, number>>();
   for (const page of input)
     for (const line of page.lines) {
       let previous: LineRun | undefined;
@@ -171,9 +189,8 @@ export function caselessFonts(input: PageLines[]): { pages: PageLines[]; fonts: 
         for (const w of text.match(/\p{L}{4,}/gu) ?? []) {
           words.set(font, (words.get(font) ?? 0) + 1);
           if (/\p{Ll}\p{Lu}/u.test(w)) {
-            flips.set(font, (flips.get(font) ?? 0) + 1);
-            // A lowercase stem with a capital suffix alone is regular notation, e.g. gene symbols.
-            if (!/^\p{Ll}+\p{Lu}$/u.test(w)) irregular.add(font);
+            const seen = flips.get(font) ?? new Map<string, number>();
+            flips.set(font, seen.set(w, (seen.get(w) ?? 0) + 1));
           }
         }
       };
@@ -195,14 +212,29 @@ export function caselessFonts(input: PageLines[]): { pages: PageLines[]; fonts: 
       }
       flush();
     }
-  const fonts = [...flips]
-    .filter(
-      ([f, n]) =>
-        irregular.has(f) &&
-        n >= CASELESS_MIN_WORDS &&
-        n >= CASELESS_MIN_SHARE * (words.get(f) ?? 0),
-    )
-    .map(([f]) => f);
+  // A word written the same in a font whose case is right is a name, not noise.
+  const names = new Set<string>();
+  const caselessBy = (font: string, seen: Map<string, number>) => {
+    const noise = [...seen].filter(([w]) => !names.has(w));
+    const count = noise.reduce((n, [, k]) => n + k, 0);
+    return (
+      // A lowercase stem with a capital suffix alone is regular notation, e.g. gene symbols.
+      noise.some(([w]) => !/^\p{Ll}+\p{Lu}$/u.test(w)) &&
+      count >= CASELESS_MIN_WORDS &&
+      count >= CASELESS_MIN_SHARE * (words.get(font) ?? 0) &&
+      mixedCase(noise.map(([w]) => w)) <= CASELESS_MAX_MIXED
+    );
+  };
+  const candidates = new Map(flips);
+  for (let left = -1; left !== candidates.size; ) {
+    left = candidates.size;
+    for (const [font, seen] of candidates) {
+      if (caselessBy(font, seen)) continue;
+      for (const w of seen.keys()) names.add(w);
+      candidates.delete(font);
+    }
+  }
+  const fonts = [...candidates.keys()];
   if (!fonts.length) return { pages: input, fonts };
   const caseless = new Set(fonts);
   // One letter for one: "ß" keeps its form rather than grow into "SS".

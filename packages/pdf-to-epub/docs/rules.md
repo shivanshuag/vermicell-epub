@@ -6766,6 +6766,13 @@ of a lowercase stem followed by a single capital. A font dedicated to scientific
 can contain many such words with meaningful capital suffixes. They still count toward
 the thresholds when the font also shows irregular changes.
 
+*(Changed in WP-GS.)* A font of names with capitals inside them is not a font without case: gene
+names came out as "GLCNAC", formulas as "NAOH", a product's name in capitals. A word written the same
+in a font whose case is right no longer counts. And in a map without case each letter has one form
+("TeCHnoLogY"), while names use both ("GlcNAc", "NaOH"): over the font's different flipping words, at
+most `CASELESS_MAX_MIXED` (0.05) of the letters may be in the rarer case of their letter. *Left:* a
+font that holds one such name only, not written the same elsewhere, is still given in capitals.
+
 **W-665 A date-stamped file name is no outline title.** *(New in WP-AG; S14 `CODE_ENTRY`;
 changes W-159.)* An outline entry of one token that opens with four digits or more glued to four
 letters or more and has a hyphen or underscore after ("261123bookname-print") is a code: the

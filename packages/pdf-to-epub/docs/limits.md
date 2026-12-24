@@ -2509,3 +2509,4 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `DATE_LINE` (WP-GY; html-to-epub) | 80 | ../html-to-epub/src/kept-parts.ts | longest line that is a story's day or hour | characters | W-1960 | a day, an hour and "updated" with both again |
 | `BUTTON_PICTURE` (WP-GY; html-to-epub) | 100 | ../html-to-epub/src/kept-parts.ts | narrowest declared width of a picture in a button that is no icon | px | W-1961 | the width under which other pictures count as icons |
 | `BOX_CAPTION` (WP-GY; html-to-epub) | 300 | ../html-to-epub/src/kept-parts.ts | longest line under a picture that is its caption | characters | W-1961, W-1962 | about three printed lines; a paragraph is longer |
+| `CASELESS_MAX_MIXED` (WP-GS) | 0.05 | src/stages/s2-smallcaps.ts | letters in the rarer case of their letter, over a font's different case-flipping words | share of letters (relative) | W-664 | up to 0.01 in fonts without case, 0.1 and more in names and formulas |
