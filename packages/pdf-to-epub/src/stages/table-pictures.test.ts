@@ -1,9 +1,10 @@
 // WP-GK: pictures that share a region or a page with a table (W-1830 to W-1833).
 import { describe, expect, it } from "vitest";
 import { line, page } from "../../test/lines.ts";
-import type { Line, PageLines, PathBox, RawImage } from "../types.ts";
+import type { Line, PageLines, PathBox, RawImage, TableGrid } from "../types.ts";
 import { detectFurniture } from "./s5-furniture.ts";
 import { detectPageFloats, floatMetrics, unshownInTables } from "./s16-floats.ts";
+import { placePictures } from "./s16-table-pictures.ts";
 
 const PROSE = "and the words of this line run on across the whole of its column";
 const path = (x: number, y: number, width: number, height: number): PathBox => ({
@@ -134,6 +135,26 @@ describe("W-1831 pictures in a table written as cells", () => {
       [0, 0, 1],
       [0, 0, 0],
     ]);
+  });
+  it("does not show a small picture of a cell's own words", () => {
+    // The first line of the second cell is a row of its own, level with the strip.
+    const [first, name, second] = [
+      line("drawn", 160, 112),
+      line("North", 55, 118),
+      line("in May", 160, 130),
+    ];
+    const grid: TableGrid = {
+      columns: [150],
+      head: 0,
+      rows: [
+        [{ lines: [] }, { lines: [first] }],
+        [{ lines: [name] }, { lines: [second] }],
+      ],
+    };
+    const strip = picture(52, 107, 60, 14);
+    const p = page(0, [first, name, second], { images: [strip] });
+    placePictures(p, grid, { x: 50, y: 100, width: 250, height: 40 }, [], [strip]);
+    expect(grid.rows.flat().some((c) => c.photos)).toBe(false);
   });
   it("has no head when its first row has a picture like the rows below", () => {
     const f = read([

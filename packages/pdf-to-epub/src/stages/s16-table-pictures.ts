@@ -195,7 +195,8 @@ export function labelledPicture(
  * the words level with it; pictures with no words level with them are a row of their own. One that
  * fits no cell is shown after the table (`after`). A picture under the words of several cells is
  * their backdrop, and one drawn on another is in that one's picture. A mark (`marks`: a tick drawn
- * as an image) is shown only in a cell with nothing else. Changes the grid.
+ * as an image) is shown only in a cell with nothing else, and never with words on it: then it is a
+ * picture of those words. Changes the grid.
  */
 export function placePictures(
   page: PageLines,
@@ -208,12 +209,13 @@ export function placePictures(
   const placed = grid.rows.flatMap((r) => r.flatMap((c) => c.photos ?? []));
   const textRows = grid.rows.map((r) => r.flatMap((c) => c.lines.flatMap((l) => l.runs)));
   const colOf = (b: Box) => (seps ?? []).filter((s) => s < midX(b)).length;
-  const shown = [...pictures, ...marks].filter(({ box: b }) => {
-    if (placed.some((p) => centreIn(b, p))) return false;
+  const shown = [...pictures, ...marks].filter((p) => {
+    const b = p.box;
+    if (placed.some((o) => centreIn(b, o))) return false;
     const on = textRows.flatMap((runs, r) =>
       runs.filter((run) => run.text.trim() && centreIn(run, b)).map((run) => `${r}:${colOf(run)}`),
     );
-    return new Set(on).size <= 1;
+    return new Set(on).size <= (marks.includes(p) ? 0 : 1);
   });
   const alone = shown.filter(
     (p) =>

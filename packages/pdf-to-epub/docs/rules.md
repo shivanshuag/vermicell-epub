@@ -4331,8 +4331,8 @@ cells is not drawn, so a picture in its box was shown nowhere. Each is drawn fro
 cell, after the words: the column comes from the table's column edges (CELL_SHARE of the picture
 lies in it), the row from the rules above and below or the words level with it. Pictures with no
 words level with them make a row of their own; one that fits no column follows the table. A mark (a
-tick set as an image, MARK_MIN_EM × B or more) is shown only in a cell that has nothing else. A
-first row with a picture over the pictures of the rows below is no header. Left out: a page's
+tick set as an image, MARK_MIN_EM × B or more) is shown only in a cell that has nothing else, and never with words on it (some
+pages draw each word again as a small image). A first row with a picture over the pictures of the rows below is no header. Left out: a page's
 repeated images and background, stencils, strips, and a picture under the words of several cells,
 which is their backdrop. What is left out is in the ledger as "in a table". The narrow copy keeps a
 picture that stands in a header cell.
