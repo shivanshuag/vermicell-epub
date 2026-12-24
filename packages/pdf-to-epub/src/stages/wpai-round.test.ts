@@ -241,6 +241,12 @@ describe("W-705: lone undecodable ornaments", () => {
       "L\uFFFDeducazione \uFFFD",
     ]);
   });
+
+  it("keeps a lone U+FFFD beside a formula's sign (W-1861, should not fire)", () => {
+    const blocks = [p("a", "across scales \uFFFD = \uFFFD\uFFFD to 1000 samples")];
+    expect(dropLoneOrnaments(blocks)).toBe(0);
+    expect(text(blocks[0])).toBe("across scales \uFFFD = \uFFFD\uFFFD to 1000 samples");
+  });
 });
 
 describe("W-706: a chapter title cut into two regions runs on", () => {

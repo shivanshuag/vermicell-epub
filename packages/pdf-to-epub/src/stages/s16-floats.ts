@@ -74,6 +74,7 @@ import type {
 } from "../types.ts";
 import { baseFontName } from "./fonts.ts";
 import { lineText } from "./s2-characters.ts";
+import { PICTURE_MARK } from "./s3-inline-pictures.ts";
 import { hangs as hangingSign } from "./s3-lines.ts";
 import { mathReading, plainScripts, termText } from "./s3-scripts.ts";
 import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
@@ -400,9 +401,22 @@ const MATH_BLOCK = /[∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}]/u;
  */
 export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false): number {
   let n = 0;
+  // W-1861: on a line with prose words beside its inline pictures (W-1782), each picture is one
+  // sign, whatever its alt text says: the formula is drawn in the sentence, and its alt must
+  // not make the sentence a display. A row of pictures and signs alone keeps their alt.
+  const pictures = line.text.includes("\uFFF9");
+  const prose =
+    pictures &&
+    (line.text.replace(PICTURE_MARK, " ").match(/(?<!\p{L})\p{Ll}{3,}(?!\p{L})/gu) ?? []).length >=
+      2;
   for (const r of line.runs) {
     const m = isMathRun(r.font, fonts, r.style.math);
-    for (const ch of r.text) {
+    let text = r.text;
+    if (prose && text.includes("\uFFF9")) {
+      n += (text.match(PICTURE_MARK) ?? []).length;
+      text = text.replace(PICTURE_MARK, "");
+    }
+    for (const ch of text) {
       if (/\s/.test(ch)) continue;
       if (m || (strict ? MATH_BLOCK.test(ch) : MATH_SYMBOL.test(ch) || GREEK.test(ch))) n++;
     }

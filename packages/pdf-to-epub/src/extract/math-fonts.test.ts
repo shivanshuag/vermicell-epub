@@ -8,6 +8,9 @@ import {
   outlineDenies,
   outlineSign,
   readFontGlyphs,
+  readLetterFont,
+  readMasked,
+  signAtLetter,
   UNREAD_GLYPH,
 } from "./math-fonts.ts";
 import { pageGlyphs, readShapedGlyphs } from "./pdfjs.ts";
@@ -313,5 +316,215 @@ describe("W-1793 and W-1740: a font has one reader", () => {
     expect(readShapedGlyphs(page, drawn, () => tables({ 2: "ت", 3: "ب" }))).toBe(true);
     expect(named(drawn)).toEqual([FFFD, "ت", "ب"]);
     expect([...drawn.names.values()].sort()).toEqual(["ب", "ت"].sort());
+  });
+});
+
+// W-1862: shapes of a sign font (MathPi-like): "×" as a twelve-cornered diagonal cross, and "±"
+// as a plus wider than tall over a bar of its width
+const timesCross = [
+  0, 0.14, 0.1, 1, 0.2, 0.03, 1, 0.42, 0.24, 1, 0.63, 0.03, 1, 0.69, 0.1, 1, 0.48, 0.31, 1, 0.69,
+  0.52, 1, 0.63, 0.58, 1, 0.42, 0.37, 1, 0.2, 0.58, 1, 0.14, 0.52, 1, 0.35, 0.31, 4,
+];
+const widePlusMinus = [
+  ...rect(0.12, 0.03, 0.71, 0.07),
+  0,
+  0.39,
+  0.23,
+  1,
+  0.44,
+  0.23,
+  1,
+  0.44,
+  0.4,
+  1,
+  0.71,
+  0.4,
+  1,
+  0.71,
+  0.45,
+  1,
+  0.44,
+  0.45,
+  1,
+  0.44,
+  0.62,
+  1,
+  0.39,
+  0.62,
+  1,
+  0.39,
+  0.45,
+  1,
+  0.12,
+  0.45,
+  1,
+  0.12,
+  0.4,
+  1,
+  0.39,
+  0.4,
+  4,
+];
+// "<" as a sign font draws it: one stroke bent once, its point at mid-height; ">" its mirror;
+// a straight "v" (its point at the bottom) and a straight "k" (a stem down its left side)
+const shape = (pts: number[][]) =>
+  pts.flatMap(([x, y], i) => [i ? 1 : 0, x as number, y as number]).concat(4);
+const lessPts = [
+  [0.75, 0.04],
+  [0.75, 0.08],
+  [0.14, 0.32],
+  [0.75, 0.56],
+  [0.75, 0.61],
+  [0.08, 0.34],
+  [0.08, 0.3],
+];
+const less = shape(lessPts);
+const greater = shape(lessPts.map(([x, y]) => [0.83 - (x as number), y as number]));
+const vee = shape([
+  [0.02, 0.45],
+  [0.1, 0.45],
+  [0.25, 0.08],
+  [0.4, 0.45],
+  [0.48, 0.45],
+  [0.29, 0],
+  [0.21, 0],
+]);
+const kay = shape([
+  [0.05, 0],
+  [0.12, 0],
+  [0.12, 0.2],
+  [0.4, 0.45],
+  [0.48, 0.45],
+  [0.12, 0.12],
+  [0.12, 0.7],
+  [0.05, 0.7],
+]);
+// a sans "x" of straight strokes, as wide as tall: the same shape as "×"
+const sansX = timesCross;
+// a lower-case letter on the baseline, one reaching under it, and a tall one
+const xLetter = rect(0.05, 0, 0.45, 0.45);
+// a letter that reaches under the baseline, with a slanted edge (all lines, as some fonts draw)
+const downLetter = [0, 0.05, -0.2, 1, 0.45, -0.2, 1, 0.5, 0.3, 1, 0.45, 0.45, 1, 0.05, 0.45, 4];
+const floorSign = [...rect(0.05, -0.2, 0.12, 0.75), ...rect(0.05, -0.2, 0.4, -0.13)];
+const tallLetter = [...rect(0.05, 0, 0.45, 0.7), ...rect(0.12, 0.08, 0.38, 0.4)];
+const highPrime = raise(prime, -0.26); // a prime whose foot stands at 0.04 em
+
+describe("W-1861 a font that masks its glyphs under one letter", () => {
+  it("reads the masked glyphs from their outlines once one is a sign no letter draws", () => {
+    const glyphs = [
+      { code: 1199, text: "𝑀", path: widePlusMinus },
+      { code: 1202, text: "𝑀", path: equals },
+      { code: 1140, text: "𝑀", path: tallLetter },
+      { code: 1052, text: "𝑀", path: bowl },
+      { code: 3312, text: "𝑀𝑀", path: xLetter },
+      { code: 97, text: "a", path: bowl },
+    ];
+    const read = readMasked(glyphs);
+    expect(read.get(1199)).toBe("±");
+    expect(read.get(1202)).toBe("=");
+    expect(read.get(1140)).toBe(UNREAD_GLYPH);
+    expect(read.get(3312)).toBe(UNREAD_GLYPH);
+    expect(read.has(97)).toBe(false);
+  });
+  it("leaves alternates, small capitals, bold copies and positional forms their text", () => {
+    // four designs of one letter (swash, small capital, copies), and Arabic's four forms
+    const swash = ["a", "a", "a", "a"].map((text, i) => ({
+      code: 100 + i,
+      text,
+      path: [bowl, tallLetter, downLetter, xLetter][i] as number[],
+    }));
+    expect(readMasked(swash).size).toBe(0);
+    const forms = [0, 1, 2, 3].map((i) => ({ code: 200 + i, text: "ب", path: minus }));
+    expect(readMasked(forms).size).toBe(0);
+    // a ligature's two letters and a single sign under a letter prove nothing alone
+    expect(readMasked([{ code: 1, text: "ff", path: equals }]).size).toBe(0);
+    expect(readMasked([{ code: 2, text: "M", path: equals }]).size).toBe(0);
+  });
+});
+
+describe("W-1862 signs at letter and digit codes", () => {
+  it("reads signs no letter or digit draws, and a prime at a digit clear of the baseline", () => {
+    expect(signAtLetter("3", timesCross)).toBe("×");
+    expect(signAtLetter("6", widePlusMinus)).toBe("±");
+    expect(signAtLetter("q", equals)).toBe("=");
+    expect(signAtLetter("0", highPrime)).toBe("′");
+    expect(signAtLetter("o", less)).toBe("<");
+    expect(signAtLetter(",", less)).toBe("<");
+    expect(signAtLetter(".", greater)).toBe(">");
+  });
+  it("never reads x as a times sign, a letter as a prime, or a letter's own shape", () => {
+    expect(signAtLetter("x", sansX)).toBeUndefined();
+    expect(signAtLetter("X", sansX)).toBeUndefined();
+    expect(signAtLetter("r", highPrime)).toBeUndefined();
+    expect(signAtLetter("1", raise(prime, -0.3))).toBeUndefined(); // standing on the baseline
+    expect(signAtLetter("l", bar)).toBeUndefined();
+    expect(signAtLetter("o", bowl)).toBeUndefined();
+    expect(signAtLetter("v", vee)).toBeUndefined();
+    expect(signAtLetter("k", kay)).toBeUndefined();
+    expect(signAtLetter("-", less)).toBeUndefined(); // only letters, digits, commas, full stops
+  });
+});
+
+describe("W-1863 Greek letters at Latin codes", () => {
+  it("reads the letters whose descenders prove them, and draws the others", () => {
+    // the Symbol font's layout: "m" is mu (descends), "b" beta (descends); "p" (pi there) stays
+    // above the baseline, which says nothing of which letter it is: it is drawn
+    const symbol = readLetterFont([
+      { code: 98, text: "b", path: downLetter },
+      { code: 109, text: "m", path: downLetter },
+      { code: 112, text: "p", path: xLetter },
+    ]);
+    expect([symbol.get(98), symbol.get(109), symbol.get(112)]).toEqual(["β", "μ", UNREAD_GLYPH]);
+    // alphabet order: "l" is mu; "q" (rho there) descends as a Latin q does: no proof
+    const alpha = readLetterFont([
+      { code: 108, text: "l", path: downLetter },
+      { code: 113, text: "q", path: downLetter },
+    ]);
+    expect([alpha.get(108), alpha.get(113)]).toEqual(["μ", UNREAD_GLYPH]);
+  });
+  it("leaves Latin letters whose outlines agree with Latin, and a font no layout fits", () => {
+    const latin = readLetterFont([
+      { code: 97, text: "a", path: bowl },
+      { code: 112, text: "p", path: downLetter },
+      { code: 102, text: "f", path: downLetter }, // an italic f descends
+      { code: 81, text: "Q", path: downLetter },
+    ]);
+    expect(latin.size).toBe(0);
+    // "m" and "n" both descend (a legacy face of another script): no layout fits
+    const none = readLetterFont([
+      { code: 109, text: "m", path: downLetter },
+      { code: 110, text: "n", path: downLetter },
+    ]);
+    expect(none.size).toBe(0);
+    // "b" (beta) is alike in both layouts; "u" too, but a font may draw omega there: it is drawn
+    const both = readLetterFont([
+      { code: 98, text: "b", path: downLetter },
+      { code: 117, text: "u", path: xLetter },
+    ]);
+    expect([both.get(98), both.get(117)]).toEqual(["β", UNREAD_GLYPH]);
+    // "c" is chi in one (descends) and gamma in the other (descends): both fit and differ, so
+    // "c" is drawn while "b", beta in both, is read
+    const differ = readLetterFont([
+      { code: 98, text: "b", path: downLetter },
+      { code: 99, text: "c", path: downLetter },
+    ]);
+    expect([differ.get(98), differ.get(99)]).toEqual(["β", UNREAD_GLYPH]);
+  });
+  it("leaves a maths extension font, whose big radical at a letter code spans no letter's height", () => {
+    // TeX's extension font puts big radicals at "p" to "t": an "r" that descends would read rho
+    const radical = rect(0.05, -1.2, 0.9, 0.04);
+    const ext = readLetterFont([
+      { code: 114, text: "r", path: radical },
+      { code: 98, text: "b", path: downLetter },
+    ]);
+    expect(ext.size).toBe(0);
+  });
+  it("draws a witness of level and upright strokes, a floor, as no Greek letter", () => {
+    // TeX's maths symbol font puts "⌊" at "b": it reaches under the baseline, all right angles
+    const floor = readLetterFont([
+      { code: 98, text: "b", path: floorSign },
+      { code: 109, text: "m", path: downLetter },
+    ]);
+    expect([floor.get(98), floor.get(109)]).toEqual([UNREAD_GLYPH, "μ"]);
   });
 });

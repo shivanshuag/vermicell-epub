@@ -161,7 +161,8 @@ const sameSpan = (a: Contour, b: Contour) =>
  * W-1793: the sign an outline draws, of those whose shape no letter shares, or undefined:
  * "=" (two level bars of one length, one over the other, above the baseline), "−" (one level
  * bar above the baseline), "+" (a cross: one twelve-cornered straight contour, or a level and an
- * upright bar crossing at their middles), "|" and "‖" (one or two thin upright bars), "·" (one
+ * upright bar crossing at their middles), "×" (that cross turned an eighth of a turn), "<" and
+ * ">" (one straight chevron), "|" and "‖" (one or two thin upright bars), "·" (one
  * small round dot clear of the baseline), "(" ")" (one curved stroke reaching under the
  * baseline, its far side at mid-height) and "[" "]" (eight straight corners, the stem on the
  * opening side).
@@ -188,6 +189,9 @@ export function outlineSign(path: Path | undefined): string | undefined {
   if (level(a) && a.points <= BAR_MAX_POINTS) return "−";
   if (upright(a) && a.points <= BAR_MAX_POINTS) return "|";
   if (a.points >= 12 && a.points <= CROSS_MAX_POINTS && cross(a)) return "+";
+  if (times(a)) return "×";
+  const opens = angle(a);
+  if (opens) return opens;
   if (plusMinus(a)) return "±";
   if (a.curved && w(a) <= DOT_MAX_EM && h(a) <= DOT_MAX_EM && a.y0 >= RAISED_MIN_EM) {
     const r = w(a) / Math.max(h(a), INK_MIN_EM);
@@ -250,12 +254,16 @@ function prime(c: Contour): boolean {
   );
 }
 
+/** W-1862: the plus of a "±" in two parts may be this many times as wide as it is tall (its
+ * stem shorter than its bar); the bar under it of the same width is the further evidence. */
+const PM_PLUS_WIDE = 1.7;
+
 /** W-1788: a plus over a straight bar of its own width, clear below it: "±" in two parts. */
 function underBar(plus: Contour, bar: Contour): boolean {
   return (
     plus.points >= 12 &&
     plus.points <= CROSS_MAX_POINTS &&
-    cross(plus) &&
+    cross(plus, PM_PLUS_WIDE) &&
     !bar.curved &&
     bar.points <= BAR_MAX_POINTS &&
     h(bar) <= BAR_MAX_EM &&
@@ -326,11 +334,79 @@ function crossing(bar: Contour, stem: Contour): boolean {
   );
 }
 
-/** One straight contour shaped as a plus: a square box, its corners hugging two bars. */
-function cross(c: Contour): boolean {
+/** W-1862: a contour turned an eighth of a turn about its box's centre. */
+function turned(c: Contour): Contour {
+  const cx = (c.x0 + c.x1) / 2;
+  const cy = (c.y0 + c.y1) / 2;
+  const k = Math.SQRT1_2;
+  const at = c.at.map(([x, y]): [number, number] => [
+    cx + (x - cx - (y - cy)) * k,
+    cy + (x - cx + (y - cy)) * k,
+  ]);
+  const xs = at.map(([x]) => x);
+  const ys = at.map(([, y]) => y);
+  const box = {
+    x0: Math.min(...xs),
+    x1: Math.max(...xs),
+    y0: Math.min(...ys),
+    y1: Math.max(...ys),
+  };
+  return { ...c, ...box, at, trace: at };
+}
+
+/** W-1862: "×": one straight contour of a cross's corners whose arms run on the diagonals,
+ * a plus turned an eighth of a turn. */
+/** W-1862: a chevron ("<", ">") is at least this wide and tall (em), and has at most so many
+ * corners (six or seven: a stroke bent once, its point cut square or not). */
+const ANGLE_MIN_EM = 0.3;
+const ANGLE_MAX_POINTS = 8;
+
+/**
+ * W-1862: "<" or ">" when the contour is one straight chevron above the baseline: its corners
+ * on the pointed side all at mid-height, and on the open side the two arms' ends, at the top
+ * and the bottom of its box, with no edge running down the open side between them. A letter's
+ * stem ("K", "k") runs down one side.
+ */
+function angle(c: Contour): "<" | ">" | undefined {
+  if (c.curved || c.points < 6 || c.points > ANGLE_MAX_POINTS) return undefined;
+  if (w(c) < ANGLE_MIN_EM || h(c) < ANGLE_MIN_EM || c.y0 < -SQUARE_EM) return undefined;
   const W = w(c);
   const H = h(c);
-  if (W < 0.3 || H < 0.3 || W / H < 0.75 || W / H > 1.33) return false;
+  const side = (edge: number) => c.at.filter(([x]) => Math.abs(x - edge) <= 0.1 * W);
+  const middle = (ps: Array<[number, number]>) =>
+    ps.length > 0 && ps.every(([, y]) => Math.abs(y - (c.y0 + c.y1) / 2) <= 0.15 * H);
+  // the arms' ends on the open side, top and bottom, with no edge running down that side
+  // between them (a letter's stem: "K", "k")
+  const ends = (edge: number) => {
+    const ps = side(edge);
+    if (!ps.some(([, y]) => c.y1 - y <= 0.1 * H) || !ps.some(([, y]) => y - c.y0 <= 0.1 * H))
+      return false;
+    return c.at.every(([x, y], i) => {
+      const [nx, ny] = c.at[(i + 1) % c.at.length] as [number, number];
+      const along = Math.abs(x - edge) <= 0.1 * W && Math.abs(nx - edge) <= 0.1 * W;
+      return !along || Math.abs(ny - y) <= 0.2 * H;
+    });
+  };
+  if (middle(side(c.x0)) && ends(c.x1)) return "<";
+  if (middle(side(c.x1)) && ends(c.x0)) return ">";
+  return undefined;
+}
+
+function times(c: Contour): boolean {
+  return (
+    !c.curved &&
+    c.points >= 12 &&
+    c.points <= CROSS_MAX_POINTS &&
+    (c.y0 + c.y1) / 2 >= RAISED_MIN_EM &&
+    cross(turned(c))
+  );
+}
+
+/** One straight contour shaped as a plus: a square box, its corners hugging two bars. */
+function cross(c: Contour, wide = 1.33): boolean {
+  const W = w(c);
+  const H = h(c);
+  if (W < 0.3 || H < 0.3 || W / H < 0.75 || W / H > wide) return false;
   const cx = (c.x0 + c.x1) / 2;
   const cy = (c.y0 + c.y1) / 2;
   if (cy < RAISED_MIN_EM) return false;
@@ -523,3 +599,191 @@ export function readFontGlyphs(glyphs: FontGlyph[], fontName = ""): Map<number, 
   }
   return out;
 }
+
+/** W-1861: the text a masked font gives many of its glyphs: one letter (Latin, Greek or a
+ * mathematical letter), once or repeated for one glyph. Shaped scripts are never read here. */
+const MASK_TEXT = /^(\p{Script=Latin}|\p{Script=Greek}|[\u{1D400}-\u{1D7FF}])\1*$/u;
+/** W-1861: how many codes of one font, at least, share one letter before the letter may be a
+ * mask (a letter and its alternates or small capital are fewer, positional forms belong to
+ * shaped scripts). */
+export const MASK_MIN_CODES = 3;
+/** W-1861, W-1862: the signs whose shapes no letter or digit draws: an outline that reads as one
+ * proves the letter or digit the text layer gives for it false. */
+const NO_LETTER_SIGN = /^[=±+×<>]$/u;
+
+/**
+ * W-1861: the glyphs of a font that gives one letter for many different glyphs ("M" for every
+ * glyph of "M ± SD = 63.4"), read from their outlines. A letter is a mask when at least
+ * `MASK_MIN_CODES` codes share it, or one glyph gives it twice or more (not an ASCII ligature);
+ * the font is proven to mask only when one such glyph's outline is a sign no letter draws.
+ * Then every glyph under a mask reads as the sign its outline draws, or as `UNREAD_GLYPH`, so
+ * that its formula is shown as a picture (W-1782). Without the proof nothing changes: swash
+ * letters, small capitals and copies for bold share a letter too.
+ */
+export function readMasked(glyphs: FontGlyph[]): Map<number, string> {
+  const out = new Map<number, string>();
+  const byText = new Map<string, FontGlyph[]>();
+  for (const g of glyphs) {
+    if (!MASK_TEXT.test(g.text)) continue;
+    byText.set(g.text, [...(byText.get(g.text) ?? []), g]);
+  }
+  const masks = [...byText].filter(
+    ([text, gs]) =>
+      gs.length >= MASK_MIN_CODES || ([...text].length > 1 && !/^[A-Za-z]+$/u.test(text)),
+  );
+  const proof = masks.some(([, gs]) =>
+    gs.some((g) => NO_LETTER_SIGN.test(outlineSign(g.path) ?? "")),
+  );
+  if (!proof) return out;
+  for (const [, gs] of masks)
+    for (const g of gs) {
+      const sign = outlineSign(g.path);
+      if (sign) out.set(g.code, sign);
+      else if (contours(g.path)?.length) out.set(g.code, UNREAD_GLYPH);
+    }
+  return out;
+}
+
+/** W-1862: a digit stands on the baseline; a prime drawn at a digit's code stands clear of it
+ * by this much at least (em). */
+const PRIME_FOOT_EM = 0.025;
+
+/**
+ * W-1862: the sign a glyph whose text is an ASCII letter, digit, comma or full stop draws, when
+ * its outline is a sign none of them draws ("3" for "×", "6" for "±", "," for "<"), or a prime at a digit's code ("0"
+ * for "′") standing clear of the baseline; otherwise undefined. "x" and "X" are never read as
+ * "×", whose shape they share.
+ */
+export function signAtLetter(text: string, path: Path | undefined): string | undefined {
+  if (!/^[A-Za-z0-9,.]$/u.test(text) || text === "x" || text === "X") return undefined;
+  const sign = outlineSign(path);
+  if (sign && NO_LETTER_SIGN.test(sign)) return sign;
+  if (sign === "′" && /^\d$/u.test(text)) {
+    const cs = contours(path);
+    if (cs?.length === 1 && (cs[0] as Contour).y0 >= PRIME_FOOT_EM) return "′";
+  }
+  return undefined;
+}
+
+/**
+ * W-1863: two published layouts of Greek letters at Latin codes, lower case then capitals: the
+ * Symbol font's (the PDF reference's Appendix D, "Symbol Set and Encoding") and alphabet order
+ * (α at "a", β at "b", …, ω at "x"). "" where a layout puts no letter.
+ */
+const GREEK_LAYOUTS: ReadonlyArray<Record<string, string>> = [
+  layout("abcdefghijklmnopqrstuvwxyz", "αβχδεφγηιϕκλμνοπθρστυϖωξψζ", "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ"),
+  layout("abcdefghijklmnopqrstuvwx", "αβγδεζηθικλμνξοπρστυφχψω", "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ"),
+];
+function layout(latin: string, lower: string, upper: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const lo = [...lower];
+  const up = [...upper];
+  [...latin].forEach((c, i) => {
+    out[c] = lo[i] ?? "";
+    out[c.toUpperCase()] = up[i] ?? "";
+  });
+  return out;
+}
+/** W-1863: the Greek letters that reach under the baseline, and the Latin ones. */
+const GREEK_DESCENDS = new Set([..."βγζημξρφχψϕς"]);
+const LATIN_DESCENDS = /^[gjpqy]$/u;
+/** W-1863: a letter descends when its ink reaches this far under the baseline (em); round
+ * letters overshoot it by less. */
+const DESCENDER_EM = 0.1;
+/** W-1863: no letter's outline spans more than this from its foot to its top (em); a big
+ * radical, bracket or brace of a maths extension font does. */
+const LETTER_SPAN_EM = 1.1;
+
+/**
+ * W-1863: the Greek letters a font draws at Latin codes ("m" for "µ", "b" for "β"), read when
+ * the font's outlines prove it: a lower-case letter that never reaches under the baseline
+ * ("m", "l", "b") does, and one layout of `GREEK_LAYOUTS` puts at every letter code of the font
+ * a Greek letter that descends exactly when its outline does ("f", which descends in italics,
+ * is no evidence). Only those witnesses are read, by the fitting layouts where they agree; the
+ * font's other letters, whose outlines say nothing of which Greek letter they are, read as
+ * `UNREAD_GLYPH` and are drawn. Where no layout fits, the letters keep their text. Only a font
+ * that draws no word is read (`readLetterFont`).
+ */
+/** W-1863: a glyph whose every contour turns only at right angles: each edge level or upright
+ * within `SQUARE_EM`. */
+function squareOnly(g: FontGlyph): boolean {
+  const cs = contours(g.path);
+  if (!cs?.length) return false;
+  return cs.every((c) => {
+    if (c.curved || c.at.length < 4) return false;
+    return c.at.every(([x, y], i) => {
+      const [nx, ny] = c.at[(i + 1) % c.at.length] as [number, number];
+      return Math.abs(nx - x) < SQUARE_EM || Math.abs(ny - y) < SQUARE_EM;
+    });
+  });
+}
+
+function readGreekAtLatin(glyphs: FontGlyph[]): Map<number, string> {
+  const out = new Map<number, string>();
+  const letters = glyphs.filter((g) => /^[A-Za-z]$/u.test(g.text) && contours(g.path)?.length);
+  // a font with a glyph taller than any letter is a maths extension font (TeX's puts its big
+  // radicals at "p" to "t"): its codes are no letters
+  const span = (g: FontGlyph) => {
+    const cs = contours(g.path) ?? [];
+    return Math.max(...cs.map((c) => c.y1)) - Math.min(...cs.map((c) => c.y0));
+  };
+  if (letters.some((g) => span(g) > LETTER_SPAN_EM)) return out;
+  const descends = new Map(
+    letters.map((g) => [
+      g.code,
+      Math.min(...(contours(g.path) ?? []).map((c) => c.y0)) < -DESCENDER_EM,
+    ]),
+  );
+  // the glyphs that prove it: a lower-case letter that never reaches under the baseline but
+  // whose outline does
+  const witness = (g: FontGlyph) =>
+    /^[a-z]$/u.test(g.text) &&
+    g.text !== "f" &&
+    !LATIN_DESCENDS.test(g.text) &&
+    descends.get(g.code);
+  if (!letters.some(witness)) return out;
+  const fits = GREEK_LAYOUTS.filter((l) =>
+    letters.every((g) => {
+      const greek = l[g.text];
+      if (!greek) return false;
+      if (g.text === "f") return true;
+      return GREEK_DESCENDS.has(greek) === descends.get(g.code);
+    }),
+  );
+  // no layout fits: nothing says the letters are Greek (legacy faces of other scripts put
+  // their letters at Latin codes too), so they keep their text
+  if (!fits.length) return out;
+  // only a witness is read, where every fitting layout gives it one letter: a glyph that
+  // stays above the baseline proves nothing about which Greek letter it is (a font may put
+  // "ω" at "u"), so it is drawn
+  for (const g of letters) {
+    const read = new Set(fits.map((l) => l[g.text]));
+    // a witness drawn in level and upright strokes only is a floor or a bracket, which no Greek
+    // letter is: it is drawn too
+    out.set(
+      g.code,
+      witness(g) && !squareOnly(g) && read.size === 1 ? ([...read][0] as string) : UNREAD_GLYPH,
+    );
+  }
+  return out;
+}
+
+/**
+ * W-1862, W-1863: the glyphs of a font that draws no word on the page (no run of
+ * `WORD_MIN_LETTERS` letters in one text operation), whose letter and digit codes are signs and
+ * Greek letters: signs no letter draws by `signAtLetter`, then Greek letters by
+ * `readGreekAtLatin` among the rest.
+ */
+export function readLetterFont(glyphs: FontGlyph[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const g of glyphs) {
+    const sign = signAtLetter(g.text, g.path);
+    if (sign) out.set(g.code, sign);
+  }
+  const rest = glyphs.filter((g) => !out.has(g.code));
+  for (const [code, text] of readGreekAtLatin(rest)) out.set(code, text);
+  return out;
+}
+
+/** W-1862: a font that draws this many letters in a row in one text operation writes words. */
+export const WORD_MIN_LETTERS = 3;

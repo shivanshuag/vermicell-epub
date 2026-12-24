@@ -313,6 +313,8 @@ export function repairMarkPieces(blocks: Block[]): Drop[] {
 }
 
 const LONE_ORNAMENT = /(^|\s)�{1,3}(?=\s|$)/gu;
+/** W-1861: U+FFFD beside a relation or operator sign, as a formula's lost sign stands. */
+const FORMULA_ORNAMENT = /[=<>≤≥±∓×÷−+≈∼≡∈]\s?�|�\s?[=<>≤≥±∓×÷−+≈∼≡∈]/u;
 
 /**
  * W-705 (WP-AI): a glyph with no Unicode that the text layer gave as U+FFFD, standing alone as a
@@ -348,6 +350,9 @@ export function dropLoneOrnaments(blocks: Block[]): number {
       0,
     );
     if (lone !== all) continue;
+    // W-1861: a lone one beside a relation or operator sign ("scales � = ��") is a sign of a
+    // formula that could not be drawn (W-1783), not a dingbat: it stays
+    if (texts.some((t) => FORMULA_ORNAMENT.test(t.text))) continue;
     const left = texts.map((t) => t.text.replace(LONE_ORNAMENT, ""));
     if (!left.join("").trim()) {
       // A paragraph of ornaments alone is a section break; any other block keeps them.

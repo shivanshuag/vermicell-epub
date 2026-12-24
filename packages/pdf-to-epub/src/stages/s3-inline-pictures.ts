@@ -26,8 +26,25 @@ const PICTURE_PAD_EM = 0.08;
 /** W-1782: above and below, the runs' boxes already hold ascenders and descenders: only the
  * antialiased edge is added, so a table rule or underline just below stays out. */
 const PICTURE_EDGE_EM = 0.02;
+/** W-1861: a run whose baseline is this far (em) from the formula's is on another line. */
+const LINE_APART_EM = 0.9;
+/** W-1861: the reach of another line's text above and below its baseline (em of its size),
+ * painted out of a picture: a Latin face's capitals and descenders, short of a picture's own
+ * glyphs a line pitch away. */
+const ASCENT_EM = 0.8;
+const DESCENT_EM = 0.25;
+/** W-1861: a picture's box taller than this (em of the line's size) is not its glyphs'. */
+const TALL_BOX_EM = 2;
+/** W-1861: how far over and under its baseline (em of the line's size) a line's signs reach. */
+const SIGN_UP_EM = 1.2;
+const SIGN_DOWN_EM = 0.5;
+/** W-1861: how far (em of its size) a run's end letters may reach past its box's sides. */
+const OVERHANG_EM = 0.15;
 /** W-1782: a formula run longer than this (characters) is never drawn whole: a sentence. */
 const PICTURE_MAX_CHARS = 24;
+/** W-1863: a word of three letters or more joined to a picture's glyph by a hyphen. */
+const HYPHEN_WORD_AFTER = /^[-‐]\p{L}{3}/u;
+const HYPHEN_WORD_BEFORE = /\p{L}{3}[-‐]$/u;
 
 /** W-1782: a formula to draw: where it is on its page, and how it sits on the line. */
 export interface InlinePicture {
@@ -92,26 +109,32 @@ export function markInlinePictures(
         continue;
       }
       // the stretch: neighbours joined with no gap and holding no space
+      // (W-1863: nor a word joined to it by a hyphen, as in "β-sulfur": the word stays text)
       let a = i;
       while (
         a > 0 &&
         (runs[a] as LineRun).gapBefore === "none" &&
-        !/\s/u.test((runs[a - 1] as LineRun).text)
+        !/\s/u.test((runs[a - 1] as LineRun).text) &&
+        !HYPHEN_WORD_BEFORE.test((runs[a - 1] as LineRun).text)
       )
         a--;
       let b = i;
       while (
         b + 1 < runs.length &&
         (runs[b + 1] as LineRun).gapBefore === "none" &&
-        !/\s/u.test((runs[b + 1] as LineRun).text)
+        !/\s/u.test((runs[b + 1] as LineRun).text) &&
+        !HYPHEN_WORD_AFTER.test((runs[b + 1] as LineRun).text)
       )
         b++;
       // runs before `i` already pushed are taken back
       const take = runs.slice(a, b + 1);
       const text = take.map((r) => r.text).join("");
+      // W-1861: a run that holds spaces but no word (two letters in a row) is a formula set
+      // with spaces ("￼ ± ￼￼ = 63.4", a masked font's): it is drawn whole too, and a stretch
+      // with no word is drawn however long it is
       if (
-        /\s/u.test(run.text) ||
-        text.length > PICTURE_MAX_CHARS ||
+        (/\s/u.test(run.text) && /\p{L}{2}/u.test(run.text)) ||
+        (text.length > PICTURE_MAX_CHARS && /\p{L}{2}/u.test(text)) ||
         made + out.length >= INLINE_PICTURES_PER_PAGE
       ) {
         next.push({ ...run, text: unreadAsOwn(run.text) });
@@ -124,12 +147,29 @@ export function markInlinePictures(
       const x0 = Math.min(...own.map((o) => o.x)) - pad;
       const x1 = Math.max(...own.map((o) => o.x + o.width)) + pad;
       const edge = PICTURE_EDGE_EM * size;
-      const y0 = Math.min(...own.map((o) => o.y)) - edge;
-      const y1 = Math.max(...own.map((o) => o.y + o.height)) + edge;
+      const base = take.find((r) => !r.script) ?? run;
+      let y0 = Math.min(...own.map((o) => o.y)) - edge;
+      let y1 = Math.max(...own.map((o) => o.y + o.height)) + edge;
+      // W-1861: a font's box may be far taller than its glyphs (a masked font's is four lines
+      // tall): the picture stops at the baselines of the lines over and under it, which its own
+      // glyphs do not reach; those lines' text inside it is painted out (`reach`), and the
+      // drawing is cut to the rows its ink covers (s16-inline-pictures.ts)
+      // W-1861: a box over TALL_BOX_EM is a masked font's, not its glyphs': it is held to the
+      // reach of a line's tallest signs, so that a chart's label or a cell's tint over a
+      // caption's line, which are not lines of text, stay out of it
+      if (y1 - y0 > TALL_BOX_EM * size) {
+        y0 = Math.max(y0, base.baseline - SIGN_UP_EM * size);
+        y1 = Math.min(y1, base.baseline + SIGN_DOWN_EM * size);
+      }
+      for (const o of boxes) {
+        if (take.includes(o.r) || o.box.x >= x1 || o.box.x + o.box.width <= x0) continue;
+        const gap = o.r.baseline - base.baseline;
+        if (gap <= -LINE_APART_EM * size) y0 = Math.max(y0, o.r.baseline);
+        else if (gap >= LINE_APART_EM * size) y1 = Math.min(y1, o.r.baseline);
+      }
       const box = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
       const id = `m${pageIndex + 1}-${made + out.length + 1}`;
       const alt = pictureAlt(text);
-      const base = take.find((r) => !r.script) ?? run;
       out.push({
         id,
         pageIndex,
@@ -137,7 +177,13 @@ export function markInlinePictures(
         baseline: base.baseline,
         size,
         alt,
-        mask: boxes.filter((o) => !take.includes(o.r) && overlaps(o.box, box)).map((o) => o.box),
+        // W-1861: another line's run is painted out over its text's reach only, not its font's box
+        mask: boxes
+          .filter((o) => !take.includes(o.r))
+          .map((o) =>
+            Math.abs(o.r.baseline - base.baseline) >= LINE_APART_EM * size ? reach(o) : o.box,
+          )
+          .filter((o) => o.height > 0 && overlaps(o, box)),
       });
       next.push({
         ...base,
@@ -155,6 +201,17 @@ export function markInlinePictures(
     line.text = lineText(next);
   }
   return out;
+}
+
+/**
+ * W-1861: a run's box cut to the reach of its text over and under its baseline, and widened by
+ * the overhang of its end letters (the hook of an "f" past its advance).
+ */
+function reach(o: { r: LineRun; box: Box }): Box {
+  const top = Math.max(o.box.y, o.r.baseline - ASCENT_EM * o.r.size);
+  const bottom = Math.min(o.box.y + o.box.height, o.r.baseline + DESCENT_EM * o.r.size);
+  const over = OVERHANG_EM * o.r.size;
+  return { x: o.box.x - over, y: top, width: o.box.width + 2 * over, height: bottom - top };
 }
 
 function runBox(r: LineRun): Box {

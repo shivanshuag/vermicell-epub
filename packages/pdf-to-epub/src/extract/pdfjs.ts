@@ -24,6 +24,7 @@ import {
 } from "../script/shaped.ts";
 import { closeUnjoined, unjoinedItems } from "../script/unjoined.ts";
 import { isMathFont } from "../stages/fonts.ts";
+import { mathAlphabet } from "../stages/s2-characters.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import type {
   BlankWidget,
@@ -45,7 +46,15 @@ import type {
   RenderOptions,
 } from "../types.ts";
 import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
-import { readFontGlyphs, suspectText, unreadText } from "./math-fonts.ts";
+import {
+  MASK_MIN_CODES,
+  readFontGlyphs,
+  readLetterFont,
+  readMasked,
+  suspectText,
+  unreadText,
+  WORD_MIN_LETTERS,
+} from "./math-fonts.ts";
 import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
 import { composeNegations, dropSizeVariants } from "./negation.ts";
@@ -1978,6 +1987,13 @@ export function pageGlyphs(
     string,
     Array<{ index: number; glyph: object; code: number; text: string }>
   >();
+  // W-1861, W-1862: per font, the glyphs whose text is one letter or digit, and the fonts that
+  // draw words (a run of WORD_MIN_LETTERS letters in one text operation)
+  const letters = new Map<
+    string,
+    Array<{ index: number; glyph: object; code: number; text: string }>
+  >();
+  const wordy = new Set<string>();
   let font = "";
   const coded = new Map<number, object>();
   const composite = new Map<string, boolean>();
@@ -2021,10 +2037,13 @@ export function pageGlyphs(
       const legacy = legacyFonts.get(font);
       if (!composite.has(font)) composite.set(font, compositeTrueType(page, font) !== undefined);
       const twoByte = composite.get(font);
+      let run = 0;
       for (const g of args[0] as unknown[]) {
         if (!g || typeof g !== "object") continue;
         const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
         if (!unicode) continue;
+        run = LETTER.test(unicode) ? run + 1 : 0;
+        if (run >= WORD_MIN_LETTERS) wordy.add(font);
         const name =
           table && originalCharCode !== undefined ? table.get(originalCharCode) : undefined;
         const text = name
@@ -2062,6 +2081,13 @@ export function pageGlyphs(
             suspects.set(font, list);
           }
           list.push({ index: glyphs.length, glyph: g, code: originalCharCode, text: unicode });
+        } else if (text === undefined && originalCharCode !== undefined && MASKABLE.test(unicode)) {
+          let list = letters.get(font);
+          if (!list) {
+            list = [];
+            letters.set(font, list);
+          }
+          list.push({ index: glyphs.length, glyph: g, code: originalCharCode, text: unicode });
         }
         if (text === undefined) glyphs.push({ text: unicode, font, ...at });
         else {
@@ -2080,6 +2106,7 @@ export function pageGlyphs(
     names.delete(g);
   }
   const maths = readMathGlyphs(page, suspects, glyphs, names);
+  readLetterGlyphs(page, suspects, letters, wordy, glyphs, names);
   return { glyphs, names, objects: coded, ...(maths.size ? { maths } : {}) };
 }
 
@@ -2302,6 +2329,82 @@ function shapedItems(entries: TextEntry[]): TextEntry[] {
     out.push({ ...e, str: writingOrder(e.str) });
   }
   return out;
+}
+
+/** W-1862: one letter, in any script. */
+const LETTER = /^\p{L}$/u;
+/** W-1861, W-1862: a glyph's text that a masked font or a sign font may give: an ASCII letter,
+ * digit, comma or full stop, or one Latin, Greek or mathematical letter, once or repeated. */
+const MASKABLE =
+  /^(?:[A-Za-z0-9,.]|(\p{Script=Latin}|\p{Script=Greek}|[\u{1D400}-\u{1D7FF}])\1*)$/u;
+
+/**
+ * W-1861, W-1862, W-1863: the letter and digit glyphs of each font whose text its outlines
+ * prove false: a font that masks many glyphs under one letter (`readMasked`), and a font that
+ * draws no word and whose letter codes are signs or Greek letters (`readLetterFont`). A glyph
+ * another rule already read keeps that reading. Outlines are looked up only for fonts that pass
+ * the cheap tests: a letter shared by `MASK_MIN_CODES` codes or repeated in one glyph, or no word.
+ */
+function readLetterGlyphs(
+  page: PDFPageProxy,
+  suspects: Map<string, Array<{ index: number; glyph: object; code: number; text: string }>>,
+  letters: Map<string, Array<{ index: number; glyph: object; code: number; text: string }>>,
+  wordy: Set<string>,
+  glyphs: NamedGlyph[],
+  names: Map<object, string>,
+): void {
+  for (const font of new Set([...letters.keys(), ...suspects.keys()])) {
+    const list = letters.get(font) ?? [];
+    const codes = new Map<string, Set<number>>();
+    for (const s of list) codes.set(s.text, (codes.get(s.text) ?? new Set()).add(s.code));
+    const masked = [...codes].some(
+      ([text, cs]) =>
+        cs.size >= MASK_MIN_CODES || ([...text].length > 1 && !/^[A-Za-z]+$/u.test(text)),
+    );
+    const signFont =
+      !wordy.has(font) &&
+      [...list, ...(suspects.get(font) ?? [])].some((s) => /^[A-Za-z0-9,.]$/u.test(s.text));
+    if (!masked && !signFont) continue;
+    const face = page.commonObjs.has(font)
+      ? (page.commonObjs.get(font) as {
+          isType3Font?: boolean;
+          vertical?: boolean;
+          name?: string;
+        } | null)
+      : null;
+    if (!face || face.isType3Font || face.vertical) continue;
+    // a letter a maths alphabet font draws in its own shape (W-1424: EUFM's fraktur, CMSY's
+    // script capitals) is that letter, not a Greek one
+    const faceName = face.name ?? "";
+    const all = [...list, ...(suspects.get(font) ?? [])].filter(
+      (s) => mathAlphabet(s.text, faceName) === s.text,
+    );
+    const byCode = new Map<number, { code: number; text: string; path?: ArrayLike<number> }>();
+    for (const s of all) {
+      if (byCode.has(s.code)) continue;
+      const fontChar = (s.glyph as { fontChar?: string }).fontChar;
+      const key = `${font}_path_${fontChar ?? ""}`;
+      const path =
+        fontChar && page.commonObjs.has(key)
+          ? (page.commonObjs.get(key) as { path?: ArrayLike<number> } | null)?.path
+          : undefined;
+      byCode.set(s.code, { code: s.code, text: s.text, ...(path ? { path } : {}) });
+    }
+    const read = masked ? readMasked([...byCode.values()]) : new Map<number, string>();
+    if (signFont)
+      for (const [code, text] of readLetterFont(
+        [...byCode.values()].filter((g) => !read.has(g.code)),
+      ))
+        read.set(code, text);
+    if (!read.size) continue;
+    for (const s of all) {
+      const text = read.get(s.code);
+      const g = glyphs[s.index] as NamedGlyph;
+      if (text === undefined || g.named !== undefined) continue;
+      glyphs[s.index] = { ...g, named: text };
+      names.set(s.glyph, text);
+    }
+  }
 }
 
 /**

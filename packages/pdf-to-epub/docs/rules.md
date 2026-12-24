@@ -555,6 +555,95 @@ that writes a letter of a shaped script (Hebrew, Arabic, Indic, Thai) on the pag
 W-1740; a font read here is not read by W-1740, unless its own tables read such a letter in it,
 and then nothing read here stays (WP-GB).
 
+*(Changed in WP-GJ)* A twelve-cornered straight contour whose arms run on the diagonals (a plus
+turned an eighth of a turn) reads "×", and the plus of a "±" in two parts may be up to
+`PM_PLUS_WIDE` times as wide as tall, its stem shorter than its bar (the bar under it is the
+further evidence).
+
+**W-1861 A font that masks its glyphs under one letter.** *(New in WP-GJ, extractor,
+`math-fonts.ts` `readMasked`.)* Some fonts give one letter for many different glyphs: every
+glyph of "M ± SD = 63.4 ± 4.6" has the text "M", so the book printed "MMMMMMM M MMMMMMMM" and
+the measured values were gone. A letter (Latin, Greek or mathematical, never a shaped
+script's) is a mask when at least `MASK_MIN_CODES` codes of one font share it on the page, or
+one glyph gives it twice or more (not an ASCII ligature). The font is proven to mask only when
+the outline of one glyph under a mask is a sign no letter draws ("=", "±", "+", "×"). Then
+every glyph under a mask reads as the sign its outline draws (W-1793), or is marked unread, so
+its formula is shown as a picture (W-1782). *Origin:* new. *Why:* the text is false and looks
+like text; a picture keeps the values. *Could go wrong:* the true letter among the masked
+glyphs becomes part of a picture too, which loses nothing. Swash letters, small capitals,
+copies for bold and positional forms share a letter but draw no sign, so they keep their text.
+*(Changed W-1782)* A run that holds spaces but no word (no two letters in a row), such as a
+masked formula set with spaces, is drawn whole like a run without spaces, and a stretch with no
+word is drawn even when it is longer than `PICTURE_MAX_CHARS` (that limit keeps prose out of
+pictures, and such a stretch holds none). *(Changed W-92)* On a line with two prose words or
+more beside its inline pictures, each picture counts as one maths sign (`mathChars`), whatever
+its alternative text holds: the sentence "older adults (M ± SD = 63.4 ± 4.6 y; 26 women)" was
+taken for a display, and its words drawn into an equation picture. A row of pictures and signs
+alone still counts their alternative text, so a display made of unread glyphs stays one.
+*(Changed W-705)* A lone U+FFFD beside a relation or operator sign ("scales � = �� to 1000",
+where the page ran out of inline pictures, W-1783) is a formula's sign, not a dingbat: its
+block keeps it, so the formula is not left out unmarked. *(Changed W-1782)* An inline picture
+reaches no further than the baselines of the lines over and under it: a masked font's box is
+several lines tall, and the picture held the next line's words and painted them out over its
+own glyphs ("M ± S  = 63.4"). Those lines' runs are painted out of it only over their text's
+reach (`ASCENT_EM` over and `DESCENT_EM` under their baselines, `OVERHANG_EM` past their sides:
+the hook of an "f" past its run), not over their fonts' boxes, so a tall sign of its own
+("[", "∑", a hat) keeps its ink. The drawing is then cut to the rows its ink covers, with
+`INK_EDGE_EM` of paper, and its depth under the baseline is measured on that cut: a box several
+lines tall pushed the next line down. A box over `TALL_BOX_EM` tall is held to the reach of a
+line's signs (`SIGN_UP_EM` over and `SIGN_DOWN_EM` under its baseline) before that: over a
+figure's caption the chart's label ("Nominal ηs"), which is no line of text, was drawn into the
+picture. A band of rows at most `RULE_MAX_EM` thick that is ink across the picture and runs on
+`RULE_PAST_EM` past both its sides is a rule of the page and is painted out: a table's row rule
+over "k = 0.11–0.26" in its cell; a fraction bar, an overline or "=" ends with its signs, and a
+tint under the whole picture is thicker. *(Changed W-1355)* In an inline picture every level
+stroke thinner than `INLINE_STROKE_PX` pixels (dark, with a pixel that is not dark over it) is
+drawn that thick, copied onto the pixels under it that are not dark: a reader shows such a
+picture at about a third of its size, picking rows, and the top bar of "[" (one dark pixel with
+a grey edge under it, which W-1355 leaves) was lost, so "[j, j + s − 1]" read as a floor sign.
+*How it could go wrong:* a letter's level hairlines get heavier; a speck of another line's ink
+past `OVERHANG_EM` stays and makes the picture taller.
+
+**W-1862 Signs at the codes of letters and digits.** *(New in WP-GJ, extractor,
+`signAtLetter`, `readLetterFont`.)* Symbol fonts of many publishers draw signs at the codes of
+letters and digits: "3" for "×", "6" for "±", "0" for "′", "o" or "," for "<", so print reads
+"1.25 × 10⁶" and the book "1.25 3 10⁶". In a font that draws no word on the page (no run of
+`WORD_MIN_LETTERS` letters in one text operation), a glyph whose text is an ASCII letter, digit,
+comma or full stop reads as the sign its outline draws when that sign is one none of them draws
+("=", "±", "+", "×", and "<" or ">": one straight chevron at least `ANGLE_MIN_EM` wide and tall
+with at most `ANGLE_MAX_POINTS` corners, its point at mid-height and no edge running down its
+open side), and a glyph at a digit's code whose outline is a prime standing at least
+`PRIME_FOOT_EM` clear of the baseline (digits stand on it) reads "′". "x" and "X" are never
+read as "×". *Origin:* new. *Why:* the sign is in the outline; the text is the font's code.
+*Could go wrong:* a sans "x" has the shape of "×" (excluded by its text); a text font set one
+glyph per operation is read too, but none of its letters draws those shapes ("k" has a stem
+down the side a chevron leaves open).
+
+**W-1863 Greek letters at Latin codes.** *(New in WP-GJ, extractor, `readLetterFont`.)* Symbol
+fonts draw Greek letters at Latin codes: "m" or "l" for "µ", "b" for "β", "d" for "δ", so a
+dose of 7.1 µg read "7.1 mg", a thousand times too much. In a font that draws no word on the
+page, a lower-case letter that never reaches under the baseline ("m", "l", "b"; "f", which
+descends in italics, is no evidence) whose outline does proves the font Greek. Two published
+layouts are tried: the Symbol font's (PDF Reference, Appendix D, "Symbol Set and Encoding")
+and alphabet order (α at "a", ω at "x"). A layout fits when it puts at every letter code of the
+font on the page a Greek letter that reaches under the baseline exactly when the glyph's
+outline does. Only the glyphs that prove it are read, by the fitting layouts where they agree
+("m" is "µ" in both); the font's other letters are marked unread (W-1782) and drawn, since an
+outline above the baseline does not say which Greek letter it is (a font may put "ω" at "u"),
+and so is a witness drawn only in level and upright strokes, a floor or a bracket ("⌊" at "b"
+in TeX's maths symbol font), which no Greek letter is. A letter that a maths alphabet font
+draws in its own shape (W-1424: EUFM's fraktur "𝔥", CMSY's script capitals) is never read so.
+Where no layout fits, the letters keep their text, and so do they in a font with a glyph whose
+outline spans more than `LETTER_SPAN_EM` from foot to top, which no letter does: TeX's maths
+extension font puts its big radicals at "p" to "t", and "√(Pt/N)" read "ρ Pt/N". *(Changed
+W-1782)* Such a letter's picture
+takes no word of three letters or more joined to it by a hyphen ("β-sulfur"): the word stays
+text. *Origin:* new. *Why:* units and constants
+were silently wrong by a factor of 1,000. *Could go wrong:* a font with its own layout that
+puts another descending letter at "m", "b" or "l"; every glyph of the font must still agree
+with the layout, and a legacy face of another script whose letters descend at random fits no
+layout and keeps its text.
+
 **W-1794 A maths font read by its layout.** *(New in WP-GD, extractor, with W-1793.)* A font
 whose outlines read at least `OMS_MIN_AGREE` signs, each at the code the TeX maths symbol
 layout (OMS, TeX's cmsy fonts) gives it, and none elsewhere, is read by that layout for its
