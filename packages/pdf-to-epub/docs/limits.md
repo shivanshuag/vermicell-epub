@@ -1951,6 +1951,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 |---|---|---|---|---|---|---|
 | LEDGER_SAMPLE_MAX | 40 | src/constants.ts | drops listed with their text in the report | drops | W-150 | like REPORT_MAX_WARNINGS, a cap on report size |
 | HEAD_WRAP_GAP | 1.5 | src/stages/s5-furniture.ts | a top-edge line within this many of its sizes over a like line wraps into it (no running head) | × line size | W-19 | a line pitch is 1.2–1.4 × size; a head's gap to the text is larger |
+| MARK_HEIGHT_TOL | 4 | src/stages/s5-furniture.ts | copies of a repeated text this close in height, from the top or the foot of the page, are at one height | pt | W-1760 | about half a small line: a stamp drifts by a point or two, a line in a paragraph moves by whole lines |
 | DISPLAY_TYPE_RATIO (reused) | 1.5 | src/constants.ts | no folio in display type; page 1's display type stays | × B | W-18, W-05 | WP-F3's display-type limit |
 | LEDGER_EDGE_SHARE | 0.1 | src/stages/s19-ledger.ts | the page's outer share, top and bottom, where a dropped line counts as at the edge | share of page height | W-150 audit | the same tenth as ARTIFACT_EDGE_SHARE |
 | ledger text cut | 120 | src/stages/s19-ledger.ts | characters of a sampled drop's text | characters | W-150 | report size only |
@@ -2348,6 +2349,28 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `SCENE_MIN_SHARE` (WP-EU) | 1/3 | src/stages/parallel-text.ts | minimum extent of a facing illustration along each page axis | fraction of width and height | W-1620 | distinguish a scene occupying most of one side of the spread from an ornament |
 | `PAIRED_GUTTER_EM` (WP-EX) | COLUMN_GAP_EM / 3 | src/stages/s16-tables.ts | minimum whitespace between aligned values beneath independent labels | body em | W-1650 | at least TABLE_MIN_ROWS pairs corroborate a narrow gutter |
 | `PANEL_CENTRE_EM` (WP-EZ) | 2 | src/stages/s16-floats.ts | centre tolerance for panels over a shared caption | body em | W-1671 | allow space for a short legend |
+| `FIGURE_MIN_EM` | 4 | src/stages/s16-floats.ts | a picture between two rules is at least this tall to be a captioned figure | body em | W-1761 | a mark or an icon beside text is one to three lines tall; the same height the photo-over-caption test uses |
+| `BAND_CAPTION_MIN_WORDS` | 4 | src/stages/s16-floats.ts | a caption in a table's band opens with this many bold words | words | W-1765 | the caption word, its number and a title of two words; a cell "Table 7" is a cell |
+| `UNDERLINE_EM` | 0.3 | src/stages/s16-floats.ts | a rule this near under a line's baseline, inside the line and ending where it ends, underlines words | em | W-1762 | underlines are drawn 0.1 em under the baseline; a table's rule clears the descenders |
+| `CUT_LINE_SHARE` | 0.8 | src/stages/s10-block-types.ts | the lines of a paragraph the page cuts, save its last, reach this share of the widest | share | W-1776 | a justified or ragged paragraph fills its lines; labels one under another do not |
+| `BAND_PAD_LINES` | 1.5 | src/stages/s16-floats.ts | a caption's band is at most its lines and this much taller | lines | W-1765 | padding over and under one line |
+| `BAND_LEADING` | 1.2 | src/stages/s16-floats.ts | a line of a band, for its height | × line size | W-1765 | ordinary leading |
+| `TAB_MAX_HEIGHT_EM` | 3 | src/stages/s6-boxes.ts | a frame's title tab is at most this tall | em | W-1767 | one line with its padding |
+| `CARD_ROOM_LINES` | 2 | src/stages/s6-reading-order.ts | the blank a card leaves in the text beside it, at least | lines | W-1767 | more than a paragraph's gap |
+| `FOOT_GAP_LINES` | 2 | src/stages/s6-reading-order.ts | the blank over a page's foot line, at least | lines of its size | W-1768 | more than a paragraph's gap |
+| `MARK_TOUCH_EM` | 0.15 | src/stages/s3-lines.ts | a raised mark starts this near its word's end, and is raised by more | × word size | W-1769 | less than a word space (about 0.25) |
+| `MARK_RISE_EM` | 0.6 | src/stages/s3-lines.ts | a raised mark's baseline is less than this over its word's | × word size | W-1769 | under the height of a capital (about 0.7) |
+| `STACK_PITCH_EM` | 1.8 | src/stages/s14-headings.ts | lines of one stack start at most this far below one another | × line size | W-1770 | open leading; a section's space is wider |
+| `FLUSH_TITLE_SHARE` | 0.5 | src/stages/s14-headings.ts | a title with no number, set flush on two lines or more, fills this share of the measure | share | W-1771 | labels one under another are short; a title that turned filled its line |
+| `FOLIO_PLACE_MIN` | 4 | src/stages/s5-furniture.ts | folios before one is judged by the others' place | folios | W-1773 | fewer show no habit |
+| `FOLIO_PLACE_LINES` | 3 | src/stages/s5-furniture.ts | folios this near in height stand level | × its size | W-1773 | a drifting foot moves by a line or two |
+| `CREDIT_STEP_EM` | 1.7 | src/stages/s16-photo-credits.ts | a turned line goes on with the credit beside it | × its size | W-1775 | open leading |
+| `CREDIT_REACH_EM` | 2 | src/stages/s16-photo-credits.ts | a credit stands beside a picture | × its size | W-1775 | a line's room between them |
+| `CELL_RULE_COVER` | 0.9 | src/stages/s16-diagrams.ts | a cell's rules run along this share of its text's sides | share | W-1778 | pieces of a rule meet within a hair; a rule under part of a line is no cell's |
+| `HEAD_MAX_ROWS` | 3 | src/stages/s16-tables.ts | rows of names under a group's label | rows | W-1779 | the most header rows a ruled table is given (W-130) |
+| `PHOTO_MIN_EM` | 2 | src/stages/s16-photo-tables.ts | a photo in a table's cell is at least this large both ways | × B | W-1781 | less is an icon (as W-1160) |
+| `OWN_EDGES_ACROSS` | 1/3 | src/stages/s6-reading-order.ts | at most this share of a page's lines run across its own gutters | share of lines | W-1766 | a title over two columns: up to a quarter; full-width text with examples: half or so |
+| `WORD_GAP_EM` | 0.6 | src/stages/s16-tables.ts | pieces of one label stand less than this apart | × type size | W-1763 | wider than a justified word space, under a column's gap |
 | `AXIS_LABEL_EM` (WP-EZ) | 3 | src/stages/s16-floats.ts | margin for tick labels | body em | W-1672 | retain small numeric ticks outside the axis |
 | `TICK_ROWS` (WP-EZ) | 3 | src/stages/s16-floats.ts | minimum scale marks | ticks | W-1672 | two intervals distinguish an axis from a pair of labels |
 | `INSET_IMAGE_SHARE` (WP-EZ) | 0.8 | src/stages/s16-floats.ts | minimum inset extent per axis | fraction | W-1674 | a narrow border leaves most of its area to the graphic |

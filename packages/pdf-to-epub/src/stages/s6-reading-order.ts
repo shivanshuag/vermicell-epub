@@ -63,6 +63,8 @@ const SENTENCE_END_TEXT = /[.!?:;…]["'”’»)\]]*$/u;
 const RUN_ON_END = /\p{L}[,\-‐–]?$/u;
 /** W-520: a line of running text holds at least this many words of two letters or more. */
 const PROSE_WORDS = 2;
+/** W-1767: the blank a card leaves in the page's text is at least this many lines tall. */
+const CARD_ROOM_LINES = 2;
 /** W-520: a line with a gap of an em or more between its runs holds cells, not running text. */
 const cells = (l: Line, em: number) =>
   l.runs.some((r, i) => {
@@ -131,9 +133,39 @@ export interface ColumnGrid {
 export function orderPage(page: PageLines, options: ReadingOrderOptions = {}): PageLayout {
   const initial = withSideBoxes(page, options);
   const layout = options.nested ? initial : sourceColumns(page, initial);
+  if (!options.nested) footLast(layout);
   for (const r of layout.regions) r.lines = captionsWhole(r.lines, page.floats ?? []);
   if (!options.nested && page.index < FRONT_MATTER_PAGES) return sideBySideHeads(layout);
   return layout;
+}
+
+/** W-1768: the blank over a page's foot line, in lines of its size, at least. */
+const FOOT_GAP_LINES = 2;
+
+/**
+ * W-1768: a page's foot line that was given back as text (an Artifact printed once, W-200: a
+ * publisher's name level with the folio) stands under one column but belongs to none: under a
+ * column that is not the last it was read between the column's last line and the next column's
+ * first, inside their paragraph. It is read last on its page.
+ */
+function footLast(layout: PageLayout): void {
+  if (layout.regions.length < 2) return;
+  const lines = layout.regions.flatMap((r) => r.lines);
+  const foot = lines.reduce((a, b) => (b.baseline > a.baseline ? b : a));
+  const i = layout.regions.findIndex((r) => r.lines.includes(foot));
+  const r = layout.regions[i] as Region;
+  if (!foot.artifactSentence || r.kind !== "column" || i === layout.regions.length - 1) return;
+  const top = foot.box.y - FOOT_GAP_LINES * foot.size;
+  if (lines.some((l) => l !== foot && l.box.y + l.box.height > top)) return;
+  foot.pageFoot = true;
+  const rest = r.lines.filter((l) => l !== foot);
+  layout.regions.splice(
+    i,
+    1,
+    ...(rest.length ? [{ ...r, box: unionBox(rest.map((l) => l.box)), lines: rest }] : []),
+  );
+  const band = Math.max(...layout.regions.map((q) => q.band)) + 1;
+  layout.regions.push(region(layout.pageIndex, "band", band, 0, [foot]));
 }
 
 /** W-1298: a head block's lines are this share of their column's width or less. */
@@ -285,7 +317,11 @@ function withSideBoxes(page: PageLines, options: ReadingOrderOptions): PageLayou
       const lines = regions[i]?.lines ?? [];
       const out: number[] = [];
       for (let j = 1; j < lines.length; j++)
-        if (paragraphBreak(lines[j - 1] as Line, lines[j] as Line)) out.push(j);
+        if (
+          paragraphBreak(lines[j - 1] as Line, lines[j] as Line) ||
+          (sb.card && blankAbove(lines[j - 1] as Line, lines[j] as Line))
+        )
+          out.push(j);
       return out;
     };
     let place: { at: number; split?: number } = { at };
@@ -315,7 +351,10 @@ function withSideBoxes(page: PageLines, options: ReadingOrderOptions): PageLayou
   if (!inserts.length) return layout;
   // Boxes at the same place read in rows (top to bottom), each row from the reading side.
   const rowOrder = (a: Insert, c: Insert) => {
-    const sameRow = a.box.y < c.box.y + c.box.height && c.box.y < a.box.y + a.box.height;
+    // (Changed with W-1767) boxes stacked edge to edge may overlap by a hair.
+    const hair = 0.1 * em;
+    const sameRow =
+      a.box.y + hair < c.box.y + c.box.height && c.box.y + hair < a.box.y + a.box.height;
     if (!sameRow) return a.box.y - c.box.y;
     return rtl ? c.box.x - a.box.x : a.box.x - c.box.x;
   };
@@ -473,7 +512,8 @@ function orderFlat(page: PageLines, options: ReadingOrderOptions): PageLayout {
   const grid = options.grid;
   const floats = page.floats ?? [];
   const back = options.back === true;
-  const gutters = detect(lines, em, grid, floats, back);
+  const pageLines = options.nested ? Infinity : lines.length;
+  const gutters = detect(lines, em, grid, floats, back, pageLines);
   // Our extension of W-23: a table or a long caption across the top of a two-column page can
   // cover the gutter in more than COLUMN_CROSS_FACTOR of the rows. When the page as a whole has
   // no gutter, look again in each block of rows set apart by blank space, and read a block
@@ -484,7 +524,7 @@ function orderFlat(page: PageLines, options: ReadingOrderOptions): PageLayout {
   const strips = gutters.length
     ? splitStrips(lines).flatMap((strip) => crossingRuns(strip, gutters, em))
     : splitStrips(lines);
-  let found = strips.map((strip) => detect(strip, em, grid, floats, back));
+  let found = strips.map((strip) => detect(strip, em, grid, floats, back, pageLines));
   if (gutters.length > 0) {
     const finer = (f: Gutter[]) =>
       f.length > gutters.length &&
@@ -625,6 +665,7 @@ function detect(
   grid?: ColumnGrid,
   floats: FloatRegion[] = [],
   back = false,
+  pageLines = Infinity,
 ): Gutter[] {
   const own = findGutters(lines, em);
   // W-23 (changed in WP-C): a narrow gap that two justified measures meet at is a gutter of
@@ -637,7 +678,11 @@ function detect(
   // per row, and the longest ones reach close to the next column.
   const index =
     !own.length && back ? findGutters(lines, em, COLUMN_NARROW_GUTTER_EM, undefined, "index") : [];
-  const rest = own.length ? own : index.length ? index : fallback(lines, em, grid, floats);
+  const rest = own.length
+    ? own
+    : index.length
+      ? index
+      : fallback(lines, em, grid, floats, pageLines);
   // An added gutter leaves room for a column of W-24's characters per row (at half an em each)
   // between it and the others: a column beside a figure meets its caption flush, not a column.
   const room = COLUMN_MIN_CHARS_PER_ROW * 0.5 * em;
@@ -655,12 +700,15 @@ function fallback(
   em: number,
   grid: ColumnGrid | undefined,
   floats: FloatRegion[],
+  pageLines: number,
 ): Gutter[] {
   if (!grid || grid.gutters.length === 0) return sideColumns(lines, em);
   const narrow = findGutters(lines, em, COLUMN_NARROW_GUTTER_EM, grid);
   if (narrow.length) return narrow;
   const fitted = fitGrid(lines, em, grid, floats);
   if (fitted.length) return fitted;
+  const own = ownEdges(lines, em, grid, floats, pageLines);
+  if (own.length) return own;
   // W-117 (changed in WP-H2): with mirrored margins the other pages' gutter sits at the same
   // distance from their text's left edge, not at the same x. A narrow gap of this page's own
   // at that distance from its text edge is its gutter (left and right pages read alike).
@@ -860,6 +908,56 @@ function fitGrid(
   return [];
 }
 
+/** W-1766: at most this share of a page's lines run across its own gutters (its title). */
+const OWN_EDGES_ACROSS = 1 / 3;
+
+const sameLevel = (a: Line, b: Line) =>
+  a.box.y < b.box.y + b.box.height && b.box.y < a.box.y + a.box.height;
+
+/**
+ * W-1766: the grid's gutters narrowed to this page's own column edges. Pages whose right column
+ * holds indented text give the grid a gutter as wide as the indent; a last page whose few lines
+ * start at the column's true edge then runs into it, and its two columns were read as one line
+ * per row. Both columns must be running text (W-24's characters a row), as cells are not, and
+ * all but OWN_EDGES_ACROSS of the lines must stay out of the gap. Only a page as a whole is read
+ * so: a few lines of it, by themselves, can be examples whose words part there.
+ */
+export function ownEdges(
+  lines: Line[],
+  em: number,
+  grid: ColumnGrid,
+  floats: FloatRegion[],
+  pageLines: number,
+): Gutter[] {
+  if (lines.length < pageLines) return [];
+  const gutters = grid.gutters.map((g) => tighten(g, lines, em));
+  if (gutters.every((g, i) => g === grid.gutters[i])) return [];
+  if (gutters.some((g) => g.right - g.left < COLUMN_NARROW_GUTTER_EM * em)) return [];
+  const found = fitGrid(lines, em, { ...grid, gutters }, floats);
+  const all = lines.flatMap((l) => cut(l, found, em));
+  const pieces = all.filter((p) => !p.spanning);
+  // Full-width text with a few examples set in, whose words happen to part at the gap.
+  if (all.length - pieces.length > OWN_EDGES_ACROSS * lines.length) return [];
+  // A title has its row to itself; a table's wide cell stands beside its label.
+  if (pieces.some((p) => all.some((o) => o.spanning && sameRow(o.line, p.line)))) return [];
+  const column = (i: number) => pieces.filter((p) => p.column === i).map((p) => p.line);
+  const full = [...found, undefined].every((_, i) => {
+    const own = column(i);
+    const rows = groupRows(own).length;
+    // Columns stand side by side: a list and the text beside the picture under it do not.
+    const level = own.filter((l) => i === 0 || column(i - 1).some((o) => sameLevel(l, o)));
+    // Nor is a list of names (of files, say) running text, each with its words beside it.
+    const wordy = own.filter((l) => l.text.trim().split(/\s+/).length >= PROSE_WORDS);
+    return (
+      level.length > 1 &&
+      rows > 1 &&
+      2 * wordy.length >= own.length &&
+      own.reduce((n, l) => n + chars(l), 0) >= rows * COLUMN_MIN_CHARS_PER_ROW
+    );
+  });
+  return full ? found : [];
+}
+
 /**
  * W-384 (WP-R2): the gap a column of this page meets the next at, when the grid gutter `g` lies
  * inside the column: at least COLUMN_MIN_ROWS of the lines crossing `g` end within FLUSH_TOL_EM
@@ -1021,8 +1119,19 @@ function splitStrips(lines: Line[]): Line[][] {
   }
   const strips: Line[][] = [];
   let bottom = Number.NEGATIVE_INFINITY;
+  const topOf = (i: number) => Math.min(...(rows[i] as Line[]).map((l) => l.box.y));
   for (const [i, row] of rows.entries()) {
-    const top = Math.min(...row.map((l) => l.box.y));
+    const top = topOf(i);
+    // (Changed with W-1766) a paragraph's last line over blank space stays with its paragraph,
+    // though short rows go on under the blank (the names under a foreword).
+    const last = row[0] as Line;
+    const next = rows[i + 1] ? topOf(i + 1) : Number.POSITIVE_INFINITY;
+    const tail =
+      row.length === 1 &&
+      wide[i - 1] &&
+      Math.abs(last.box.x - left) <= FLUSH_TOL_EM * last.size &&
+      next - (last.box.y + last.box.height) >= STRIP_GAP_LP * pitch;
+    if (tail) narrowRun[i] = false;
     const turn = i > 0 && narrowRun[i] !== narrowRun[i - 1];
     if (strips.length === 0 || turn || (pitch > 0 && top - bottom >= STRIP_GAP_LP * pitch))
       strips.push([]);
@@ -2313,6 +2422,11 @@ function captionsWhole(lines: Line[], floats: FloatRegion[]): Line[] {
     out = [...rest.slice(0, k), ...cap, ...rest.slice(k)];
   }
   return out;
+}
+
+/** W-1767: the room a card leaves in the text it stands beside: CARD_ROOM_LINES lines or more. */
+function blankAbove(a: Line, b: Line): boolean {
+  return b.box.y - (a.box.y + a.box.height) >= CARD_ROOM_LINES * Math.max(a.size, b.size);
 }
 
 /** WP-O2: `b` starts a paragraph after `a`: `a` ends a sentence and `b` is indented or `a` is short. */

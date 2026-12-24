@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { run } from "../../test/lines.ts";
+import type { Block, FigureBlock, Run } from "../types.ts";
+import { inlinesText } from "./s14-headings.ts";
+import { placePhotoCredits } from "./s16-photo-credits.ts";
+
+const turned = (text: string, x: number, from: number, angle = 90): Run =>
+  run(text, x, from, { size: 7, angle, width: 4 * text.length } as Partial<Run>);
+const figure = (id: string, x: number, y: number, width: number, height: number) =>
+  ({
+    kind: "figure",
+    id,
+    pageIndex: 0,
+    box: { x, y, width, height },
+    imageId: id,
+    width: 1,
+    alt: "",
+  }) as FigureBlock;
+const place = (blocks: Block[], rotated: Run[], floats: never[] = []) => {
+  const r = placePhotoCredits(blocks, [{ index: 0, rotated, floats }]);
+  return {
+    captions: r.blocks.map((b) => (b.kind === "figure" && b.caption ? inlinesText(b.caption) : "")),
+    drops: r.drops.map((d) => d.text),
+  };
+};
+const pair = () => [figure("a", 50, 50, 200, 150), figure("b", 50, 300, 200, 150)];
+
+describe("W-1775 photo credits printed up the side of a picture", () => {
+  it("stand under the picture they are drawn on, both lines of them", () => {
+    const r = place(pair(), [
+      turned("Photo: Ann Example,", 235, 190),
+      turned("Example Agency", 243, 190),
+    ]);
+    expect(r.captions).toEqual(["Photo: Ann Example, Example Agency", ""]);
+  });
+  it("read downwards, the next line goes to the left", () => {
+    const r = place(pair(), [
+      turned("Foto: Ann Example,", 243, 60, -90),
+      turned("Beispielbild", 235, 60, -90),
+    ]);
+    expect(r.captions[0]).toBe("Foto: Ann Example, Beispielbild");
+  });
+  // Three photos side by side, each credit up its own photo's left edge.
+  const row = (n: number) =>
+    [0, 1, 2].slice(0, n).map((i) => figure(`p${i}`, 50 + 190 * i, 50, 178, 134 + 10 * i));
+  const beside = (name: string, i: number) => turned(`© ${name} Example`, 47 + 190 * i, 170);
+  it("between two photos, go to the one whose edge they are set on, in any order", () => {
+    const credits = [beside("Ann", 0), beside("Ben", 1), beside("Cat", 2)];
+    const names = ["© Ann Example", "© Ben Example", "© Cat Example"];
+    for (const order of [credits, [...credits].reverse()])
+      expect(place(row(3), order).captions).toEqual(names);
+    expect(place(row(2), credits.slice(0, 2)).captions).toEqual(names.slice(0, 2));
+  });
+  it("one for two photos stands once, where it is printed", () => {
+    expect(place(row(2), [beside("Ann", 1)]).captions).toEqual(["", "© Ann Example"]);
+    expect(place(row(3), [beside("Ann", 0)]).captions).toEqual(["© Ann Example", "", ""]);
+  });
+  it("above its photo, goes to that photo and not to the one over it", () => {
+    const pile = [figure("a", 50, 50, 200, 150), figure("b", 50, 260, 200, 150)];
+    // Its middle stands 5 pt over the lower photo and 55 pt under the upper one.
+    expect(place(pile, [turned("© A. Hill", 60, 273)]).captions).toEqual(["", "© A. Hill"]);
+  });
+  it("drawn on one photo, both stay there, a larger one behind it or not", () => {
+    const row = [figure("a", 60, 50, 178, 134), figure("b", 50, 40, 400, 300)];
+    const two = [turned("© Ben Example", 80, 180), turned("© Ann Example", 200, 180)];
+    expect(place(row, two).captions).toEqual(["© Ben Example © Ann Example", ""]);
+  });
+  it("up the page's edge, stand under its last picture", () => {
+    expect(place(pair(), [turned("© Ann Example", 560, 700)]).captions).toEqual([
+      "",
+      "© Ann Example",
+    ]);
+  });
+  it("go to the ledger where no picture is, or no name", () => {
+    expect(place([], [turned("Photo: Ann Example", 560, 700)]).drops).toEqual([
+      "Photo: Ann Example",
+    ]);
+    expect(place(pair(), [turned("Photos:", 560, 700)]).drops).toEqual(["Photos:"]);
+  });
+  it("are no axis title or other turned text (should not fire)", () => {
+    const r = place(pair(), [turned("Height (km)", 45, 190), turned("Image quality", 45, 440)]);
+    expect(r).toEqual({ captions: ["", ""], drops: [] });
+  });
+
+  it("looks at each picture once, however many pages have a credit", () => {
+    // Work that grows with the pages, not with their square.
+    const reads = (count: number) => {
+      let n = 0;
+      const blocks = Array.from({ length: count }, (_, i) =>
+        Object.defineProperty(figure(`f${i}`, 50, 50, 200, 150), "pageIndex", {
+          enumerable: true,
+          get: () => {
+            n++;
+            return i;
+          },
+        }),
+      );
+      const pages = blocks.map((_, i) => ({
+        index: i,
+        rotated: [turned("Photo: A. Hill", 245, 190)],
+        floats: [],
+      }));
+      expect(placePhotoCredits(blocks, pages).placed).toBe(count);
+      return n;
+    };
+    expect(reads(80)).toBeLessThan(2.5 * reads(40));
+  });
+});

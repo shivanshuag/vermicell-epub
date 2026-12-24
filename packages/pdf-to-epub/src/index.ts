@@ -86,6 +86,7 @@ import {
   placePagePictures,
   possiblePlot,
 } from "./stages/s16-page-pictures.ts";
+import { placePhotoCredits } from "./stages/s16-photo-credits.ts";
 import { posterFlow } from "./stages/s16-posters.ts";
 import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.ts";
 import {
@@ -1253,6 +1254,17 @@ async function convertOnce(
     warnings.push(...placedFloats.warnings);
     Object.assign(figures.images, placedFloats.images);
     report.images += placedFloats.placed;
+
+    // W-1775: credits printed up the side of a picture are text under it.
+    const credits = timed("s16", () =>
+      placePhotoCredits(
+        blocks,
+        pages.filter((p) => !skipPages.has(p.index) && p.index !== renderedCover),
+      ),
+    );
+    blocks = credits.blocks;
+    drops.push(...credits.drops);
+    if (credits.placed) addRules({ "W-1775": credits.placed });
 
     const single = pages.length === 1 ? pages[0] : undefined;
     const draw = source.render;

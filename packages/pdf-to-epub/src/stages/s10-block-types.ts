@@ -62,6 +62,7 @@ import {
 } from "./s9-paragraphs.ts";
 import { inlineContent, inlineRows, inlineText } from "./s11-inline-styles.ts";
 import { alphabeticalIndex, INDEX_BACK_SHARE, isScriptContentsTitle } from "./s16-contents.ts";
+import { CAPTION_OPENS } from "./s16-floats.ts";
 import { isAllCaps, isScriptChapter, isScriptLabel, wordCount } from "./scripts.ts";
 
 export interface BlockContext {
@@ -1310,6 +1311,35 @@ function sceneGaps(
 
 // --- W-27 asides -------------------------------------------------------------------------------
 
+/** W-1776: a cut paragraph's lines, save its last, reach this share of the widest one. */
+const CUT_LINE_SHARE = 0.8;
+
+/**
+ * W-1776: a page's last or first block, in filled lines, that the page's edge cuts in the middle
+ * of a sentence. A caption that ends the page is not cut: it has no full stop of its own.
+ */
+function cutByPage(b: Block, blocks: Block[]): boolean {
+  const lines = b.lines ?? [];
+  const text = lines[0]?.text.trim() ?? "";
+  const cut =
+    (b.flow?.stepAfter === undefined && !b.flow?.endsSentence) ||
+    (b.flow?.stepBefore === undefined && /^\P{L}*\p{Ll}/u.test(text));
+  const width = Math.max(...lines.map((l) => l.box.width));
+  // Set in from the text round it, it is an example or a definition that runs over the page.
+  const inset = () =>
+    blocks.some((o) => {
+      if (o === b || o.kind !== "paragraph" || !o.box || !b.box) return false;
+      const right = o.box.x + o.box.width - (b.box.x + b.box.width);
+      return b.box.x - o.box.x > SAME_LEFT_TOL && right > -SAME_LEFT_TOL;
+    });
+  return (
+    cut &&
+    !CAPTION_OPENS.test(text) &&
+    lines.slice(0, -1).every((l) => l.box.width >= CUT_LINE_SHARE * width) &&
+    !inset()
+  );
+}
+
 function asides(blocks: Block[], stats: BookStats, ctx: BlockContext, id: () => string) {
   if (!ctx.fonts) return;
   const fonts = ctx.fonts;
@@ -1336,6 +1366,8 @@ function asides(blocks: Block[], stats: BookStats, ctx: BlockContext, id: () => 
     // Our reading: a different family is required (a smaller inset size alone is a block quote).
     if (!bodyFamily || families.has(bodyFamily)) continue;
     if ((b.flow?.stepBefore ?? Infinity) < PP || (b.flow?.stepAfter ?? Infinity) < PP) continue;
+    // W-1776: text that the page's edge cuts in the middle of a sentence is running text.
+    if (cutByPage(b, blocks)) continue;
     const aside: Block = {
       kind: "aside",
       id: id(),

@@ -198,6 +198,25 @@ it("places trailing blank pages after all verse rows so a final licence stays on
   expect(b?.kind === "verse" && b.rows[1]?.at(-1)).toMatchObject({ kind: "page", pageIndex: 1 });
 });
 
+it("a paragraph that fills a column does not run on into a chart's title (W-1776)", () => {
+  const right = (y: number, text: string) => line(text, 400, y, { page: 1, width: 300 });
+  const lines: Line[] = [];
+  for (let y = 60; y <= 528; y += 12) lines.push(right(y, y === 60 ? "and goes on here" : FULL));
+  const r = run([
+    [endingPage(0, "the lines of this paragraph run on")],
+    [endingPage(1, "Another paragraph runs on without a stop"), para(lines)],
+    [
+      para([line("Rainfall by month", 50, 60, { page: 2, width: 200, size: 14 })]),
+      startingPage(2, "Later text starts anew."),
+    ],
+  ]);
+  const texts = r.blocks.map((b) => show((b as ParagraphBlock).content));
+  expect(texts.some((t) => t.includes("and goes on here") && t.includes("without a stop"))).toBe(
+    true,
+  );
+  expect(texts.some((t) => /^\|2\|Rainfall by month$/u.test(t))).toBe(true);
+});
+
 describe("W-640 captions and marked notes across a page turn", () => {
   function result({
     marked = true,

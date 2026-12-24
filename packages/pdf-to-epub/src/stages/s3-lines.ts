@@ -66,8 +66,10 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   const held = new Set(dropcaps);
   // W-11: cluster the full-size runs by baseline, then attach the small ones (super and
   // subscripts) to the cluster they overlap most.
-  const main = runs.filter((r) => !held.has(r) && r.size >= SUPSUB_SIZE_RATIO * pageSize);
-  const small = runs.filter((r) => !held.has(r) && r.size < SUPSUB_SIZE_RATIO * pageSize);
+  const marks = raisedMarks(runs);
+  const full = (r: Run) => r.size >= SUPSUB_SIZE_RATIO * pageSize && !marks.has(r);
+  const main = runs.filter((r) => !held.has(r) && full(r));
+  const small = runs.filter((r) => !held.has(r) && !full(r));
 
   // W-11 (changed in WP-BM): a lone accent drawn over a letter goes with that letter's row,
   // however far its own baseline is raised over the letter's.
@@ -119,6 +121,42 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   if (clean.delimiters) placeDelimiters(lines, clean.delimiters);
   return lines;
 }
+
+/**
+ * W-1769: note marks raised at the end of a word in type larger than the page's own ("Name¹,²"
+ * over an abstract in small type). They are as large as the page's text, so W-11 took them for a
+ * row of full-size text of their own, over the authors' names. Digits and note signs only, set
+ * smaller than the word by the script ratio, touching it, and raised by less than its height. A
+ * letter on its own, or one in a maths font, is a formula's: its exponent stays with the formula's
+ * other raised rows. After a word read right to left the mark stands at its left, so one touching
+ * its right side belongs to the word before. One mark set a space off its word would leave a hole
+ * in the line, and a line splits at a hole: its row is then read as one row of small runs.
+ */
+function raisedMarks(runs: Run[]): Set<Run> {
+  const found = new Set<Run>();
+  const loose: Run[] = [];
+  runs.forEach((r, i) => {
+    const word = runs[i - 1];
+    if (!word || word.style?.math || !RAISED_MARK.test(r.text.trim())) return;
+    if (!WORD_END.test(word.text.trimEnd()) || RTL.test(word.text)) return;
+    if (r.angle !== word.angle || r.size >= SUPSUB_SIZE_RATIO * word.size) return;
+    const up = word.baseline - r.baseline;
+    if (up <= MARK_TOUCH_EM * word.size || up >= MARK_RISE_EM * word.size) return;
+    const off = Math.abs(r.x - word.x - word.width);
+    if (off <= MARK_TOUCH_EM * word.size) found.add(r);
+    else if (off < word.size) loose.push(r);
+  });
+  for (const l of loose)
+    for (const r of found)
+      if (Math.abs(r.baseline - l.baseline) < MARK_TOUCH_EM * l.size) found.delete(r);
+  return found;
+}
+const WORD_END = /\p{L}\p{M}*\p{L}$/u;
+const RAISED_MARK = /^[\d*†‡§¶][\d*†‡§¶,\s]*$/u;
+/** W-1769: how near a raised mark starts to its word's end, and its least rise, in the word's size. */
+const MARK_TOUCH_EM = 0.15;
+/** W-1769: a raised mark's baseline is less than this far over its word's, in the word's size. */
+const MARK_RISE_EM = 0.6;
 
 /**
  * W-11 (changed in WP-M): a sign drawn hanging from its baseline. A TeX extension font's sum,

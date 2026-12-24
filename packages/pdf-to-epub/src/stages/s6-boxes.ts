@@ -21,14 +21,27 @@ const BOX_EDGE_GAP_EM = 0.6;
 /** W-170: a box this close to the whole page (share of its area) is the page's backdrop. */
 const BOX_PAGE_SHARE = 0.6;
 
+/** W-1767: a frame's title tab is at most this tall (ems): one line with its padding. */
+const TAB_MAX_HEIGHT_EM = 3;
+
 /** A side box and the line pieces read inside it. */
 export interface SideBox {
   box: Box;
   lines: Line[];
   /** Page text sits beside it, on its rows. */
   beside: boolean;
+  /** W-1767: a frame under a title tab. */
+  card?: true;
   /** The page lines it takes, each with the pieces of it left outside the box. */
   taken: Map<Line, Line[]>;
+}
+
+interface Candidate {
+  path: PathBox;
+  /** The path's box, with its title tab's (W-1767). */
+  box: Box;
+  tabbed: boolean;
+  inside: Line[];
 }
 
 const right = (b: Box) => b.x + b.width;
@@ -40,6 +53,12 @@ const centreIn = (b: Box, o: Box) => {
 };
 const overlaps = (a: Box, b: Box) =>
   a.x < right(b) && b.x < right(a) && a.y < bottom(b) && b.y < bottom(a);
+const inner = (b: Box, by: number): Box => ({
+  x: b.x + by,
+  y: b.y + by,
+  width: b.width - 2 * by,
+  height: b.height - 2 * by,
+});
 const within = (a: Box, b: Box, tol: number) =>
   a.x >= b.x - tol &&
   a.y >= b.y - tol &&
@@ -116,9 +135,18 @@ export function sideBoxes(page: PageLines, em: number): SideBox[] {
   if (body.length < BOX_MIN_LINES + 1) return [];
   const floats = page.floats ?? [];
   const pageArea = page.width * page.height;
-  const candidates: Array<{ path: PathBox; inside: Line[] }> = [];
+  const candidates: Candidate[] = [];
+  // Found once: a page of drawings has thousands of paths, and few of them can be a tab.
+  const tabs = paths.filter(
+    (q) =>
+      q.fill &&
+      q.box.height >= em &&
+      q.box.height <= TAB_MAX_HEIGHT_EM * em &&
+      q.box.width >= BOX_MIN_WIDTH_EM * em,
+  );
   for (const p of paths) {
-    const b = p.box;
+    const tab = titleTab(p, tabs, body, em);
+    const b = tab ? unionBox([p.box, tab]) : p.box;
     if (!p.fill && !p.stroke) continue;
     if (b.width < BOX_MIN_WIDTH_EM * em || b.height < BOX_MIN_HEIGHT_EM * em) continue;
     if (b.width * b.height > BOX_PAGE_SHARE * pageArea) continue;
@@ -127,22 +155,21 @@ export function sideBoxes(page: PageLines, em: number): SideBox[] {
     const inside = body.filter((l) => l.runs.some((r) => centreIn(r, b)));
     const words = inside.filter((l) => wordCount(l.text) >= 2);
     if (words.length < BOX_MIN_LINES) continue;
-    candidates.push({ path: p, inside });
+    candidates.push({ path: p, box: b, tabbed: !!tab, inside });
   }
   if (!candidates.length) return [];
   // The outermost boxes: a box inside another (a frame round a tint, a panel in a card) is
   // part of it.
-  candidates.sort(
-    (a, b) => b.path.box.width * b.path.box.height - a.path.box.width * a.path.box.height,
-  );
-  const kept: Array<{ path: PathBox; inside: Line[] }> = [];
+  candidates.sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height);
+  const kept: Candidate[] = [];
   for (const c of candidates) {
-    if (kept.some((k) => overlaps(k.path.box, c.path.box))) continue;
+    // (Changed with W-1767) cards stacked edge to edge touch by a hair: no overlap.
+    if (kept.some((k) => overlaps(k.box, c.tabbed && k.tabbed ? inner(c.box, 0.1 * em) : c.box)))
+      continue;
     kept.push(c);
   }
   const boxes: SideBox[] = [];
-  for (const { path, inside } of kept) {
-    const b = path.box;
+  for (const { path, box: b, tabbed, inside } of kept) {
     const tol = 0.5 * em;
     const pieces: Line[] = [];
     const outside = new Map<Line, Line[]>();
@@ -189,15 +216,39 @@ export function sideBoxes(page: PageLines, em: number): SideBox[] {
     // its own columns make it a box).
     const others = body.filter((l) => !inside.includes(l));
     for (const [, outs] of outside) others.push(...outs);
+    const aside = (l: Line) => right(l.box) <= b.x || l.box.x >= right(b);
+    // W-1767: a frame under a title tab is one of the page's cards when any of its text stands
+    // to the frame's side, on its rows or not. An abstract's frame as wide as the text is not.
     const beside = others.some((l) => {
       const cy = l.box.y + l.box.height / 2;
-      return cy > b.y && cy < bottom(b) && (right(l.box) <= b.x || l.box.x >= right(b));
+      return aside(l) && (tabbed || (cy > b.y && cy < bottom(b)));
     });
     const taken = new Map<Line, Line[]>();
     for (const l of inside) taken.set(l, outside.get(l) ?? []);
-    boxes.push({ box: b, lines: pieces, beside, taken });
+    boxes.push({ box: b, lines: pieces, beside, taken, ...(tabbed ? { card: true } : {}) });
   }
   return boxes;
+}
+
+/**
+ * W-1767: the filled tab a frame's title is set in: it stands on the frame's top edge, starts at
+ * its left or right corner, is narrower than the frame and one line tall, and holds that one
+ * line. A header band as wide as its frame is a table's or a box's own first row.
+ */
+function titleTab(frame: PathBox, tabs: PathBox[], body: Line[], em: number): Box | undefined {
+  const f = frame.box;
+  if (!frame.stroke && !frame.fill) return undefined;
+  // Two labels stacked over a picture (a name, a place) are no frame and tab.
+  if (f.height <= TAB_MAX_HEIGHT_EM * em) return undefined;
+  const tab = tabs.find((q) => {
+    const t = q.box;
+    if (q === frame) return false;
+    if (Math.abs(bottom(t) - f.y) > 0.25 * em || t.width > f.width - 2 * em) return false;
+    if (Math.abs(t.x - f.x) > 0.25 * em && Math.abs(right(t) - right(f)) > 0.25 * em) return false;
+    const held = body.filter((l) => l.runs.some((r) => centreIn(r, t)));
+    return held.length === 1;
+  });
+  return tab?.box;
 }
 
 /** W-381: a pull quote's type is at least this many times the page's body size. */
@@ -400,8 +451,10 @@ export function pullQuotes(page: PageLines, em: number, boxes: SideBox[]): SideB
  * a line beside it (runs, not lines: S3 builds one line across columns that share baselines).
  */
 function inset(b: Box, beside: Line[], others: Line[], em: number, reach: number): boolean {
-  const leftOf = beside.filter((l) => right(l.box) <= b.x);
-  const rightOf = beside.filter((l) => l.box.x >= right(b));
+  // (Changed with W-1768) text, not the marks of a block of notes ("1", "©") beside its lines.
+  const text = beside.filter((l) => wordCount(l.text) > 0);
+  const leftOf = text.filter((l) => right(l.box) <= b.x);
+  const rightOf = text.filter((l) => l.box.x >= right(b));
   if (!leftOf.length || !rightOf.length) return false;
   const over = (r: LineRun, x0: number, x1: number) =>
     Math.min(r.x + r.width, x1) > Math.max(r.x, x0);

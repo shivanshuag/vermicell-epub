@@ -202,6 +202,17 @@ an optional subject in brackets and a date. Record the run and its page as an ed
 (W-150). Leave the EPUB unchanged. A rotated axis label or body line must not explain missing
 words, so require both the margin position and the complete stamp.
 
+**W-1775 Photo credits printed up the side.** *(New in WP-GC; S16 `placePhotoCredits`, after the
+pictures are placed; changes W-04.)* Magazines, reports and flyers print a picture's credit turned
+a quarter, on the picture or up the page's edge, and W-04 left it out. Turned text that opens as a
+credit does (a word for a picture and a colon or "by", or ©), with the lines set right after it
+(`CREDIT_STEP_EM`), is written under the smallest picture it is drawn on, or the nearest it stands
+beside (`CREDIT_REACH_EM`), else under the page's last picture: one credit up the edge names the
+photographers of the whole page. A credit inside a drawn region (W-114) already shows there. One on
+a page with no picture, or with no name in it, goes to the ledger (W-150). *Why:* the names were
+missing from the book and from the ledger. *Could go wrong:* a page's one credit reads under a
+picture that is not the only one it is for.
+
 **W-05 Tagged-content hooks.** When pdf.js marked-content markers are available:
 - content inside an **Artifact** marker is flagged as furniture;
 - every other run is linked to its struct-tree leaf.
@@ -1155,6 +1166,18 @@ apart. A slash followed (in its run, or as the next run starts) by =, <, >, ∈,
 ≈, ≃, ≅, ⊂, ⊃, ⊆, ⊇, ∃, |, ∥ or → is that sign's negation ("x ≠ y", "0 ∉ A"). *Why:* readers
 drew the slash over the letter ("0⁄= v").
 
+**W-1769 Note marks as large as the page's text.** *(New in WP-GC; S3 `raisedMarks`, W-11.)* Over
+an abstract in small type, the marks after the authors' names are as large as the page's own size,
+so W-11 took them for a row of text over the names. A run of digits and note signs only is small
+type when it touches the end of a word (`MARK_TOUCH_EM`), is smaller than it by
+`SUPSUB_SIZE_RATIO`, and is raised by less than `MARK_RISE_EM` of its size. The word ends in two
+letters and is in no maths font: a letter alone ("x²") may stand in a displayed formula, whose other exponents keep rows of
+their own, and taking the digits alone out of those rows broke the formula up. A word read right to
+left has its mark at its left, so a mark touching its right side is the word before's, and W-11 keeps
+it as it did. A mark set up to an em off its word is not taken, and nor is then any mark of its row:
+the hole it left would split the line. *Could go wrong:*
+the same run at the end of a word is a raised figure in any book; letters are never taken.
+
 **W-12 Superscript and subscript marking.** The line's **reference baseline** is the baseline
 carrying the most characters. Mark a run as:
 - **superscript** if it is smaller than the reference size by at least `SUPSUB_SIZE_RATIO` *or*
@@ -1820,6 +1843,23 @@ or `ARTIFACT_SENTENCE_LONG_WORDS` words (case is not asked). A line whose text t
 again in another line stays with W-22. Marks stay: a stamp at the head or foot, a word printed
 across the text, and a form's short field labels repeated on each copy of the form.
 
+**W-1760 A paragraph's line is no watermark.** *(New in WP-GC; S5, W-22.)* A paper names its own
+subject in many paragraphs, and in a narrow column the same words can fill the same line on most
+pages; W-22 then took a line out of each paragraph. Such a line stays when both are true: at most
+half of the pages that carry the text set it at one height (from the top or from the foot, to
+`MARK_HEIGHT_TOL`), and it stands in a paragraph: the line right above or below is text of its size
+(`SAME_SIZE_TOL`), at a paragraph's distance (`HEAD_WRAP_GAP` × size), starting or ending where it
+does (`COLUMN_NARROW_GUTTER_EM` × size), of `ARTIFACT_SENTENCE_MIN_WORDS` words or more, and no
+other line is drawn over it. *Why:* a mark is laid at one place on the page, or at least apart from
+the text. *Could go wrong:* a form's sentence repeated on each copy page at drifting heights now
+stays in the text, which costs a repeat, not a loss.
+
+**W-1773 A word and a number away from the folios.** *(New in WP-GC; S5, W-18.)* "Level 1" as the
+last line of a cover's credits, on page 1, agreed with the count of the page numbers and was
+dropped. A text with a word in it is no page number when the sequence has `FOLIO_PLACE_MIN` folios
+or more and none on another page stands level with it (`FOLIO_PLACE_LINES` × its size, from the top
+or the foot). *Could go wrong:* a worded folio at a place of its own on one page stays in the text.
+
 **W-125 Stamp tokens.** *(New in X4 round; S5.)* A line that is one token of at least 8
 letters and digits, with both, and no three letters in a row ("a1111111111"), repeated on the
 same page at the same left (rounded to 1 pt) at least 3 times, is artifact furniture. *Why:*
@@ -1990,6 +2030,44 @@ column, interleaving the two.
 *(Changed in WP-AY, W-1000.)* The search counts the legend lines W-981 took into a figure, as it
 did before W-981.
 
+**W-1766 A page's own column edges in the book's gutter.** *(New in WP-GC; S6 `ownEdges`.)* The
+book-wide grid (W-117) comes from pages whose right column may hold only indented text, so its
+gutter is as wide as the indent. A last page with a few lines that start at the column's true edge
+ran into it, and its two columns were read as one line per row. When the grid's gutters do not fit
+a page, they are narrowed to that page's own text and tried again; both columns must then hold
+running text (`COLUMN_MIN_CHARS_PER_ROW`; half its lines or more of `PROSE_WORDS` words, as a list
+of file names beside their descriptions is not), stand side by side on two lines or more (a list and
+the text beside the picture under it do not), and the gutter stays `COLUMN_NARROW_GUTTER_EM` wide.
+A page where more than `OWN_EDGES_ACROSS` of the lines run across that gap is a page of full-width
+text and is left alone. So is one where such a line shares a row with a column's own text: a table's
+label beside its wide cell, not a title over the columns. And only a page as a whole is read so, never one block of it: a few
+examples set in the text can part between two words at a gap the book has elsewhere (its index,
+its references), and each sentence would be read as two halves.
+*Could go wrong:* a table of two wide columns of words in a book of two columns, off its floats;
+it was read by columns on every other page too.
+A paragraph's last line with blank space under it (`STRIP_GAP_LP`) stays in its paragraph's block,
+though short rows go on under the blank: the names under a foreword.
+
+**W-1767 A card with a title tab.** *(New in WP-GC; S6 boxes, W-67's side boxes.)* A flyer sets
+each notice in a frame with its title in a filled tab on the frame's top edge. The frame and its
+tab are one box: the tab stands on the edge, starts at a corner, is narrower than the frame, at
+most `TAB_MAX_HEIGHT_EM` tall, and holds one line. The card is read whole, title first, when
+text of the page stands to its side, on its rows or not, and it goes where the text leaves `CARD_ROOM_LINES` lines of
+room when no paragraph ends there. Boxes stacked edge to edge (an overlap of a tenth of an em) are
+apart. *Why:* two cards beside a column were read across, a line of each in turn. A frame no taller than a tab
+is another label (a name and a place stacked over a picture). A frame with nothing to its side
+anywhere on the page (an article's abstract under its "Abstract" tab) is read where it stands. *Could go wrong:* a header band as
+wide as its frame is a table's first row and is no tab.
+
+**W-1768 A page's foot line is read last.** *(New in WP-GC; S6 `footLast`, S12, W-200.)* An
+Artifact line printed once is given back as text (W-200). When it is the lowest line of a page of
+several columns, stands in a column that is not the last, and nothing else is within
+`FOOT_GAP_LINES` lines over it, it is a line of the page's foot (a publisher's name level with the
+folio). It is read after the last column, and a paragraph may run on past it to the next page
+(W-47). A box's inset is also measured without marks that hold no word ("1", "©" beside a block of
+notes). *Why:* the publisher's name stood in the middle of a sentence. *Could go wrong:* a line the
+producer did not mark as an Artifact is never moved.
+
 **W-25 Order regions.**
 1. A line that straddles a column boundary is *spanning*. Each spanning line starts a new
    **band**.
@@ -2047,6 +2125,18 @@ picture is made. A boxed note in a paper had become a figure with its prose insi
 pieces must include both upright and level ones: level rules alone (a product grid's spec
 lines, a form's answer lines) are not a frame, and taking them for one had turned a catalogue
 page's grid into a page-sized figure.
+
+**W-1776 Text the page's edge cuts is no sidebar.** *(New in WP-GC; S10 `cutByPage`, S12; changes
+W-27, W-47 and W-640.)* A page's last group that does not end its sentence, and a page's first that
+opens in lower case, is running text the page's edge cut, not a sidebar: nothing follows or comes
+before it to be set apart from. Its lines but the last must be filled (`CUT_LINE_SHARE`), and a
+caption that ends the page, or a block set in from another paragraph of the page (an example, a
+definition), is left as it was. *Why:* with the notes under it taken out, a paper's last paragraph
+on the page stood in the clear, and body text in a second cut of the text face became a sidebar cut
+off from its other half. *Could go wrong:* a sidebar that runs over the page stays plain paragraphs.
+In S12, W-47 follows it: a paragraph that fills a whole column is held past that column's end as
+W-640 holds one, and it does not run on into a capital in type of another size (a chart's title over
+the next page's text).
 
 **W-170 Side boxes are read on their own.** *(New in WP-M; S6, `sideBoxes` in
 `s6-boxes.ts`, `withSideBoxes` in `s6-reading-order.ts`.)* A filled or stroked rectangle
@@ -3916,6 +4006,61 @@ the frame can span a group when each group has its own matching border
 segment and repeats the same sequence of child headings. Keep both levels
 in the table head.
 
+**W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
+header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
+them spans the columns between them, however short it is; a border may stand up to a body size off
+the line the columns are parted at, and a label cut into its words there is put together again.
+A label alone over the cell's last column, nearer that column's middle than the cell's, stands over
+that column alone: the border on its left was not drawn.
+(b) When the first row's groups span columns and the same names stand under every group, those
+names are a second header row. (c) A label alone over the header row, which already made two header
+rows (W-130), spans every column, not the first one. (d) A label printed whole that runs past the
+line between two columns, because the cells under it are short, spans only its own when the next
+column has a label a column's gap away on its row. (e) A label set in pieces (letters, a small
+figure, letters) is one label, up to a piece at another column's left edge; when every column has
+such a label at its own left edge, each stands over its own column (W-1650). *Why:* "Training" over four columns was a cell
+over one of them, and the models' names under it were read as data. *Could go wrong:* (b) needs
+names with a letter in them, the same in the same order, so a first row of figures is never taken.
+The columns a drawn cell covers still count as empty cells (`MAX_EMPTY`): bars drawn in the empty
+cells under two groups of months are a chart, not a table.
+A wrong label is worse than none, so these checks keep the older reading. The lower row is a header
+only when each name stands over one column of values: in the groups no column has values and no
+name, or a name and no values; no cell holds two pieces a column's gap apart; no name reaches over
+a second column's values. And when the names below repeat in rounds ("F, M, Ratio, F, M, Ratio"), a
+border that falls inside a round is the page's own slip, and (a) is not used on that row.
+Nor does (a) take the first column's cell over a column of bare figures: that is a row's own name
+run wide, as in a form.
+
+**W-1779 The names under a group's label.** *(New in WP-GC; S16 `gridOf`, W-130.)* A label over
+several columns names none of them. When the rows under it are bold down to the row where every
+column of every group has a name, a different one each, and most of what stands under those names
+is not bold, these rows (`HEAD_MAX_ROWS` at most) are header rows too, if each name stands over one
+column of values (W-1763's check). *Why:* the years under
+"Year" were read as data, and a narrow screen wrote "Year" before every count. *Could go wrong:* a
+bold row of totals set straight under a group that names no columns would be taken for the names.
+
+**W-1780 A two-column table's tinted header row.** *(New in WP-GC; S16 `textTints`, W-114.)* A band
+of tint behind text is no picture's part, and it leaves the clusters with the rules around it. The
+test spared a header row by its three pieces or more, so a two-column table lost its header row and
+the frame of the next, and what was left was too short for a grid: a picture of its last rows, the
+others loose, the row names in the middle of the sentences beside them. A band is a header row too
+when a drawn column rule parts the words on it and carries on below it to a row rule.
+
+**W-1781 A framed table with a photo in each row.** *(New in WP-GC; S16 `photoTable`, W-601.)* A
+ruled grid with a picture in it was not read as a table: it became one picture, its words with it,
+or a table whose photos were lost. It is a table of text when its frames say all: the four rules of
+every cell are drawn, nothing else is painted there but the photos (PHOTO_MIN_EM × B or more each
+way), no word crosses a rule or lies on a photo, no cell holds two columns, and the photos have
+columns of their own (under an optional first row of names) with words beside each. Each photo is
+drawn from the page into its cell, after the cell's words. Any other keeps to W-114.
+
+**W-1764 A bold head over plain cells.** *(New in WP-GC; S16 `gridOf`, W-130.)* A second row that
+opens in lower case is taken for the header's wrapped second line. Not when every cell of the
+first row is filled and bold and nothing under it is, save the rows' own names in the first column:
+the change of weight parts them ("ENGLISH" over "happy"). *Why:* each vocabulary table of a language course had its first entry joined to
+its head. *Could go wrong:* a header whose first line is bold and whose second line is not is now
+two rows; a third row or more in bold leaves W-130 as it was.
+
 **W-1651 Repeated groups of measurements.** *(New in WP-EX.)* Three
 matching segmented borders define column widths when the partial border
 between the first two separates group names from repeated subheadings.
@@ -4374,6 +4519,40 @@ rule's ends). A rule with nothing drawn under it closes a ruled float's frame (t
 closing rule), and the caption stays that float's. *Why:* a journal's ruled tables put the
 caption between the last row and a closing rule; the cut left the frame's top rules with the
 caption and the body rows fell out as an equation picture or loose text.
+
+**W-1761 Rules that each close a figure are no frame.** *(New in WP-GC; S16, W-114 step 1.)* A
+journal sets its figures one above the other, each as a picture, its caption under it and a rule
+of the column's width after that. The rules have one extent, so they made one stack: its box held
+the second and third pictures, took the second caption, and the crop kept one picture; the other
+picture was lost and its caption became a paragraph. A stack of three rules or more is now cut at
+each rule that closes a figure, when two or more do: between it and the rule before stand
+one figure caption, ending within `CAPTION_MAX_GAP_LP` of the rule, and a picture or drawing at
+least `FIGURE_MIN_EM` body sizes tall, all of it over the caption. Each picture then finds its own
+caption. *Could go wrong:* one frame of three rules holding two captioned pictures is now two
+figures, which is how it reads. One such gap changes nothing: a ruled frame can hold a figure.
+
+**W-1762 A table larger than the body has no heads in it.** *(New in WP-GC; S16, W-444.)* W-444
+cuts a stack of rules at a line in heading type that stands alone at the rules' left edge. A
+grammar sets its tables in type larger than its notes, so the second line of a wrapped first cell
+("third" over "person") was such a line, and one table became two with the row between them loose.
+A line set in the size of most of the lines between the two rules, three of them or more, is now
+a cell. Not over a rule that underlines words: one within `UNDERLINE_EM` under a line's baseline,
+inside the line, that ends where the line ends. Long addresses in a bibliography are broken over
+lines and underlined, and their underlines are no table's rules. *Could go wrong:* a real head between two tables whose loose lines are as
+large as it: they stay one stack, as two tables ruled alike did before W-444.
+
+**W-1765 A caption in its table's own band.** *(New in WP-GC; S16 `bandCaption`, `ruleStacks`,
+`gridOf`.)* A journal prints "Table 7 Test results …" inside a filled band on top of the table.
+The line has no mark after its number, so W-114 did not know it for a caption, and it became the
+table's first cell or loose text. It is the caption when it opens in bold with a caption word, its
+number and a title, `BAND_CAPTION_MIN_WORDS` words or more, as the first line of a filled band
+that holds only it and the lines wrapped under it at the same start, and is no taller than those
+lines and `BAND_PAD_LINES` of padding. Fills of one extent that touch are one band. The band opens
+a table: a rule on its top edge ends the table over it, the caption goes to no box above it, and
+W-875 does not cut at it. In the grid the band's foot closes the frame as a rule does, so the
+header row under it stays the header. *Why:* a run of such tables down a page took each other's
+captions. *Could go wrong:* a table whose first band is one bold cell opening "Table 2 …" with no
+other cell beside it: that is a caption in all but place.
 
 **W-870 A masked box is painted in the colour around it.** *(New in WP-AQ; S16, changes
 W-92's mask painting.)* Text taken out of a figure's picture (W-92, W-822) was painted white.
@@ -4960,6 +5139,17 @@ the next column that only touches a figure line at its edge (a right-to-left tab
 column under it) carries nothing on: any overlap at all let it pull a table's labels out. A bulleted list of
 links lost its wrapped lines to the walk and was left a picture of its bullets and
 underlines, with a one-word turnover held in it.
+
+**W-1778 A ruled table's cell stays in its picture.** *(New in WP-GC; S16 `sideText`,
+`inRuledCell`; W-822, W-1162.)* A block of running text beside a drawing is given back to the
+text, and cut out of the picture. Not when it stands in a cell of a ruled table: thin rules run
+along `CELL_RULE_COVER` of each of its four sides, and those over and under it run on past a side
+over other text of the same row. *Why:* a table drawn as a picture, because its cells span rows,
+had its fullest cells blanked and their words set loose away from their rows. *Could go wrong:* a
+framed panel beside a drawing is no cell, since its frame ends at its own sides; a note on
+a chart, with axes and average lines on its four sides, is none either, since its own box stands
+clear of them all; two framed panels
+drawn as one box with a rule between them would be taken for cells.
 
 **W-1162 A block's next short paragraph is running text too.** *(New in WP-BH; S16 `sideText`;
 changes W-822.)* A line of a W-822 block's size at its left edge, under SIDE_TEXT_PARA_GAP × its
@@ -6391,6 +6581,8 @@ the opening page's display text): the join mends the text and leaves the ranking
 magazine's article title in a size used nowhere else, set as "3D printing" / "and DIY", had kept
 its heading because the two pieces made the style count two; joined, it fell to a one-off and lost
 its contents entry.
+*(Changed in WP-GC)* A block that opens with its own letter ("a. Results") starts a head: it does
+not run on from the title over it.
 
 *(Changed in WP-AP.)* W-849: headings stacked in display capitals continue each other whatever their sizes.
 
@@ -6411,6 +6603,49 @@ usable outline: with one, W-54 finds such titles by their entries and cuts a blo
 *Origin:* W-702 does this only under a label. *Why:* centred chapter titles that broke over two
 lines were verse (S9's centred rows); those on one line were headings; half the chapters were
 missing from the contents.
+*(Changed in WP-GC)* Rows that all start at one x are tried as a head set flush when no centred
+heading has their style, and a title that opens with its section number may have more rows (W-1771).
+
+**W-1770 Addresses name no section.** *(New in WP-GC; S14 `addressLines`, W-56.)* A web or mail
+address on a line of its own is not a heading, and neither are the heading lines stacked with one
+in its style (within `STACK_PITCH_EM`): a first page's dates and licence, one sentence a line, the
+last of them the licence's address. *Why:* they filled the contents before the first section.
+*Could go wrong:* a title on its own that names a mailbox ("Contact team@…") stays a heading.
+
+**W-1777 Names with note marks are the authors.** *(New in WP-GC; S14 `markedNames`, W-56.)* A
+heading candidate that reads as a line of person names (`isByline`), two or more of them with a
+raised note mark, is a paragraph. *Why:* once W-1769 puts the marks on the names' own line, that
+line, larger than the abstract, had a section heading's size. *Could go wrong:* names in scripts
+without capitals are not known as names and stay as they were.
+
+**W-1771 Numbered heads that ask, or fill a narrow column.** *(New in WP-GC; S14 `numberedHead`,
+`verseTitles`.)* A one-item list set larger than the body is a head though it ends with a question
+mark ("2. Which licence to choose?"). A title that opens with its section number may fill more than
+`HEADING_MAX_LINES` lines of a narrow column, still within `HEADING_MAX_WORDS` words. Lines set flush
+left are one title only when each filled its line: a second line whose first word had room on the
+one before is a head of its own, a section's title over its subsection's. So is a line under its
+own section number. A flush title with no number must fill `FLUSH_TITLE_SHARE` of the measure: a
+label over a label is no title, and nor is the title of a linked page over its web address. *Why:* one question among
+numbered heads was missing from the contents. *Could go wrong:* a question in body type stays a list's.
+
+**W-1795 A head repeated in the same words is one style.** *(New in WP-GC; S14 `repeatedHeads`, W-56.)*
+A key says whether its line stands centred (W-56), so "Further reading" set over full lines on one
+page, and in the middle of a short list on the next, had two. A centred copy of a head whose words
+and type are printed elsewhere without centring takes that head's key, when that holds for every
+head of the centred style: with one head of its own words it is a level, as a chapter's "References"
+beside a section's. The head without centring must be printed twice or more: two lines
+alone make no style between them. *Why:* the second style took a
+level of its own, and every head of the level under it fell past `MAX_HEADING_LEVELS` and became
+plain text. *Could go wrong:* a book
+whose only centred heads are one word that is also printed as a side head in the same type gives both
+one level.
+
+**W-1796 A float's own numbered caption is no head.** *(New in WP-GC; S14 `captionHeads`, W-56.)*
+Where styles give the levels, a head whose every line is a caption line of one figure or table (S16),
+and which opens with a caption word and a number, goes back to the text, and so under its float. It
+is judged after the levels are given, so no other head moves. *Why:* bold captions share a style with
+real heads; with a level free they entered the contents and left their tables. *Could go wrong:* a
+section titled "Table 3 ..." that S16 took for a caption is not in the contents.
 
 **W-769 An outline that nests the chapters under the first is lifted.** *(New in WP-AL; S14
 `seriesLift`.)* A child entry whose leading number continues its parent's series (the same

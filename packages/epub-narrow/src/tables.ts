@@ -37,6 +37,8 @@ export const newTableStats = (): TableStats => ({ kept: 0, rows: 0, unwrapped: 0
 
 /** Characters an image in a cell is counted as (it shrinks with its column). */
 const IMAGE_CHARS = 6;
+/** A photo in a cell (marked `data-kind="photo"`) is counted as half a line: smaller shows little. */
+const PHOTO_CHARS = 20;
 /** A column wants its longest word, and its text up to this many characters before wrapping. */
 const COLUMN_SOFT_CHARS = 8;
 /** Padding and rule between columns, in characters. */
@@ -160,11 +162,13 @@ export function columnWidths(table: El): { min: number[]; natural: number[]; lon
       // A cell spanning columns shares its width among them.
       const share = 1 / span(cell, "colspan", 1000);
       const t = plain(cell);
-      const images = findAll(cell, (e) => local(e) === "img" || local(e) === "svg").length;
+      const images = findAll(cell, (e) => local(e) === "img" || local(e) === "svg");
+      const photo = images.some((e) => attr(e, "data-kind") === "photo");
+      const pictured = photo ? PHOTO_CHARS : images.length ? IMAGE_CHARS : 0;
       const n = [...t].length;
-      word = Math.max(word, Math.max(longestWord(t), images ? IMAGE_CHARS : 0) * share);
+      word = Math.max(word, Math.max(longestWord(t), pictured) * share);
       soft = Math.max(soft, Math.min(n, COLUMN_SOFT_CHARS) * share);
-      line = Math.max(line, Math.max(n, images ? IMAGE_CHARS : 0) * share);
+      line = Math.max(line, Math.max(n, pictured) * share);
       if (c > 0 && !head.has(ri) && span(cell, "colspan", 1000) < columns)
         longestCell = Math.max(longestCell, n);
     });

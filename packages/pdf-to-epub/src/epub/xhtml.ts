@@ -512,7 +512,8 @@ export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
         break;
       case "image": {
         const img = ctx.images[inline.imageId];
-        if (img) out += `<img src="${escapeXml(img.href)}" alt="${escapeXml(inline.alt)}"/>`;
+        if (img)
+          out += `<img src="${escapeXml(img.href)}" alt="${escapeXml(inline.alt)}"${inline.photo ? ' data-kind="photo"' : ""}/>`;
         break;
       }
     }

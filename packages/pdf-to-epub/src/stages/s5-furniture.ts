@@ -5,6 +5,7 @@ import { sceneImage } from "./parallel-text.ts";
 
 import {
   COLUMN_MIN_GUTTER_EM,
+  COLUMN_NARROW_GUTTER_EM,
   DISPLAY_TYPE_RATIO,
   FURNITURE_GAP_LP,
   FURNITURE_SCAN_LINES,
@@ -67,6 +68,12 @@ export const ARTIFACT_EDGE_SHARE = 0.1;
 const ONE_OFF_MIN_WORDS = 3;
 /** W-19 (changed in WP-K): a line this many of its sizes over the next one wraps into it. */
 const HEAD_WRAP_GAP = 1.5;
+/** W-1760: copies of a mark this many points apart in height (half a small line) are level. */
+const MARK_HEIGHT_TOL = 4;
+/** W-1773: folios of a sequence before one's place on the page is judged by the others'. */
+const FOLIO_PLACE_MIN = 4;
+/** W-1773: folios this many of their sizes apart in height do not stand level. */
+const FOLIO_PLACE_LINES = 3;
 /** W-05 (WP-K2): an Artifact stack with fewer words with letters is a label, not a sentence. */
 const ARTIFACT_SENTENCE_MIN_WORDS = 4;
 /** W-05 (WP-K2): a stack this many words long reads as prose with no full stop. */
@@ -255,6 +262,26 @@ export function detectFurniture(
     options.pageLabels,
   );
   const printed = new Map<number, { text: string; roman: boolean; value: number; key: string }>();
+  // W-1773: a word and a number that no other folio of the sequence stands level with ("Level 1"
+  // under a cover's credits, page 1) is the page's own text, whose number agrees by chance.
+  const folios = [...numbers.keys()];
+  const heightOf = (l: Line) => pages[l.pageIndex]?.height ?? 0;
+  const ownText = (line: Line) =>
+    folios.length >= FOLIO_PLACE_MIN &&
+    /\p{L}{3,}/u.test(line.text) &&
+    !folios.some(
+      (o) =>
+        o.pageIndex !== line.pageIndex &&
+        Math.min(
+          Math.abs(o.baseline - line.baseline),
+          Math.abs(o.baseline - line.baseline - heightOf(o) + heightOf(line)),
+        ) <=
+          FOLIO_PLACE_LINES * line.size,
+    );
+  for (const line of folios.filter(ownText)) {
+    numbers.delete(line);
+    fire("W-1773");
+  }
   for (const [line, n] of numbers) {
     tag(line, "page-number", "W-18");
     if (!printed.has(line.pageIndex)) printed.set(line.pageIndex, n);
@@ -475,6 +502,14 @@ export function detectFurniture(
     markSizes.set(key, best);
     return best;
   };
+  // W-1760: judged once for a text, not once for each line that repeats it.
+  const heights = new Map(pages.map((p) => [p.index, p.height]));
+  const manyHeights = new Map<string, boolean>();
+  const atManyHeights = (key: string) => {
+    const known = manyHeights.get(key) ?? setAtManyHeights(anywhere.get(key), heights);
+    manyHeights.set(key, known);
+    return known;
+  };
   for (const page of pages) {
     for (const line of page.lines) {
       const key = normaliseWatermark(line.text);
@@ -483,6 +518,7 @@ export function detectFurniture(
         isWatermark(key) &&
         !inTextRow(line, page.lines) &&
         !inTextFlow(line, page) &&
+        !(inParagraph(line, page.lines) && atManyHeights(key)) &&
         // W-22: a numbered note can have the same wrapped ending on many pages.
         !page.lines.some(
           (prev) =>
@@ -1432,6 +1468,67 @@ function inTextFlow(line: Line, page: PageLines): boolean {
       box.x < o.box.x + o.box.width &&
       o.box.y < box.y + box.height &&
       box.y < o.box.y + o.box.height,
+  );
+}
+
+/**
+ * W-1760: whether a text repeated from page to page has no height of its own: at most half of its
+ * pages set it at one distance from the top (or from the bottom) of the page. A mark is laid at
+ * the same height on every page, on the left or the right.
+ */
+function setAtManyHeights(
+  byPage: Map<number, Set<string>> | undefined,
+  heights: ReadonlyMap<number, number>,
+): boolean {
+  if (!byPage) return false;
+  const share = (up: boolean) => {
+    const at: { page: number; y: number }[] = [];
+    for (const [page, places] of byPage)
+      for (const place of places) {
+        const y = 2 * Number(place.split(",")[1]);
+        at.push({ page, y: up ? (heights.get(page) ?? 0) - y : y });
+      }
+    at.sort((a, b) => a.y - b.y);
+    // The copies within the tolerance of each one, top to bottom: a window that only moves on.
+    const held = new Map<number, number>();
+    let most = 0;
+    let from = 0;
+    let to = 0;
+    for (const a of at) {
+      for (let n = at[to]; n && n.y - a.y <= MARK_HEIGHT_TOL; n = at[++to])
+        held.set(n.page, (held.get(n.page) ?? 0) + 1);
+      for (let n = at[from]; n && a.y - n.y > MARK_HEIGHT_TOL; n = at[++from]) {
+        const left = (held.get(n.page) ?? 0) - 1;
+        if (left > 0) held.set(n.page, left);
+        else held.delete(n.page);
+      }
+      most = Math.max(most, held.size);
+    }
+    return most;
+  };
+  return Math.max(share(false), share(true)) <= byPage.size / 2;
+}
+
+/**
+ * W-1760: a line of a paragraph: the next line above or below is text of its size at a
+ * paragraph's distance, starts or ends within `COLUMN_NARROW_GUTTER_EM` of where it does, and no line is
+ * drawn over it.
+ */
+function inParagraph(line: Line, lines: Line[]): boolean {
+  const size = line.size;
+  const crosses = (o: Line) =>
+    o.box.x < line.box.x + line.box.width && line.box.x < o.box.x + o.box.width;
+  const others = lines.filter((o) => o !== line && o.text.trim() !== "" && crosses(o));
+  if (others.some((o) => Math.abs(o.baseline - line.baseline) < 0.5 * size)) return false;
+  return others.some(
+    (o) =>
+      !o.furniture &&
+      Math.abs(o.size - size) <= SAME_SIZE_TOL * size &&
+      Math.abs(o.baseline - line.baseline) <= HEAD_WRAP_GAP * size &&
+      (Math.abs(o.box.x - line.box.x) <= COLUMN_NARROW_GUTTER_EM * size ||
+        Math.abs(o.box.x + o.box.width - line.box.x - line.box.width) <=
+          COLUMN_NARROW_GUTTER_EM * size) &&
+      wordCount(o.text) >= ARTIFACT_SENTENCE_MIN_WORDS,
   );
 }
 

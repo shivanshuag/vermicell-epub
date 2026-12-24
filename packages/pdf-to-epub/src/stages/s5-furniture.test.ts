@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { corpusPath, hasCorpus } from "../../test/corpus.ts";
 import { bodyText, line, page, run } from "../../test/lines.ts";
 import { extractor } from "../../test/pdf.ts";
@@ -249,6 +249,59 @@ describe("S5 page furniture", () => {
     const r = detectFurniture(pages);
     expect(r.pages[0]?.lines.at(-2)?.furniture).toBe("watermark");
     expect(r.pages.every((p) => p.lines.at(-1)?.furniture === undefined)).toBe(true);
+  });
+
+  it("keeps a paragraph's line that repeats at another height on each page (W-1760)", () => {
+    // The study's title wraps the same way in half the paragraphs that name it.
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      const row = p.lines[3 + i] as Line;
+      p.lines[3 + i] = line("learning in raising results", 60, row.baseline);
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.flatMap((p) => p.lines).some((l) => l.furniture === "watermark")).toBe(false);
+  });
+
+  it("removes a mark laid between two lines at one height on each page (W-1760, should not fire)", () => {
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      const row = p.lines[8] as Line;
+      p.lines[8] = line("learning in raising results", 60, row.baseline);
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.every((p) => p.lines[8]?.furniture === "watermark")).toBe(true);
+  });
+
+  it("removes a mark that moves down the page clear of any paragraph (W-1760, should not fire)", () => {
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      p.lines.push(line("Reading room copy", 250, 400 + 20 * i));
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.every((p) => p.lines.at(-1)?.furniture !== undefined)).toBe(true);
+  });
+
+  it("judges a repeated text's heights once, however long the book (W-1760)", () => {
+    // Work that grows with the pages, not with their square: twice the pages, twice the places
+    // ("x,y") read back.
+    const reads = (count: number) => {
+      const pages = Array.from({ length: count }, (_, i) => {
+        const p = bookPage(i, undefined, undefined);
+        const row = p.lines[3 + (i % 6)] as Line;
+        p.lines[3 + (i % 6)] = line("learning in raising results", 60, row.baseline);
+        return p;
+      });
+      const split = vi.spyOn(String.prototype, "split");
+      detectFurniture(pages);
+      const n = split.mock.calls.filter(([by]) => (by as unknown) === ",").length;
+      split.mockRestore();
+      return n;
+    };
+    expect(reads(60)).toBeGreaterThan(0);
+    expect(reads(120)).toBeLessThan(2.5 * reads(60));
   });
 
   it("still removes the repeated line at a page edge (W-22 with W-402)", () => {

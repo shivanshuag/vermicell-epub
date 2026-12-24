@@ -79,9 +79,10 @@ import { mathReading, plainScripts, termText } from "./s3-scripts.ts";
 import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
 import { runsOn } from "./s6-flow.ts";
 import { isSmallType, smallTypeCut } from "./s7-statistics.ts";
-import { boxDiagrams, GRID_MIN_ROWS, textGrid } from "./s16-diagrams.ts";
+import { boxDiagrams, GRID_MIN_ROWS, inRuledCell, textGrid } from "./s16-diagrams.ts";
 import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
+import { photoTable } from "./s16-photo-tables.ts";
 import { ruledRtlTables } from "./s16-ruled-rtl.ts";
 import { sideCaptions } from "./s16-side-captions.ts";
 import { COLUMN_GAP_EM, cellInlines, joinedBorders, seriesGrid, tableGrid } from "./s16-tables.ts";
@@ -180,6 +181,56 @@ function boldLabel(l: Line): boolean {
         .join(""),
     )
   );
+}
+/**
+ * W-1765: a caption set in the table's own top band: a line that opens in bold with a caption
+ * word, its number and a title, and the lines under it at the same start, alone in a filled band
+ * that runs past their ends. Returns the band's lines, top to bottom.
+ */
+function bandCaption(
+  l: Line,
+  lines: Line[],
+  bands: Box[],
+): { lines: Line[]; band: Box } | undefined {
+  const opens = l.runs.find((r) => r.text.trim());
+  if (!opens?.style.bold || !CAPTION_OPENS.test(opens.text.trim())) return undefined;
+  if (words(opens.text) < BAND_CAPTION_MIN_WORDS) return undefined;
+  for (const b of bands) {
+    if (!centreIn(l.box, b)) continue;
+    const held = lines.filter((o) => centreIn(o.box, b)).sort((o, p) => o.baseline - p.baseline);
+    if (
+      held[0] === l &&
+      b.height <= (held.length + BAND_PAD_LINES) * l.size * BAND_LEADING &&
+      held.every(
+        (o, i) =>
+          b.x <= o.box.x &&
+          right(b) >= right(o.box) &&
+          Math.abs(o.box.x - l.box.x) < 0.5 * l.size &&
+          (i === 0 || o.baseline - (held[i - 1] as Line).baseline > 0.5 * l.size),
+      )
+    )
+      return { lines: held, band: b };
+  }
+  return undefined;
+}
+/** W-1765: the page's filled bands: fills of one extent, each starting where the last ends, are one. */
+function fillBands(paths: PathBox[], B: number): Box[] {
+  const fills = paths
+    .filter((p) => p.fill && p.box.height > RULE_MAX_THICK_PT && p.box.width > p.box.height)
+    .map((p) => p.box)
+    .sort((a, b) => a.y - b.y);
+  const out: Box[] = [];
+  for (const f of fills) {
+    const at = out.findIndex(
+      (o) =>
+        Math.abs(o.x - f.x) <= 1 &&
+        Math.abs(right(o) - right(f)) <= 1 &&
+        Math.abs(bottom(o) - f.y) <= 1,
+    );
+    if (at >= 0) out[at] = union([out[at] as Box, f]);
+    else out.push(f);
+  }
+  return out.filter((b) => b.height > B);
 }
 const KIND_OF_CAPTION = (text: string): FloatRegion["kind"] =>
   /^(tab|cuadro|quadro)/i.test(text) ? "table" : /^(alg|list)/i.test(text) ? "algorithm" : "figure";
@@ -442,6 +493,8 @@ interface Caption {
   box: Box;
   kind: FloatRegion["kind"];
   used?: boolean;
+  /** W-1765: the filled band it is set in. */
+  band?: Box;
 }
 
 /** W-262: a line ends a sentence (a stop, maybe a closing quote or bracket after it). */
@@ -534,7 +587,12 @@ function labelTitle(l: Line, sorted: Line[], rules: Box[], B: number): Line | un
 
 const boldLine = (l: Line) => l.runs.some((r) => r.text.trim() && r.style.bold);
 
-function findCaptions(lines: Line[], m: FloatMetrics, rules: Box[] = []): Caption[] {
+function findCaptions(
+  lines: Line[],
+  m: FloatMetrics,
+  rules: Box[] = [],
+  bands: Box[] = [],
+): Caption[] {
   const out: Caption[] = [];
   const sorted = [...lines].sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x);
   const taken = new Set<Line>();
@@ -542,7 +600,8 @@ function findCaptions(lines: Line[], m: FloatMetrics, rules: Box[] = []): Captio
   for (const l of sorted) {
     if (taken.has(l)) continue;
     const text = l.text.trim();
-    if (!CAPTION_START.test(text) && !boldLabel(l)) continue;
+    const inBand = bandCaption(l, lines, bands);
+    if (!CAPTION_START.test(text) && !boldLabel(l) && !inBand) continue;
     // The caption starts its row within its column: nothing just to its left on the row.
     // (Changed in WP-O2) On its baseline: a column of text beside a figure's caption, its
     // lines at their own pitch, may share the caption's S3 row without sharing its baseline.
@@ -569,7 +628,9 @@ function findCaptions(lines: Line[], m: FloatMetrics, rules: Box[] = []): Captio
       taken.add(title);
       last = ref = title;
     }
-    for (const n of sorted) {
+    for (const n of inBand?.lines ?? []) if (n !== l) caption.push(n);
+    for (const n of inBand?.lines ?? []) taken.add(n);
+    for (const n of inBand ? [] : sorted) {
       if (taken.has(n) || n.baseline <= last.baseline) continue;
       const step = n.baseline - last.baseline;
       // W-940 (new in WP-AV): or within the body's line pitch: a small caption set on the
@@ -650,6 +711,7 @@ function findCaptions(lines: Line[], m: FloatMetrics, rules: Box[] = []): Captio
       lines: caption,
       box: union(caption.map((c) => c.box)),
       kind: KIND_OF_CAPTION(text),
+      ...(inBand ? { band: inBand.band } : {}),
     });
   }
   return out;
@@ -663,6 +725,13 @@ const isHRule = (p: PathBox, m: FloatMetrics) =>
 const isVRule = (p: PathBox, m: FloatMetrics) =>
   p.box.width <= RULE_MAX_THICK_PT && p.box.height >= m.bodySize;
 
+/** W-1761: a picture between two rules is at least this tall; less is a mark or an icon. */
+const FIGURE_MIN_EM = 4;
+/** W-1765: a caption in a band has this many words; a cell "Table 7" alone is a cell. */
+const BAND_CAPTION_MIN_WORDS = 4;
+/** W-1765: a caption's band is as tall as its lines and this much padding, in lines. */
+const BAND_PAD_LINES = 1.5;
+const BAND_LEADING = 1.2;
 const PANEL_CENTRE_EM = 2;
 const AXIS_LABEL_EM = 3;
 const TICK_ROWS = 3;
@@ -956,6 +1025,62 @@ function cellGaps(l: Line): number {
   return n;
 }
 
+/**
+ * W-1761: the rules of a stack that each close a figure: between the rule before and this one
+ * stand a picture and, under it, its figure caption, with nothing but the rule after it. One such
+ * gap can be a framed figure; two or more are figures one above the other, a rule after each.
+ */
+function figureGaps(
+  page: PageLines,
+  stack: Box[],
+  captions: Caption[],
+  m: FloatMetrics,
+  repeated: ReadonlySet<string>,
+): Set<Box> {
+  const closing = new Set<Box>();
+  if (stack.length < 3) return closing;
+  const drawn = [
+    ...page.images.filter((i) => !i.mask && !repeated.has(i.id)).map((i) => i.box),
+    ...(page.paths ?? []).filter((p) => !p.furniture).map((p) => p.box),
+  ].filter((b) => b.height >= FIGURE_MIN_EM * m.bodySize);
+  for (let i = 1; i < stack.length; i++) {
+    const top = bottom(stack[i - 1] as Box);
+    const rule = stack[i] as Box;
+    const held = captions.filter((c) => c.box.y >= top && bottom(c.box) <= rule.y + 1);
+    const c = held[0];
+    if (held.length !== 1 || c?.kind !== "figure") continue;
+    if (rule.y - bottom(c.box) > CAPTION_MAX_GAP_LP * m.linePitch) continue;
+    const inGap = drawn.filter((b) => b.y >= top - 1 && bottom(b) <= rule.y);
+    if (inGap.length && inGap.every((b) => bottom(b) <= c.box.y + 1)) closing.add(rule);
+  }
+  return closing.size > 1 ? closing : new Set();
+}
+
+/** W-1762: an underline is drawn this near under its words' baseline. */
+const UNDERLINE_EM = 0.3;
+
+/**
+ * W-1762: a rule that underlines words: close under a line, within it, ending where the line does
+ * (an address in a list, broken over two lines).
+ */
+const underlines = (rule: Box, lines: Line[]) =>
+  lines.some(
+    (l) =>
+      rule.y >= l.baseline &&
+      rule.y - l.baseline < UNDERLINE_EM * l.size &&
+      rule.x >= l.box.x - 1 &&
+      Math.abs(right(rule) - right(l.box)) <= 1,
+  );
+
+/**
+ * W-1762: a cell of a table of two columns or more: a line set as most of the lines between two
+ * rules are, two of them or more.
+ */
+function tableType(l: Line, between: Line[]): boolean {
+  const same = between.filter((o) => Math.abs(o.size - l.size) < 0.5).length;
+  return same > 2 && 2 * same > between.length;
+}
+
 /** W-114 step 1: stacks of rules with the same extent (booktabs tables, algorithm boxes). */
 function ruleStacks(
   page: PageLines,
@@ -1009,6 +1134,8 @@ function ruleStacks(
     const stack = rules.filter(
       (o) => !used.has(o) && Math.abs(o.x - r.x) <= tol && Math.abs(right(o) - right(r)) <= tol,
     );
+    // W-1761: rules that each close a figure (its picture, its caption, a rule) are no frame.
+    const closed = figureGaps(page, stack, captions, m, repeated);
     // Split the stack where prose runs between two rules.
     let group: Box[] = [];
     const flush = () => {
@@ -1019,6 +1146,8 @@ function ruleStacks(
           (c) =>
             !c.used &&
             xOverlap(c.box, box) > 0.3 * Math.min(c.box.width, box.width) &&
+            // W-1765: a caption in its band is the table's under it.
+            !(c.band && c.box.y >= bottom(box)) &&
             !(
               (bottom(c.box) <= box.y || inside.every((l) => c.lines.includes(l))) &&
               underPhoto(c)
@@ -1124,7 +1253,9 @@ function ruleStacks(
             l.size >= HEADING_SIZE_RATIO * m.bodySize &&
             Math.abs(l.box.x - r.x) <= l.size &&
             /\p{L}{2}/u.test(l.text) &&
-            !between.some((o) => o !== l && Math.abs(o.baseline - l.baseline) < 0.5 * l.size),
+            !between.some((o) => o !== l && Math.abs(o.baseline - l.baseline) < 0.5 * l.size) &&
+            // W-1762: a table set larger than the book's body has rows in that size, not heads.
+            (!tableType(l, between) || underlines(o, lines)),
         );
         // W-875 (new in WP-AQ): and so does a caption's first line between the two rules: the
         // rules on each side are two floats' (charts stacked in a column, each with a rule under
@@ -1150,10 +1281,18 @@ function ruleStacks(
           captions.some((c) => {
             const f = c.lines[0];
             return (
-              !!f && f.box.y >= prev.y - 1 && bottom(f.box) <= o.y + 1 && xOverlap(f.box, r) > 0
+              // W-1765: a caption in its band is inside its own table's frame.
+              !!f &&
+              !c.band &&
+              f.box.y >= prev.y - 1 &&
+              bottom(f.box) <= o.y + 1 &&
+              xOverlap(f.box, r) > 0
             );
           });
-        if (prose.length >= 2 || head || caption) flush();
+        if (prose.length >= 2 || head || caption || closed.has(o)) flush();
+        // W-1765: a caption's band opens a table: a rule on its top edge is that table's.
+        else if (captions.some((c) => c.band && Math.abs(c.band.y - o.y) <= RULE_MAX_THICK_PT))
+          flush();
       }
       group.push(o);
     }
@@ -1506,9 +1645,9 @@ function graphicClusters(
     // it is neither an aside's frame nor cut at its description lines, when its cells can be
     // written as text. The test is step 2's, on the same lines (no captions, no picture), so
     // a cluster kept whole here is a table there.
+    // W-1781: nor is a framed table with a photo in each row.
     if (
-      !c.images &&
-      textGrid(
+      (c.images ? photoTable : textGrid)(
         page,
         c.paths,
         lines.filter((l) => centreIn(l.box, c.box) && !captionLines.has(l)),
@@ -1606,6 +1745,37 @@ function graphicClusters(
 }
 
 /**
+ * W-1780: a tinted band is a drawn table's header row, not a tint behind prose, when a column
+ * rule parts the words on it and the same rule carries on below the band, down to a row rule
+ * that crosses it. A two-column table has only two pieces on its header row, so W-114 took the
+ * band and the rules around it away and the table lost its first rows.
+ */
+function headRowOf(band: Box, on: Line[], paths: PathBox[], thin: number): boolean {
+  const upright = (b: Box) => b.width <= thin && b.height > thin;
+  const meets = (a: number, b: number) => Math.abs(a - b) <= thin;
+  return paths.some(({ box: r }) => {
+    if (!upright(r) || r.y > bottom(band) - 0.5 * band.height) return false;
+    if (r.y < band.y - thin || r.x <= band.x + thin || r.x >= right(band) - thin) return false;
+    const x = r.x + r.width / 2;
+    if (!on.some((l) => right(l.box) <= x + thin) || !on.some((l) => l.box.x >= x - thin))
+      return false;
+    // The rule's end below the band: its own, or that of the next piece drawn on from it.
+    let end = bottom(r);
+    for (const { box: q } of paths)
+      if (upright(q) && meets(q.x, r.x) && meets(q.y, bottom(band))) end = Math.max(end, bottom(q));
+    if (end < bottom(band) + band.height) return false;
+    return paths.some(
+      ({ box: q }) =>
+        q.height <= thin &&
+        q.width > thin &&
+        meets(q.y, end) &&
+        right(q) >= x - thin &&
+        q.x <= x + thin,
+    );
+  });
+}
+
+/**
  * W-114 (changed in WP-B): a tint behind text (a banner behind "Research article", a shaded
  * heading bar, a shaded box of prose) is not a picture's part. It is a filled path at least a
  * prose line wide (12 em, as `frames`) with text lines of words centred on it, no row of cells
@@ -1649,6 +1819,7 @@ function textTints(page: PageLines, m: FloatMetrics, lines: Line[]): Set<PathBox
       );
     };
     if (lines.some(level)) continue;
+    if (headRowOf(p.box, on, paths, thin)) continue;
     out.add(p);
     for (const q of pieces) out.add(q);
   }
@@ -2200,6 +2371,20 @@ function sideText(inside: Line[], page: PageLines, area: Box, overPictures = fal
     ...(overPictures ? [] : page.images.map((im) => im.box)),
   ];
   const holds = holdsBox;
+  // W-1778: a cell of a ruled table is the table's, however much it reads like running text.
+  const drawnBoxes = (page.paths ?? []).map((p) => p.box);
+  const ups = drawnBoxes.filter((b) => b.width <= RULE_MAX_THICK_PT && b.height > b.width);
+  const levels = drawnBoxes.filter((b) => b.height <= RULE_MAX_THICK_PT && b.width > b.height);
+  const cell = (block: Box, own: Line[]) =>
+    ups.length > 1 &&
+    levels.length > 1 &&
+    inRuledCell(
+      block,
+      inside.filter((q) => !own.includes(q)).map((q) => q.box),
+      ups,
+      levels,
+      drawnBoxes,
+    );
   const letters = (l: Line) => (l.text.match(/\p{L}{2,}/gu) ?? []).length;
   const left = new Set<Line>();
   // Only lines that are still the page's text: one an earlier stage marked (furniture) would
@@ -2257,7 +2442,7 @@ function sideText(inside: Line[], page: PageLines, area: Box, overPictures = fal
     const overlaid = inside.some(
       (q) => !run.includes(q) && xOverlap(q.box, block) > 0.5 && yOverlap(q.box, block) > 0.5,
     );
-    if (!drawn && !overlaid) out.push(...run);
+    if (!drawn && !overlaid && !cell(block, run)) out.push(...run);
   }
   // W-1162 (new in WP-BH): a block's next paragraph, too short to be a block itself (two
   // lines after a paragraph space), carries on the block: a line of the block's size at its
@@ -2293,7 +2478,7 @@ function sideText(inside: Line[], page: PageLines, area: Box, overPictures = fal
       const overlaid = inside.some(
         (q) => q !== o && xOverlap(q.box, o.box) > 0.5 && yOverlap(q.box, o.box) > 0.5,
       );
-      if (drawn || overlaid) continue;
+      if (drawn || overlaid || cell(o.box, [o])) continue;
       out.push(o);
       grew = true;
     }
@@ -4097,6 +4282,7 @@ export function detectPageFloats(
     lines,
     m,
     (page.paths ?? []).filter((p) => isHRule(p, m)).map((p) => p.box),
+    fillBands(page.paths ?? [], m.bodySize),
   );
   const captionLines = new Set(captions.flatMap((c) => c.lines));
   const cands: Candidate[] = ruleStacks(page, lines, captions, m, repeated);
@@ -4111,8 +4297,10 @@ export function detectPageFloats(
     // W-601: a ruled grid's cells may hold sentences; it is a table all the same. It knows its
     // own edges: a table's rule stack from step 1 (which may run on into the next table or
     // the notes under it) gives way to it, and hands it its caption.
+    const thinRule = FLOAT_TINT_THIN_EM * m.bodySize;
+    const photoGrid = c.images ? photoTable(page, c.paths, inside, c.box, thinRule, B) : undefined;
     const grid =
-      !c.images && textGrid(page, c.paths, inside, c.box, FLOAT_TINT_THIN_EM * m.bodySize, B);
+      photoGrid !== undefined || (!c.images && textGrid(page, c.paths, inside, c.box, thinRule, B));
     const covers = (o: Candidate) =>
       near(o.box, c.box, 0) && xOverlap(o.box, c.box) > 0.5 * c.box.width;
     let held: Caption | undefined;
@@ -4165,7 +4353,7 @@ export function detectPageFloats(
     // (W-80), which hold none of it; a crop could not mask the words out of a photo, and held
     // them only as pixels. Not on a scan, whose text layer is hidden and drawn in its image.
     const drawsText = (page.triage?.kind ?? "text") === "text" && page.triage?.drawnText !== false;
-    if (!cap && c.images > 0 && inside.length && drawsText) {
+    if (!grid && !cap && c.images > 0 && inside.length && drawsText) {
       const thin = FLOAT_TINT_THIN_EM * B;
       const pics = page.images.filter((im) => centreIn(im.box, c.box, 1)).map((im) => im.box);
       const drawing = c.paths.some(
@@ -4200,7 +4388,7 @@ export function detectPageFloats(
     )
       continue; // a small vector ornament stays out (W-69)
     if (!cap && c.images > 0 && inside.length === 0 && c.paths.length < FLOAT_MIN_PATHS) continue; // a plain picture: S16 places the image itself (W-80)
-    let kind: FloatRegion["kind"] = cap ? cap.kind : "figure";
+    let kind: FloatRegion["kind"] = photoGrid ? "table" : cap ? cap.kind : "figure";
     let guessed = false;
     if (!cap && (grid || (onlyRules && cellRows(inside) >= TABLE_MIN_CELL_ROWS))) {
       kind = "table";
@@ -4212,6 +4400,7 @@ export function detectPageFloats(
       caption: cap,
       drawn: true,
       raster: c.images > 0,
+      ...(photoGrid ? { compactGrid: photoGrid } : {}),
       ...(guessed ? { guessed } : {}),
     });
     if (cap) cap.used = true;
@@ -5104,7 +5293,7 @@ function nearestCaption(box: Box, captions: Caption[], m: FloatMetrics): Caption
   const reach = CAPTION_MAX_GAP_LP * m.linePitch + m.bodySize;
   let best: { c: Caption; d: number } | undefined;
   for (const c of captions) {
-    if (c.used) continue;
+    if (c.used || (c.band && c.box.y >= bottom(box))) continue;
     if (xOverlap(c.box, box) < 0.3 * Math.min(c.box.width, box.width)) continue;
     const below = c.box.y - bottom(box);
     const above = box.y - bottom(c.box);
@@ -6363,6 +6552,32 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
       for (const [r, row] of f.grid.rows.entries())
         for (const [j, cell] of row.entries()) {
           const target = grid?.rows[r]?.[j];
+          // W-1781: a cell's photos, drawn from the page, after its words.
+          for (const [k, photo] of (target ? (cell.photos ?? []) : []).entries()) {
+            const rendered = await input
+              .render(f.pageIndex, {
+                box: photo,
+                scale: Math.min(
+                  (FLOAT_RENDER_SCALE * 2) / 3,
+                  FLOAT_MAX_RENDER_PX / Math.max(photo.width, photo.height, 1),
+                ),
+                format: "jpeg",
+              })
+              .catch(() => undefined);
+            const encoded = rendered && encodeImage(rendered, FLOAT_MAX_RENDER_PX);
+            if (!encoded) {
+              grid = undefined;
+              break;
+            }
+            const imageId = `${f.id}-photo-${r}-${j}-${k}`;
+            crops[imageId] = {
+              href: `images/${imageId}.${encoded.mediaType === "image/png" ? "png" : "jpg"}`,
+              mediaType: encoded.mediaType,
+              bytes: encoded.bytes,
+            };
+            if (target?.content.length) target.content.push({ kind: "break" });
+            target?.content.push({ kind: "image", imageId, alt: "", photo: true });
+          }
           if (!target || !cell.choices) continue;
           const content: Inline[] = [];
           for (const [k, choice] of cell.choices.entries()) {

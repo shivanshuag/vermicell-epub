@@ -462,6 +462,8 @@ export interface Line {
    * sentence (an infographic's statement). S16 gives it back as text when no float took it.
    */
   artifactSentence?: boolean;
+  /** W-1768: a page's foot line given back as text, set by S6: read last, no part of the text. */
+  pageFoot?: boolean;
   /**
    * W-114: the id of the float region this line is drawn inside. Such a line also has
    * `furniture: "float"`, so every stage that skips furniture skips it; its text is shown by
@@ -554,6 +556,8 @@ export interface TableGrid {
       span?: number;
       rowHeader?: boolean;
       choices?: { box: Box; label: string }[];
+      /** W-1781: photos drawn in the cell, shown after its words. */
+      photos?: Box[];
     }>
   >;
 }
@@ -832,7 +836,8 @@ export type Inline =
   | { kind: "page"; pageIndex: number; label: string }
   | { kind: "noteref"; noteId: string; marker: string }
   | { kind: "break" }
-  | { kind: "image"; imageId: string; alt: string }
+  /** `photo` (W-1781): a photo in a table's cell, marked for the narrow pass. */
+  | { kind: "image"; imageId: string; alt: string; photo?: boolean }
   /**
    * W-50, W-53: a line join that S13 decides, left by S9 (inside a page) and S12 (across a page
    * or column). The text inline before it ends with the line-end character exactly as printed

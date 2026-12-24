@@ -18,6 +18,7 @@ import {
   NAV_MAX_DEPTH,
   OUTLINE_MIN_ENTRIES,
   OUTLINE_TITLE_MATCH,
+  SAME_LEFT_TOL,
   SAME_SIZE_TOL,
 } from "../constants.ts";
 import type {
@@ -44,7 +45,8 @@ export interface HeadingsInput {
   outlineUsable: boolean;
   /** Tagged mode (W-15): `heading` blocks with source "tags" carry their levels. */
   tagged?: boolean;
-  stats: Pick<BookStats, "bodySize" | "linePitch" | "paraPitch"> & { bodyFont?: string };
+  stats: Pick<BookStats, "bodySize" | "linePitch" | "paraPitch"> &
+    Partial<Pick<BookStats, "odd" | "even">> & { bodyFont?: string };
   /** Pages that end with a W-45 soft break, for W-57's last resort. */
   shortPages?: ReadonlySet<number>;
   /** The book's title (caller's or the PDF's), to tell title-page text from chapters. */
@@ -439,8 +441,12 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
       )
         blocks[i] = demote(b, undefined);
     }
+    addressLines(blocks, keys, fire);
+    markedNames(blocks, fire);
     styleProse(blocks, stats, fire);
+    repeatedHeads(blocks, keys, fire);
     rankStyles(blocks, keys, fire, stats.bodySize, pieces);
+    captionHeads(blocks, fire);
     numberedRunIns(blocks, fire);
     numberedWholeHeads(blocks, stats, fire);
     styledRunIns(blocks, fire);
@@ -462,6 +468,94 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
 }
 
 type Fire = (rule: string, n?: number) => void;
+
+/**
+ * W-1796: a head that is a figure's or table's own numbered caption ("Table 2 – ...", its lines
+ * S16's caption lines) is no section. Judged after W-56 gave the levels: no other head moves.
+ */
+function captionHeads(blocks: Block[], fire: Fire): void {
+  for (const [i, b] of blocks.entries()) {
+    const id = b.kind === "heading" ? b.lines?.[0]?.caption : undefined;
+    if (b.kind !== "heading" || !id || !b.lines?.every((l) => l.caption === id)) continue;
+    if (!FLOAT_ENTRY.test((b.lines[0] as Line).text.trim())) continue;
+    blocks[i] = demote(b, undefined);
+    fire("W-1796");
+  }
+}
+
+/** W-1770: lines set in one stack start at most this many of their sizes below one another. */
+const STACK_PITCH_EM = 1.8;
+const MAIL_ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/u;
+
+/**
+ * W-1770: a web address on a line of its own, or a line with a mail address, names no section, and
+ * neither do the lines stacked right over or under it in its style: a first page's dates and
+ * licence, centred in italic, one sentence a line, the last of them the licence's address.
+ */
+function addressLines(blocks: Block[], keys: Map<string, string>, fire: Fire): void {
+  const bare = (b: HeadingBlock) =>
+    inlinesText(b.content)
+      .trim()
+      .replace(/^[(<[]\s*|\s*[)>\]][.]?$/gu, "");
+  const address = (b: HeadingBlock) => MAIL_ADDRESS.test(bare(b)) || ADDRESS_ENTRY.test(bare(b));
+  const stacked = (a: Block, b: Block) => {
+    const end = a.lines?.at(-1);
+    const start = b.lines?.[0];
+    if (!end || !start || a.pageIndex !== b.pageIndex || keys.get(a.id) !== keys.get(b.id))
+      return false;
+    const step = start.baseline - end.baseline;
+    return step > 0 && step <= STACK_PITCH_EM * Math.max(end.size, start.size);
+  };
+  for (const at of blocks.keys()) {
+    const b = blocks[at] as Block;
+    if (b.kind !== "heading" || !address(b)) continue;
+    let from = at;
+    let to = at;
+    while (
+      from > 0 &&
+      blocks[from - 1]?.kind === "heading" &&
+      stacked(blocks[from - 1] as Block, blocks[from] as Block)
+    )
+      from--;
+    while (
+      blocks[to + 1]?.kind === "heading" &&
+      stacked(blocks[to] as Block, blocks[to + 1] as Block)
+    )
+      to++;
+    // A title on its own may name a mailbox ("Contact team@example.org").
+    if (from === to && !ADDRESS_ENTRY.test(bare(b)) && bare(b).replace(MAIL_ADDRESS, "")) continue;
+    for (let i = from; i <= to; i++) blocks[i] = demote(blocks[i] as HeadingBlock, undefined);
+    fire("W-1770", to - from + 1);
+  }
+}
+
+/** W-1777: note marks printed after names: "1", "1,2", "a", "*", "†". */
+const NAME_MARKS = /^[\s,]*(?:\d{1,2}|[a-z]|[*∗†‡§¶])(?:[\s,]*(?:\d{1,2}|[a-z]|[*∗†‡§¶]))*[\s,]*$/u;
+
+/**
+ * W-1777: a line of names, two or more of them with raised note marks ("A. Hill¹,², B. Lake¹"),
+ * names the authors, no section, even set larger than the text.
+ */
+function markedNames(blocks: Block[], fire: Fire): void {
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== "heading" || b.source !== "style" || b.label) continue;
+    let marked = 0;
+    const plain = b.content
+      .map((x, j) => {
+        if (x.kind !== "text") return "";
+        if (!x.style?.sup || !NAME_MARKS.test(x.text)) return x.text;
+        const before = b.content[j - 1];
+        if (before?.kind === "text" && !before.style?.sup && /\p{L}$/u.test(before.text.trimEnd()))
+          marked++;
+        // A mark set with its comma ends the name it follows.
+        return x.text.includes(",") ? ", " : "";
+      })
+      .join("");
+    if (marked < 2 || !isByline(plain.replace(/^[\s,]+|[\s,]+$/gu, ""))) continue;
+    blocks[i] = demote(b, undefined);
+    fire("W-1777");
+  }
+}
 
 /** W-1450: an abstract's heading, in the languages S16's title rules know. */
 const ABSTRACT_HEAD =
@@ -486,6 +580,17 @@ function abstractUnquoted(blocks: Block[], fire: Fire): void {
   }
 }
 
+/** W-1771: a title with no number, set flush on two lines or more, fills this share of the measure. */
+const FLUSH_TITLE_SHARE = 0.5;
+
+/** The next line's first word would have fitted after this one, within the widest line. */
+function hasRoomFor(l: Line, next: Line | undefined, right: number): boolean {
+  const word = next?.text.trim().split(/\s+/u)[0];
+  if (!next || !word) return false;
+  const share = (next.box.width * (word.length + 1)) / next.text.trim().length;
+  return l.box.x + l.box.width + share < right;
+}
+
 /**
  * W-768 (WP-AL): a title of two or more centred lines can read as a verse block to S9. A verse
  * block set larger than the body (HEADING_SIZE_RATIO), of at most HEADING_MAX_LINES rows and
@@ -501,11 +606,16 @@ function verseTitles(blocks: Block[], stats: HeadingsInput["stats"], fire: Fire)
   );
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i] as Block;
-    if (b.kind !== "verse" || !b.lines?.length || b.rows.length > HEADING_MAX_LINES) continue;
+    if (b.kind !== "verse" || !b.lines?.length) continue;
     const content = titleContent(b) as Inline[];
     const text = inlinesText(content).replace(/\s+/gu, " ").trim();
+    // (Changed with W-1771) a section number opens a head, on however many lines of a narrow column.
+    if (b.rows.length > HEADING_MAX_LINES && !NUMBERED_TITLE.test(text)) continue;
     if (!text || text.split(" ").length > HEADING_MAX_WORDS || /[.;]$/u.test(text)) continue;
     // Its rows are centred (S9 made it verse for that): keyed as the centred heading it is.
+    // (Changed with W-1771) rows that all start at one x may be a head set flush.
+    const left = b.lines.map((l) => l.box.x);
+    const flush = Math.max(...left) - Math.min(...left) <= SAME_LEFT_TOL;
     const h: HeadingBlock = {
       kind: "heading",
       id: b.id,
@@ -519,7 +629,23 @@ function verseTitles(blocks: Block[], stats: HeadingsInput["stats"], fire: Fire)
       source: "style",
       align: "center",
     };
-    const key = styleKey(h, stats.bodySize);
+    let key = styleKey(h, stats.bodySize);
+    if (flush && !headingKeys.has(keyString(key))) {
+      // A line with room for the next one's first word was ended there: two heads, not one wrapped.
+      const right = Math.max(...b.lines.map((l) => l.box.x + l.box.width));
+      const lines = b.lines;
+      if (lines.some((l, j) => hasRoomFor(l, lines[j + 1], right))) continue;
+      // A web address under a title is the title of what it links to (W-1770), no section's.
+      if (lines.some((l) => ADDRESS_ENTRY.test(l.text.trim()))) continue;
+      // A line under its own section number is the next head ("3 Results" over "3.1 Methods").
+      if (lines.slice(1).some((l) => NUMBERED_TITLE.test(l.text.trim()))) continue;
+      // With no number, short lines one under another are labels, not a title that filled its lines.
+      const measure = Math.min(stats.odd?.width ?? 0, stats.even?.width ?? 0);
+      if (!NUMBERED_TITLE.test(text) && right - Math.min(...left) < FLUSH_TITLE_SHARE * measure)
+        continue;
+      delete h.align;
+      key = styleKey(h, stats.bodySize);
+    }
     if (key.ratio < HEADING_SIZE_RATIO || !headingKeys.has(keyString(key))) continue;
     blocks[i] = h;
     fire("W-768");
@@ -531,6 +657,9 @@ function verseTitles(blocks: Block[], stats: HeadingsInput["stats"], fire: Fire)
 
 /** "1", "2.1.", "A.1", "IV." — a section number as papers print it. */
 const SECTION_NUMBER = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}|[A-Z](?:\.\d{1,2}){0,3}|[IVXL]{1,6})\.?$/u;
+
+/** W-1771: a title that opens with its section number ("5. METHODS AND"). */
+const NUMBERED_TITLE = /^\d{1,2}(?:\.\d{1,2}){0,3}\.?\s+\p{Lu}/u;
 
 /**
  * W-118 (paper round): "1. Introduction", "A. Local Differential Privacy" and "IV. RESULTS"
@@ -607,7 +736,12 @@ function numberedHead(
   if (!SECTION_NUMBER.test(marker) && !sub && !square && !pointer) return undefined;
   const text = inlinesText(item.content).trim();
   const words = text.split(/\s+/).length;
-  if (!text || words > HEADING_MAX_WORDS || /[.!?:;,]$/u.test(text)) return undefined;
+  const large = lines.some((l) => l.size >= HEADING_SIZE_RATIO * stats.bodySize);
+  if (!text || words > HEADING_MAX_WORDS || /[.!?:;,]$/u.test(text)) {
+    // W-1771: a head may ask ("2. Which licence?"): set larger than the body, it is no question
+    // of a list.
+    if (!(large && words <= HEADING_MAX_WORDS && /\p{L}\s*\?$/u.test(text))) return undefined;
+  }
   if (Math.max(lines.length, 1) > HEADING_MAX_LINES) return undefined;
   const runs = item.content.filter(
     (x): x is Extract<Inline, { kind: "text" }> => x.kind === "text" && x.text.trim() !== "",
@@ -621,7 +755,6 @@ function numberedHead(
       // plain), or a chained head in capitals ("III. DIRAC LEPTOGENESIS …")
       (lines.length > 0 && lines.every(allBold)) ||
       (chained && letters.length >= 2 && isAllCaps(letters)));
-  const large = lines.some((l) => l.size >= HEADING_SIZE_RATIO * stats.bodySize);
   if (pointer && !(large && letters.length >= 2)) return undefined;
   if (!styled && !large && !(square && letters.length >= 2 && isAllCaps(letters))) return undefined;
   if (square || pointer)
@@ -1139,6 +1272,8 @@ function titleContinues(a: HeadingBlock, b: HeadingBlock, stats: HeadingsInput["
   const bText = inlinesText(b.content).replace(/\s+/gu, " ").trim();
   if (!aText || !bText || isLabel(aText) || isLabel(bText)) return false;
   if (isChapterPattern(bText) || /^\d/u.test(bText)) return false;
+  // (Changed with W-1766) nor under its own letter ("a. Results" under "5. FINDINGS").
+  if (/^\p{Ll}[.)]\s/u.test(bText)) return false;
   if (isByline(aText) && isByline(bText)) return false;
   // A title's second half ends the title; one that ends with a colon too is the next key of a
   // column of terms ("ANC:", "ARNHE:", \u2026), not a continuation.
@@ -3193,6 +3328,33 @@ function titlePageHeads(candidates: HeadingBlock[], blocks: Block[]): string[] {
 
 /** W-765: a contents line: leader dots (four or more) and a page number at its end. */
 const LEADER_ENTRY = /(?:\.\s?){4,}\s*\d{1,4}$/u;
+
+/**
+ * W-1795: a head repeated in the same words and the same type is one style, wherever its line
+ * stands: "Further reading" over a full-width text on one page and in the middle of a short list
+ * on the next. The copies that stand centred take the key of the others. As a style of its own,
+ * one such copy adds a level, and the level under it falls past the last one. A centred style with
+ * any head of its own words ("3 Methods" beside a chapter's "References") is a level, and stays.
+ */
+function repeatedHeads(blocks: Block[], keys: Map<string, string>, fire: Fire): void {
+  const heads = blocks.filter((b): b is HeadingBlock => b.kind === "heading");
+  const words = (b: HeadingBlock) => unspace(blockText(b));
+  const said = new Map<string, Set<string>>();
+  const times = new Map<string, number>();
+  for (const b of heads) {
+    const k = keys.get(b.id) ?? "";
+    times.set(k, (times.get(k) ?? 0) + 1);
+    said.set(k, (said.get(k) ?? new Set()).add(words(b)));
+  }
+  for (const [k, own] of said) {
+    const other = k.replace(" centred", "");
+    const plain = other === k ? undefined : said.get(other);
+    // Two lines with nothing else in either style make no head: a style the copies join is one already.
+    if (!plain || (times.get(other) ?? 0) < 2 || [...own].some((w) => !plain.has(w))) continue;
+    for (const b of heads) if (keys.get(b.id) === k) keys.set(b.id, other);
+    fire("W-1795");
+  }
+}
 
 const styleRatio = (k: string) => Number.parseFloat(k) || 0;
 

@@ -7,6 +7,9 @@
   signs and fraction bars; new option `pictureWidthPx`, report counts `images.shrunk` and
   `images.shrunkDetails` (W-1400 to W-1403).
 
+- A photo in a table's cell (`data-kind="photo"`) is counted as half a line, so a table of
+  photos is set as row blocks on a pocket screen rather than with thumbnails.
+
 - First public release: `narrowEpub` (wide tables as row blocks, figures widened or turned,
   code wrapping, fixed widths, floats and columns removed), with a report that maps each
   rewritten element between the two copies; `fit` (table fitting for a 6-inch screen, shared by

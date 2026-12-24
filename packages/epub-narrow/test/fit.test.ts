@@ -31,6 +31,24 @@ describe("fit pass (6-inch screen)", () => {
     expect(html).not.toContain("colgroup");
   });
 
+  it("gives a photo in a cell half the line, and an icon its own small width", () => {
+    const text = "homes on pillars, four floors, between tall and older trees";
+    const places = (img: string) =>
+      table(
+        ["Place", "Description", "View"],
+        [
+          ["Stop 1", text, img],
+          ["Stop 2", text, img],
+        ],
+      );
+    const photo = fit(places('<img src="a.jpg" alt="" data-kind="photo"/>'));
+    const widths = [...photo.html.matchAll(/width:([\d.]+)%/g)].map((m) => Number(m[1]));
+    expect(widths[2]).toBeGreaterThan(30);
+    const icon = fit(places('<img src="a.png" alt=""/>'));
+    const small = [...icon.html.matchAll(/width:([\d.]+)%/g)].map((m) => Number(m[1]));
+    expect(small[2]).toBeLessThan(20);
+  });
+
   it("breaks Chinese and Japanese cell text anywhere, not as one long word", () => {
     // Five columns of unspaced text, each cell 14 characters: one "word" each, 70 in all.
     const cell = "及查詢平臺中央通訊社工會網站";

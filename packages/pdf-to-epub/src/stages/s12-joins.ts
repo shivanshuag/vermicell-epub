@@ -206,6 +206,14 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
         open !== held.p &&
         apart(open, held, openSegment, stats) &&
         !apart(n, held, seg, stats)
+      ) &&
+      // (Changed with W-1776) nor does the held paragraph run on into a capital in type set apart
+      // from its own (a chart's title over the next page's text).
+      !(
+        held &&
+        open === held.p &&
+        apart(n, held, seg, stats) &&
+        /^\p{Lu}/u.test(inlineText(n.content).trimStart())
       )
     ) {
       const verdict = shouldJoin(open, openSegment, n, seg, stats, input.targets ?? []);
@@ -221,9 +229,16 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     keepOpen(seg);
     held = joined?.after.every((b) => apart(b, joined as Held, seg, stats))
       ? joined
-      : heldIn(seg, stats);
+      : (heldIn(seg, stats) ?? throughout(seg));
   }
   return { blocks: segments.flatMap((s) => s.blocks), joins, rules };
+
+  /** (Changed with W-1776) a paragraph that filled the whole segment is held past its end too. */
+  function throughout(seg: Segment): Held | undefined {
+    const size = open && typeSize(open);
+    if (!open || !openSegment || size === undefined || !seg.blocks.every(skippable)) return;
+    return { p: open, seg: openSegment, size, after: seg.blocks };
+  }
 
   /** The last body paragraph of this segment, followed only by skippable blocks, stays open. */
   function keepOpen(seg: Segment) {
@@ -298,8 +313,9 @@ function sameMarks(a: ListBlock, b: ListBlock): boolean {
   return a.ordered === b.ordered && kind(a) === kind(b);
 }
 
-/** Blocks that a join skips over (W-47): notes and full-page figures. */
+/** Blocks that a join skips over (W-47): notes, full-page figures, a page's foot (W-1768). */
 function skippable(b: Block): boolean {
+  if (b.kind === "paragraph" && b.lines?.length && b.lines.every((l) => l.pageFoot)) return true;
   return b.kind === "note" || (b.kind === "figure" && b.fullPage === true);
 }
 

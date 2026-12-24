@@ -48,6 +48,38 @@ describe("W-43 heading patterns", () => {
 });
 
 describe("S10 block types", () => {
+  it("takes inset text the page's edge cuts in mid-sentence for running text, no aside (W-1776)", () => {
+    const fonts = { F1: { id: "F1", name: "Body" }, F2: { id: "F2", name: "Other" } };
+    const inset = (last: string): Item[] => [
+      { c: [{ text: words(38), font: "F2" }], s: { x: 80, y: 300, right: 320 } },
+      { c: [{ text: last, font: "F2" }], s: { x: 80 } },
+    ];
+    const column = { c: [{ text: `${words(40)}.` }], s: { x: 80, right: 320 } };
+    const kinds = (items: Item[], body: Item[] = [column]) =>
+      page([...body, ...items], {}, ctx({ fonts })).blocks.map((b) => b.kind);
+    expect(kinds(inset("and the rest of it."))).toContain("aside");
+    expect(kinds(inset("and the rest of the"))).not.toContain("aside");
+    // Set in from the page's paragraphs, it is an example that runs over the page.
+    const wide = [first(words(56)), short("the end.")];
+    expect(kinds(inset("and the rest of the"), wide)).toContain("aside");
+    // A caption at the page's foot stays apart from the text after.
+    const caption = inset("and the rest of the");
+    caption[0] = { c: [{ text: `Table 1: ${words(30)}`, font: "F2" }], s: { x: 80, y: 300 } };
+    expect(kinds(caption)).toContain("aside");
+    const opens = (text: string) =>
+      page(
+        [
+          { c: [{ text, font: "F2" }], s: { x: 80, right: 320 } },
+          { c: [{ text: "and the rest of it.", font: "F2" }], s: { x: 80 } },
+          { ...column, s: { ...column.s, y: 300 } },
+        ],
+        {},
+        ctx({ fonts }),
+      ).blocks[0]?.kind;
+    expect(opens(`One ${words(34)}`)).toBe("aside");
+    expect(opens(words(38).toLowerCase())).toBe("paragraph");
+  });
+
   it("marks a large centred chapter title as a heading candidate (W-42)", () => {
     const pb = page(
       [

@@ -673,3 +673,45 @@ describe("W-1265 a table set across two columns (new in WP-CR)", () => {
     expect(taken(p, [...above, ...below])).toHaveLength(0);
   });
 });
+
+describe("W-1761 figures that each end in a rule", () => {
+  const picture = (id: string, y: number) => ({ id, box: { x: 50, y, width: 200, height: 100 } });
+  const caption = (n: number, y: number) =>
+    line(`Fig. ${n}. Results of trial ${n} by the hour, with the mean drawn.`, 50, y);
+  const stacked = () =>
+    page(0, [caption(1, 160), caption(2, 300), caption(3, 440), ...prose(0, 0, 10, 480)], {
+      height: 640,
+      images: [picture("a", 40), picture("b", 180), picture("c", 320)] as PageLines["images"],
+      paths: [rule(50, 170, 320), rule(50, 310, 320), rule(50, 450, 320)],
+    });
+
+  it("gives each picture the caption under it", () => {
+    const p = stacked();
+    const figures = detectPageFloats(p, metrics(p)).sort((a, b) => a.box.y - b.box.y);
+    expect(figures.map((f) => f.caption?.[0]?.text.slice(0, 6))).toEqual([
+      "Fig. 1",
+      "Fig. 2",
+      "Fig. 3",
+    ]);
+    expect(figures.every((f) => f.box.height < 140)).toBe(true);
+  });
+
+  it("keeps a ruled table with a small picture in a cell whole (should not fire)", () => {
+    const rows = [0, 1, 2, 3].flatMap((r) => [
+      line(`Row ${r}`, 70, 262 + 24 * r),
+      line(`${r}.25`, 200, 262 + 24 * r),
+      line(`${r}.50`, 300, 262 + 24 * r),
+    ]);
+    const p = page(
+      0,
+      [...prose(0, 0, 14, 60), line("Table 1. Trials.", 50, 240), ...rows, ...prose(0, 20, 8, 380)],
+      {
+        images: [{ id: "i", box: { x: 120, y: 255, width: 9, height: 9 } }] as PageLines["images"],
+        paths: [rule(50, 248, 320), rule(50, 270, 320), rule(50, 342, 320)],
+      },
+    );
+    const tables = detectPageFloats(p, metrics(p)).filter((f) => f.kind === "table");
+    expect(tables).toHaveLength(1);
+    expect(tables[0]?.box.height).toBeGreaterThan(90);
+  });
+});

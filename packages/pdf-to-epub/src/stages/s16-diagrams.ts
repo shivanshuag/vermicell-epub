@@ -5,6 +5,7 @@
 // across the chart and mixed with the body text. Found per page in `detectPageFloats`, from the
 // painted paths and the S3 lines alone.
 
+import { RULE_MAX_THICK_PT } from "../constants.ts";
 import type { Box, Line, PageLines, PathBox } from "../types.ts";
 import { tableGrid } from "./s16-tables.ts";
 
@@ -409,6 +410,67 @@ export function columnRuledGrid(paths: PathBox[], lines: Line[], box: Box, thin:
         both.add(l.baseline);
     }
   return both.size >= GRID_MIN_ROWS;
+}
+
+/** W-1778: a cell's rule runs along at least this share of its text's side. */
+export const CELL_RULE_COVER = 0.9;
+
+/**
+ * W-1778: does this block of text stand in a cell of a ruled table? Thin rules run along all four
+ * of its sides, the nearest ones to it, and those over and under it run on past the rule at one
+ * side over text of the same row. A panel of text beside a drawing may be framed too, but its
+ * frame ends at its own sides. Nor is a panel on a chart a cell, though the axes and lines of the
+ * chart run round it: its box (one of `boxes`) stands clear of all four, and a cell's tint does not.
+ */
+export function inRuledCell(
+  block: Box,
+  others: Box[],
+  ups: Box[],
+  levels: Box[],
+  boxes: Box[] = [],
+): boolean {
+  const near = (rules: Box[], ahead: boolean, upright: boolean): number | undefined => {
+    const at = (b: Box) => (upright ? b.x + b.width / 2 : b.y + b.height / 2);
+    const [lo, hi] = upright ? [block.y, block.y + block.height] : [block.x, block.x + block.width];
+    const edge = upright ? (ahead ? right(block) : block.x) : ahead ? bottom(block) : block.y;
+    const side = rules
+      .filter((b) => (ahead ? at(b) >= edge - 1 : at(b) <= edge + 1))
+      .sort((a, b) => (ahead ? at(a) - at(b) : at(b) - at(a)));
+    // One rule may be drawn in pieces: those level with one another are taken together.
+    for (let i = 0, j = 0; i < side.length; i = j) {
+      const y = at(side[i] as Box);
+      while (j < side.length && Math.abs(at(side[j] as Box) - y) < 1) j++;
+      const line = side.slice(i, j).map((b) => span(b, upright));
+      if (covered(line, lo, hi) >= CELL_RULE_COVER * (hi - lo)) return y;
+    }
+    return undefined;
+  };
+  const span = (b: Box, upright: boolean): [number, number] =>
+    upright ? [b.y, bottom(b)] : [b.x, right(b)];
+  const top = near(levels, false, false);
+  const end = near(levels, true, false);
+  if (top === undefined || end === undefined) return false;
+  const lo = near(ups, false, true);
+  const hi = near(ups, true, true);
+  if (lo === undefined || hi === undefined) return false;
+  const clear = RULE_MAX_THICK_PT;
+  const panel = (b: Box) =>
+    b.x > lo + clear && right(b) < hi - clear && b.y > top + clear && bottom(b) < end - clear;
+  const holds = (b: Box) =>
+    b.x <= block.x && b.y <= block.y && right(b) >= right(block) && bottom(b) >= bottom(block);
+  if (boxes.some((b) => holds(b) && panel(b))) return false;
+  const along = (y: number, from: number, to: number) =>
+    covered(
+      levels.filter((b) => Math.abs(b.y + b.height / 2 - y) < 1).map((b) => span(b, false)),
+      from,
+      to,
+    ) >=
+    CELL_RULE_COVER * (to - from);
+  return others.some((o) => {
+    if (o.y < top - 1 || bottom(o) > end + 1) return false;
+    const [from, to] = right(o) <= lo + 1 ? [o.x, lo] : o.x >= hi - 1 ? [hi, right(o)] : [0, 0];
+    return to > from && along(top, from, to) && along(end, from, to);
+  });
 }
 
 /**
