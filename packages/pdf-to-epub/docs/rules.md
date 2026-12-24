@@ -9217,6 +9217,17 @@ lines became ordinary paragraphs. *How it could go wrong:* deep nesting narrows 
 books from PDFs. *Origin:* new. *Why:* long addresses and formulas ran off narrow screens. *How it
 could go wrong:* a reader that ignores the property shows no change.
 
+**W-1821 A section of figures or files in the contents.** *(New in WP-GI; html-to-epub,
+`listedSection` in `packages/html-to-epub/src/preclean.ts`.)* A box named as an entry of the page's
+contents (`toc-section` and the like) is content when it opens with its heading and holds a data
+table or a figure of its own, whatever its links, or when it has prose, a list or a table and
+under three letters in ten stand in links. Printed addresses (a DOI, a URL) are not counted as
+links. A picture that links to another page is a card, not a figure. A kept section with many
+links loses its boxes, so that its blocks stand beside the text's own and the extraction does not
+take it for a menu. *Origin:* new. *Why:* an appendix with only a figure, and the list of a
+paper's supporting files with the DOI of each, were left out. *How it could go wrong:* a contents
+list whose box is named as one of its own entries and has a table in it is printed.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

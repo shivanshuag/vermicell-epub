@@ -252,7 +252,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    network's profile or channel.
    Text that only looks like furniture is kept: a section whose class repeats its own heading
    ("Related Work"), a table in a pop-up that the text opens, a captioned figure set in a button,
-   and a folded box with a heading and prose (W-1803 to W-1807). A short link to a heading,
+   and a folded box with a heading and prose (W-1803 to W-1807), and a section of the page's
+   contents that holds only a figure or a list of files (W-1821). A short link to a heading,
    figure, table, theorem or equation is a link to that part, not to a note (W-1800).
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back (with no such

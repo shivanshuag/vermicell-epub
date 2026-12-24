@@ -131,6 +131,33 @@ describe("sections named like furniture", () => {
       expect(body).toContain(t);
   });
 
+  it("keeps a section of the contents that holds only a figure, or whose links name its files", async () => {
+    const doi = (n: string) =>
+      `<a href="https://doi.org/10.1/a.${n}">https://doi.org/10.1/a.${n}</a>`;
+    const { body } = await convert(
+      page(
+        `${para(4)}<div class="section toc-section"><h2>List of symbols</h2><div class="figure"><div class="img-box"><a title="Click for larger image" href="/image?id=t2"><img src="/image?size=inline&amp;id=t2" alt="thumbnail"></a></div><div class="figure-inline-download">Download: <ul><li><a href="/image?download&amp;id=t2">PNG larger image</a></li></ul></div><p class="caption_object">${doi("t2")}</p></div></div>
+        <div class="section toc-section"><h2>Supporting files</h2><div><h3><a href="/file?id=s1">S1 Table. </a>Checklist for reports of studies in groups.</h3><p>${doi("s0000001")}</p><p>(PDF)</p></div></div>`,
+      ),
+    );
+    for (const t of ["List of symbols", "Supporting files", "Checklist for reports"])
+      expect(body).toContain(t);
+    expect(body).toMatch(/List of symbols<\/h2>\s*<figure/);
+  });
+
+  it("leaves out a contents list and cards of other articles in a box named like a section", async () => {
+    const card = (n: number) =>
+      `<figure><a href="/story-${n}"><img src="/p${n}.jpg" alt="A bridge"></a><figcaption><a href="/story-${n}">The other bridge that fell in storm ${n}</a></figcaption></figure>`;
+    const { plain } = await convert(
+      page(
+        `<div class="toc-section"><h2>Inside this piece</h2><ul><li><a href="#a">How it began</a></li><li><a href="#b">How it went on</a></li></ul></div>${para(4)}
+        <div class="toc-section"><h2>From our pages</h2>${card(1)}${card(2)}</div>${para(2, 5)}`,
+      ),
+    );
+    for (const t of ["Inside this piece", "How it began", "From our pages", "The other bridge"])
+      expect(plain).not.toContain(t);
+  });
+
   it("leaves out the contents list, related stories, readers' comments and sign-up boxes", async () => {
     const { plain } = await convert(
       page(

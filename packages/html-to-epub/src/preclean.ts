@@ -10,6 +10,7 @@ import {
   isElement,
   LARGER_MARK,
   linkDensity,
+  linkedLength,
   PICTURE_PAGE_MARK,
   pageKey,
   remove,
@@ -848,7 +849,7 @@ const SITE_HEADING =
  * - its name is made from that heading's words, with the publisher's counter after them
  *   ("Related Work_a3" over "2. Related Work"): it names the section's topic; or
  * - "toc-section" and the like say that the section is listed in the contents: it holds text of
- *   its own, where a contents list holds links; or
+ *   its own, a table or a figure (W-1821), where a contents list holds links; or
  * - its mark says only that it is not printed, and it holds prose without links, pictures or forms.
  */
 function textSection(el: Element, ci: string): boolean {
@@ -857,16 +858,17 @@ function textSection(el: Element, ci: string): boolean {
   if (!h) return false;
   const title = textOf(h).trim();
   if (JUNK_TEXT.test(title) || SITE_HEADING.test(title) || BOX_PITCH.test(title)) return false;
-  if (el.querySelector("form, input, iframe") || linkDensity(el) >= 0.3) return false;
+  if (el.querySelector("form, input, iframe")) return false;
+  const rest = (name: RegExp) => !JUNK.test(ci.replace(name, " "));
+  if (rest(/(^|\s)toc-(section|entry|item|target)(?=\s|$)/gi) && listedSection(el, title))
+    return true;
+  if (linkDensity(el) >= 0.3) return false;
   const id = slug(el.getAttribute("id") ?? "");
   const words = slug(title).replace(/^(\p{N}+-)+/u, "");
   if (words.includes("-") && id.replace(/-\p{L}?\p{N}+$/u, "") === words)
     return !SITE_BOX.test(el.getAttribute("class") ?? "");
-  const rest = (name: RegExp) => !JUNK.test(ci.replace(name, " "));
   const prose = (chars: number) =>
     all(el, "p").some((p) => textOf(p).trim().length >= chars && linkDensity(p) < 0.5);
-  if (rest(/(^|\s)toc-(section|entry|item|target)(?=\s|$)/gi))
-    return prose(SECTION_PROSE) || !!el.querySelector("dl, table, ul, ol");
   if (rest(/(^|\s)([\p{L}-]*-)?(no-?print|hidden-print|print-hidden)(?=\s|$)/giu))
     return (
       !el.querySelector("img, picture, button") &&
@@ -875,6 +877,34 @@ function textSection(el: Element, ci: string): boolean {
     );
   return false;
 }
+/**
+ * A section that the page lists in its contents is no list of contents (W-1821) when it holds a
+ * table of data or a figure of its own, whatever it links to, or text that is mostly not links.
+ * An address printed in full ("https://doi.org/…") is text that names its thing, not a menu's link.
+ */
+function listedSection(el: Element, title: string): boolean {
+  if (all(el, "table").some(dataTable) || all(el, "figure").some(ownFigure)) return true;
+  const addresses = all(el, "a[href]")
+    .map((a) => textOf(a).trim())
+    .filter((t) => PRINTED_ADDRESS.test(t))
+    .reduce((n, t) => n + t.length, 0);
+  const text = textOf(el).length - addresses;
+  if (linkedLength(el) - addresses >= 0.3 * text) return false;
+  return text - title.length >= SECTION_PROSE || !!el.querySelector("dl, table, ul, ol");
+}
+const PRINTED_ADDRESS = /^(https?:\/\/|doi:\s?|www\.)\S+$/i;
+/** Two rows or more of two cells or more, not mostly links. */
+const dataTable = (t: Element) =>
+  !t.querySelector("table") &&
+  linkDensity(t) < 0.5 &&
+  all(t, "tr").filter((r) => all(r, "td, th").length >= 2).length >= 2;
+/** A picture or table that is no link to another page, as the cards of other articles are. */
+const ownFigure = (f: Element) =>
+  !!f.querySelector("table") ||
+  all(f, "img").some((i) => {
+    const a = i.closest("a[href]");
+    return !a || IMAGE_LINK.test(a.getAttribute("href") ?? "");
+  });
 /** Set on such a box until Readability is about to run (shieldHeadingIds). */
 const SECTION_MARK = "data-h2e-section";
 /** Characters of a paragraph that make such a box a section of the text (textSection). */
@@ -1463,6 +1493,18 @@ export function shieldHeadingIds(doc: Document): number {
   // names too.
   for (const el of all(doc, `[${SECTION_MARK}]`)) {
     el.removeAttribute(SECTION_MARK);
+    // One whose links are its files' names or its picture's address (listedSection): Readability
+    // takes a box with so many for a menu, so its blocks stand beside the text's own.
+    if (linkDensity(el) > 0.2) {
+      for (const box of [...all(el, "div, section"), el]) {
+        const first = box.firstElementChild;
+        if (box.id && first && !first.id) first.id = box.id;
+        if (![...box.childNodes].some((c) => c.nodeType === 3 && c.textContent?.trim()))
+          unwrap(box);
+      }
+      n++;
+      continue;
+    }
     for (const name of ["id", "class"]) {
       const v = el.getAttribute(name) ?? "";
       if (!READER_FURNITURE.test(v)) continue;
