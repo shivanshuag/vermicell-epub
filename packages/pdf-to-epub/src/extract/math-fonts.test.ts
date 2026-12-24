@@ -487,6 +487,8 @@ describe("W-1863 Greek letters at Latin codes", () => {
       { code: 97, text: "a", path: bowl },
       { code: 112, text: "p", path: downLetter },
       { code: 102, text: "f", path: downLetter }, // an italic f descends
+      { code: 120, text: "x", path: downLetter }, // so do some italic and script x and z
+      { code: 122, text: "z", path: downLetter },
       { code: 81, text: "Q", path: downLetter },
     ]);
     expect(latin.size).toBe(0);
@@ -519,12 +521,95 @@ describe("W-1863 Greek letters at Latin codes", () => {
     ]);
     expect(ext.size).toBe(0);
   });
-  it("draws a witness of level and upright strokes, a floor, as no Greek letter", () => {
+  it("leaves a font whose witness is drawn in level and upright strokes, a floor", () => {
     // TeX's maths symbol font puts "⌊" at "b": it reaches under the baseline, all right angles
     const floor = readLetterFont([
       { code: 98, text: "b", path: floorSign },
       { code: 109, text: "m", path: downLetter },
     ]);
-    expect([floor.get(98), floor.get(109)]).toEqual([UNREAD_GLYPH, "μ"]);
+    expect(floor.size).toBe(0);
+  });
+  it("leaves a font whose floor's strokes end rounded", () => {
+    // a TeX maths symbol font's "⌊" at "b", its stroke ends rounded off in short slanted edges
+    const roundFloor = [
+      0, 0.386, -0.25, 1, 0.422, -0.23, 1, 0.386, -0.21, 1, 0.214, -0.21, 1, 0.214, 0.714, 1, 0.194,
+      0.75, 1, 0.174, 0.714, 1, 0.174, -0.214, 1, 0.21, -0.25, 4,
+    ];
+    const floor = readLetterFont([
+      { code: 98, text: "b", path: roundFloor },
+      { code: 109, text: "m", path: downLetter },
+    ]);
+    expect(floor.size).toBe(0);
+  });
+  it("leaves a font whose witness is one straight stroke, a backslash", () => {
+    // a grammar's "\\" at "n" reaches under the baseline as a slanted bar
+    const slash = [0, 0.05, 0.7, 1, 0.15, 0.7, 1, 0.5, -0.2, 1, 0.4, -0.2, 4];
+    const read = readLetterFont([
+      { code: 110, text: "n", path: slash },
+      { code: 108, text: "l", path: downLetter },
+    ]);
+    // alphabet order would fit (ξ at "n", μ at "l"), but a slash is no Greek letter: the font
+    // keeps its text
+    expect(read.size).toBe(0);
+  });
+});
+
+describe("W-1869 a font that draws words in the text layer", () => {
+  const { OPS } = pdfjs;
+  // f2 draws "zoom" each letter placed by itself, its "z" and "m" descending (a swash face): "m"
+  // would read "μ" were the font no word's
+  const shapes: Record<string, number[]> = { z: downLetter, o: bowl, m: downLetter };
+  const page = {
+    commonObjs: {
+      has: (id: string) => id === "f2" || id.startsWith("f2_path_"),
+      get: (id: string) =>
+        id === "f2" ? { name: "Text", type: "TrueType" } : { path: shapes[id.slice(8)] },
+    },
+  } as unknown as PDFPageProxy;
+  const letters = "zoom";
+  const ops = {
+    fnArray: [
+      OPS.beginText,
+      OPS.setFont,
+      ...[...letters].flatMap(() => [OPS.setTextMatrix, OPS.showText]),
+    ],
+    argsArray: [
+      null,
+      ["f2", 10],
+      ...[...letters].flatMap((c, i) => [
+        [1, 0, 0, 1, 100 + 5 * i, 700],
+        [[{ unicode: c, originalCharCode: c.charCodeAt(0), fontChar: c, width: 500 }]],
+      ]),
+    ],
+  };
+  const item = (str: string, fontName: string, x: number, width: number) => ({
+    str,
+    fontName,
+    transform: [10, 0, 0, 10, x, 700],
+    width,
+    height: 10,
+    dir: "ltr",
+    hasEOL: false,
+  });
+  const read = (items: ReturnType<typeof item>[]) =>
+    pageGlyphs(pdfjs, page, ops, items as never).glyphs.map((g) => g.named ?? g.text);
+
+  it("reads no Greek letter in a face whose letters make a word, drawn one by one (should not fire)", () => {
+    expect(read([item("zoom", "f2", 100, 20)])).toEqual([..."zoom"]);
+    // a word over two fonts: "bloo" "m" "ed"
+    expect(
+      read([item("bloo", "f3", 80, 20), item("m", "f2", 100, 5), item("ed", "f3", 105, 10)]),
+    ).toEqual([..."zoom"]);
+  });
+
+  it("still reads a letter that a unit beside it makes no word of (should fire)", () => {
+    // "m" alone before a letter of another font ("mg"): two letters are no word; "z" proves
+    // nothing (italic and swash faces draw it descending) and is drawn
+    expect(read([item("m", "f2", 100, 5), item("g", "f3", 105, 5)])).toEqual([
+      UNREAD_GLYPH,
+      UNREAD_GLYPH,
+      UNREAD_GLYPH,
+      "μ",
+    ]);
   });
 });

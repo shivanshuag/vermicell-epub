@@ -144,6 +144,8 @@ const w = (c: Contour) => c.x1 - c.x0;
 const h = (c: Contour) => c.y1 - c.y0;
 /** W-1793: a straight bar's corners sit on its box's sides within this (em): not slanted. */
 const SQUARE_EM = 0.012;
+/** W-1863: the longest share of a glyph's height that a stroke's rounded end spans, edge by edge. */
+const STROKE_END_SHARE = 0.08;
 const level = (c: Contour) =>
   h(c) <= BAR_MAX_EM &&
   w(c) >= BAR_MIN_RATIO * h(c) &&
@@ -687,6 +689,9 @@ function layout(latin: string, lower: string, upper: string): Record<string, str
 /** W-1863: the Greek letters that reach under the baseline, and the Latin ones. */
 const GREEK_DESCENDS = new Set([..."βγζημξρφχψϕς"]);
 const LATIN_DESCENDS = /^[gjpqy]$/u;
+/** W-1863: Latin letters that descend in some italic, script or swash faces, and so prove
+ * nothing either way. */
+const ITALIC_DESCENDS = /^[fxz]$/u;
 /** W-1863: a letter descends when its ink reaches this far under the baseline (em); round
  * letters overshoot it by less. */
 const DESCENDER_EM = 0.1;
@@ -698,24 +703,40 @@ const LETTER_SPAN_EM = 1.1;
  * W-1863: the Greek letters a font draws at Latin codes ("m" for "µ", "b" for "β"), read when
  * the font's outlines prove it: a lower-case letter that never reaches under the baseline
  * ("m", "l", "b") does, and one layout of `GREEK_LAYOUTS` puts at every letter code of the font
- * a Greek letter that descends exactly when its outline does ("f", which descends in italics,
- * is no evidence). Only those witnesses are read, by the fitting layouts where they agree; the
+ * a Greek letter that descends exactly when its outline does ("f", "x" and "z", which descend in
+ * italic and swash faces, are no evidence). Only those witnesses are read, by the fitting layouts where they agree; the
  * font's other letters, whose outlines say nothing of which Greek letter they are, read as
  * `UNREAD_GLYPH` and are drawn. Where no layout fits, the letters keep their text. Only a font
  * that draws no word is read (`readLetterFont`).
  */
-/** W-1863: a glyph whose every contour turns only at right angles: each edge level or upright
- * within `SQUARE_EM`. */
+/** W-1863: a glyph drawn only in level and upright strokes: each edge of every contour level or
+ * upright within `SQUARE_EM`, but for a stroke's rounded or cut ends, edges no longer than
+ * `STROKE_END_SHARE` of the glyph's height. */
 function squareOnly(g: FontGlyph): boolean {
   const cs = contours(g.path);
   if (!cs?.length) return false;
+  const end =
+    STROKE_END_SHARE * (Math.max(...cs.map((c) => c.y1)) - Math.min(...cs.map((c) => c.y0)));
   return cs.every((c) => {
-    if (c.curved || c.at.length < 4) return false;
+    if (c.at.length < 4) return false;
     return c.at.every(([x, y], i) => {
       const [nx, ny] = c.at[(i + 1) % c.at.length] as [number, number];
-      return Math.abs(nx - x) < SQUARE_EM || Math.abs(ny - y) < SQUARE_EM;
+      return (
+        Math.abs(nx - x) < SQUARE_EM ||
+        Math.abs(ny - y) < SQUARE_EM ||
+        Math.hypot(nx - x, ny - y) <= end
+      );
     });
   });
+}
+
+/**
+ * W-1863: a glyph drawn as one straight stroke, a single contour of at most four corners and no
+ * curve (a slash, a backslash, a bar), which no Greek letter is.
+ */
+function oneStroke(g: FontGlyph): boolean {
+  const cs = contours(g.path) ?? [];
+  return cs.length === 1 && !(cs[0] as Contour).curved && (cs[0] as Contour).points <= 4;
 }
 
 function readGreekAtLatin(glyphs: FontGlyph[]): Map<number, string> {
@@ -738,15 +759,19 @@ function readGreekAtLatin(glyphs: FontGlyph[]): Map<number, string> {
   // whose outline does
   const witness = (g: FontGlyph) =>
     /^[a-z]$/u.test(g.text) &&
-    g.text !== "f" &&
+    !ITALIC_DESCENDS.test(g.text) &&
     !LATIN_DESCENDS.test(g.text) &&
     descends.get(g.code);
   if (!letters.some(witness)) return out;
+  // a witness drawn in level and upright strokes only (a floor, a bracket) or as one straight
+  // stroke (a slash) is no Greek letter: the font is a maths symbol font, whose letters keep
+  // their text
+  if (letters.some((g) => witness(g) && (squareOnly(g) || oneStroke(g)))) return out;
   const fits = GREEK_LAYOUTS.filter((l) =>
     letters.every((g) => {
       const greek = l[g.text];
       if (!greek) return false;
-      if (g.text === "f") return true;
+      if (ITALIC_DESCENDS.test(g.text)) return true;
       return GREEK_DESCENDS.has(greek) === descends.get(g.code);
     }),
   );
@@ -758,12 +783,7 @@ function readGreekAtLatin(glyphs: FontGlyph[]): Map<number, string> {
   // "ω" at "u"), so it is drawn
   for (const g of letters) {
     const read = new Set(fits.map((l) => l[g.text]));
-    // a witness drawn in level and upright strokes only is a floor or a bracket, which no Greek
-    // letter is: it is drawn too
-    out.set(
-      g.code,
-      witness(g) && !squareOnly(g) && read.size === 1 ? ([...read][0] as string) : UNREAD_GLYPH,
-    );
+    out.set(g.code, witness(g) && read.size === 1 ? ([...read][0] as string) : UNREAD_GLYPH);
   }
   return out;
 }

@@ -798,7 +798,7 @@ async function readPage(
   // W-142 (WP-L2): right-to-left items with multi-letter glyphs, reordered glyph by glyph.
   // W-1181 (WP-BP): glyphs pdf.js misread, read from their names.
   // W-1740: and glyphs their fonts' own tables read as other than their ToUnicode maps say.
-  const drawn = pageGlyphs(pdfjs, page, ops);
+  const drawn = pageGlyphs(pdfjs, page, ops, text.items);
   // The spans' own text (W-119) is asked for by the items pdf.js gave, whatever the tables read.
   const given = text.items;
   const reread =
@@ -1973,6 +1973,7 @@ export function pageGlyphs(
   pdfjs: Pdfjs,
   page: PDFPageProxy,
   ops: { fnArray: number[]; argsArray: unknown[] },
+  items: readonly TextEntry[] = [],
 ): PageGlyphs {
   const OPS = pdfjs.OPS;
   const glyphs: NamedGlyph[] = [];
@@ -1993,7 +1994,7 @@ export function pageGlyphs(
     string,
     Array<{ index: number; glyph: object; code: number; text: string }>
   >();
-  const wordy = new Set<string>();
+  const wordy = textWordFonts(items);
   let font = "";
   const coded = new Map<number, object>();
   const composite = new Map<string, boolean>();
@@ -2333,6 +2334,55 @@ function shapedItems(entries: TextEntry[]): TextEntry[] {
 
 /** W-1862: one letter, in any script. */
 const LETTER = /^\p{L}$/u;
+/**
+ * W-1869: letters in a row in the text layer, across fonts, that make a word: each font with a
+ * letter in it draws words. Units a sign font writes ("µg", "µmol") stay under it.
+ */
+const WORD_RUN_LETTERS = 5;
+/** W-1869: the most room (em) between two items on one baseline that join them in a word. */
+const WORD_JOIN_EM = 0.15;
+
+/**
+ * W-1869: the fonts that draw words in the page's text layer: an item of WORD_MIN_LETTERS
+ * letters in a row in its own font, or a run of WORD_RUN_LETTERS letters over items that touch
+ * on one baseline ("organi", "z", "ations" in two fonts), whatever operations drew them (a
+ * producer that places every letter by itself draws no word in any one operation).
+ */
+function textWordFonts(items: readonly TextEntry[]): Set<string> {
+  const out = new Set<string>();
+  let run: string[] = [];
+  let prev: GlyphEntry | undefined;
+  const end = () => {
+    if (run.length >= WORD_RUN_LETTERS) for (const f of run) out.add(f);
+    run = [];
+  };
+  for (const e of items) {
+    if (isMarker(e)) continue;
+    const [a, b, , , x, y] = e.transform as number[];
+    const size = Math.hypot(a as number, b as number) || 1;
+    if (prev) {
+      const [pa, pb, , , px, py] = prev.transform as number[];
+      const touches =
+        Math.abs((py as number) - (y as number)) < 0.1 * size &&
+        Math.abs((px as number) + prev.width - (x as number)) <= WORD_JOIN_EM * size &&
+        Math.abs(Math.hypot(pa as number, pb as number) - size) < 0.2 * size;
+      if (!touches) end();
+    }
+    let own = 0;
+    for (const ch of e.str) {
+      if (LETTER.test(ch)) {
+        run.push(e.fontName);
+        if (++own >= WORD_MIN_LETTERS) out.add(e.fontName);
+      } else {
+        own = 0;
+        end();
+      }
+    }
+    prev = e;
+  }
+  end();
+  return out;
+}
 /** W-1861, W-1862: a glyph's text that a masked font or a sign font may give: an ASCII letter,
  * digit, comma or full stop, or one Latin, Greek or mathematical letter, once or repeated. */
 const MASKABLE =
