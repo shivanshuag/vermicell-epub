@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { run } from "../../test/lines.ts";
-import type { Block, FigureBlock, RawImage, Run } from "../types.ts";
+import type { Block, FigureBlock, Line, RawImage, Run } from "../types.ts";
 import { inlinesText } from "./s14-headings.ts";
 import { placePhotoCredits } from "./s16-photo-credits.ts";
 
@@ -150,6 +150,32 @@ describe("W-1852 credits known by their shape, and credits with no picture", () 
     expect(over("Licence: valid until 2031")).toBe(0);
     expect(over("Rendering: Ann Example", { size: 10 })).toBe(0);
     expect(over("Rendering: Ann Example", {}, 3)).toBe(0);
+  });
+  it("not a chapter's title or running head up the side of a page, in one run or more", () => {
+    const text = "Round cities: flows of goods";
+    const title = { ...words("h", 0, text), kind: "heading", level: 1 } as Block;
+    const head = { text: text.toUpperCase(), furniture: "header" } as unknown as Line;
+    const p = pageOf(1, [turned(text, 412, 400)], [photo]);
+    const pic = () => ({ ...figure("a", 50, 50, 200, 150), pageIndex: 1 });
+    const captions = (blocks: Block[], pages: Parameters<typeof placePhotoCredits>[1]) =>
+      placePhotoCredits(blocks, pages, 10).blocks.flatMap((b) =>
+        b.kind === "figure" && b.caption ? [inlinesText(b.caption)] : [],
+      );
+    expect(captions([pic()], [p])).toEqual([text]);
+    expect(captions([title, pic()], [p])).toEqual([]);
+    expect(captions([pic()], [{ ...pageOf(0, []), lines: [head] }, p])).toEqual([]);
+    const two = () => {
+      const runs = [turned("Round cities: ", 412, 400), turned("flows of goods", 412, 340)];
+      (runs[1] as Run).baseline = 400 - (runs[0] as Run).width;
+      return runs;
+    };
+    expect(captions([pic()], [pageOf(1, two(), [photo])])).toEqual([text]);
+    expect(
+      captions(
+        [pic()],
+        [1, 2, 3].map((i) => pageOf(i, two(), [photo])),
+      ),
+    ).toEqual([]);
   });
   it("with no picture in the book, is a line after the page's text and its sentence", () => {
     const blocks = [

@@ -1087,9 +1087,6 @@ function tableType(l: Line, between: Line[]): boolean {
   return same > 2 && 2 * same > between.length;
 }
 
-/** W-1854: two pieces of one rule meet within this, and are as thick within this, points. */
-const PIECE_TOUCH_PT = 0.2;
-
 /** W-114 step 1: stacks of rules with the same extent (booktabs tables, algorithm boxes). */
 function ruleStacks(
   page: PageLines,
@@ -1119,38 +1116,21 @@ function ruleStacks(
     );
   // A rule under a running head or over a footer belongs to the page furniture (W-17).
   const furniture = page.lines.filter((l) => l.furniture && l.furniture !== "float");
-  const pieces = (page.paths ?? [])
-    .filter((p) => p.box.height <= RULE_MAX_THICK_PT && p.box.width >= m.bodySize)
-    .map((p) => p.box)
-    .sort((a, b) => a.y - b.y || a.x - b.x);
-  // W-1854: a piece too narrow to be a rule alone (a dash, an underline) joins only where it
-  // touches the next and is as thick; one that touches nothing is no rule and is left out here.
-  const wide = (b: Box) => b.width >= 3 * m.bodySize;
-  const touch = (a: Box | undefined, b: Box | undefined) =>
-    a !== undefined &&
-    b !== undefined &&
-    Math.abs(b.y - a.y) <= 1 &&
-    Math.abs(b.x - right(a)) <= PIECE_TOUCH_PT &&
-    Math.abs(a.height - b.height) <= PIECE_TOUCH_PT;
-  const joined = pieces
-    .filter((b, i) => wide(b) || touch(pieces[i - 1], b) || touch(b, pieces[i + 1]))
-    .filter((b) => !furniture.some((f) => near(f.box, b, m.bodySize, 0.8 * m.linePitch)));
+  const rules = (page.paths ?? [])
+    .filter((p) => isHRule(p, m))
+    .filter((p) => !furniture.some((f) => near(f.box, p.box, m.bodySize, 0.8 * m.linePitch)))
+    .map((p) => p.box);
   // WP-E: a rule drawn in pieces, one under each column, end to end on one height, is one rule
   // across the table: each piece alone would stack into a table one column wide.
-  for (let i = 0; i + 1 < joined.length; i++) {
-    const a = joined[i] as Box;
-    const b = joined[i + 1] as Box;
-    if (
-      Math.abs(b.y - a.y) <= 1 &&
-      b.x >= a.x &&
-      b.x - right(a) <= 1 &&
-      ((wide(a) && wide(b)) || touch(a, b))
-    ) {
-      joined.splice(i, 2, union([a, b]));
+  rules.sort((a, b) => a.y - b.y || a.x - b.x);
+  for (let i = 0; i + 1 < rules.length; i++) {
+    const a = rules[i] as Box;
+    const b = rules[i + 1] as Box;
+    if (Math.abs(b.y - a.y) <= 1 && b.x >= a.x && b.x - right(a) <= 1) {
+      rules.splice(i, 2, union([a, b]));
       i--;
     }
   }
-  const rules = joined.filter(wide);
   const used = new Set<Box>();
   const out: Candidate[] = [];
   const tol = 3;

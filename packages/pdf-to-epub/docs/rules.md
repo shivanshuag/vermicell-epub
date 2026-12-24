@@ -241,7 +241,9 @@ figure is text. *Why:* the caption was lost and the figure stood on its side.
 by its place and shape too: turned a quarter, smaller than the text (`CREDIT_SMALL`), at the edge
 of a picture at least `CREDIT_PICTURE_EM` of its sizes both ways or in the outer
 `CREDIT_PAGE_EDGE` of the page, a few words, a colon and a name, with no address, year or
-number. A line printed on `CREDIT_REPEATS` pages is a running line. A credit whose picture is not
+number. A line printed on `CREDIT_REPEATS` pages, whole or run by run, is a running line, and so is
+one that reads as a heading or a running head of the book does (a chapter's title up the side of a
+wide page, "Words: more words"). A credit whose picture is not
 in the book (a background, a cover) becomes a paragraph after the page's text, never inside a
 sentence; one up the page's edge that opens with © is a licence line and stays in the ledger.
 *Why:* photographers' names were in the ledger only, or nowhere. *Could go wrong:* a sideways
@@ -4801,11 +4803,11 @@ unless a line of prose would come inside. *Why:* the value labels of bar and lin
 further from the plot than a label's side reach and were written after the picture as a column
 of loose numbers.
 
-**W-1854 A narrow piece belongs to its rule.** *(New in WP-GM; S16 `ruleStacks`; changes W-114
-step 1.)* A table's rule drawn in one piece per column was joined only from pieces at least 3 B
-wide, so a narrow column broke it and the table fell into pieces. Pieces of 1 B or more are joined
-first and the whole rule is measured after. A piece under 3 B joins only where it touches the next
-and is as thick (`PIECE_TOUCH_PT`): dashes and underlined words do neither.
+**W-1854 A narrow piece belongs to its rule.** *(New in WP-GM, taken out after a check over whole
+books.)* It joined a table's rule across pieces under 3 B wide where they touch. The joined rules ran
+across two tables set one over the other and made one of them, some tables of cells became a
+picture, and a rule stopping short at each column left the table in loose lines. A new try should
+keep what the page gives without it wherever the joined rules do not end in a table of cells.
 
 **W-868 A diagram of labelled shapes is no sidebar.** *(New in WP-AQ; S16, W-114 step 2,
 changes the uncaptioned-words test.)* An uncaptioned cluster with over 60 words inside, over four

@@ -3,6 +3,7 @@
 import { ROTATION_TOL } from "../constants.ts";
 import type { Block, Box, FigureBlock, PageLines, ParagraphBlock, Run } from "../types.ts";
 import { normaliseAngle } from "./s1-page-triage.ts";
+import { inlinesText } from "./s14-headings.ts";
 import { turnedBox } from "./s16-floats.ts";
 import { afterSentence } from "./s16-sideways.ts";
 import type { Drop } from "./s19-ledger.ts";
@@ -32,7 +33,14 @@ const CREDIT_PICTURE_EM = 10;
 const CREDIT_REPEATS = 3;
 
 type CreditPage = Pick<PageLines, "index" | "rotated" | "floats"> &
-  Partial<Pick<PageLines, "images" | "width">>;
+  Partial<Pick<PageLines, "images" | "width" | "lines">>;
+
+/** The letters of a text, for comparing two printings of it. */
+const letters = (t: string) =>
+  t
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}]+/gu, "");
 
 interface Credit {
   /** The turned runs it is made of. */
@@ -45,7 +53,7 @@ interface Credit {
 /** A page's turned lines that open as a credit does, each with the lines set right after it. */
 export function turnedCredits(
   runs: Run[],
-  shaped: (line: { text: string; box: Box; size: number }) => boolean = () => false,
+  shaped: (line: Credit) => boolean = () => false,
 ): Credit[] {
   const lines: Array<Credit & { up: boolean; across: number; along: number }> = [];
   for (const run of runs) {
@@ -144,8 +152,15 @@ export function placePhotoCredits(
   for (const page of pages)
     for (const t of new Set(page.rotated.map((r) => r.text.trim())))
       pagesWith.set(t, (pagesWith.get(t) ?? 0) + 1);
-  const repeated = (c: { runs: Run[] }) =>
-    c.runs.some((r) => (pagesWith.get(r.text.trim()) ?? 0) >= CREDIT_REPEATS);
+  const onPages = (r: Run) => pagesWith.get(r.text.trim()) ?? 0;
+  const repeated = (c: Credit) => c.runs.some((r) => onPages(r) >= CREDIT_REPEATS);
+  // W-1852: a chapter's title or running head that opens "Words: words" is no credit where it is
+  // printed up the side of a wide page.
+  const titles = new Set<string>();
+  for (const page of pages)
+    for (const l of page.lines ?? [])
+      if (l.furniture && l.furniture !== "float") titles.add(letters(l.text));
+  for (const b of blocks) if (b.kind === "heading") titles.add(letters(inlinesText(b.content)));
   let kept = 0;
   let placed = 0;
   const out = [...blocks];
@@ -177,12 +192,13 @@ export function placePhotoCredits(
       return width > 0 && (x <= CREDIT_PAGE_EDGE * width || x >= (1 - CREDIT_PAGE_EDGE) * width);
     };
     let shapes = 0;
-    const shaped = (c: { text: string; box: Box; size: number }) => {
+    const shaped = (c: Credit) => {
       const is =
         c.size <= CREDIT_SMALL * bodySize &&
         CREDIT_SHAPE.test(c.text.trim()) &&
         !ADDRESS.test(c.text) &&
-        (pagesWith.get(c.text.trim()) ?? 0) < CREDIT_REPEATS &&
+        !c.runs.every((r) => !letters(r.text) || onPages(r) >= CREDIT_REPEATS) &&
+        !titles.has(letters(c.text)) &&
         (byPicture(c) || byEdge(c));
       if (is) shapes++;
       return is;

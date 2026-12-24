@@ -2375,7 +2375,6 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `CREDIT_PICTURE_EM` | 10 | src/stages/s16-photo-credits.ts | a picture it stands at, at least, both ways | × its size | W-1852 | less is an icon or a logo |
 | `CREDIT_REPEATS` | 3 | src/stages/s16-photo-credits.ts | a line on this many pages is a running line | pages | W-1852 | as furniture repeats |
 | `TURNED_SPACE_EM` | 0.15 | src/stages/s19-ledger.ts | a gap between runs of a turned line that is a space | × its size | W-1853 | under a word space (about 0.25) |
-| `PIECE_TOUCH_PT` | 0.2 | src/stages/s16-floats.ts | two pieces of a rule meet within this, and are as thick within it | pt | W-1854 | rounding in the file; a dash's gap is wider |
 | `CELL_RULE_COVER` | 0.9 | src/stages/s16-diagrams.ts | a cell's rules run along this share of its text's sides | share | W-1778 | pieces of a rule meet within a hair; a rule under part of a line is no cell's |
 | `HEAD_MAX_ROWS` | 3 | src/stages/s16-tables.ts | rows of names under a group's label | rows | W-1779 | the most header rows a ruled table is given (W-130) |
 | `PHOTO_MIN_EM` | 2 | src/stages/s16-photo-tables.ts | a photo in a table's cell is at least this large both ways | × B | W-1781 | less is an icon (as W-1160) |

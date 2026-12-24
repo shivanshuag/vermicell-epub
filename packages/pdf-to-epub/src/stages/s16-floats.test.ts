@@ -715,37 +715,3 @@ describe("W-1761 figures that each end in a rule", () => {
     expect(tables[0]?.box.height).toBeGreaterThan(90);
   });
 });
-
-describe("W-1854 a rule drawn in a piece per column", () => {
-  const xs = [70, 135, 157, 250, 350];
-  const table = (pieces: (y: number) => PathBox[]) => {
-    const cells = [0, 1, 2, 3].flatMap((r) => [
-      line(`Row ${r}`, 72, 262 + 12 * r),
-      line(`${r}`, 142, 262 + 12 * r),
-      line(`${r}.25`, 200, 262 + 12 * r),
-      line(`${r}.50`, 300, 262 + 12 * r),
-    ]);
-    const caption = line("Table 1: Results on the test set.", 50, 230);
-    const p = page(0, [...prose(0, 0, 14, 60), caption, ...cells, ...prose(0, 20, 10, 330)], {
-      paths: [240, 252, 302].flatMap(pieces),
-    });
-    return detectPageFloats(p, metrics(p)).filter((f) => f.kind === "table");
-  };
-  const piece = (y: number, gap = 0) =>
-    xs.slice(1).map((x, i) => rule(xs[i] as number, y, x - (xs[i] as number) - gap));
-
-  it("is one rule, a piece over a narrow column included", () => {
-    const [t, more] = table((y) => piece(y));
-    expect(more).toBeUndefined();
-    expect(t?.box.x).toBeLessThanOrEqual(71);
-    expect(t && t.box.x + t.box.width).toBeGreaterThanOrEqual(349);
-  });
-  it("short pieces that do not touch (dashes, underlined words) make none", () => {
-    const dashes = (y: number) => Array.from({ length: 20 }, (_, i) => rule(70 + 14 * i, y, 13.2));
-    const p = page(0, prose(0, 0, 30, 60), { paths: [100, 160, 220].flatMap(dashes) });
-    expect(detectPageFloats(p, metrics(p))).toEqual([]);
-    const words = (y: number) => [rule(50, y, 25), rule(75.6, y, 25), rule(101.2, y, 29)];
-    const q = page(0, prose(0, 0, 30, 60), { paths: [61, 73, 85].flatMap(words) });
-    expect(detectPageFloats(q, metrics(q))).toEqual([]);
-  });
-});
