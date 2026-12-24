@@ -222,7 +222,8 @@ function renderBlock(block: Block, ctx: RenderContext): string {
           `<tr>${cells
             .map((c, i) => {
               const span = c.span && c.span > 1 ? ` colspan="${c.span}"` : "";
-              const value = header ? renderInlines(c.content, ctx) : renderCell(c.content, ctx);
+              const inner = header ? renderInlines(c.content, ctx) : renderCell(c.content, ctx);
+              const value = isFigure(inner, ctx) ? `<span dir="ltr">${inner}</span>` : inner;
               if (header) return `<th${span}${span ? "" : ' scope="col"'}>${value}</th>`;
               if (c.rowHeader || (!i && labels.has(cells) && !span))
                 return `<th scope="row">${value}</th>`;
@@ -451,6 +452,13 @@ function renderScriptStack(inlines: Inline[], start: number) {
 
 // W-130: a complete sequence of numbered lines inside one data cell.
 // Keep line breaks if a marker is missing or looks like a decimal value.
+/** W-1914: figures with signs (".79", "-5.87") that a right-to-left book would turn round. */
+function isFigure(inner: string, ctx: RenderContext): boolean {
+  if (!isRtlLanguage(ctx.language ?? "")) return false;
+  const text = inner.replace(/<[^>]*>|&[a-z]+;/gu, " ").trim();
+  return /\p{Nd}/u.test(text) && !/^\p{Nd}+$/u.test(text) && !/\p{L}/u.test(text);
+}
+
 function renderCell(content: Inline[], ctx: RenderContext): string {
   const plain = () => renderInlines(content, ctx);
   const first = content[0];
@@ -472,10 +480,33 @@ function renderCell(content: Inline[], ctx: RenderContext): string {
   return `<ol>${items.map((part) => `<li>${renderInlines(part, ctx)}</li>`).join("")}</ol>`;
 }
 
+/**
+ * W-1914: a note's number after a number in a right-to-left sentence ("2017.^27"). A reader joins
+ * the two into one number read from the left, so the note's is set apart. Without a point between
+ * them and without a note, it may be a power ("10^2") and stays.
+ */
+function isNoteAfterNumber(inlines: Inline[], i: number, ctx: RenderContext): boolean {
+  if (!isRtlLanguage(ctx.language ?? "")) return false;
+  const inline = inlines[i] as Inline;
+  const text =
+    inline.kind === "noteref" ? inline.marker : inline.kind === "text" ? inline.text : "";
+  if (!/^\s*\p{Nd}/u.test(text) || (inline.kind === "text" && !inline.style?.sup)) return false;
+  let before = "";
+  for (let k = i - 1; k >= 0 && !/\p{L}/u.test(before); k--) {
+    const b = inlines[k] as Inline;
+    if (b.kind === "text") before = b.text + before;
+    else if (b.kind !== "page") break;
+  }
+  const letter = [...before].findLast((ch) => /\p{L}/u.test(ch)) ?? "";
+  if (!/[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(letter)) return false;
+  return (inline.kind === "noteref" ? /\p{Nd}[.,:]?$/u : /\p{Nd}[.,:]$/u).test(before);
+}
+
 export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
   let out = "";
   for (let i = 0; i < inlines.length; i++) {
     const inline = inlines[i] as Inline;
+    const apart = isNoteAfterNumber(inlines, i, ctx) ? ' dir="rtl"' : "";
     switch (inline.kind) {
       case "text": {
         const stack = !ctx.inLink && renderScriptStack(inlines, i);
@@ -485,6 +516,7 @@ export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
           break;
         }
         let html = wrapStyle(inlinePictures(inline.text, ctx), inline.style);
+        if (apart) html = html.replace("<sup>", `<sup${apart}>`);
         // An external address read from wrapped text can hold the line-break space; a URL never
         // has whitespace, so it is dropped (W-103; EPUBCheck RSC-020).
         if (inline.href && !ctx.inLink) {
@@ -503,10 +535,10 @@ export function renderInlines(inlines: Inline[], ctx: RenderContext): string {
         const noteId = safeId(inline.noteId);
         // W-250: inside a link the marker keeps its id (the note's way back) but not its link.
         if (ctx.inLink) {
-          out += `<span id="ref-${noteId}"><sup>${escapeXml(inline.marker)}</sup></span>`;
+          out += `<span id="ref-${noteId}"><sup${apart}>${escapeXml(inline.marker)}</sup></span>`;
           break;
         }
-        out += `<a epub:type="noteref" role="doc-noteref" id="ref-${noteId}" href="${escapeXml(anchorHref(noteId, ctx))}"><sup>${escapeXml(inline.marker)}</sup></a>`;
+        out += `<a epub:type="noteref" role="doc-noteref" id="ref-${noteId}" href="${escapeXml(anchorHref(noteId, ctx))}"><sup${apart}>${escapeXml(inline.marker)}</sup></a>`;
         break;
       }
       case "break":

@@ -111,13 +111,34 @@ const endsSentence = (text: string) => /[.!?…][”’"')\]]*\s*$/.test(text);
  * hang their text past the marker ("1110 Chiti, … / ····2005, 54 …"): most of the zone's lines
  * without a marker that are not at the margin start there, and they are most of those lines.
  */
-export function hangingEdge(lines: Line[], left: number, tol: number): number | undefined {
+export function hangingEdge(
+  lines: Line[],
+  left: number,
+  tol: number,
+  startOf: (l: Line) => number = (l) => l.box.x,
+): number | undefined {
   const rest = lines.filter((l, i) => i > 0 && !lineMarker(l));
-  const off = rest.filter((l) => l.box.x > left + tol).map((l) => l.box.x);
+  const off = rest.filter((l) => startOf(l) > left + tol).map(startOf);
   if (off.length < HANG_MIN_LINES || off.length < HANG_SHARE * rest.length) return undefined;
   const edge = median(off);
   const at = off.filter((x) => Math.abs(x - edge) <= tol).length;
   return at >= HANG_SHARE * off.length ? edge : undefined;
+}
+
+/**
+ * W-1918: where a note line starts, measured from the left. The notes of a right-to-left page start
+ * at the right, so their lines are measured from there, mirrored; one in another script there may
+ * start at either edge.
+ */
+function lineStarts(lines: Line[]): (l: Line) => number {
+  const rtl = lines.filter((l) => l.dir === "rtl").length * 2 > lines.length;
+  if (!rtl) return (l) => l.box.x;
+  const left = Math.min(...lines.map((l) => l.box.x));
+  const edge = Math.max(...lines.map((l) => l.box.x + l.box.width));
+  return (l) => {
+    const fromRight = edge - (l.box.x + l.box.width);
+    return l.dir === "rtl" ? fromRight : Math.min(fromRight, l.box.x - left);
+  };
 }
 
 /** W-71 and W-74: split every zone into notes, carrying unfinished notes over the page break. */
@@ -126,10 +147,12 @@ function splitZones(zones: NoteZone[]): RawNote[] {
   let open: RawNote | undefined; // the last note of the previous page with notes
   const geometry = (zone: NoteZone) => {
     const lines = zone.lines.filter((l) => l.text.trim() !== "");
-    const left = lines.length ? Math.min(...lines.map((l) => l.box.x)) : 0;
+    const startOf = lineStarts(lines);
+    const left = lines.length ? Math.min(...lines.map(startOf)) : 0;
     const em = median(lines.map((l) => l.size)) || 10;
     const tol = Math.max(1.5, 0.3 * em);
-    return { lines, left, em, tol, hang: lines.length ? hangingEdge(lines, left, tol) : undefined };
+    const hang = lines.length ? hangingEdge(lines, left, tol, startOf) : undefined;
+    return { lines, left, em, tol, hang, startOf };
   };
   const shapes = new Map(zones.map((z) => [z, geometry(z)]));
   // W-668: a zone with too few lines to show its hanging edge takes the book's, as an offset
@@ -139,29 +162,37 @@ function splitZones(zones: NoteZone[]): RawNote[] {
   );
   const bookOffset = offsets.length >= HANG_MIN_ZONES ? median(offsets) : undefined;
   for (const zone of [...zones].sort((a, b) => a.pageIndex - b.pageIndex)) {
-    const { lines, left, em, tol, hang: own } = shapes.get(zone) as ReturnType<typeof geometry>;
+    const {
+      lines,
+      left,
+      em,
+      tol,
+      hang: own,
+      startOf,
+    } = shapes.get(zone) as ReturnType<typeof geometry>;
     if (!lines.length) continue;
     // The first-line indent: where marker lines start, if not at the margin.
-    const markerXs = lines.filter((l) => lineMarker(l)).map((l) => l.box.x);
+    const markerXs = lines.filter((l) => lineMarker(l)).map(startOf);
     const indent = markerXs.length ? Math.min(...markerXs) : left;
     const borrowed = own === undefined && bookOffset !== undefined ? left + bookOffset : undefined;
     const hang =
       own ??
       (borrowed !== undefined &&
-      lines.some((l, i) => i > 0 && !lineMarker(l) && Math.abs(l.box.x - borrowed) <= tol)
+      lines.some((l, i) => i > 0 && !lineMarker(l) && Math.abs(startOf(l) - borrowed) <= tol)
         ? borrowed
         : undefined);
     let current: RawNote | undefined;
     const continuesFrom = open && open.pageIndex === zone.pageIndex - 1 ? open : undefined;
     lines.forEach((line, i) => {
       const marker = lineMarker(line);
-      const atStart = Math.abs(line.box.x - left) <= tol || Math.abs(line.box.x - indent) <= tol;
-      if (marker && atStart && line.box.x <= left + 3 * em) {
+      const atStart =
+        Math.abs(startOf(line) - left) <= tol || Math.abs(startOf(line) - indent) <= tol;
+      if (marker && atStart && startOf(line) <= left + 3 * em) {
         current = { pageIndex: zone.pageIndex, paragraphs: [[line]], ...marker };
         notes.push(current);
         return;
       }
-      const indented = line.box.x > left + tol;
+      const indented = startOf(line) > left + tol;
       if (!current) {
         if (i === 0 && continuesFrom) {
           // W-74: the top of the zone has no marker. It continues the previous page's last
@@ -189,7 +220,7 @@ function splitZones(zones: NoteZone[]): RawNote[] {
       }
       // An indented line without a marker starts a new paragraph of the same note. W-668
       // (WP-AG): in notes set with a hanging indent, a line at the hanging edge runs on.
-      if (indented && (hang === undefined || line.box.x > hang + tol))
+      if (indented && (hang === undefined || startOf(line) > hang + tol))
         current.paragraphs.push([line]);
       else (current.paragraphs.at(-1) as Line[]).push(line);
     });

@@ -401,6 +401,9 @@ function isMathRun(r: Run, fonts: PageLines["fonts"]): boolean {
   return MATH_FONT.test(name) && !(isFallbackSymbolFont(name) && /[\p{L}\p{Nd}]/u.test(r.text));
 }
 
+/** W-1916: a list's bullet with nothing beside it. */
+const LONE_BULLET = /^[•‣▪●■◦]$/u;
+
 /** W-03's maths-block characters, for the page count. */
 const MATH_BLOCK = /[∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}]/u;
 
@@ -2968,6 +2971,9 @@ function equations(
   };
   const display = (s: Segment) => {
     if (!s.body.length || s.chars === 0) return false;
+    // W-1916: a list's bullet standing apart from its text (at the right of a right-to-left
+    // line) is no formula, though its font is one of signs.
+    if (s.body.every((l) => LONE_BULLET.test(l.text.trim()))) return false;
     const box = union(s.body.map((l) => l.box));
     // W-270: a row that sticks out of the frame at its middle is not in that frame (a stack of
     // displays of body size can make a frame of its own); it is measured against the narrowest

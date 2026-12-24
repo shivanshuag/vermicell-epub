@@ -1013,11 +1013,21 @@ function listBlock(
 function itemContent(p: Paragraph, stats: BookStats): Inline[] {
   const content = inlineContent(p.lines, stats);
   const marker = p.item?.marker ?? "";
-  const first = content[0];
-  if (first?.kind === "text" && first.text.startsWith(marker)) {
-    const rest = first.text.slice(marker.length).trimStart();
-    if (rest) content[0] = { ...first, text: rest };
-    else content.shift();
+  // W-1917: the marker's letters can stand in more than one run ("25" bold, its full stop plain).
+  let left = marker;
+  let k = 0;
+  for (; left && k < content.length; k++) {
+    const run = content[k];
+    if (run?.kind !== "text") return content;
+    const text = run.text;
+    if (text.startsWith(left)) {
+      const rest = text.slice(left.length).trimStart();
+      if (rest) content[k] = { ...run, text: rest };
+      content.splice(0, rest ? k : k + 1);
+      return content;
+    }
+    if (!text || !left.startsWith(text)) return content;
+    left = left.slice(text.length);
   }
   return content;
 }

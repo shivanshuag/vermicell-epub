@@ -3394,8 +3394,11 @@ export function formMarkLag(
       if (last && Math.abs(last.x - ex) < 0.01 && Math.abs(last.y - ey) < 0.01) fix = last;
     } else {
       const ch = e.str.trim().charAt(0);
+      // W-1915: a right-to-left item is drawn from its end, often in letter forms the text no
+      // longer has, so its place alone tells it.
+      const rtl = e.dir === "rtl";
       fix = moves.find(
-        (f) => Math.abs(f.x - ex) < 0.01 && Math.abs(f.y - ey) < 0.01 && f.ch === ch,
+        (f) => Math.abs(f.x - ex) < 0.01 && Math.abs(f.y - ey) < 0.01 && (rtl || f.ch === ch),
       );
     }
     // (an item that starts earlier, with named glyphs, ends where it ended plus the lost advance)

@@ -58,3 +58,49 @@ describe("a contents entry with a link inside (W-250)", () => {
     expect(html).toContain('<a href="ch004.xhtml#p12-b1">Annex</a>');
   });
 });
+
+describe("W-1914 figures in the tables of a right-to-left book", () => {
+  const table = (...cells: string[]): Block => ({
+    kind: "figure",
+    id: "t",
+    pageIndex: 0,
+    imageId: "",
+    width: 1,
+    alt: "",
+    grid: { head: 0, rows: [cells.map((text) => ({ content: [{ kind: "text", text }] }))] },
+  });
+
+  it("marks figures with signs as left-to-right, and nothing else", () => {
+    const html = renderBlocks([table("מגדר", ".79", "12")], { images: {}, language: "he" });
+    expect(html).toContain('<td><span dir="ltr">.79</span></td>');
+    expect(html).toContain("<td>12</td>");
+    expect(html).toContain("<td>מגדר</td>");
+  });
+
+  it("sets a note's number apart from the year before it, but not a power", () => {
+    const html = (text: string, sup: string) =>
+      renderBlocks(
+        [
+          {
+            kind: "paragraph",
+            id: "p",
+            pageIndex: 0,
+            content: [
+              { kind: "text", text },
+              { kind: "text", text: sup, style: { sup: true } },
+            ],
+          } as Block,
+        ],
+        { images: {}, language: "he" },
+      );
+    expect(html("בשנת 2017.", "27")).toContain('2017.<sup dir="rtl">27</sup>');
+    expect(html("בערך 10", "2")).toContain("10<sup>2</sup>");
+    expect(html("שטח 5 m", "2")).toContain("m<sup>2</sup>");
+  });
+
+  it("leaves a left-to-right book as it was", () => {
+    expect(renderBlocks([table("a", ".79")], { images: {}, language: "en" })).toContain(
+      "<td>.79</td>",
+    );
+  });
+});

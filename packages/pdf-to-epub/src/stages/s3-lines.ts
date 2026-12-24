@@ -19,6 +19,7 @@ import {
 } from "../constants.ts";
 import type { EqGlyph, EqRule } from "../math/equation-layout.ts";
 import { barRules, checkFormula, type FormulaVerdict } from "../math/inline-formulas.ts";
+import { writtenNumbers } from "../script/number-order.ts";
 import type { Box, CleanRuns, Gap, Line, LineRun, Run } from "../types.ts";
 import {
   closeLetterSpacing,
@@ -824,7 +825,7 @@ function splitAtTabs(
   // W-13: RTL rows read right to left; we never split a row because the direction changes.
   const ordered = [...runs].sort((a, b) => (rtl ? b.x - a.x : a.x - b.x) || a.order - b.order);
   const closed = closeSpacedNumerals(closeLetterSpacing(insertSpaces(ordered, rtl, spaces), rtl));
-  const spaced = rtl ? leftToRightRuns(closed) : closed;
+  const spaced = rtl ? leftToRightRuns(writtenNumbers(closed)) : closed;
   const pieces: LineRun[][] = [];
   for (const run of spaced) {
     if (run.gapBefore === "tab" || pieces.length === 0) pieces.push([]);
@@ -1962,7 +1963,8 @@ export function leftToRightRuns<R extends { text: string; gapBefore?: Gap }>(run
       end++;
     }
     const seq = runs.slice(i, last + 1);
-    if (seq.length > 1) {
+    // W-1914: numbers alone are read from the right.
+    if (seq.length > 1 && seq.some((r) => LETTER.test(r.text))) {
       const gaps = seq.map((r) => r.gapBefore);
       const rev = [...seq].reverse();
       rev.forEach((r, k) => {

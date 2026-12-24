@@ -967,6 +967,15 @@ sign repeated at least 20 times ("~~~~") at the same height on at least half of 
 the running heads. *Why:* it came out as a line of text on every page, in the middle of paragraphs.
 A form's lines to write on stand at many heights and stay.
 
+**W-1916 A lone bullet is no formula.** *(New in WP-GS; extends W-92.)* A row's piece that is only a bullet
+("•", "▪", "●" …) is never a display equation, though its font is one of signs. *Why:* the bullet of a
+right-to-left list stands far to the right, apart from its text; it was taken for a display, and the item's
+lines were drawn into its picture.
+
+**W-1917 An item's number in two styles.** *(New in WP-GS; extends W-62; S10 `itemContent`.)* The marker is
+taken off the item's text also when it is set in more than one run ("25" bold, its full stop plain).
+*Why:* the number stood twice ("25. 25. …").
+
 **W-1741 A sign the font's `cmap` leaves out.** *(New in WP-GB; `missingSigns`.)* A subset can
 drop the character of a sign that is never drawn alone (Tamil "ு", always inside a letter's
 form). When at least `MIN_SIGN_FORMS` forms of a letter and one unread glyph are all mapped to
@@ -1883,6 +1892,39 @@ between two of them) is put back in left-to-right order, each run keeping its ga
 right-to-left letter, as in Unicode, so the numbers on its two sides keep the row's order: "(7 ـ 5)"
 no longer shows as "(5 ـ 7)". *Origin:* new. *Why:* Latin names, citations and number ranges inside
 Arabic and Hebrew text.
+*(Changed in WP-GS.)* Only a stretch with a letter in it is turned round; numbers alone follow W-1914.
+
+**W-1914 Numbers and lone signs in a right-to-left row.** *(New in WP-GS; S3,
+`src/script/number-order.ts`.)* A reader sets the text with the Unicode bidirectional algorithm, so
+what is stored must be what the algorithm turns back into the printed order. "156–135" on paper,
+read from the right, is stored "135–156"; ".)" to the left of a year is ").". A number stays whole
+across the signs the algorithm joins: a point, comma (the Arabic one too), colon or slash between two
+digits, whatever digits the script uses, and in Hebrew
+also a hyphen, a plus, and a percent or money sign beside it; after an Arabic letter those turn round too. An item of the
+text layer with a few right-to-left letters among more signs, which pdf.js reads left to right ("ד(י),"),
+is put right as well. Beside a left-to-right word W-146 decides. A number with its full stop or bracket after it
+("12.") stays, and a bracket pair that already reads as one keeps its shapes. A font can also map
+each bracket to its shape: read from the right, "[9]" is then "]9[". Such a pair, tight on its inner sides, is turned
+round; "a) b (c" and an open interval "]0,1[" stay. A bracket whose partner is on another line is
+told by its spaces: ")" after a space and tight before a word opens, "(" tight after a word and before a space
+or a stop closes. A number drawn in touching pieces of one size ("202", "4")
+is put together first, and each letter keeps the size, height and link of the piece it is printed in (a raised
+"[12]" after a full stop stays raised, the stop does not). The parts of a row between tabs are read apart, and where a part has no right-to-left letter
+its figures keep the order they are printed in (".79", "-5.87"); in a table such a cell is written with
+`dir="ltr"`, or a reader would show "79.". A note's raised number after a year ("2017.^27") is written with
+`dir="rtl"`, or a reader would join the two from the left; a power ("10^2") is not. *Why:* page ranges, years and
+dates in Hebrew and Arabic books showed turned round, and closing brackets stood after the full stop.
+
+**W-1915 Right-to-left words after an invisible mark.** *(New in WP-GS; extends W-924; `formMarkLag`.)* An
+item is moved by the advance pdf.js lost only when its first letter is the one drawn there. A
+right-to-left item is drawn from its end, often in letter forms its text no longer has, so its place
+alone tells it. *Why:* only words that start and end in the same letter were moved, onto the word beside
+them, and the space between the two was lost ("التعليميغطي" for "التعليم يغطي").
+
+**W-1918 Notes of a right-to-left page.** *(New in WP-GS; extends W-71, W-74 and W-668; S15 `lineStarts`.)*
+In a note zone whose lines are mostly right to left, a line's start is measured from the right edge; a line in another
+script there starts at whichever edge is nearer. *Why:* every short line looked indented, so a short note ran on from
+the note above it, and a note's last line became a paragraph.
 
 **W-155 Right-to-left table cells.** *(New in WP-L3; S16, `cellLines` and `tableGrid` in
 `s16-tables.ts`. W-153 and W-154 are left for the figures round.)* In a table whose lettered
