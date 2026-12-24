@@ -253,7 +253,13 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    Text that only looks like furniture is kept: a section whose class repeats its own heading
    ("Related Work"), a table in a pop-up that the text opens, a captioned figure set in a button,
    and a folded box with a heading and prose (W-1803 to W-1807), and a section of the page's
-   contents that holds only a figure or a list of files (W-1821). A short link to a heading,
+   contents that holds only a figure or a list of files (W-1821). So is a closed panel of
+   prose that a button of the page opens, a transcript for one, under the button's words
+   (W-1870); a wiki article's fact box, as a table of two columns with its pictures before it
+   (W-1871); and the unit of a time written once for the eye and once for screen readers
+   (W-1873). An item whose card repeats its numbered, linked heading keeps one heading with the
+   number and the link (W-1872). A second article that the page loaded under this one, by its
+   own title and address, goes, and the report names it (W-1874). A short link to a heading,
    figure, table, theorem or equation is a link to that part, not to a note (W-1800).
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back (with no such

@@ -9463,6 +9463,50 @@ that the page marks as italic (`\mathit`, `mathvariant="italic"`), are set in `<
 stays plain. *Origin:* new. *Why:* names of variables ran into the words beside them. *How it could
 go wrong:* two factors that the page typed in slanted letters are set in `<i>` as well.
 
+**W-1870 A closed panel's text.** *(New in WP-GO; html-to-epub, `openPanels`, `shelvePanels` and
+`restorePanels` in `packages/html-to-epub/src/kept-parts.ts`.)* A hidden box of the article that a
+button, a link or a heading of the page opens (`aria-controls`, `aria-labelledby`, a link or a data
+attribute with its id) is printed open, under the words of its opener as a heading. It must hold a
+paragraph of 100 letters, no form or frame and few links, and no name or paragraphs of a notice, a
+share menu or a pitch. A panel of which three runs of four words in ten are already on the page is a
+second copy and stays out. The panel is set aside while the extraction looks for the article and
+goes back where it stood; one with no place left is named in the report. *Origin:* new. *Why:*
+transcripts behind a button were left out. *How it could go wrong:* a panel whose opener the page
+ties to it only in a script still stays out.
+
+**W-1871 A wiki article's fact box.** *(New in WP-GO; html-to-epub, `factBoxes` in
+`packages/html-to-epub/src/kept-parts.ts`.)* A box with a class that names an infobox and two or
+more rows of a name and a value stays where the page has it, as a plain table of two columns. Its
+title is the caption, and is left out when it is the article's. A line across the box stays one, a
+row of more cells becomes one, and pictures go before the table as figures with the words of their
+cell or of the row under them. Location maps, coordinates, edit links and the last row of links to
+sister sites stay out; a box in which notes are cited, which was printed before, keeps its maps and
+coordinates. A gallery alone in a plain box is not dropped with the box. A box most of whose values are links to numbered pages (the years
+around one) is navigation and is left to the other rules. *Origin:* new. *Why:* the box was dropped
+for its links. *How it could go wrong:* a box with a class of another name is still dropped.
+
+**W-1872 An item's heading said twice.** *(New in WP-GO; html-to-epub, `joinRepeatedHeadings` in
+`packages/html-to-epub/src/index.ts`.)* A linked heading followed at once by a plain one of the same
+level that says the same words, or the same and more, is one heading: it keeps the number and the
+link and takes the longer wording. Where a page pairs two or more items so, a numbered, linked
+heading with different words over the plain one stays too. *Origin:* new. *Why:* the first of the
+two was dropped as an empty section, and the item lost its number and link. *How it could go wrong:*
+where the words differ the item shows two headings, as the page does.
+
+**W-1873 A unit written twice.** *(New in WP-GO; html-to-epub, `keepUnits` in
+`packages/html-to-epub/src/kept-parts.ts`.)* A time or an amount with its unit once for the eye and
+once for screen readers keeps the unit once. *Origin:* new. *Why:* both copies were dropped, and "15
+minutes" was printed as "15". *How it could go wrong:* a unit that the page abbreviates in one copy
+is printed in the form that stays.
+
+**W-1874 The next article under this one.** *(New in WP-GO; html-to-epub, `dropOtherArticles` in
+`packages/html-to-epub/src/kept-parts.ts`.)* When the first of several like boxes side by side
+states the page's own address and holds its title, a later one that states another address, not one
+below the page's, and has a title of its own is another article and goes. The report names it.
+*Origin:* new. *Why:* pages that load the next article as one scrolls were saved with it, and it was
+printed as this article's end. *How it could go wrong:* a page that states no address on its boxes
+keeps the other articles.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

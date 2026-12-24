@@ -19,6 +19,14 @@ import { findFootnotes } from "./footnotes.ts";
 import { type BookImage, prepareImage, processImages } from "./images/process.ts";
 import { browserImageDecoder, browserSvgRenderer } from "./images/rasterize.ts";
 import {
+  dropOtherArticles,
+  factBoxes,
+  keepUnits,
+  openPanels,
+  restorePanels,
+  shelvePanels,
+} from "./kept-parts.ts";
+import {
   accessSignals,
   collectCandidates,
   MONTHS,
@@ -373,6 +381,10 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const recipe = declaresRecipe(doc);
   // (Before the clean-up of links with no address, which the openers are.)
   popupTables(doc);
+  const titles = candidates.title.map(([t]) => t);
+  dropOtherArticles(doc, pageUrl, titles, report.removed);
+  openPanels(doc);
+  keepUnits(doc);
   unwrapInline(doc);
   fixUrlsAndImages(doc, pageUrl);
   markPromoPictures(doc, pageUrl);
@@ -381,6 +393,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   // the hero and its caption).
   const leadInfo = leadImageInfo(doc, candidates.leadImage[0]?.[0]);
   const { notes, heading: notesHeading } = findFootnotes(doc);
+  factBoxes(doc, titles);
   report.embeds = replaceEmbeds(doc, pageUrl);
   listTypes(doc);
   treeTables(doc);
@@ -390,6 +403,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   dropIcons(doc);
   keepTextBoxes(doc);
   removeBoilerplate(doc, report.removed);
+  const panels = shelvePanels(doc);
   flattenRepeatedItems(doc);
   joinSplitBody(doc);
   shieldHeadingIds(doc);
@@ -554,6 +568,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     restoreOpening(article, blocks);
     // Code class names set aside before Readability (shieldCodeClasses), in the text it kept
     // and in what was put back from the copies taken before it.
+    restorePanels(article, panels, report.removed);
     restoreCodeClasses(article);
     postClean(article, report.removed);
     dropAuthorBio(article, authorNames, report.removed);
@@ -777,7 +792,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       if (/^data:/i.test(ref.url)) return ref.alt ? label : "";
       return ref.inLink ? label : `<a href="${escapeAttr(ref.url)}">${label}</a>`;
     });
-  let body = markPictureParagraphs(dropEmptySections(fill(s.body), s.headings));
+  const titled = joinRepeatedHeadings(fill(s.body), s.headings);
+  let body = markPictureParagraphs(dropEmptySections(titled.html, s.headings, titled.kept));
   const notesHtml = markPictureParagraphs(fill(s.notes));
   body = body.replace(
     /<figure( class="lead")?>\s*(<figcaption>[^<]*<\/figcaption>)?\s*<\/figure>\n?/g,
@@ -1016,7 +1032,12 @@ function reader(
         // A tree drawn as nested tables, set as lists (treeTables): its names are links.
         if (node.hasAttribute(TREE_MARK) || node.querySelector(`[${TREE_MARK}]`)) return false;
         // A gallery of thumbnails made figures (pictureGalleries): its box.
-        if (node.hasAttribute(GALLERY_MARK)) return false;
+        // Or a plain box (a centring div) with nothing else in it.
+        const gallery = node.hasAttribute(GALLERY_MARK)
+          ? node
+          : node.querySelector(`[${GALLERY_MARK}]`);
+        if (gallery && (gallery === node || textOf(gallery).trim() === textOf(node).trim()))
+          return false;
         if (!filter) return true;
         // A picture's caption in a box of its own (captionBox), weighed down by its class.
         if (captionBox(node)) return false;
@@ -2272,6 +2293,63 @@ async function fetchCover(
 }
 
 /**
+ * An item's heading said twice (W-1872): a roundup numbers and links its items ("4. French
+ * Toast"), and the card set under each opens with its own title at the same level. The first
+ * heading, with its number and link, is the item's; the plain one after it goes, and when it
+ * only adds words ("French Toast Recipe") the first takes them. Two headings that say different
+ * things both stay where the page pairs its items this way (CARD_PAIRS or more).
+ */
+function joinRepeatedHeadings(
+  html: string,
+  headings: Heading[],
+): { html: string; kept: Set<string> } {
+  const words = (t: string) =>
+    t
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&#?\w+;/g, " ")
+      .toLowerCase()
+      .replace(/^\s*\d+\s*[.):]\s/, "")
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+  const kept = new Set<string>();
+  const others: string[] = [];
+  const now = new Map<string, string>();
+  const re =
+    /<h([2-6]) id="([^"]+)">((?:(?!<\/h\1>)[\s\S])*)<\/h\1>\n<h\1 id="([^"]+)">((?:(?!<\/h\1>)[\s\S])*)<\/h\1>\n/g;
+  const out = html.replace(re, (both, level, id, first, under, second) => {
+    const link = /^((?:\s*\d+\s*[.):])?\s*)(<a [^>]*>)([^<]*)<\/a>\s*$/.exec(first);
+    if (!link || /<(a|img)\b/.test(second)) return both;
+    const [a, b] = [words(first), words(second)];
+    if (!a.length || !b.length) return both;
+    const adds = a.every((w) => b.includes(w));
+    if (!adds && !b.every((w) => a.includes(w))) {
+      if (/\d/.test(link[1] as string)) others.push(id);
+      return both;
+    }
+    now.set(under, id);
+    const at = headings.findIndex((h) => h.id === under);
+    const [gone] = at >= 0 ? headings.splice(at, 1) : [];
+    let text = first;
+    if (adds && b.length > a.length) {
+      const own = second.replace(/<[^>]+>/g, "").trim();
+      text = `${link[1]}${link[2]}${own}</a>`;
+      const h = headings.find((x) => x.id === id);
+      if (h && gone) h.text = `${(link[1] as string).trim()} ${gone.text}`.trim();
+    }
+    return `<h${level} id="${id}">${text}</h${level}>\n`;
+  });
+  if (now.size >= CARD_PAIRS) for (const id of others) kept.add(id);
+  if (!now.size) return { html, kept };
+  // A link to the heading that went leads to the one that stays.
+  const linked = out.replace(/href="#([^"]+)"/g, (h, id) =>
+    now.has(id) ? `href="#${now.get(id)}"` : h,
+  );
+  return { html: linked, kept };
+}
+/** Repeated pairs that show how a page sets its items (joinRepeatedHeadings). */
+const CARD_PAIRS = 2;
+
+/**
  * Headings left with nothing under them (their link lists were removed) go too. A heading at the
  * very end that is a sentence (CLOSING_WORDS or more words, ending in a full stop, a question or
  * an exclamation mark: a closing line set large) is no empty section: it stays as a line in bold.
@@ -2282,7 +2360,7 @@ async function fetchCover(
  *   follow each other. SPOKEN_HEADINGS or more headings of its rank, and half of them or more,
  *   are sentences, and so is this one.
  */
-function dropEmptySections(html: string, headings: Heading[]): string {
+function dropEmptySections(html: string, headings: Heading[], kept: Set<string>): string {
   const ranks = new Map(headings.map((h) => [h.id, h.rank ?? h.level]));
   const sentence = (t: string) =>
     t.split(/\s+/).length >= CLOSING_WORDS && /[.!?…:]["'”’»)]*$/u.test(t.trim());
@@ -2299,7 +2377,7 @@ function dropEmptySections(html: string, headings: Heading[]): string {
       const [all, level, id, inner] = m as string[] as [string, string, string, string];
       const next = m[4] as string | undefined;
       const at = m.find((x) => typeof x === "number") as number;
-      if (next && Number(next) > Number(level)) return all;
+      if (next && (kept.has(id) || Number(next) > Number(level))) return all;
       if (next) {
         const under = /^<h[2-6] id="([^"]+)"/.exec(
           html.slice(at + all.length, at + all.length + 300),

@@ -692,13 +692,13 @@ function inLine(el: Element): boolean {
   return /[\p{L}\p{N}]/u.test(rest);
 }
 
-const JUNK =
+export const JUNK =
   /(^|[\s_-])(share|sharing|sharebar|share-tools|social|socials|extras|social-share|newsletter|subscribe|subscription|signup|sign-up|optin|opt-in|related|recommended|recommendations|more-stories|read-next|readnext|promo|promoted|cta|donate|donation|adblock|ad-block|buybox|buy-box|post-actions|entry-actions|article-actions|story-actions|action-bar|actions-bar|sponsor|sponsored|advert|advertisement|ad-slot|ad-container|adslot|ads|dfp|cookie|cookies|consent|gdpr|cmp(?!-(?:text|title|image)(?:[\s_-]|$))|paywall|piano|modal|popup|toolbar|breadcrumbs?|comments?|disqus|author-bio|author-box|tags|tag-list|topics|follow|print-only|skip-link|screen-reader-text|sr-only|visually-?hidden[a-z]*|(?<!overflow-|label-)hidden|jump-link|edit-link|post-navigation|pagination|nav-links|subscribe-widget|button-wrapper|subscription-widget|post-footer|footer|masthead|site-header|header-nav|menu|navbar|mw-editsection|navbox|vertical-navbox|metadata|ambox|sistersitebox|noprint|mw-jump-link|shortdescription|hatnote|infobox|sidebar|toc|mw-toc|catlinks|printfooter|reflist-talk|portal|mw-empty-elt|key-events|liveblog-key-events|no-print|print-button|jump-to-recipe)([\s_-]|$)/i;
 // Never removed by the rule above (footnotes and figures often carry "hidden"-ish helper classes).
 const KEEP =
   /(footnote|reference|cite_note|endnote|caption|figure|article-body|post-content|entry-content|story-body)/i;
 
-const JUNK_TEXT =
+export const JUNK_TEXT =
   /^(share( this( article| story| post)?)?|share on \w+|subscribe( now| today)?|sign up( now| for our newsletter)?|follow us( on \w+)?|advertisement|related( articles| stories| posts| content)?|read more|more from [\w\s]+|more (articles|posts|stories) by [\p{L}\s.-]+|about the author|(image|video|photo|audio|podcast|gallery|interactive) (article|story|gallery|feature|essay)|recommended( for you)?|you (may|might) also like|most (read|popular)|listen to this article|copy link|leave a comment|comments?|newsletter|subscribe to (our|the) newsletter|accept( all)? cookies|cookie settings|skip to (main )?content|advertisement - scroll to continue|tags|tagged|topics|related topics|categories|filed under|print( recipe)?|pin( recipe)?|jump to recipe|cook mode( prevent your screen from going dark)?|sponsored( content)?|(story|article) continues (below|after advertisement)( advertisement)?|continue reading below|scroll to continue( with content)?|ad feedback|key events|أخبار مقترحة|اقرأ أيضا|اقرأ أيضاً|مواضيع ذات صلة|相关新闻|相关报道|推荐阅读|延伸阅读|相關新聞|延伸閱讀|熱門新聞|發燒新聞|আরও প(?:ড়|ড়)ুন|altre notizie( su [\p{L}\p{N}.-]+)?|posted by|written by|संबंधित खबरें|ये भी पढ़ें|यह भी पढ़ें|mehr zum thema|das könnte sie auch interessieren|lesen sie auch|lire aussi|à lire aussi|leggi anche|te puede interesar|trending( now| videos| stories| news)?|विज्ञापन|إعلان|广告|廣告|anzeige|publicité|publicidad|pubblicità|реклама|werbung|article continues below( this)? ad|(new)?\s*you can now listen to [\p{L}\s]+ articles!?|click here to (download|get|sign up|subscribe)[\p{L}\s']*|\d+ min|(reading time|read time)\s*:?\s*\d+\s*min(ute)?s?|from|(from\s+)?\d+\s?(s|m|min|h|d|w)\s+ago)$/iu;
 
 const RELATED_PREFIX =
@@ -840,7 +840,7 @@ const FOLD_PROSE = 100;
 const SITE_BOX =
   /newsletter|subscri|sign-?up|opt-?in|sponsor|advert|promo|donat|cookie|cta|buy-?box|share|sharing|follow|disqus|author-(bio|box)|breadcrumb|pagination|post-?footer|masthead|menu|nav/i;
 /** A heading over readers' words or over links to other pages, in the common languages. */
-const SITE_HEADING =
+export const SITE_HEADING =
   /\(\d+\)\s*$|^(comments?|commentaires?|kommentare|comentarios|coment\u00e1rios|commenti|reviews?|avis|related (reading|news|topics|links|items|coverage|recipes|products)|social media|table of contents|contents)\b/iu;
 
 /**
