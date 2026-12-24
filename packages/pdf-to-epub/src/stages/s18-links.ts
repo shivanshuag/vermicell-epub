@@ -773,6 +773,23 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       );
       if (hit?.kind === "figure" || hit?.kind === "verse") href = `#${hit.id}`;
     }
+    // W-1908: "Fig. 2(b)" whose destination found no float (a paragraph near it, even the one the
+    // link stands in) goes to the figure of that number on the destination's page.
+    const panel = anchor && FLOAT_PANEL.exec(anchor.text.trim());
+    if (panel && link.target && href?.startsWith("#")) {
+      const to = byId.get(href.slice(1));
+      const hit =
+        to?.kind === "figure"
+          ? undefined
+          : captionedFloat(
+              blocks,
+              link.target.pageIndex,
+              panel[1] as string,
+              panel[2] as string,
+              link.target.pageIndex === page.index ? link.box : undefined,
+            );
+      if (hit?.kind === "figure") href = `#${hit.id}`;
+    }
     if (eq && !kind && link.target) {
       const number = eq[1];
       const source = markers
@@ -1003,6 +1020,10 @@ function pageBlocks(blocks: Block[], notes = false): (page: number) => number[] 
   return (page) => byPage.get(page) ?? [];
 }
 
+/** W-1908: a float named with its panels: "Fig. 2(b)", "Figure 5 (g)", "Fig. 1(a–c)". */
+const FLOAT_PANEL =
+  /^[[(]?(fig(?:ure)?|tab(?:le)?)\.?\s*(\d+)\s*\([a-z](?:\s*[,–-]\s*[a-z])*\)?[\])]?$/iu;
+
 /** W-1930: characters of a link's line text that tell its place on the page on their own. */
 const OWN_CONTEXT = 12;
 
@@ -1054,7 +1075,35 @@ function wrapText(
     if (wrapAt(blocks, candidates, cloned, page, ctx, target, href, weak ? "unknown" : undefined))
       return true;
   }
-  return false;
+  const rest = pastMarker(blocks, near, anchor);
+  return !!rest && wrapText(blocks, candidates, cloned, page, rest, href, notes);
+}
+
+/**
+ * W-1905: a link that takes in the number of the list item it opens ("III. Of the …" in a list of
+ * chapters) is on the item's words: the number is the item's marker now, no longer in its text.
+ */
+function pastMarker(blocks: Block[], near: number[], anchor: Anchor): Anchor | undefined {
+  const { line, text } = anchor;
+  if (!line || (anchor.own ?? anchor.before).trim()) return undefined;
+  const marker = (block: Block | undefined): string | undefined => {
+    if (block?.kind !== "list") return undefined;
+    for (const item of block.items) {
+      const first = item.lines?.[0];
+      if (first?.pageIndex === line.pageIndex && first.text === line.text)
+        if (Math.abs(first.baseline - line.baseline) < 1) return item.marker;
+      const inner = marker(item.children);
+      if (inner !== undefined) return inner;
+    }
+    return undefined;
+  };
+  for (const b of near) {
+    const m = marker(blocks[b])?.trim();
+    if (!m || !text.startsWith(m)) continue;
+    const rest = text.slice(m.length).trimStart();
+    return rest && rest !== text ? { ...anchor, text: rest } : undefined;
+  }
+  return undefined;
 }
 
 /**

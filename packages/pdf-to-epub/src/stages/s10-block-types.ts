@@ -264,6 +264,10 @@ function headingCandidate(
   return cand;
 }
 
+/** The items of a list, those of its inner lists too. */
+const itemCount = (items: ListItem[]): number =>
+  items.reduce((n, item) => n + 1 + itemCount(item.children?.items ?? []), 0);
+
 /** A label alone ("Chapter 3", "IV.", "SECTION I") that may pair with a title (W-44). */
 const isLabel = (c: HeadingCandidate, text: string) =>
   c.pattern === "number" ||
@@ -660,7 +664,7 @@ export function classifyBlocks(
       while (sameList(items, paragraphs[i + items.length]))
         items.push(paragraphs[i + items.length] as Paragraph);
       if (
-        (items.length > 1 || p.item.family !== "roman") &&
+        (items.length > 1 || p.item.family !== "roman" || nextRoman(p, paragraphs[i - 1])) &&
         !(items.length === 1 && loneAmongParagraphs(p, paragraphs))
       ) {
         push(listBlock(items, id, pageIndex, stats));
@@ -678,10 +682,11 @@ export function classifyBlocks(
 
   // W-42/W-43: heading candidates (off on a contents page except its title).
   const firstText = blocks.find((b) => b.kind === "paragraph" || b.kind === "verse");
-  // W-2161: under a bulleted list no line opens the page, though it is the first set as a paragraph.
-  const underList = blocks.some(
-    (b, i) => b.kind === "list" && !b.ordered && i < blocks.indexOf(firstText as Block),
-  );
+  // W-2161, W-1909: under a bulleted list, or an item that wraps, no line opens the page, though it
+  // is the first set as a paragraph.
+  const underList = blocks
+    .slice(0, firstText ? blocks.indexOf(firstText) : 0)
+    .some((b) => b.kind === "list" && (!b.ordered || (b.lines?.length ?? 0) > itemCount(b.items)));
   const pageCtx = underList ? { ...ctx, previousShort: false } : ctx;
   let previous: Block | undefined;
   for (const b of blocks) {
@@ -1022,6 +1027,18 @@ function loneAmongParagraphs(p: Paragraph, paragraphs: Paragraph[]): boolean {
         const t = (q.lines[0]?.text ?? "").trimStart();
         return t.startsWith(f) && /^\s/u.test(t.slice(f.length));
       }),
+  );
+}
+
+/**
+ * W-1906: a roman item alone in its list ("iii)") goes on the count of the item right above it at
+ * its left ("ii)"), which stands in the list before as a second level: an item, no paragraph.
+ */
+function nextRoman(p: Paragraph, above: Paragraph | undefined): boolean {
+  if (!p.item || above?.item?.family !== "roman" || above.region !== p.region) return false;
+  return (
+    Math.abs(above.item.left - p.item.left) <= SAME_LEFT_TOL &&
+    romanValue(markerCore(p.item.marker)) === romanValue(markerCore(above.item.marker)) + 1
   );
 }
 

@@ -268,6 +268,30 @@ describe("W-141 run-in heads (WP-H3)", () => {
     expect(cut.map((h) => h.className)).toEqual(["run-in", "run-in", "run-in"]);
   });
 
+  it("leaves a picture's caption alone in small print (should not fire)", () => {
+    const cut = (small: boolean, next: Block[]) => {
+      const caption = (head: string, page: number): Block => ({ ...runIn(head, page, 200), small });
+      const out = style([
+        section("Introduction", 0),
+        body(long, 0, 140),
+        body(long, 0, 200),
+        body(long, 1, 140),
+        caption("The gallery.", 1),
+        ...next,
+        body(long, 1, 300),
+        body(long, 2, 140),
+        caption("The structure.", 2),
+        ...next,
+        section("Results", 3),
+      ]);
+      return out.blocks.filter((b) => b.kind === "heading" && b.className === "run-in").length;
+    };
+    expect(cut(true, [])).toBe(0);
+    expect(cut(false, [])).toBe(2);
+    // Small sections follow one another.
+    expect(cut(true, [{ ...body(long, 1, 260), small: true } as Block])).toBe(2);
+  });
+
   it("begins no section at the title of the contents (should not fire)", () => {
     const cut = (first: string) => {
       const out = style([

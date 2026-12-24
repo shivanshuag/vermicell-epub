@@ -61,6 +61,8 @@ interface RawNote {
   pageIndex: number;
   /** Empty for zone text with no marker that continues nothing. */
   marker: string;
+  /** W-1904: the marker with its own stop ("12."), for a note put back in the text. */
+  printed?: string;
   paragraphs: Line[][];
   /** Runs to skip on the first line: a superscript marker run. */
   skipRuns: number;
@@ -90,7 +92,9 @@ export function digitValue(text: string): number {
 const SUP_MARKER_TOKEN = /^(?:\p{Nd}+|[*†‡§¶‖]{1,3}|[a-z])$/u;
 
 /** W-71: a note marker at the start of a line — superscript, or followed by ".", ")" or a space. */
-function lineMarker(line: Line): Pick<RawNote, "marker" | "skipRuns" | "stripPrefix"> | undefined {
+function lineMarker(
+  line: Line,
+): Pick<RawNote, "marker" | "printed" | "skipRuns" | "stripPrefix"> | undefined {
   const first = line.runs[0];
   if (!first) return undefined;
   if (first.script === "sup") {
@@ -107,6 +111,7 @@ function lineMarker(line: Line): Pick<RawNote, "marker" | "skipRuns" | "stripPre
   // A symbol may be glued to the text ("*It is…"); numbers need their separator.
   return {
     marker: m[1],
+    printed: `${m[1]}${(m[2] ?? "").trim()}`,
     skipRuns: 0,
     stripPrefix: new RegExp(`^\\s*${escapeRegExp(m[1])}${symbol ? "" : "[.)]?"}\\s*`),
   };
@@ -460,7 +465,18 @@ function splitZones(zones: NoteZone[]): RawNote[] {
     s.hang === undefined ? [] : [s.hang - s.left],
   );
   const bookOffset = offsets.length >= HANG_MIN_ZONES ? median(offsets) : undefined;
-  for (const zone of [...zones].sort((a, b) => a.pageIndex - b.pageIndex)) {
+  // W-1904: each column of a zone is measured on its own.
+  const parts = [...zones]
+    .sort((a, b) => a.pageIndex - b.pageIndex)
+    .flatMap((zone) => {
+      const columns = noteColumns(zone);
+      return columns.map((part, k) => ({
+        zone: part,
+        column: k,
+        narrow: columns.length > 1,
+      }));
+    });
+  for (const { zone, column, narrow } of parts) {
     const {
       lines,
       left,
@@ -469,7 +485,7 @@ function splitZones(zones: NoteZone[]): RawNote[] {
       hang: own,
       startOf,
       fromRight,
-    } = shapes.get(zone) as ReturnType<typeof geometry>;
+    } = shapes.get(zone) ?? geometry(zone);
     if (!lines.length) continue;
     // The first-line indent: where marker lines start, if not at the margin.
     const centred = centredLines(lines, tol);
@@ -488,7 +504,7 @@ function splitZones(zones: NoteZone[]): RawNote[] {
         : undefined);
     const edge = Math.max(...lines.map((l) => l.box.x + l.box.width));
     const width = edge - Math.min(...lines.map((l) => l.box.x));
-    let current: RawNote | undefined;
+    let current: RawNote | undefined = column ? open : undefined;
     const continuesFrom = open && open.pageIndex === zone.pageIndex - 1 ? open : undefined;
     // W-1846: a note that reached the page before from an earlier one runs on from there.
     const reached =
@@ -499,7 +515,8 @@ function splitZones(zones: NoteZone[]): RawNote[] {
     lines.forEach((line, i) => {
       const marker =
         (current && wrappedNumber(lines, i, current, startOf)) ||
-        goesOnWithNumber(lines, i, current ?? (i === 0 ? reached : undefined), startOf, overleaf)
+        goesOnWithNumber(lines, i, current ?? (i === 0 ? reached : undefined), startOf, overleaf) ||
+        (narrow && wrappedLetter(line, lines[i - 1], current))
           ? undefined
           : lineMarker(line);
       const atStart =
@@ -592,6 +609,66 @@ function splitZones(zones: NoteZone[]): RawNote[] {
   return notes;
 }
 
+/**
+ * W-1904: a numbered note's sentence that wraps before "p. 305" opens no note "p". Asked only of
+ * the columns of a zone, whose wrapped lines all start where their numbers do.
+ */
+function wrappedLetter(line: Line, before: Line | undefined, current: RawNote | undefined) {
+  return (
+    !!before &&
+    /^\p{Nd}+$/u.test(current?.marker ?? "") &&
+    /^\s*[a-z]\.\s/u.test(line.text) &&
+    line.runs[0]?.script !== "sup" &&
+    !endsSentence(before.text)
+  );
+}
+
+/**
+ * W-1904: the columns of a note zone. Measured from the zone's left edge, every line of a second
+ * column was "indented", so each line without a marker began a paragraph of its note: reference
+ * lists and long notes set in two or three columns came out one line to a paragraph. A column
+ * starts where the reading order goes back up the page to a line that starts right of every line
+ * of the column before; all have two lines or more, about one width, and numbered notes that
+ * count on from column to column, or one by one in each where a column between them is a zone of
+ * its own (a chart's labels, a listing's line numbers, the page numbers
+ * of a contents list and table cells do not).
+ */
+function noteColumns(zone: NoteZone): NoteZone[] {
+  const columns: Line[][] = [];
+  for (const line of zone.lines) {
+    if (line.text.trim() === "") continue;
+    const at = columns.at(-1);
+    const prev = at?.at(-1);
+    if (
+      !at ||
+      !prev ||
+      (line.box.y < prev.box.y - 0.5 * line.size &&
+        line.box.x >= Math.max(...at.map((l) => l.box.x + l.box.width)) - 1)
+    )
+      columns.push([line]);
+    else at.push(line);
+  }
+  if (columns.length < 2 || columns.some((c) => c.length < 2)) return [zone];
+  const widths = columns.map(
+    (c) => Math.max(...c.map((l) => l.box.x + l.box.width)) - Math.min(...c.map((l) => l.box.x)),
+  );
+  if (Math.min(...widths) < 0.5 * Math.max(...widths)) return [zone];
+  const numbers = columns.map((c) =>
+    c.flatMap((l) => {
+      const marker = lineMarker(l)?.marker ?? "";
+      return /^\p{Nd}+$/u.test(marker) ? [digitValue(marker)] : [];
+    }),
+  );
+  const counts = (own: number[]) => own.length > 2 && own.every((n, i) => n === (own[0] ?? 0) + i);
+  const follows = (own: number[], before: number[]) => {
+    const gap = (own[0] ?? 0) - (before.at(-1) ?? 0);
+    return gap === 1 || (gap > 1 && counts(own) && counts(before));
+  };
+  if (numbers.some((own, k) => !own.length || (k && !follows(own, numbers[k - 1] ?? []))))
+    return [zone];
+  return columns.map((lines, k) => ({ ...zone, lines, continues: k ? undefined : zone.continues }));
+}
+
 /** Where a marker token sits in the block stream. */
 interface Spot {
   block: number;
@@ -608,6 +685,25 @@ const isAfter = (a: Spot, b: Spot) =>
   (a.block - b.block || a.list - b.list || a.inline - b.inline || a.start - b.end) >= 0;
 
 /**
+ * W-1901, W-2037: a paragraph joined from two pages holds no mark of the second where another block
+ * opens that page (a figure, a rule under the running header, a box): the mark stands before that
+ * block. Which characters of such a paragraph are `page`'s, or undefined when it has no such part.
+ */
+function unmarkedTail(block: Block, page: number): { from: number; to: number } | undefined {
+  if (block.kind !== "paragraph" || block.pageIndex >= page) return undefined;
+  const lines = block.lines ?? [];
+  if (!lines.some((l) => l.pageIndex === page)) return undefined;
+  if (inlineLists(block).some((l) => l.some((x) => x.kind === "page" && x.pageIndex === page)))
+    return undefined;
+  const before = lines.filter((l) => l.pageIndex < page);
+  // A line-end hyphen that went away takes one character with it.
+  const from = before.reduce((n, l) => n + l.text.length, 0) - before.length;
+  if (!lines.some((l) => l.pageIndex > page)) return { from, to: Number.POSITIVE_INFINITY };
+  const upTo = lines.filter((l) => l.pageIndex <= page);
+  return { from, to: upTo.reduce((n, l) => n + l.text.length + 1, 0) };
+}
+
+/**
  * W-72: candidate places for `marker` in page `page`'s body, in reading order. Superscripts
  * first-class; plain symbols glued to a word; plain numbers glued to a word only when allowed.
  */
@@ -622,15 +718,11 @@ function findMarker(
 ): Spot | undefined {
   return (
     markerOn(blocks, page, marker, allowPlainNumber, used, after, false) ??
-    markerOn(blocks, page, marker, false, used, after, true)
+    markerOn(blocks, page, marker, allowPlainNumber, used, after, true)
   );
 }
 
-/**
- * W-2037: a paragraph joined from two pages holds no page mark where another block opens the second
- * page (a rule under the running header, a box): `byLines` looks for superscripts in the paragraphs
- * that have lines on the page though no mark says so.
- */
+/** `tails`: look in the parts of joined paragraphs that no mark says are on the page. */
 function markerOn(
   blocks: Block[],
   page: number,
@@ -638,7 +730,7 @@ function markerOn(
   allowPlainNumber: boolean,
   used: Set<string>,
   after: Spot | undefined,
-  byLines: boolean,
+  tails: boolean,
 ): Spot | undefined {
   const isSymbol = SYMBOLS.includes(marker[0] ?? "");
   const isNumber = /^\p{Nd}+$/u.test(marker);
@@ -647,22 +739,22 @@ function markerOn(
     const block = blocks[b] as Block;
     if (block.kind === "note" || used.has(`block:${b}`)) continue;
     const span = blockPages(block);
+    const tail = tails ? unmarkedTail(block, page) : undefined;
+    if (tails ? tail === undefined : page < span.first || page > span.last) continue;
     const lists = inlineLists(block);
-    if (byLines) {
-      if (block.kind !== "paragraph" || block.pageIndex >= page) continue;
-      if (!block.lines?.some((l) => l.pageIndex === page)) continue;
-      if (lists.some((l) => l.some((x) => x.kind === "page" && x.pageIndex === page))) continue;
-    } else if (page < span.first || page > span.last) continue;
-    // W-2163 (new in WP-IB): a list that goes on over the page stays on that page: its later
-    // items carry no page mark of their own.
+    // W-1901, W-2163: a list that goes on over the page stays on that page: its later items carry
+    // no page mark of their own.
     let current = block.pageIndex;
     for (let l = 0; l < lists.length; l++) {
       const list = lists[l] as Inline[];
+      let read = 0;
       for (let i = 0; i < list.length; i++) {
         const inline = list[i] as Inline;
         if (inline.kind === "page") current = inline.pageIndex;
-        if (inline.kind !== "text" || inline.href) continue;
-        if (byLines ? !inline.style?.sup : current !== page) continue;
+        const from = read;
+        if (inline.kind === "text") read += inline.text.length;
+        if (tail) current = read > tail.from && from < tail.to ? page : -1;
+        if (inline.kind !== "text" || current !== page || inline.href) continue;
         const candidates: Array<[number, number]> = [];
         if (inline.style?.sup) {
           // W-2114: after a minus the number is an exponent ("cm⁻²").
@@ -685,6 +777,7 @@ function markerOn(
         for (const [start, end] of candidates) {
           // W-2027: a digit of a picture's mark is no note number of the text.
           if (cutsPictureMark(inline.text, start, end)) continue;
+          if (tail && (from + start < tail.from || from + start >= tail.to)) continue;
           const spot = { block: b, list: l, inline: i, start, end };
           if (after && !isAfter(spot, after)) continue;
           if (!used.has(spotKey(spot))) return spot;
@@ -1186,7 +1279,10 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
         const page = lines[0]?.pageIndex ?? note.pageIndex;
         const content =
           k === 0 && note.marker
-            ? [{ kind: "text", text: `${note.marker} ` } as Inline, ...(paragraphs[k] ?? [])]
+            ? [
+                { kind: "text", text: `${note.printed ?? note.marker} ` } as Inline,
+                ...(paragraphs[k] ?? []),
+              ]
             : (paragraphs[k] ?? []);
         const p: ParagraphBlock = {
           kind: "paragraph",

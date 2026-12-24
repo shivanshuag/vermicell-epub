@@ -48,6 +48,41 @@ describe("W-43 heading patterns", () => {
 });
 
 describe("S10 block types", () => {
+  it("goes on with a roman item right below the one before it (W-1906)", () => {
+    const items = (last: string) =>
+      page([
+        full(words(60)),
+        short("ends here."),
+        { c: "c. the first thing", s: { x: 70 } },
+        { c: "ii) the second thing", s: { x: 90 } },
+        { c: `${last} the third thing`, s: { x: 90 } },
+      ]).blocks.map((b) => b.kind);
+    expect(items("iii)").at(-1)).toBe("list");
+    expect(items("vi)").at(-1)).toBe("paragraph");
+  });
+
+  it("gives a line under a wrapped item no title for its place on the page (W-1909)", () => {
+    const heading = (item: Item[]) =>
+      page(
+        [
+          ...item,
+          { c: "The forecast for the portfolio is:", s: { x: 70, y: 200 } },
+          { c: words(56), s: { x: 65, y: 230, right: 350 } },
+          full(words(60)),
+          short(`${words(30)}.`),
+        ],
+        {},
+        ctx({ previousShort: true }),
+      ).blocks.find((b) => b.kind === "paragraph")?.flow?.heading;
+    const wrapped = [
+      { c: `18. ${words(52)}`, s: { x: 50, y: 100 } },
+      { c: "and the rest of it:", s: { x: 70 } },
+    ];
+    expect(heading(wrapped)).toBeUndefined();
+    expect(heading([{ c: "18. A short item", s: { x: 50, y: 100 } }])).toBeDefined();
+    expect(heading([])).toBeDefined();
+  });
+
   it("takes inset text the page's edge cuts in mid-sentence for running text, no aside (W-1776)", () => {
     const fonts = { F1: { id: "F1", name: "Body" }, F2: { id: "F2", name: "Other" } };
     const inset = (last: string): Item[] => [

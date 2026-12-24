@@ -61,6 +61,41 @@ describe("W-115 reference lists (new in paper round)", () => {
     expect(markReferences(blocks, 10).blocks.map(text)).toContain(notice);
   });
 
+  it("keeps the rest of a numbered item whole at a line that opens like an author (W-1907)", () => {
+    const line = (t: string, y: number) =>
+      ({
+        text: t,
+        pageIndex: 5,
+        size: 10,
+        baseline: y,
+        runs: [],
+        box: { x: 80, y, width: 300, height: 10 },
+      }) as unknown as Line;
+    const rows = ["Hölder inequality for solutions, Comm.", "Pure Appl. Math. 48 (1995), 539–570."];
+    const list = (marker: string): Block => ({
+      kind: "list",
+      id: "l",
+      pageIndex: 5,
+      ordered: true,
+      items: [1, 2, 3].map((n) => ({
+        marker: marker.replace("1", String(n)),
+        content: [{ kind: "text", text: `B. Jones, Another study, J. Things, 202${n}` }],
+      })),
+    });
+    const pieces = (marker: string) =>
+      markReferences(
+        [
+          heading("References"),
+          list(marker),
+          para("r", rows.join(" "), { lines: rows.map((t, k) => line(t, 200 + 12 * k)) }),
+        ],
+        10,
+      ).blocks.filter((b) => b.kind === "paragraph").length;
+    expect(pieces("[1]")).toBe(1);
+    // A list with bullets has no numbers to tell (as before).
+    expect(pieces("•")).toBe(2);
+  });
+
   it("finds an unheaded run of numbered entries at the end", () => {
     const body = Array.from({ length: 10 }, (_, i) =>
       para(`b${i}`, `Body paragraph ${i} goes on.`),

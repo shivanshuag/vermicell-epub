@@ -232,21 +232,24 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
   });
 
   it.each([
-    [240, "gases that", 1], // the columns end level over an empty foot: both are full
-    [240, "Gases that", 0], // no sentence is seen to go on
-    [360, "gases that", 0], // the next column runs on further: the first one is short
-  ] as const)("joins columns ending at 240 and %i before %s: %i (W-2084)", (end, first, joins) => {
-    const column = (x: number, to: number, change: Record<number, string>) => {
-      const lines: Line[] = [];
-      for (let y = 60; y <= to; y += 12)
-        lines.push(line(change[y] ?? "words in a column", x, y, { width: 140 }));
-      return para(lines);
-    };
-    const r = run([
-      [column(50, 240, { 240: "the start of the" }), column(210, end, { 60: first })],
-    ]);
-    expect(r.blocks).toHaveLength(2 - joins);
-  });
+    ["the start of the", 240, "gases that", 1], // both end level over an empty foot: both are full
+    ["the start of the", 240, "Gases that", 0], // no sentence is seen to go on
+    ["the start of the", 360, "gases that", 1], // it runs over onto a longer column (W-1901)
+    ["as it was in 1990", 240, "gases that", 1], // after a number only the level ends show it
+    ["as it was in 1990", 360, "gases that", 0], // and here the first column is short
+  ] as const)(
+    "joins %s, columns ending at 240 and %i, before %s: %i (W-2084)",
+    (last, end, first, joins) => {
+      const column = (x: number, to: number, change: Record<number, string>) => {
+        const lines: Line[] = [];
+        for (let y = 60; y <= to; y += 12)
+          lines.push(line(change[y] ?? "words in a column", x, y, { width: 140 }));
+        return para(lines);
+      };
+      const r = run([[column(50, 240, { 240: last }), column(210, end, { 60: first })]]);
+      expect(r.blocks).toHaveLength(2 - joins);
+    },
+  );
 
   it("joins the last column to the next column within a page", () => {
     const col = (x: number, from: number, to: number) => {
@@ -294,7 +297,9 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     // Not when the column goes on with the text, when it stands far below, or when no sentence is
     // seen to run on.
     expect(build("next column of the band", 108, 2)).toBe(0);
-    expect(build("next column of the band", 300, 2)).toBe(0);
+    expect(build("next column of the band", 300, 2, 0)).toBe(0);
+    // A paragraph's full line that stops in mid-sentence needs no text below it (W-1901).
+    expect(build("next column of the band", 300, 2)).toBe(1);
     expect(build("Another column of the band", 124, 2)).toBe(0);
     // From a line alone only when it ends in a word, not from a chart's number.
     expect(build("next column of the band", 124, 2, 0)).toBe(1);

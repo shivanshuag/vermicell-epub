@@ -503,11 +503,100 @@ export function buildParagraphs(
 ): Paragraph[] {
   // W-808: the last body line of the region read before, for W-745 at a region's first line.
   let before: Line | undefined;
-  return zones.regions.flatMap((region, i) => {
+  const all: Paragraph[] = [];
+  zones.regions.forEach((region, i) => {
     const out = regionParagraphs(region, i, stats, obstacles, before);
+    const last = all.at(-1);
+    const head = out[0];
+    if (last && head && head.lines[0] === firstOf(region) && last.lines.at(-1) === before) {
+      const joined = acrossRegions(last, head, stats);
+      if (joined) {
+        all.pop();
+        out[0] = joined;
+      }
+    }
+    all.push(...out);
     before = region.lines.filter((l) => !l.furniture && l.text.trim()).at(-1) ?? before;
-    return out;
   });
+  return all;
+}
+
+/** A line of prose holds at least this many characters; a shorter one alone is a label or a cell. */
+const PROSE_LINE_MIN = 40;
+/** The deepest first-line indent, or hang of an item's text, in ems. */
+const ITEM_HANG_MAX_EM = 5;
+/**
+ * A linguist's example: its word-by-word gloss joins the words of one meaning with a stop
+ * ("the.acc man"), and a form nobody says opens with a star or a hash. Its lines are its own.
+ */
+const isGloss = (l: Line) =>
+  /(?:^|\s)\p{L}+\.\p{L}+(?=\s|$)/u.test(l.text) || /^\s*\(?\p{L}[.)]\s*[*#?]/u.test(l.text);
+
+const firstOf = (region: Region) => region.lines.find((l) => !l.furniture && l.text.trim());
+
+/**
+ * W-1900: a paragraph that S6's cut into regions went through (its last line stands short of
+ * other blocks beside or below it, so the page was cut above that line). P ends one region and N
+ * opens the next, the line step below P's last line, in the same type; P's last line ran to its
+ * measure (no room for N's first word), ends no sentence, and N goes on at P's left in lower
+ * case, or, when P's last two lines end at one right edge, in any letter that is no new head.
+ */
+function acrossRegions(p: Paragraph, n: Paragraph, stats: BookStats): Paragraph | undefined {
+  if (p.kind !== "prose" || n.kind !== "prose" || n.item || p.attrs.align) return undefined;
+  const a = p.lines.at(-1) as Line;
+  const b = n.lines[0] as Line;
+  if (a.dir !== b.dir || a.caption !== b.caption) return undefined;
+  if (sizeChange(a.size, b.size) || Math.abs(a.size - b.size) > SAME_SIZE_TOL * a.size)
+    return undefined;
+  if (allBold(a) !== allBold(b) || allMono(a) !== allMono(b)) return undefined;
+  // A title in bold or in display type over two regions is S14's to put together: it counts how
+  // many blocks a title was, and one that came whole is a one-off style, no heading.
+  if (allBold(b) && p.lines.every(allBold)) return undefined;
+  if (a.size >= DISPLAY_TYPE_RATIO * stats.bodySize) return undefined;
+  if (sceneSymbol(b.text) !== undefined || contentsEntry(b) || contentsEntry(a)) return undefined;
+  // The line step: P's own when it has two lines, or else the book's, never above it for
+  // type smaller than the body.
+  const c = p.lines.at(-2);
+  const own = c ? a.baseline - c.baseline : 0;
+  const pitch = Math.min(1, a.size / stats.bodySize) * expectedStep(a, b, stats);
+  const step = b.baseline - a.baseline;
+  if (
+    step <= 0.5 * a.size ||
+    step > (1 + LINE_STEP_TOL) * Math.max(own <= 2 * a.size ? own : 0, pitch)
+  )
+    return undefined;
+  if (STRONG_END.test(textWithoutTrailingSup(a).replace(CLOSERS, ""))) return undefined;
+  if (isGloss(a) || isGloss(b)) return undefined;
+  // One line alone is prose only at the length of one (not a label, a cell or an equation number).
+  if (!c && a.text.trim().length < PROSE_LINE_MIN) return undefined;
+  // Both on the measure of P and N together, read from the side the lines start at.
+  const rtl = a.dir === "rtl";
+  const lines = [...p.lines, ...n.lines];
+  const starts = (l: Line) => (rtl ? -lineRight(l) : l.box.x);
+  const ends = (l: Line) => (rtl ? -l.box.x : lineRight(l));
+  const left = Math.min(...p.lines.map(starts));
+  const right = Math.max(...lines.map(ends));
+  if (right - ends(a) >= nextWordWidth(b) + FIT_SLACK_EM * a.size) return undefined;
+  if (starts(b) > left + SAME_LEFT_TOL || starts(b) >= ends(a)) return undefined;
+  if (starts(b) < left - ITEM_HANG_MAX_EM * a.size) return undefined;
+  const text = b.text.trimStart();
+  if (!/^\p{Ll}/u.test(text)) {
+    // A capital or a script without case proves nothing by itself: P's text must stop in a word
+    // and be set to a measure, and N must start where P's lines do. A number opens a table's row.
+    if (!c || !/^[“‘"«„‚(]?\p{L}/u.test(text) || NUMBERED_START.test(text)) return undefined;
+    if (!/[\p{L}\p{M},-]$/u.test(textWithoutTrailingSup(a))) return undefined;
+    if (Math.abs(ends(c) - ends(a)) > SAME_LEFT_TOL || Math.abs(starts(b) - left) > SAME_LEFT_TOL)
+      return undefined;
+  }
+  return {
+    ...p,
+    lines,
+    box: unionBox(lines),
+    size: referenceSize(lines),
+    ...(n.stepAfter === undefined ? {} : { stepAfter: n.stepAfter }),
+    endsSentence: n.endsSentence,
+    lastLineSpare: n.lastLineSpare,
+  };
 }
 
 export function regionParagraphs(
@@ -733,7 +822,15 @@ function paragraphsOf(
       i = j + 1;
       continue;
     }
-    const end = ends.get(i) ?? segmentEnd(infos, i, frame, st, bodyMono);
+    let end = ends.get(i) ?? segmentEnd(infos, i, frame, st, bodyMono);
+    // W-1902: an item that wraps onto its second line is no verse, whatever the few lines look
+    // like together; verse after it is not the item's.
+    const wraps = !poem.has(i) && end > i + 1 && itemWrapsAtNewLeft(infos, i, frame);
+    if (wraps) {
+      const next = infos.findIndex((x, k) => k > i && k < end && x.item);
+      if (next > 0) end = next;
+    }
+    if (wraps && isVerse(infos.slice(i + 2, end), frame)) end = i + 2;
     const segment = infos.slice(i, end);
     const signal = i === 0 ? "start" : boundarySignal(infos, i, frame, st);
     // W-38 (changed in WP-F3): a few lines all in display type are a title broken over
@@ -755,6 +852,7 @@ function paragraphsOf(
       !segment[0]?.entry &&
       !(segment.length > 1 && atTurnover(segment, 0, 1, frame)) &&
       !authorLines(segment) &&
+      !wraps &&
       (poem.has(i) || isVerse(seen.length >= VERSE_MIN_LINES ? seen : segment, frame))
     ) {
       out.push(paragraph(segment, "verse", "verse", region, index, frame, stats));
@@ -830,7 +928,7 @@ function paragraphsOf(
  * (then the steps are paragraph spacing). WP-M dropped the floor of 3 steps and the 1.05 ratio
  * under which the book's pitch was kept: a step inside a sentence is a line step by definition.
  */
-function withRegionPitch(infos: LineInfo[], stats: BookStats, frame: Frame): BookStats {
+function withRegionPitch(infos: LineInfo[], stats: BookStats, frame: Frame): RegionStats {
   const B = stats.bodySize;
   // W-36 (a) (changed in WP-J): measured on the region's own main size (the size carrying the
   // most characters) when that is larger than the body (an abstract set at 9 pt in a book whose
@@ -840,21 +938,43 @@ function withRegionPitch(infos: LineInfo[], stats: BookStats, frame: Frame): Boo
   const body = (l: Line) => Math.abs(l.size - R) <= SAME_SIZE_TOL * R;
   const steps: number[] = [];
   const wraps: number[] = [];
+  const caseless: number[] = [];
+  let pairs = 0;
+  // A line that came in pieces: which of them stands first is not known.
+  let pieces = false;
   for (let k = 1; k < infos.length; k++) {
     const a = infos[k - 1] as LineInfo;
     const b = infos[k] as LineInfo;
     if (a.ends || !body(a.line) || !body(b.line)) continue;
-    if (!/^\p{Ll}/u.test(b.line.text.trimStart())) continue;
+    pairs++;
+    if (Math.abs(b.line.baseline - a.line.baseline) < 0.5 * a.line.size) pieces = true;
+    const start = b.line.text.trimStart();
+    const noRoom = !hadRoom(a.line, b.line, frameAt(frame, a));
     const d = b.line.baseline - a.line.baseline;
     // W-2035: two pieces of one row (a formula cut in two, a subscript left on its own) are no
     // line step. On a page of formulas they outnumbered the text's steps, the region's pitch
     // came out near zero, and every line of its paragraphs stood alone.
     if (d < SAME_ROW_EM * R) continue;
+    // W-1903: in a script without case, a line that ran out of room is inside a sentence.
+    if (noRoom && caselessGoesOn(a, b)) caseless.push(d);
+    if (!/^\p{Ll}/u.test(start)) continue;
     steps.push(d);
-    if (!hadRoom(a.line, b.line, frameAt(frame, a))) wraps.push(d);
+    if (noRoom) wraps.push(d);
   }
-  if (steps.length === 0) return stats;
   const lp = stats.linePitch;
+  if (steps.length === 0) {
+    // W-1903: only a step wider than the book's: the book's cuts nothing in a closer region. Most
+    // lines run out of room in prose; in a list of titles or a contents page only the longest do.
+    // One step alone is no measure: a title and the last line of its page are two lines as well.
+    if (caseless.length < 2 || 2 * caseless.length <= pairs || pieces) return stats;
+    const step = medianOf(caseless) / scale;
+    if (step <= lp) return stats;
+    if (step < REGION_PITCH_MAX_RATIO * lp) return { ...stats, caselessPitch: step };
+    const wide = medianOf(caseless);
+    return commonStep(infos, wide, body) && wideWraps(infos, wide, body, frame)
+      ? { ...stats, caselessPitch: step }
+      : stats;
+  }
   let median = medianOf(steps) / scale;
   if (median >= REGION_PITCH_MAX_RATIO * lp) {
     // W-36 (a) (changed in WP-J): a wide in-sentence step is still the region's line step when
@@ -871,6 +991,27 @@ function withRegionPitch(infos: LineInfo[], stats: BookStats, frame: Frame): Boo
   // to find at the midpoint of the two (W-36 a's spaced test).
   const spaced = stats.spaced && median < stats.paraPitch;
   return { ...stats, linePitch: median, spaced };
+}
+
+/** W-1903: the line step of a region without case; it holds only below a line that ran out of room. */
+type RegionStats = BookStats & { caselessPitch?: number };
+
+/**
+ * W-1903: line b opens with a letter of a script without case and may go on line a: it is no item
+ * (nor one lettered in that script, "ב. …"), and it starts near a's start, not across the page
+ * from it as prose does below half a line of verse.
+ */
+function caselessGoesOn(a: LineInfo, b: LineInfo): boolean {
+  const text = b.line.text.trimStart();
+  if (b.item || !/^\p{Lo}/u.test(text) || /^\p{Lo}\p{M}*[.)]\s/u.test(text)) return false;
+  return Math.abs(b.left - a.left) <= ITEM_HANG_MAX_EM * a.line.size;
+}
+
+/** The stats to read the gap between two lines with: W-1903's step where it holds. */
+function gapStats(a: LineInfo, b: LineInfo, noRoom: boolean, stats: RegionStats): BookStats {
+  const linePitch = stats.caselessPitch;
+  if (linePitch === undefined || !noRoom || !caselessGoesOn(a, b)) return stats;
+  return { ...stats, linePitch, spaced: stats.spaced && linePitch < stats.paraPitch };
 }
 
 const medianOf = (xs: number[]) =>
@@ -1303,7 +1444,7 @@ function boundarySignal(
   infos: LineInfo[],
   k: number,
   frame: Frame,
-  stats: BookStats,
+  stats: RegionStats,
   segStart?: number,
 ): string | undefined {
   const a = infos[k - 1] as LineInfo;
@@ -1325,7 +1466,7 @@ function boundarySignal(
       OPEN_RELATION_END.test(a.line.text) ||
       (noRoom && tallInk(a.line, b.line)));
   const wrapped = inSentence && noRoom;
-  if (gapAbove(a.line, b.line, stats, inSentence, wrapped)) return "a";
+  if (gapAbove(a.line, b.line, gapStats(a, b, noRoom, stats), inSentence, wrapped)) return "a";
   // W-81 (changed in paper round): a float's caption (W-114) is a paragraph of its own.
   if (a.line.caption !== b.line.caption) return "a";
   // (c) size, bold or mono change against the paragraph.
@@ -1562,12 +1703,22 @@ function numberedParagraph(infos: LineInfo[], k: number, frame: Frame): boolean 
   return next.left < b.item.hangingIndent - hangTol(next.line) && near(next.left, frame.left);
 }
 
+/** W-1902: the item at line i goes on at a left that is neither its marker's nor its text's. */
+function itemWrapsAtNewLeft(infos: LineInfo[], i: number, frame: Frame): boolean {
+  const a = infos[i] as LineInfo;
+  const b = infos[i + 1] as LineInfo;
+  const item = a.item && !numberedParagraph(infos, i, frame) ? a.item : undefined;
+  if (!item || [a.left, item.hangingIndent].some((x) => near(b.left, x, hangTol(b.line))))
+    return false;
+  return itemWrapsOnto(infos, i, i + 1, item, frame);
+}
+
 /** The end (exclusive) of the segment that starts at line i. */
 function segmentEnd(
   infos: LineInfo[],
   i: number,
   frame: Frame,
-  stats: BookStats,
+  stats: RegionStats,
   bodyMono: boolean,
 ): number {
   const first = infos[i] as LineInfo;
@@ -1613,7 +1764,7 @@ function segmentEnd(
     )
       continue;
     // W-740 (WP-AK): a sentence that wraps onto a new left goes on.
-    if (wrapsOnto(a, b) || namesRunOn(a, b)) {
+    if (wrapsOnto(a, b) || namesRunOn(a, b) || itemWrapsOnto(infos, i, k, item, frame)) {
       lefts.push(b.left);
       continue;
     }
@@ -1636,6 +1787,7 @@ function segmentEnd(
       !b.item &&
       !a.ends &&
       !/^\P{L}*\p{Lu}/u.test(b.line.text) &&
+      !LETTER_BULLET.test(b.line.text) &&
       first.left > frame.left + SAME_LEFT_TOL &&
       near(b.left, frame.left) &&
       !hadRoom(a.line, b.line, frameAt(frame, a))
@@ -1657,6 +1809,12 @@ function segmentEnd(
 /** W-1383: how much further in than a left of its segment a wrapped line may start, × its size. */
 const NUDGE_EM = 0.25;
 
+/**
+ * W-1902: "o Text": the hollow bullet of the level below, typed as a letter ("o" is a word in some
+ * languages, but then a small letter follows it nearly always).
+ */
+const LETTER_BULLET = /^\s*o\s+(?!\p{Ll})/u;
+
 /** W-740: marks that end a sentence or a clause before a new start (not a dash). */
 const STRONG_END = /[.!?…:;。．！？；：」』।॥؟؛۔]$/u;
 
@@ -1673,6 +1831,38 @@ function wrapsOnto(a: LineInfo, b: LineInfo): boolean {
   if (sizeChange(a.line.size, b.line.size)) return false;
   const end = textWithoutTrailingSup(a.line).replace(CLOSERS, "");
   return !STRONG_END.test(end) && /^\p{Ll}/u.test(b.line.text.trimStart());
+}
+
+/**
+ * W-1902: a list item whose second line starts neither under its marker nor under its text: the
+ * marker stands at the first-line indent and the text returns to the margin, or the text wraps a
+ * little further in than it starts. L2 goes on the item when W-740's test holds for the two lines.
+ */
+function itemWrapsOnto(
+  infos: LineInfo[],
+  i: number,
+  k: number,
+  item: ItemMarker | undefined,
+  frame: Frame,
+): boolean {
+  if (!item || k !== i + 1) return false;
+  const a = infos[i] as LineInfo;
+  const b = infos[k] as LineInfo;
+  if (!wrapsOnto({ ...a, item: undefined }, b)) return false;
+  // L1 stops in a word, a comma or a hyphen: not in a number (an index entry) or a bracket.
+  if (!/[\p{L}\p{M},-]$/u.test(textWithoutTrailingSup(a.line))) return false;
+  if (isGloss(a.line) || isGloss(b.line)) return false;
+  if (LETTER_BULLET.test(b.line.text)) return false;
+  // Far to the right of the item stands a formula or another cell, not its second line.
+  if (b.left - a.left > ITEM_HANG_MAX_EM * a.line.size) return false;
+  // "(13) …": a linguist's numbered example, whose lines (the words, their gloss) are its own.
+  if (/^\s*\(\d/u.test(a.line.text)) return false;
+  // L1 ran to the measure of the lines after it: a head over its text ("III. RESULTS") did not.
+  let j = k;
+  while (j + 1 < infos.length && !infos[j + 1]?.item) j++;
+  const right = Math.max(...infos.slice(i, j + 1).map((l) => l.right));
+  if (hadRoom(a.line, b.line, { ...frame, right: Math.min(right, frame.right) })) return false;
+  return true;
 }
 
 /**

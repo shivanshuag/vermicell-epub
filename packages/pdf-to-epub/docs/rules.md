@@ -1210,6 +1210,43 @@ sentence into two paragraphs wherever an inset moved the left edge ("stopped by 
 "police"), set a pull quote one line to a paragraph, and split an article's first lines off
 beside its drop cap; captions then landed mid-sentence between the pieces.
 
+**W-1900 A paragraph the page cut went through.** *(New in WP-GR; S9 `buildParagraphs`,
+`acrossRegions`.)* S6 cuts a page at a white band, and the short last line of a paragraph, or a
+picture beside its foot, can set one above that line: the paragraph then ends one region and its
+rest opens the next, each a paragraph of its own. The two are one when N's first line stands the
+line step under P's last (P's own step or the book's), in the same size, weight and face, both
+prose and neither centred, a list entry, a caption beside text or a contents entry; P's last line
+had no room for N's first word and ends in none of W-740's stops; and N starts no further in than
+P, nor more than 5 em further out. N opens in lower case, or, when P's last two lines end at one
+right edge and P stops in a word, with any letter that opens no numbered head. A line alone is P
+only from 40 characters (a shorter one is a label or a cell), and the lines of a linguist's gloss
+("the.acc man", "b. * …") are joined to nothing. A title in bold, or in display type
+(`DISPLAY_TYPE_RATIO` × B), is left to S14, which counts the blocks a title was: one that came
+whole would be a style used once (W-56) and no heading. *Origin:* new. *Why:* it was the commonest
+cut after an uneven step: the last line of a paragraph beside a figure stood alone.
+
+**W-1902 A list item's second line at a new left.** *(New in WP-GR; S9 `itemWrapsOnto`; adds to
+W-740.)* A list item's text may return to the margin under a marker set at the first-line indent,
+or wrap a little further in than it starts. The item's second line goes on the item by W-740's
+test when the first line stops in a word, a comma or a hyphen and had no room for more in the
+item's own measure (a numbered head over its text had room). A second line more than 5 em to the
+right is a formula or a cell, and a linguist's numbered example ("(13) …") or gloss keeps its
+lines; so does an entry of the level below marked with a letter o ("o Text"; W-2086 leaves it too). An item joined so is
+no verse (W-38), and verse that follows its second line is not the item's. *Origin:* new.
+*Why:* W-740 left out a list entry's own line, so in such lists each item was cut after its first line.
+
+**W-1903 The step of a region in a script without case.** *(New in WP-GR; S9 `withRegionPitch`.)*
+W-36 (a) takes a region's own line step from the steps inside sentences, known by a lower-case
+start. In a script without case (Hebrew, Arabic, Devanagari, Chinese) a line that ran out of room
+over a line that is no list entry counts as such a step, in a region with no lower-case start and
+only where the step found is wider than the book's and most of the region's lines ran out of room
+(in a contents page only the longest titles do). The step found joins only a line to the line above
+it that ran out of room: below any other line the gap is read against the book's own step, so a
+heading or a line set short keeps its place. Nor does it join a line lettered in the script itself
+("ב. …"), or one that starts more than `ITEM_HANG_MAX_EM` from the start of the line above (prose
+below half a line of verse). Not in a region with a line in pieces. *Origin:* new. *Why:* a list or a page
+set looser than the book's body came out one line to a paragraph in those scripts only.
+
 **W-741 A line set short mid-sentence ends no paragraph.** *(New in WP-AK; S9 `softBreak`;
 changes W-36 (f).)* (f)'s "a justified line that stops short of the right edge" no longer ends
 a paragraph when W-740's test says the sentence runs on into L2 (no stop at L1's end, L2 in
@@ -3241,7 +3278,8 @@ note, a line that starts where the full line before it starts goes on from it, t
 in from the note (S15), unless it opens with a number of its own, as the next note does: a quotation
 there was a paragraph a line. Two columns of a page
 that end level are both full, however empty the foot under them: a sentence that goes on in lower case
-from one to the next is joined (S12 `endsLevel`), where W-49 took the first for a short page. *Why:* three columns of a table,
+from one to the next is joined (S12 `endsLevel`), where W-49 took the first for a short page. W-1901
+joins two uneven columns too, but only after a word, a comma or a hyphen in the same type. *Why:* three columns of a table,
 and the title and source of another, went to the notes. *Could go wrong:* a note that holds nothing
 but a page number of three digits ("3 145") stays in the text.
 
@@ -3712,6 +3750,17 @@ W-47.
 **W-62–W-77** (lists, scene breaks, notes, tables, contents pages) are also classified in S10;
 they are grouped by topic below.
 
+**W-1906 A roman item on its own goes on the count above it.** *(New in WP-GR; S10 `nextRoman`;
+changes W-62.)* A single roman item is no list. "iii)" right below "ii)" at the same left, when
+"ii)" went into the list before as a second level, is an item all the same. *Origin:* new. *Why:*
+once the items "c." and "ii)" stood whole in one list, "iii)" was left over as a paragraph.
+
+**W-1909 Text under a wrapped list item does not open its page.** *(New in WP-GR; S10
+`classifyBlocks`; changes W-42.)* The first paragraph of a page after a short page is a heading
+candidate by its place alone (W-42(e)). Where a list item on two or more lines stands above it, it
+has no such cue. *Origin:* new. *Why:* once an item was whole, the line under its table ("The
+forecast for the portfolio is:") was the page's first paragraph and became a chapter.
+
 ### S12 Cross-page joins (whole book)
 
 **W-1690 Blank form controls.** *(New in WP-FB.)* On a mixed blank form
@@ -3820,6 +3869,35 @@ larger type, left every sentence there cut at the page turn. *How it could go wr
 an advertisement in small type that stops without a stop is held for one column. References and
 labels often end in no stop; without the seen sentence they were joined to the next one. A sentence
 that runs on with a name or a number stays cut.
+
+**W-1901 A sentence that visibly runs over.** *(New in WP-GR; S12 `shouldJoin`, `runsOver`;
+changes W-47, W-49.)* W-47 asks that P's column is full and that N starts at the margin, at the
+top of its page's text. These four tests are lifted when the sentence itself shows that it goes
+on: P has two lines or more, ends in a word, a comma or a hyphen, and its last line had no room
+for N's first word in P's own measure; N opens with a lower-case word (no "a)" or "b.", no
+address such as "www.…"), in P's size, at the left of its own lines, with no display equation above it, at most two pages on. Nor
+may text in P's size stand one line step below P, or the paragraph next below P in its column open
+in lower case, or the text next above N stop in the middle of a sentence: that text may be the
+other half (the page's reading order is wrong, or the two are cells of a table); a line that a
+picture's box or a caption took in counts too. Nor does P run over when the line above its last fills
+less than half the measure (a number over a chart's label), when a head in larger type stands over
+both columns between N and P on one page (N ends the article above it), or when, on a later page, a
+paragraph of N's size that is read after N stands in a column left of it and opens in lower case (that is
+P's rest: a figure over the left column made the page begin on the right). A list's last item runs over in the same way
+(`itemRunsOver`): N then starts as far in as the item's last line, which may stand at the margin, as
+in a line of dialogue opened by a dash, and a list that takes in a whole page stays open for the
+next; the word broken there goes through S13. All other tests
+of W-47 stay (headings, captions, languages, kinds). When N's page opens with a figure, the page's
+marker stands before that figure and not in the paragraph; S15 then finds the note references of
+N's part by the length of P's lines (`unmarkedTail`). A paragraph W-640 joined is held no longer once
+it is whole, or when larger text after it (`textRunsOn`: the text after a quotation) stops in
+mid-sentence; one that ends its page's text is the paragraph the next page or column may go on with.
+Text set apart under a paragraph that is whole now (a quotation that ends in "[my emphasis]") still does
+not run on into a capital in that paragraph's own type on the next page.
+*Origin:* new. *Why:* a column that ends early
+over notes, a box or white space, and one that starts low under a picture or beside a pull quote,
+cut the paragraph in the middle of a sentence. *How it could go wrong:* where a line of the text
+was lost, two halves that both miss it look like one sentence.
 
 ### S13 Hyphenation (whole book)
 
@@ -4393,6 +4471,9 @@ cut into a heading and the rest of its text when:
   "Received: January 25, 2024", "Conceptualization: A. Author.");
 - it is not small print on the first heading's page (the front matter's side column:
   "Citation: …", "Copyright: …");
+- it does not stand alone in small print right after a paragraph of body size (a picture's
+  caption, "Graphics gallery. This illustrates …"; changed with W-1901: a joined caption is long
+  enough to pass for a section);
 - the head has at most `HEADING_MAX_WORDS` words, starts with a letter that is not lower case,
   and, when italic, has two words or more (one italic word is a name, "Drosophila.");
 - the head does not open with a statement or float word (theorem, lemma, proof, definition,
@@ -4599,6 +4680,19 @@ next block still there.
 **W-71 Split notes.** Inside each note zone (W-33), a new note starts at a line whose marker sits
 at the zone's left margin, or at the zone's first-line indent. Other lines continue the current
 note, using paragraph and hyphen rules on a smaller scale.
+
+**W-1904 The columns of a note zone.** *(New in WP-GR; S15 `noteColumns`; changes W-71.)* A
+note zone set in two or three columns is measured column by column: a column starts where the
+reading order goes back up the page to a line that starts right of every line before it. Each
+column has two lines or more, the narrowest is at least half as wide as the widest, and the first
+number of each column is the one after the last number of the column before, or a higher one when
+both columns count three numbers or more one by one (a column between them is a zone of its own);
+else the zone is one, as before (a chart's labels, a listing, a contents list). The first lines of
+a column with no marker go on the note before. In a column a line that opens with a
+letter and a stop ("p. 305") is no note's marker when the line before it, in a numbered note, does
+not end a sentence. A note with no reference, put back in the text, keeps the stop after its number ("12.").
+*Origin:* new. *Why:* measured from the zone's left edge every line of the second column was
+"indented", so reference lists and long notes came out one line to a paragraph.
 
 **W-72 Find references.** For each note marker on a page, look in that page's body for the same
 token, in reading order:
@@ -6554,6 +6648,11 @@ addresses, a running foot) is not joined to an entry: none of its lines has a si
 running title; not an entry printed again there, or the line after one), or it follows a blank in a list with numbers and has none. In a list with numbers,
 W-1334 does not take the next number for a page or an issue. Rows read as verse (W-1062) are small
 type where the list's other entries are.
+
+**W-1907 The rest of a numbered item is not cut.** *(New in WP-GR; S16 `markRange`; changes
+W-1061.)* After an item of a list numbered in brackets ("[6]"), a paragraph is that item's rest and
+is not cut at a line that opens like an author ("Comm." / "Pure Appl. Math. 48 (1995) …"): every
+entry there has its number. *Origin:* new.
 
 **W-1062 Entry rows read as verse go back to entries.** *(New in WP-BB; S16, `verseRows`; with
 W-115, W-1060.)* Inside a reference list, a verse block that is not centred and has one row per
@@ -9639,6 +9738,16 @@ link's words choose, or the old answer stays. A figure or heading that the box t
 so does the answer for a number after "Eq." or "Fig.". The links of notes that found no reference
 (W-55 gives those notes up) are placed like any other. *Could go wrong:* a destination set
 nearer the entry above than its own goes one entry up.
+
+**W-1905 A link over a list item's number and words.** *(New in WP-GR; S18 `pastMarker`.)* A link on
+"III. Of the …" that opens a list item is on the item's words: the number is the item's marker and
+no longer in its text, so the words with the number were found nowhere and the link was lost. Only
+where the link opens the item's own first line. *Origin:* new.
+
+**W-1908 A figure named with its panels.** *(New in WP-GR; S18 `FLOAT_PANEL`; adds to W-1332.)* A link
+on "Fig. 2(b)" or "Figure 5 (a, c)" whose destination found no float goes to the figure of that
+number on the destination's page. *Origin:* new. *Why:* it went to the paragraph nearest the
+destination, which could be the one the link stands in.
 
 **W-1933 A printed address is set right from its own link.** *(New in WP-GV; S18
 `s18-addresses.ts`.)* An address broken over a line or drawn with wide gaps came out with spaces in it
@@ -12998,7 +13107,9 @@ it would have to stand below the other columns' last lines.
 paragraph stops in the middle of a sentence and the next column opens in lower case (a paragraph of
 one line must end in a lower-case word or a comma, which a chart's number does not), text that comes later on the page and stands under the paragraph is the column's foot, as a
 figure is (W-47): the two parts are joined if the paragraph ends within `ORPHAN_LINES` of it. Text at
-the paragraph's own line step is no foot: the column goes on with it. *Origin:* new. *Why:* the
+the paragraph's own line step is no foot: the column goes on with it. A paragraph of two lines or more
+whose last line is full needs no foot at all (W-1901). One whose stop has a note's number after it has
+ended. *Origin:* new. *Why:* the
 column was compared with the foot of the page, so a sentence was cut in two over a table's title or
 an "Acknowledgments" set across the page. *How it could go wrong:* a label of two lines without a
 full stop at the foot of a column, before a column that opens in lower case.

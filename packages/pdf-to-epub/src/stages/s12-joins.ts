@@ -5,7 +5,13 @@
 //
 // Not done here: W-47's list-item continuation at the hanging indent (lists are kept apart).
 
-import { FIT_SLACK_EM, ORPHAN_LINES, SAME_LEFT_TOL, SAME_SIZE_TOL } from "../constants.ts";
+import {
+  DISPLAY_TYPE_RATIO,
+  FIT_SLACK_EM,
+  ORPHAN_LINES,
+  SAME_LEFT_TOL,
+  SAME_SIZE_TOL,
+} from "../constants.ts";
 import type {
   Block,
   BookStats,
@@ -35,6 +41,8 @@ export interface JoinPage {
   equations?: Box[];
   /** W-47 (WP-J): the page's other float regions (figures, tables), caption included. */
   floats?: (Box & { headerless?: boolean; table?: boolean; caption?: Line[] })[];
+  /** W-1901: the lines inside the page's float regions, which are in no block. */
+  drawn?: Line[];
   /** W-641: the page holds a picture (a float region or a large image). */
   pictured?: boolean;
 }
@@ -67,6 +75,8 @@ interface Segment {
   column: boolean;
   /** W-641: its page holds a picture. */
   pictured?: boolean;
+  /** W-1901: the lines of its page's blocks of text, by block. */
+  prose?: Line[][];
 }
 
 /** W-640: a paragraph whose continuation may come after blocks set apart from it. */
@@ -92,6 +102,10 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
 
   const segments = input.pages.flatMap((p) => {
     const floatText = captionAndNoteLines(p, stats.linePitch);
+    const prose = p.blocks.flatMap((b) => ("lines" in b && b.lines?.length ? [b.lines] : []));
+    // W-1901: a picture's box or a caption may have taken in the first line of the text below it.
+    for (const l of p.drawn ?? []) prose.push([l]);
+    for (const f of p.floats ?? []) for (const l of f.caption ?? []) prose.push([l]);
     return splitColumns(p.index, p.blocks, stats).map((s) => ({
       ...s,
       onPage: p.blocks,
@@ -100,6 +114,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       floats: p.floats,
       floatText,
       pictured: p.pictured || (p.floats?.length ?? 0) > 0,
+      prose,
     }));
   });
   // `open` is the paragraph a later segment may continue, with the blocks that may sit between
@@ -114,6 +129,8 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
   let held: Held | undefined;
   // W-2037: the paragraph held before text set apart from it was held in its place.
   let outer: Held | undefined;
+  // W-1901: the held paragraph that this segment's text ended, for the next segment alone.
+  let whole: Held | undefined;
   const counted = (seg: Segment) => {
     if (seg.column) joins.crossColumn++;
     else joins.crossPage++;
@@ -191,17 +208,20 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       }
     }
     const n = seg.blocks[first] as Block;
+    let ranOn: ListBlock | undefined;
     if (joined) {
       // Done: the blocks set apart stay where they are, after the whole paragraph.
     } else if (
       openList &&
       openSegment &&
       n.kind === "paragraph" &&
-      itemRunsOn(openList, openSegment, n, seg, stats.bodySize)
+      (itemRunsOn(openList, openSegment, n, seg, stats.bodySize) ||
+        itemRunsOver(openList, openSegment, n, seg))
     ) {
       // W-1338 (WP-DQ): the list's last item runs on at the item's indent at the top of the
       // next column or page; a list of the same marks right after it goes on with the list.
       const list = openList;
+      ranOn = list;
       const item = list.items.at(-1) as ListBlock["items"][number];
       const tail: ParagraphBlock = { ...n, content: item.content, lines: list.lines ?? [] };
       appendParagraph(tail, n);
@@ -226,6 +246,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     ) {
       // W-1338 (WP-DQ): a list of the same marks at the same indent opening the next column or
       // page goes on with the list.
+      ranOn = openList;
       openList.items.push(...n.items);
       openList.lines = [...(openList.lines ?? []), ...(n.lines ?? [])];
       seg.blocks.splice(first, 1);
@@ -260,6 +281,15 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
         open === held.p &&
         apart(n, held, seg, stats) &&
         /^\p{Lu}/u.test(inlineText(n.content).trimStart())
+      ) &&
+      // W-1901: nor does text set apart under a paragraph that is whole now (a quotation closed by
+      // a bracket) run on into a capital in that paragraph's own type.
+      !(
+        whole &&
+        open !== whole.p &&
+        apart(open, whole, openSegment, stats) &&
+        !apart(n, whole, seg, stats) &&
+        !/^\p{Ll}/u.test(inlineText(n.content).trimStart())
       )
     ) {
       const verdict = shouldJoin(open, openSegment, n, seg, stats, input.targets ?? []);
@@ -273,9 +303,29 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       }
     }
     keepOpen(seg);
-    held = joined?.after.every((b) => apart(b, joined as Held, seg, stats))
-      ? joined
-      : (heldIn(seg, stats) ?? throughout(seg));
+    // W-1901: a list that took in the whole segment may go on past its end too.
+    if (ranOn && seg.blocks.every(skippable)) {
+      openList = ranOn;
+      openSegment = { ...seg, blocks: [n] };
+    }
+    // A paragraph W-640 joined that ends its segment is the one the next segment may continue.
+    if (joined && m && joined.after.every(skippable)) {
+      open = joined.p;
+      openVerse = undefined;
+      openList = undefined;
+      openSegment = { ...seg, blocks: [...seg.blocks, m] };
+    }
+    // (Changed with W-1901) a paragraph that is whole now holds nothing back, nor does a
+    // quotation when larger text stops mid-sentence after it: held on, it had the text of the
+    // pages after it read as set apart from it.
+    held =
+      joined &&
+      !endsSentence(inlineText(joined.p.content)) &&
+      !textRunsOn(open, joined) &&
+      joined.after.every((b) => apart(b, joined as Held, seg, stats))
+        ? joined
+        : (heldIn(seg, stats) ?? throughout(seg));
+    whole = joined && held !== joined ? joined : undefined;
     if (outer && !(held && midSentence(held.p))) {
       held = outer;
       outer = undefined;
@@ -340,6 +390,23 @@ function sentenceSeen(p: ParagraphBlock, n: ParagraphBlock): boolean {
 function completeGlossary(p: ParagraphBlock): boolean {
   const text = inlineText(p.content);
   return endsSentence(text) && isGlossary(text);
+}
+
+/**
+ * `open` is running text that stops mid-sentence, set larger than the held paragraph (a quotation)
+ * but not as display type. Which of the two sizes is the book's own is not asked: in a book of
+ * interviews it is the quotations'.
+ */
+function textRunsOn(open: ParagraphBlock | undefined, h: Held): boolean {
+  if (!open || open === h.p || (open.lines?.length ?? 0) < 2) return false;
+  const size = typeSize(open);
+  return (
+    size !== undefined &&
+    size > h.size &&
+    !sameSize(size, h.size) &&
+    size < DISPLAY_TYPE_RATIO * h.size &&
+    !endsSentence(inlineText(open.content))
+  );
 }
 
 /** A box's edges where its lines start and end; from the right, negated, in right-to-left text. */
@@ -429,6 +496,32 @@ function setAsParagraphs(list: ListBlock, left: number, rtl: boolean): boolean {
     later.every(near) &&
     list.items.every((i) => i.lines?.[0] && !near(i.lines[0]))
   );
+}
+
+/**
+ * W-1901 for a list's last item: its sentence visibly runs over (see `runsOver`) into N, set as far
+ * in as the item's last line. The item's later lines may stand at the margin, left of its mark (a
+ * line of dialogue opened by a dash; see W-1902).
+ */
+function itemRunsOver(list: ListBlock, listSeg: Segment, n: ParagraphBlock, seg: Segment): boolean {
+  const item = list.items.at(-1);
+  const pl = item?.lines?.at(-1);
+  const nl = firstLine(n);
+  if (!item?.lines || !pl || !nl || item.children) return false;
+  if (n.align || n.className || n.flow?.noJoin) return false;
+  // Only text with lower case runs over (see `runsOver`), and that reads from the left.
+  const listLeft = blocksStart(listSeg, list.box, false);
+  const nLeft = blocksStart(seg, n.box, false);
+  if (listLeft === undefined || nLeft === undefined) return false;
+  if (Math.abs(nl.box.x - nLeft - (pl.box.x - listLeft)) > SAME_LEFT_TOL) return false;
+  const p: ParagraphBlock = {
+    kind: "paragraph",
+    id: list.id,
+    pageIndex: pl.pageIndex,
+    content: item.content,
+    lines: item.lines,
+  };
+  return runsOver(p, pl, listSeg, n, nl, seg);
 }
 
 /** W-1338: the next list's marks sit at the open list's indent from their own column's left. */
@@ -726,6 +819,16 @@ export function endsSentence(text: string): boolean {
 const CLOSING_QUOTE = /[”’"»]$/u;
 const OPENING_QUOTE = /^[“‘"«]/u;
 
+/** The content without the raised text at its end (a note's number). */
+function withoutNoteMark(content: Inline[]): Inline[] {
+  let end = content.length;
+  for (; end > 0; end--) {
+    const x = content[end - 1] as Inline;
+    if (x.kind !== "text" || (x.text.trim() && !x.style?.sup)) break;
+  }
+  return content.slice(0, end);
+}
+
 /** The plain text of an inline list. */
 export function inlineText(inlines: Inline[]): string {
   return inlines.map((i) => (i.kind === "text" ? i.text : "")).join("");
@@ -825,13 +928,17 @@ function shouldJoin(
   // Not a line at the text's own step, with which the column goes on; and P is running text, not
   // a chart's number or a table's row: a line alone must end in a word.
   const running = (p.lines?.length ?? 0) > 1 || ENDS_IN_WORD.test(inlineText(p.content).trimEnd());
-  if (nSeg.column && running && lowerRunsOn(p, n)) {
+  // The number of a note after the stop does not hide it ("… so it can grow”.81").
+  const stops = endsSentence(inlineText(withoutNoteMark(p.content)));
+  if (nSeg.column && running && !stops && lowerRunsOn(p, n)) {
     const foot = apartBelow(pl, p, nSeg.onPage ?? []);
     if (foot !== undefined && foot > pl.box.y + 1.5 * lp) bodyBottom = Math.min(bodyBottom, foot);
   }
+  // W-1901: not when P's sentence visibly runs over into N.
+  const over = runsOver(p, pl, pSeg, n, nl, nSeg);
   // W-2084: columns that end level over an empty foot are both full, when the sentence goes on.
-  if (bottom(pl) < bodyBottom - ORPHAN_LINES * lp && !endsLevel(p, pl, n, nl, nSeg, lp))
-    return "W-49";
+  const full = over || endsLevel(p, pl, n, nl, nSeg, lp);
+  if (!full && bottom(pl) < bodyBottom - ORPHAN_LINES * lp) return "W-49";
   // A heading, or an outline target at the top of the next page, is a boundary (W-49).
   if (n.className || p.className) return "W-49";
   // S10 marks contents entries, index lines, captions and the like as never joined.
@@ -881,7 +988,7 @@ function shouldJoin(
   if (completeGlossary(p)) return undefined;
   // N is not indented, in an indented book, and starts at the margin.
   const left = segmentLeft(nSeg, nm, nl);
-  if (indentedStart(n, nl, nSeg, nm)) return undefined;
+  if (!over && indentedStart(n, nl, nSeg, nm)) return undefined;
   // W-921 (WP-AU): S7 sets the margin at the leftmost line of its modal cluster (lines up to
   // SAME_LEFT_TOL left of the mode: optical margin alignment hangs "T", "W" and quotes out), so
   // a plain line may start up to SAME_LEFT_TOL right of the mode, twice that from the margin,
@@ -889,11 +996,11 @@ function shouldJoin(
   // W-960 (WP-AW): or into a capital under W-960's evidence (no label, same size, set flush in
   // an indented book).
   const rightTol = runsOn ? 2 * SAME_LEFT_TOL : SAME_LEFT_TOL;
-  if (nl.box.x - left > rightTol || left - nl.box.x > SAME_LEFT_TOL) return undefined;
+  if (!over && (nl.box.x - left > rightTol || left - nl.box.x > SAME_LEFT_TOL)) return undefined;
   // W-640: blocks set apart above N, in its column (a figure, a caption, a pull quote), start
   // the page's text in its place.
   const top = apartAbove(nl, n, cross?.before ?? [], nSeg.floats ?? []) ?? nl.box.y;
-  if (!nSeg.column && top > stats.bodyTop[parity(nl.pageIndex)] + lp) return undefined;
+  if (!over && !nSeg.column && top > stats.bodyTop[parity(nl.pageIndex)] + lp) return undefined;
   // W-36(g): a dialogue boundary.
   if (CLOSING_QUOTE.test(pText.trimEnd()) && OPENING_QUOTE.test(nText) && room) return undefined;
   // W-47 (changed in WP-BI): nor when P's last line had room and N opens as a numbered head or
@@ -906,6 +1013,7 @@ function shouldJoin(
 /**
  * W-2084: P stops in the middle of a sentence at the end of its column, N opens the next column of
  * the same page in lower case, and that column ends level with P: the page is short, not P.
+ * It holds after a number or a bracket too, where `runsOver` does not.
  */
 function endsLevel(
   p: ParagraphBlock,
@@ -937,6 +1045,152 @@ const ENDS_IN_WORD = /\s\p{Ll}[\p{L}\p{M}]*,?$/u;
 /** P stops in the middle of a sentence and N starts in lower case. */
 function lowerRunsOn(p: ParagraphBlock, n: ParagraphBlock): boolean {
   return !endsSentence(inlineText(p.content)) && /^\p{Ll}/u.test(inlineText(n.content).trimStart());
+}
+
+/**
+ * W-1901: P's sentence visibly runs over into N, wherever on their pages the two lines stand: P,
+ * of two lines or more, stops in a word, a comma or a broken word on a line that ran to its
+ * paragraph's own measure, and N opens in lower case, in the same type, at the left of its own
+ * lines, with no display equation above it. Nor does the page offer another way to read on (see
+ * `rival`): the reading order may be wrong there. A column that ends early (over notes S8 left in the
+ * text, a box, or white space) or starts low (under a picture nothing marks) is no boundary then.
+ */
+function runsOver(
+  p: ParagraphBlock,
+  pl: Line,
+  pSeg: Segment,
+  n: ParagraphBlock,
+  nl: Line,
+  nSeg: Segment,
+): boolean {
+  const pText = inlineText(p.content).trimEnd();
+  const nText = inlineText(n.content).trimStart();
+  // A page of pictures or an advertisement may stand between, no more.
+  if (nl.pageIndex - pl.pageIndex > 2) return false;
+  if (!/[\p{L}\p{M},-]$/u.test(pText)) return false;
+  if (!/^\p{Ll}[\p{L}\p{M}]*(?:[\s,;:.!?…’'”»)—–-]|$)/u.test(nText)) return false;
+  // An address ("www.…", "http://…") is no word of the sentence.
+  if (/^\p{Ll}[\p{L}\d-]*(?:\.[\p{L}\d]|:\/\/)/u.test(nText)) return false;
+  // "a) …", "b. …", "i) …": an item, not a word.
+  if (/^\p{Ll}{1,3}[.)]\s/u.test(nText)) return false;
+  const ps = typeSize(p);
+  const ns = typeSize(n);
+  if (ps === undefined || ns === undefined || !sameSize(ps, ns)) return false;
+  const own = (p.lines ?? []).filter((l) => l.pageIndex === pl.pageIndex);
+  if ((p.lines?.length ?? 0) < 2) return false;
+  const right = Math.max(
+    ...own.map((l) => l.box.x + l.box.width),
+    own.length > 1 ? 0 : segmentRightOf(pSeg, pl),
+  );
+  const theirs = (n.lines ?? []).filter((l) => l.pageIndex === nl.pageIndex);
+  if (hadRoom(pl, nl, right, pl.size)) return false;
+  // The line above it fills half the measure too: a number over a chart's label is no running text.
+  const before = own[own.indexOf(pl) - 1];
+  if (before && before.box.width < (right - before.box.x) / 2) return false;
+  if (nl.box.x > Math.min(...theirs.map((l) => l.box.x)) + SAME_LEFT_TOL) return false;
+  if (rival(p, pl, pSeg, n, nl, nSeg)) return false;
+  if (pl.pageIndex === nl.pageIndex ? headBetween(own, theirs, nSeg) : restAtLeft(n, nl, nSeg))
+    return false;
+  return !(nSeg.equations ?? []).some(
+    (e) =>
+      e.y + e.height / 2 < nl.box.y && e.x < nl.box.x + nl.box.width && e.x + e.width > nl.box.x,
+  );
+}
+
+/** Two lines this many ems apart or less are one line step apart. */
+const NEXT_STEP_EM = 1.6;
+
+/**
+ * W-1901: the text next below P in its column, in its size, opens as a sentence going on, or the
+ * text next above N in its column stops in the middle of one: either may be P's or N's own other
+ * half, so P and N may not belong together. So does any text of that size one line step below P, and
+ * a single line stopping so one step above N (a cell of a table, a line S9 left alone, a
+ * line that the box of a picture or a caption took in); farther
+ * away only a paragraph of two lines or more counts.
+ */
+function rival(
+  p: ParagraphBlock,
+  pl: Line,
+  pSeg: Segment,
+  n: ParagraphBlock,
+  nl: Line,
+  nSeg: Segment,
+): boolean {
+  const near = (seg: Segment, b: ParagraphBlock, at: Line, way: 1 | -1) => {
+    const [left, right] = spanOn(b, at);
+    const step = (l: Line) => way * (l.box.y - at.box.y);
+    const line = (seg.prose ?? [])
+      .flatMap((lines) =>
+        lines.length > 1 ? lines : lines.filter((l) => step(l) <= NEXT_STEP_EM * at.size),
+      )
+      .filter(
+        (l) =>
+          !b.lines?.includes(l) &&
+          sameSize(l.size, at.size) &&
+          l.box.x < right &&
+          l.box.x + l.box.width > left &&
+          step(l) > 0.5 * at.size,
+      )
+      .sort((a, c) => step(a) - step(c))[0];
+    return line && { line, next: step(line) <= NEXT_STEP_EM * at.size };
+  };
+  const below = near(pSeg, p, pl, 1);
+  if (below && below.line !== nl && (below.next || /^\p{Ll}/u.test(below.line.text.trimStart())))
+    return true;
+  const above = near(nSeg, n, nl, -1);
+  return (
+    above !== undefined && above.line !== pl && /[\p{L}\p{M},-]$/u.test(above.line.text.trimEnd())
+  );
+}
+
+/**
+ * W-1901: a head in larger type above P that reaches over N's column too, with N wholly above it: it
+ * opens the text of both columns below it, so N ends another article.
+ */
+function headBetween(p: Line[], n: Line[], seg: Segment): boolean {
+  const top = Math.min(...p.map((l) => l.box.y));
+  const foot = Math.max(...n.map((l) => l.box.y));
+  const [first, next] = [p[0], n[0]];
+  if (!first || !next || next.box.x <= first.box.x + first.box.width) return false;
+  return (seg.onPage ?? []).some((b) =>
+    (b.lines ?? []).some(
+      (l) =>
+        l.size > first.size &&
+        !sameSize(l.size, first.size) &&
+        l.box.y > foot &&
+        l.box.y < top &&
+        l.box.x < first.box.x + first.box.width &&
+        l.box.x + l.box.width > next.box.x,
+    ),
+  );
+}
+
+/**
+ * W-1901: after N comes a paragraph in N's size that stands in a column further left and opens in
+ * lower case. A page is read from the left, so that is P's rest, and N was read too early (a figure
+ * over the left column makes the page begin on the right).
+ */
+function restAtLeft(n: ParagraphBlock, nl: Line, seg: Segment): boolean {
+  const page = seg.onPage ?? [];
+  const [left] = spanOn(n, nl);
+  return page.slice(page.indexOf(n) + 1).some((b) => {
+    const lines = b.kind === "paragraph" ? (b.lines ?? []) : [];
+    return (
+      lines.length > 1 &&
+      /^\p{Ll}/u.test(lines[0]?.text.trimStart() ?? "") &&
+      lines.every((l) => sameSize(l.size, nl.size) && l.box.x + l.box.width <= left)
+    );
+  });
+}
+
+/** The right edge of the lines of a segment that overlap a line across the page. */
+function segmentRightOf(seg: Segment, at: Line): number {
+  return Math.max(
+    ...linesIn(seg.blocks, at, [at.box.x, at.box.x + at.box.width]).map(
+      (l) => l.box.x + l.box.width,
+    ),
+    at.box.x + at.box.width,
+  );
 }
 
 /** W-36(b): N's first line starts at the first-line indent of an indented book. */

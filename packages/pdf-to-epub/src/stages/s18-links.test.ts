@@ -775,3 +775,57 @@ describe("W-2076 a link on a number before a hyphen read from its outline", () =
     expect(place(false)).toEqual([]);
   });
 });
+
+describe("W-1905 a link over a list item's number and words", () => {
+  it("is on the item's words, the number being its marker", () => {
+    const text = "III. Of the talk";
+    const l = line(text, 60, 150, { pageIndex: 0 });
+    const item = {
+      marker: "III.",
+      content: [{ kind: "text", text: "Of the talk they had" }],
+      lines: [l],
+    };
+    const list = { kind: "list", id: "a", pageIndex: 0, ordered: true, items: [item], lines: [l] };
+    const place = (block: unknown) =>
+      placeLinks({
+        blocks: [block as Block, refs],
+        pages: [{ index: 0, lines: [l], links: [{ box: l.box, target: { pageIndex: 1 } }] }],
+      }).blocks[0];
+    const hrefs = (b: unknown) =>
+      linked((b as { items: Array<{ content: Inline[] }> }).items[0]?.content ?? []);
+    expect(hrefs(place(list))).toEqual(["Of the talk"]);
+    // Another item's number is not taken off.
+    expect(hrefs(place({ ...list, items: [{ ...item, marker: "IV." }] }))).toEqual([]);
+  });
+});
+
+describe("W-1908 a figure named with its panels", () => {
+  const go = (caption: string) => {
+    const text = "are quite small Fig. 2(b)";
+    const l = line(text, 60, 150, { pageIndex: 0 });
+    const from = text.indexOf("Fig");
+    const r = run(text, 60, 150);
+    const box = { ...l.box, x: r.x + (r.width * from) / text.length };
+    const figure: Block = {
+      kind: "figure",
+      id: "f",
+      pageIndex: 1,
+      box: { x: 60, y: 300, width: 300, height: 200 },
+      caption: [{ kind: "text", text: caption }],
+    } as unknown as Block;
+    const out = placeLinks({
+      blocks: [para(text), refs, figure],
+      pages: [
+        { index: 0, lines: [l], links: [{ box, target: { pageIndex: 1, y: 100 } }] },
+        { index: 1, lines: [], links: [] },
+      ],
+    });
+    return (out.blocks[0] as ParagraphBlock).content.flatMap((i) =>
+      i.kind === "text" && i.href ? [i.href] : [],
+    );
+  };
+  it("goes to the figure of that number, not to the paragraph near its destination", () => {
+    expect(go("Figure 2. Two networks.")).toEqual(["#f"]);
+    expect(go("Figure 3. Two networks.")).toEqual(["#r"]);
+  });
+});

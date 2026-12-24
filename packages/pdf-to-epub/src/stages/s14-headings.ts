@@ -1503,6 +1503,16 @@ function styledRunIns(blocks: Block[], fire: Fire): void {
     // A paragraph on the first heading's page in small print is the front matter's side
     // column ("Citation: …", "Copyright: …"), not a section's text.
     if (b.pageIndex === firstPage && b.small) continue;
+    // (Changed with W-1901) Nor is one alone in small print right after text in the body's size: a
+    // picture's caption ("Graphics gallery. This illustrates …"). Small sections follow one another.
+    const [above, below] = [blocks[i - 1], blocks[i + 1]];
+    if (
+      b.small &&
+      above?.kind === "paragraph" &&
+      !above.small &&
+      !(below?.kind === "paragraph" && below.small)
+    )
+      continue;
     const [h] = splitInlines(b.content, stop);
     const [, tail] = splitInlines(b.content, stop);
     const first = tail[0];

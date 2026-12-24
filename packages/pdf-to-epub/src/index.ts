@@ -994,6 +994,7 @@ async function convertOnce(
                 caption: f.caption,
               };
             }),
+          drawn: pageAt.get(pb.pageIndex)?.lines.filter((l) => l.furniture === "float"),
           // W-641: a page of pictures only does not end the paragraph before it.
           pictured: pageAt
             .get(pb.pageIndex)

@@ -686,7 +686,14 @@ function markRange(
     if (rows) result.rules["W-1062"] = (result.rules["W-1062"] ?? 0) + 1;
     if (rows || (isPara(b) && b.className !== "heading-like")) {
       // W-1061 (WP-BB): entries run together at the hanging indent's margin come apart first.
-      const parts = rows ?? splitEntries(b as Para, bodySize) ?? [b as Para];
+      // W-1907: after an item of a list numbered in brackets, no line without a number opens an
+      // entry: "Comm." / "Pure Appl. Math. 48 (1995) …" is the rest of the item.
+      const above = out.at(-1);
+      const rest =
+        i > 0 &&
+        above?.kind === "list" &&
+        /^\[\d+\]$/.test(above.items.at(-1)?.marker.trim() ?? "");
+      const parts = rows ?? (rest ? undefined : splitEntries(b as Para, bodySize)) ?? [b as Para];
       if (!rows && parts.length > 1)
         result.rules["W-1061"] = (result.rules["W-1061"] ?? 0) + parts.length - 1;
       for (const part of parts) {
