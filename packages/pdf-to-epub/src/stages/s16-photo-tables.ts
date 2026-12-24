@@ -6,7 +6,7 @@ import { CELL_RULE_COVER } from "./s16-diagrams.ts";
 import { COLUMN_GAP_EM } from "./s16-tables.ts";
 
 /** W-1781: a photo in a cell is at least this large both ways (× B); less is an icon. */
-const PHOTO_MIN_EM = 2;
+export const PHOTO_MIN_EM = 2;
 
 const right = (b: Box) => b.x + b.width;
 const bottom = (b: Box) => b.y + b.height;

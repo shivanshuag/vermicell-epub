@@ -4,6 +4,7 @@ import { sceneImage } from "./parallel-text.ts";
 // watermarks. Lines are tagged one by one, never cut by a band (W-20).
 
 import {
+  CAPTION_MAX_GAP_LP,
   COLUMN_MIN_GUTTER_EM,
   COLUMN_NARROW_GUTTER_EM,
   DISPLAY_TYPE_RATIO,
@@ -33,6 +34,7 @@ import type {
   RawImage,
 } from "../types.ts";
 import { lineText } from "./s2-characters.ts";
+import { CAPTION_START, FIGURE_MIN_EM, KIND_OF_CAPTION } from "./s16-floats.ts";
 import { LEDGER_EDGE_SHARE } from "./s19-ledger.ts";
 
 /** W-125: one token of letters and digits with no word of three letters in a row. */
@@ -1679,7 +1681,13 @@ function repeatedImages(pages: PageLines[]): Record<number, string[]> {
   const out: Record<number, string[]> = {};
   for (const g of groups) {
     if (g.pages.size < min) continue;
-    for (const { page, image } of g.members) {
+    // W-1833: charts of one size at one place, each with its own number, are figures. A banner
+    // has a figure's caption beside it on a page or two, not on most.
+    const labels = g.members.map((o) => figureLabel(o.image, pages[o.page] as PageLines));
+    const own = labels.map((l) => l !== undefined && labels.filter((o) => o === l).length === 1);
+    const charts = 2 * own.filter(Boolean).length > own.length;
+    for (const [i, { page, image }] of g.members.entries()) {
+      if (charts && own[i]) continue;
       if (isOrnament(image, pages[page] as PageLines)) continue;
       // W-1620: scene illustrations share a frame and resolution, not their contents.
       if (sceneImage(pages[page] as PageLines) === image) continue;
@@ -1687,6 +1695,35 @@ function repeatedImages(pages: PageLines[]): Record<number, string[]> {
     }
   }
   return out;
+}
+
+/**
+ * W-1833: the label ("Figure 3") of the numbered figure caption that starts just under or over an
+ * image, when it is large enough to be a figure. Images are compared by place and pixel size
+ * alone, which charts exported by one program share; a logo or a background has no number.
+ */
+function figureLabel(image: RawImage, page: PageLines): string | undefined {
+  const { box, mask } = image;
+  if (mask) return undefined;
+  for (const l of page.lines) {
+    const label = CAPTION_START.exec(l.text.trim())?.[0];
+    if (!label || KIND_OF_CAPTION(label) !== "figure") continue;
+    if (Math.min(box.width, box.height) < FIGURE_MIN_EM * l.size) continue;
+    const gap = Math.max(l.box.y - (box.y + box.height), box.y - (l.box.y + l.box.height));
+    if (gap < -l.size || gap > (CAPTION_MAX_GAP_LP + 1) * l.size) continue;
+    // A label on a line of its own stands at the left of the caption's text under it.
+    const right = Math.max(
+      ...page.lines
+        .filter(
+          (o) =>
+            Math.abs(o.box.x - l.box.x) <= 1 && Math.abs(o.baseline - l.baseline) <= 2 * l.size,
+        )
+        .map((o) => o.box.x + o.box.width),
+    );
+    if (Math.min(right, box.x + box.width) > Math.max(l.box.x, box.x))
+      return label.toLowerCase().replace(/[^\p{L}\p{N}.]|\.$/gu, "");
+  }
+  return undefined;
 }
 
 /**

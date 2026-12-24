@@ -21,6 +21,7 @@ import { joinPages } from "./s12-joins.ts";
 import { inlinesText, settleHeadings } from "./s14-headings.ts";
 import { inRuledCell } from "./s16-diagrams.ts";
 import { detectPageFloats, floatMetrics } from "./s16-floats.ts";
+import { photoTable } from "./s16-photo-tables.ts";
 import { tableGrid } from "./s16-tables.ts";
 
 const PROSE = "and the words of this line run on across the whole of its column";
@@ -1163,16 +1164,15 @@ describe("W-1781 a framed table with a photo in each row", () => {
     expect(grid?.rows.map((r) => r[2]?.photos?.length ?? 0)).toEqual([0, 1, 1]);
   });
   it("is none with words on a photo, a photo over a rule, or a cell not framed (should not fire)", () => {
-    expect(
-      read(photos, frame, [...words, line("North", 290, 160, { width: 30 })])?.grid?.rows[1]?.[2]
-        ?.photos,
-    ).toBeUndefined();
-    expect(read([photo(275, 130), photo(230, 210)])?.grid?.rows[2]?.[2]?.photos).toBeUndefined();
+    // Such a table can still show its pictures by W-1831.
+    const box = { x: 50, y: 100, width: 320, height: 180 };
+    const framed = (images = photos, paths = frame, lines = words) =>
+      photoTable(page(0, lines, { images, paths }), paths, lines, box, 1, 10);
+    expect(framed()?.rows).toHaveLength(3);
+    const north = line("North", 290, 160, { width: 30 });
+    expect(framed(photos, frame, [...words, north])).toBeUndefined();
+    expect(framed([photo(275, 130), photo(230, 210)])).toBeUndefined();
     const open = frame.filter((p) => p.box.x !== 130);
-    expect(
-      read(photos, open)
-        ?.grid?.rows.flat()
-        .some((c) => c.photos),
-    ).not.toBe(true);
+    expect(framed(photos, open)).toBeUndefined();
   });
 });

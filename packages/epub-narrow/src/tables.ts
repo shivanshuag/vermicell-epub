@@ -492,7 +492,9 @@ function asRows(table: El, labelSep: string): El | undefined {
       if (
         !moved.has(cell) &&
         !unused.includes(cell) &&
-        (plain(cell) || findAll(cell, (e) => !!attr(e, "id")).length > 1)
+        (plain(cell) ||
+          findAll(cell, (e) => local(e) === "img").length > 0 ||
+          findAll(cell, (e) => !!attr(e, "id")).length > 1)
       )
         unused.push(cell);
   if (unused.length) {

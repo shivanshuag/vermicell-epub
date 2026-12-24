@@ -2349,7 +2349,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `SCENE_MIN_SHARE` (WP-EU) | 1/3 | src/stages/parallel-text.ts | minimum extent of a facing illustration along each page axis | fraction of width and height | W-1620 | distinguish a scene occupying most of one side of the spread from an ornament |
 | `PAIRED_GUTTER_EM` (WP-EX) | COLUMN_GAP_EM / 3 | src/stages/s16-tables.ts | minimum whitespace between aligned values beneath independent labels | body em | W-1650 | at least TABLE_MIN_ROWS pairs corroborate a narrow gutter |
 | `PANEL_CENTRE_EM` (WP-EZ) | 2 | src/stages/s16-floats.ts | centre tolerance for panels over a shared caption | body em | W-1671 | allow space for a short legend |
-| `FIGURE_MIN_EM` | 4 | src/stages/s16-floats.ts | a picture between two rules is at least this tall to be a captioned figure | body em | W-1761 | a mark or an icon beside text is one to three lines tall; the same height the photo-over-caption test uses |
+| `FIGURE_MIN_EM` | 4 | src/stages/s16-floats.ts | a picture between two rules is at least this tall to be a captioned figure | body em | W-1761 | a mark or an icon beside text is one to three lines tall; the same height the photo-over-caption test uses; also a repeated image with its own caption (W-1833) |
 | `BAND_CAPTION_MIN_WORDS` | 4 | src/stages/s16-floats.ts | a caption in a table's band opens with this many bold words | words | W-1765 | the caption word, its number and a title of two words; a cell "Table 7" is a cell |
 | `UNDERLINE_EM` | 0.3 | src/stages/s16-floats.ts | a rule this near under a line's baseline, inside the line and ending where it ends, underlines words | em | W-1762 | underlines are drawn 0.1 em under the baseline; a table's rule clears the descenders |
 | `CUT_LINE_SHARE` | 0.8 | src/stages/s10-block-types.ts | the lines of a paragraph the page cuts, save its last, reach this share of the widest | share | W-1776 | a justified or ragged paragraph fills its lines; labels one under another do not |
@@ -2369,6 +2369,13 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `CELL_RULE_COVER` | 0.9 | src/stages/s16-diagrams.ts | a cell's rules run along this share of its text's sides | share | W-1778 | pieces of a rule meet within a hair; a rule under part of a line is no cell's |
 | `HEAD_MAX_ROWS` | 3 | src/stages/s16-tables.ts | rows of names under a group's label | rows | W-1779 | the most header rows a ruled table is given (W-130) |
 | `PHOTO_MIN_EM` | 2 | src/stages/s16-photo-tables.ts | a photo in a table's cell is at least this large both ways | × B | W-1781 | less is an icon (as W-1160) |
+| `FULL_RULE_SHARE` | 0.9 | src/stages/s16-table-pictures.ts | a rule that closes a table runs across this much of its region | share | W-1830 | a table's outer rules run its full width; a rule over a group of columns, or between a figure's panels, does not |
+| `TABLE_RULE_SHARE` | 0.5 | src/stages/s16-table-pictures.ts | a rule of the table runs across this much of it | share | W-1831, W-1832 | less is an underline or a stroke of a drawing |
+| `TABLE_RULES` | 2 | src/stages/s16-table-pictures.ts | rules a table with no caption has at least | rules | W-1830 | one alone can part a figure from the text |
+| `NOTE_WORDS` | 3 | src/stages/s16-table-pictures.ts | words in a line of a table's notes | words | W-1830 | less is a label of the figure below |
+| `CELL_SHARE` | 0.8 | src/stages/s16-table-pictures.ts | a picture lies this much in its column, or on another picture | share of its width | W-1831 | room for a picture that touches its cell's edge |
+| `MARK_MIN_EM` | 0.5 | src/stages/s16-table-pictures.ts | a mark alone in a cell is at least this large both ways | × B | W-1831 | a tick is about a letter tall; less is a speck |
+| `LABEL_SHARE` | 0.5 | src/stages/s16-table-pictures.ts | words on a picture that make it a drawing with labels | share of words | W-1832 | most of them |
 | `OWN_EDGES_ACROSS` | 1/3 | src/stages/s6-reading-order.ts | at most this share of a page's lines run across its own gutters | share of lines | W-1766 | a title over two columns: up to a quarter; full-width text with examples: half or so |
 | `WORD_GAP_EM` | 0.6 | src/stages/s16-tables.ts | pieces of one label stand less than this apart | × type size | W-1763 | wider than a justified word space, under a column's gap |
 | `AXIS_LABEL_EM` (WP-EZ) | 3 | src/stages/s16-floats.ts | margin for tick labels | body em | W-1672 | retain small numeric ticks outside the axis |

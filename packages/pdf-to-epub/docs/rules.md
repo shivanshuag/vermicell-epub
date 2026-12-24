@@ -2046,6 +2046,15 @@ a facing translation. Keep the book out of the slide refusal (W-93).
 Identical picture dimensions and placement alone do not identify a repeated
 logo in this layout (W-21). Keep the illustration with both passages.
 
+**W-1833 Charts of one size at one place.** *(New in WP-GK; S5 `repeatedImages`.)* W-21 compares
+images by place and pixel size, never by content, and one program exports every chart of a paper at
+one size: four of its seven figures were furniture. An image at least FIGURE_MIN_EM × the type size
+each way whose numbered figure caption starts just under or over it, with a number no other image
+of the group has, is a figure, when that holds for more than half of the group. A logo or a
+background has no number of its own, a banner has a figure's caption beside it on a page or two
+only, and an image with the same caption each time stays furniture. *Could go wrong:* repeated charts with no numbered
+caption are still taken for furniture; the ledger lists them.
+
 Where the cover declares a language paired with English and the translation
 credit supplies a language code, use the code for the first passage and
 English for the second. Set direction separately on each paragraph.
@@ -4304,6 +4313,35 @@ every cell are drawn, nothing else is painted there but the photos (PHOTO_MIN_EM
 way), no word crosses a rule or lies on a photo, no cell holds two columns, and the photos have
 columns of their own (under an optional first row of names) with words beside each. Each photo is
 drawn from the page into its cell, after the cell's words. Any other keeps to W-114.
+
+**W-1830 A figure stacked on a table.** *(New in WP-GK; S16 `cutStackedFigure`, after W-114's
+regions.)* A table and a figure under it (or over it) with no text between them were one region: the
+table was written as cells and the figure was gone. They are two regions, each with its own caption,
+when every level rule across the region (FULL_RULE_SHARE) and TABLE_MIN_CELL_ROWS rows of two pieces
+or more lie on one side of the pictures, and a figure caption stands beside the pictures or was
+given to the region. One rule is enough when the table has a caption. Lines of NOTE_WORDS words or
+more straight after the last rule are the table's notes. *Could go wrong:* a table with no rules, or
+a figure with no caption, stays joined; its pictures then go by W-1831. A grid with a table's title
+just over it (`ownTitle`: "Table 3 Ratings by age", with no stop after the number) does not take the
+caption of a figure above it, which drew the table as that figure. And a figure's label alone in its
+paragraph takes the small type close under it as its caption (S16 images, `labelWords`).
+
+**W-1831 Pictures in a table written as cells.** *(New in WP-GK; S16 `placePictures`.)* A table of
+cells is not drawn, so a picture in its box was shown nowhere. Each is drawn from the page into its
+cell, after the words: the column comes from the table's column edges (CELL_SHARE of the picture
+lies in it), the row from the rules above and below or the words level with it. Pictures with no
+words level with them make a row of their own; one that fits no column follows the table. A mark (a
+tick set as an image, MARK_MIN_EM × B or more) is shown only in a cell that has nothing else. A
+first row with a picture over the pictures of the rows below is no header. Left out: a page's
+repeated images and background, stencils, strips, and a picture under the words of several cells,
+which is their backdrop. What is left out is in the ledger as "in a table". The narrow copy keeps a
+picture that stands in a header cell.
+
+**W-1832 A picture with words on it is no table.** *(New in WP-GK; S16 `labelledPicture`.)* The
+labels of a pie chart or an infographic line up in rows, and were written as cells without the
+picture. A region with a content picture is a figure when its caption is a figure's and no rule
+parts its rows (its own frame does not count), or when it has no caption and LABEL_SHARE of its
+words lie on one picture that no rule crosses. A real table keeps its cells (W-1831).
 
 **W-1764 A bold head over plain cells.** *(New in WP-GC; S16 `gridOf`, W-130.)* A second row that
 opens in lower case is taken for the header's wrapped second line. Not when every cell of the

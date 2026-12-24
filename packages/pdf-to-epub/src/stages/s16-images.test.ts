@@ -111,6 +111,35 @@ describe("W-80/W-81 figures and captions", () => {
     expect(imageSize(image?.bytes as Uint8Array)).toEqual({ width: 40, height: 30 });
   });
 
+  it("gives a label alone in its paragraph the small type under it (W-1830)", async () => {
+    const block = (id: string, text: string, y: number, size: number, x = 120): Block => ({
+      kind: "paragraph",
+      id,
+      pageIndex: 0,
+      box: { x, y, width: 160, height: size },
+      lines: [line(text, x, y + size, { size })],
+      content: [{ kind: "text", text }],
+    });
+    const place = async (next: Block) => {
+      const out = await placeFigures({
+        blocks: [block("label", "FIGURE 3", 360, 6), next],
+        pages: [page({ images: [img("im", 120, 200, 120, 150)] })],
+        source: fakeSource(),
+        bodySize: 10,
+      });
+      const fig = out.blocks.find((b) => b.kind === "figure") as FigureBlock;
+      return fig.caption?.map((i) => (i.kind === "text" ? i.text : "")).join("");
+    };
+    expect(await place(block("w", "Mean of the ratings.", 368, 8))).toBe(
+      "FIGURE 3 Mean of the ratings.",
+    );
+    // Running text, a line further off, a line that starts elsewhere, and another title.
+    expect(await place(block("w", "The text runs on.", 368, 10))).toBe("FIGURE 3");
+    expect(await place(block("w", "A note set apart.", 390, 8))).toBe("FIGURE 3");
+    expect(await place(block("w", "A note at the side.", 368, 8, 60))).toBe("FIGURE 3");
+    expect(await place(block("w", "Table 3 Ratings.", 368, 8))).toBe("FIGURE 3");
+  });
+
   it("keeps a table as a picture of its region with a renderer, as rows without (W-65)", async () => {
     const table: TableBlock = {
       kind: "table",

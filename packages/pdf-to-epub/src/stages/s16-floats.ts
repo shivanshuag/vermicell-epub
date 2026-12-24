@@ -85,6 +85,12 @@ import { encodeImage } from "./s16-images.ts";
 import { photoTable } from "./s16-photo-tables.ts";
 import { ruledRtlTables } from "./s16-ruled-rtl.ts";
 import { sideCaptions } from "./s16-side-captions.ts";
+import {
+  contentPictures,
+  cutStackedFigure,
+  labelledPicture,
+  placePictures,
+} from "./s16-table-pictures.ts";
 import { COLUMN_GAP_EM, cellInlines, joinedBorders, seriesGrid, tableGrid } from "./s16-tables.ts";
 import { inlineText, linesToInlines } from "./s18-inlines.ts";
 
@@ -157,7 +163,7 @@ export const CAPTION_START = new RegExp(
  */
 export const CAPTION_OPENS = new RegExp(`^(${CAPTION_WORD})[\\s.:]*${CAPTION_NUMBER}\\b`, "iu");
 /** "Figure 3", "Table 1" with nothing after the number: the label part of CAPTION_START. */
-const CAPTION_LABEL = new RegExp(`^(${CAPTION_WORD})\\s*${CAPTION_NUMBER}$`, "iu");
+export const CAPTION_LABEL = new RegExp(`^(${CAPTION_WORD})\\s*${CAPTION_NUMBER}$`, "iu");
 /**
  * W-114 (changed in WP-E): a caption whose label is set apart by its face alone, with no
  * colon or stop after the number ("**Table 1** Conventional breast cancer ..."): the bold runs
@@ -232,7 +238,7 @@ function fillBands(paths: PathBox[], B: number): Box[] {
   }
   return out.filter((b) => b.height > B);
 }
-const KIND_OF_CAPTION = (text: string): FloatRegion["kind"] =>
+export const KIND_OF_CAPTION = (text: string): FloatRegion["kind"] =>
   /^(tab|cuadro|quadro)/i.test(text) ? "table" : /^(alg|list)/i.test(text) ? "algorithm" : "figure";
 
 /** Maths fonts (W-03) plus the MathType and Word equation fonts the garble test also knows. */
@@ -726,7 +732,7 @@ const isVRule = (p: PathBox, m: FloatMetrics) =>
   p.box.width <= RULE_MAX_THICK_PT && p.box.height >= m.bodySize;
 
 /** W-1761: a picture between two rules is at least this tall; less is a mark or an icon. */
-const FIGURE_MIN_EM = 4;
+export const FIGURE_MIN_EM = 4;
 /** W-1765: a caption in a band has this many words; a cell "Table 7" alone is a cell. */
 const BAND_CAPTION_MIN_WORDS = 4;
 /** W-1765: a caption's band is as tall as its lines and this much padding, in lines. */
@@ -2065,6 +2071,20 @@ function axisColumn(box: Box, lines: Line[], captionLines: Set<Line>, m: FloatMe
 }
 
 /** Grows a figure's box over the small labels just outside it (axis titles, legends). */
+/** W-1830: a line that opens with a table's number stands just over the box, or in its first row. */
+function ownTitle(box: Box, lines: Line[], m: FloatMetrics): boolean {
+  return lines.some((l) => {
+    const t = l.text.trim();
+    return (
+      CAPTION_OPENS.test(t) &&
+      KIND_OF_CAPTION(t) === "table" &&
+      l.box.y < box.y + m.bodySize &&
+      box.y - bottom(l.box) <= m.linePitch + m.bodySize &&
+      xOverlap(l.box, box) >= 0.5 * l.box.width
+    );
+  });
+}
+
 function growOverLabels(
   box: Box,
   lines: Line[],
@@ -4485,7 +4505,8 @@ export function detectPageFloats(
     // W-114 (changed in fix round): a grid only guessed to be a table (a chart's gridlines)
     // reaches its figure caption past its own labels (axis title, "(d) …"): it is that figure.
     // W-872: not a plain table of cells, which a figure caption near it does not make a chart.
-    if (!cap && c.kind === "table" && c.guessed && !c.plain) {
+    // W-1830: nor a grid under a table title of its own, whatever figure stands above it.
+    if (!cap && c.kind === "table" && c.guessed && !c.plain && !ownTitle(c.box, lines, m)) {
       const grown = growOverLabels(c.box, lines, captionLines, m);
       const fig = nearestCaption(grown, captions, m);
       if (fig?.kind === "figure") {
@@ -4564,6 +4585,23 @@ export function detectPageFloats(
     cands.push({ kind: "table", box, drawn: false, compactGrid: grid });
 
   captionedGraphics(page, lines, cands, m, captionLines);
+  // W-1830: a figure stacked under or over a table is a region of its own.
+  for (const c of [...cands]) {
+    if (c.kind !== "table" || c.compactGrid) continue;
+    const free = lines.filter((l) => !captionLines.has(l));
+    const own = captions.filter((k) => !cands.some((o) => o !== c && o.caption === k));
+    const parts = cutStackedFigure(page, free, c, own, repeated, m);
+    if (!parts) continue;
+    const { caption: _, raster: __, ...rest } = c;
+    if (parts.table.caption) parts.table.caption.used = true;
+    parts.figure.caption.used = true;
+    cands.splice(
+      cands.indexOf(c),
+      1,
+      { ...rest, ...parts.table },
+      { kind: "figure", drawn: true, raster: true, ...parts.figure },
+    );
+  }
   const taken = new Set<Line>();
   // W-821: what each taken line was before (an Artifact label keeps its kind if let go).
   const was = new Map<Line, Line["furniture"]>();
@@ -4906,7 +4944,18 @@ export function detectPageFloats(
     // W-130: a table of real text keeps its cells.
     if (f.kind === "table") {
       const grid = f.grid ?? seriesGrid(page, f, B) ?? tableGrid(page, f.id, f.box, B);
-      if (grid) f.grid = grid;
+      const pictures = grid ? contentPictures(page, f.box, repeated, B) : [];
+      const figureCaption = !!f.caption?.[0] && KIND_OF_CAPTION(f.caption[0].text) === "figure";
+      if (grid && labelledPicture(page, f, figureCaption, pictures)) {
+        // W-1832: the words on a picture are drawn with it.
+        f.grid = undefined;
+        f.kind = "figure";
+      } else if (grid) {
+        f.grid = grid;
+        // W-1831: a table written as cells shows the pictures that stand in them.
+        const marks = contentPictures(page, f.box, repeated, B, true);
+        if (pictures.length || marks.length) placePictures(page, grid, f.box, pictures, marks);
+      }
       // W-139 (new in WP-T): a table found by its geometry alone whose cells do not make a
       // grid is drawn only when most of its pieces are numbers; words (a grid of teasers in
       // narrow columns, set with no word spaces) stay text rather than become a picture.
@@ -6269,6 +6318,30 @@ export function outsideFloats<T extends { box: Box }>(
   return images.filter((im) => !floats.some((f) => centreIn(im.box, padBox(f.box, 2))));
 }
 
+/** W-1831: the raw images inside a table written as cells that neither it nor what follows shows. */
+export function unshownInTables(
+  images: Array<{ id: string; box: Box }>,
+  floats: FloatRegion[] | undefined,
+): string[] {
+  const inside = (im: { box: Box }, f: FloatRegion) => centreIn(im.box, padBox(f.box, 2));
+  return images
+    .filter((im) => {
+      const own = (floats ?? []).filter((f) => inside(im, f));
+      return (
+        own.length > 0 &&
+        own.every(({ grid }) => {
+          if (!grid) return false;
+          const shown = [
+            ...(grid.after ?? []),
+            ...grid.rows.flatMap((r) => r.flatMap((c) => c.photos ?? [])),
+          ];
+          return !shown.some((b) => centreIn(im.box, b));
+        })
+      );
+    })
+    .map((im) => im.id);
+}
+
 /** W-943: a verse block's rows as one paragraph, a space between rows. */
 function verseAsParagraph(v: VerseBlock): ParagraphBlock {
   // Its page markers go in as inlines, where the caption's markers are looked for.
@@ -6489,6 +6562,18 @@ export function panelContinuation(b: Block, rest: Line[]): Inline[] | undefined 
   return linesToInlines(b.lines, 0, true);
 }
 
+/** W-1781, W-1831: a picture of a table, drawn from the page. */
+async function cellPhoto(input: PlaceFloatsInput, pageIndex: number, box: Box) {
+  const scale = Math.min(
+    (FLOAT_RENDER_SCALE * 2) / 3,
+    FLOAT_MAX_RENDER_PX / Math.max(box.width, box.height, 1),
+  );
+  const rendered = await input
+    .render?.(pageIndex, { box, scale, format: "jpeg" })
+    .catch(() => undefined);
+  return rendered && encodeImage(rendered, FLOAT_MAX_RENDER_PX);
+}
+
 export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsResult> {
   const result: PlaceFloatsResult = {
     blocks: input.blocks,
@@ -6554,17 +6639,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
           const target = grid?.rows[r]?.[j];
           // W-1781: a cell's photos, drawn from the page, after its words.
           for (const [k, photo] of (target ? (cell.photos ?? []) : []).entries()) {
-            const rendered = await input
-              .render(f.pageIndex, {
-                box: photo,
-                scale: Math.min(
-                  (FLOAT_RENDER_SCALE * 2) / 3,
-                  FLOAT_MAX_RENDER_PX / Math.max(photo.width, photo.height, 1),
-                ),
-                format: "jpeg",
-              })
-              .catch(() => undefined);
-            const encoded = rendered && encodeImage(rendered, FLOAT_MAX_RENDER_PX);
+            const encoded = await cellPhoto(input, f.pageIndex, photo);
             if (!encoded) {
               grid = undefined;
               break;
@@ -6846,7 +6921,34 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
         labels = [];
       }
     }
-    blocks = [...blocks.slice(0, at), figure, ...labels, ...blocks.slice(at)];
+    // W-1831: the pictures of a table that stand in no cell follow it.
+    const loose: FigureBlock[] = [];
+    for (const [k, photo] of (grid ? (f.grid?.after ?? []) : []).entries()) {
+      const image = await cellPhoto(input, f.pageIndex, photo);
+      if (!image) {
+        result.warnings.push(`float-unrendered: picture in a table on page ${f.pageIndex + 1}`);
+        continue;
+      }
+      const id = `${f.id}-after-${k}`;
+      result.images[id] = {
+        href: `images/${id}.${image.mediaType === "image/png" ? "png" : "jpg"}`,
+        mediaType: image.mediaType,
+        bytes: image.bytes,
+      };
+      result.bytes += image.bytes.length;
+      const part = Math.min(1, photo.width / column);
+      loose.push({
+        kind: "figure",
+        id,
+        pageIndex: f.pageIndex,
+        box: photo,
+        imageId: id,
+        width: part < 0.5 ? Math.max(0.05, part) : 1,
+        alt: "",
+        float: "figure",
+      });
+    }
+    blocks = [...blocks.slice(0, at), figure, ...loose, ...labels, ...blocks.slice(at)];
     result.placed++;
   }
   // W-1675: a credit and a short passage overlaid on a photo can end up in

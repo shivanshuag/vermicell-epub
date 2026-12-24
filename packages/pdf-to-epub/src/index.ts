@@ -69,7 +69,13 @@ import {
   pageForLabel,
   promoteHeadings,
 } from "./stages/s16-contents.ts";
-import { detectFloats, outsideFloats, placeFloats, retargetNav } from "./stages/s16-floats.ts";
+import {
+  detectFloats,
+  outsideFloats,
+  placeFloats,
+  retargetNav,
+  unshownInTables,
+} from "./stages/s16-floats.ts";
 import {
   chooseCover,
   coverWords,
@@ -1352,7 +1358,18 @@ async function convertOnce(
     // W-150: S5's furniture joins the ledger last (S16 may have taken lines back as floats).
     drops.unshift(...furnitureDrops(pages), ...marginStampDrops(pages));
     inspect?.("ledger", drops);
-    report.dropped = ledgerReport(drops, stats.bodySize, figures.dropped, figures.inlineSkipped);
+    // W-1831: a picture in a table's box that the table does not show is in the ledger.
+    const unshown = pages
+      .filter((p) => !skipPages.has(p.index))
+      .flatMap((p) =>
+        unshownInTables(p.images, p.floats).map((id) => ({ pageIndex: p.index, id })),
+      );
+    report.dropped = ledgerReport(
+      drops,
+      stats.bodySize,
+      [...figures.dropped, ...unshown.map((d) => ({ ...d, reason: "in a table" }))],
+      figures.inlineSkipped,
+    );
 
     // S17 quality gate (W-83…W-85); the link check (W-110) runs inside S18's assembly.
     stage("s17");

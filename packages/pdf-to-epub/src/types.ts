@@ -557,6 +557,10 @@ export interface TableGrid {
   notes?: Line[];
   /** W-1048: a banner over the columns ("Dependent variable: …"), written above the table. */
   lead?: Line[];
+  /** W-1831: the page x of the edges between its columns, left to right. */
+  columns?: number[];
+  /** W-1831: pictures in the table's box that stand in no cell, shown after it. */
+  after?: Box[];
   rows: Array<
     Array<{
       lines: Line[];

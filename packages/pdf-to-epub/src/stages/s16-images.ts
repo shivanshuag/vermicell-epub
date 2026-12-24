@@ -45,6 +45,7 @@ import type {
   RawImage,
 } from "../types.ts";
 import { imageType } from "./metadata.ts";
+import { CAPTION_LABEL, CAPTION_OPENS } from "./s16-floats.ts";
 import { shownLog } from "./s16-shown-log.ts";
 import { blockText, inlineText } from "./s18-inlines.ts";
 
@@ -1170,6 +1171,31 @@ export function insertFigure(blocks: Block[], figure: FigureBlock): Block[] {
   return out;
 }
 
+/**
+ * W-1830: a figure's label alone in its paragraph ("Figure 3") has its words in the next one: small
+ * type close under the label, at its left edge or centred on it.
+ */
+function labelWords(
+  label: ParagraphBlock,
+  next: Block,
+  lp: number,
+  bodySize?: number,
+): next is ParagraphBlock {
+  if (next.kind !== "paragraph" || next.pageIndex !== label.pageIndex) return false;
+  if (!CAPTION_LABEL.test(inlineText(label.content).trim().replace(/[.:]$/, ""))) return false;
+  const [a, b, size] = [label.box, next.box, next.lines?.[0]?.size];
+  if (!a || !b || size === undefined || bodySize === undefined || size >= bodySize - 0.5)
+    return false;
+  const gap = b.y - (a.y + a.height);
+  return (
+    gap > -lp / 2 &&
+    gap < lp / 2 &&
+    (Math.abs(a.x - b.x) < 1 || Math.abs(a.x + a.width / 2 - b.x - b.width / 2) < lp) &&
+    !next.content.some((i) => i.kind === "page") &&
+    !CAPTION_OPENS.test(inlineText(next.content).trim())
+  );
+}
+
 /** W-81: a nearby paragraph that reads as the figure's caption moves into it. */
 function attachCaption(blocks: Block[], figure: FigureBlock, lp: number, bodySize?: number) {
   const at = blocks.indexOf(figure);
@@ -1205,6 +1231,12 @@ function attachCaption(blocks: Block[], figure: FigureBlock, lp: number, bodySiz
     if (markers.length) figure.pageMarkers = [...(figure.pageMarkers ?? []), ...markers];
     figure.caption = c.block.content.filter((i): i is Inline => i.kind !== "page");
     blocks.splice(c.index, 1);
+    const words = blocks[c.index];
+    if (c.index > at && words && labelWords(c.block, words, lp, bodySize)) {
+      if (figure.alt === text) figure.alt = `${text} ${inlineText(words.content)}`.slice(0, 200);
+      figure.caption.push({ kind: "text", text: " " }, ...(words.content as Inline[]));
+      blocks.splice(c.index, 1);
+    }
     return true;
   }
   return false;

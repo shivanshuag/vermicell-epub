@@ -73,6 +73,13 @@ describe("step 1: wide tables", () => {
     );
   });
 
+  it("keeps a picture in a header cell when the rows become blocks", () => {
+    const t = `<table><thead><tr><th>Step</th><th>Type</th><th>Communities</th><th>Intra-prob.</th><th>Inter-prob.</th><th><img src="top.jpg" alt=""/></th></tr></thead><tbody><tr><td>1–16</td><td>-</td><td>4</td><td>0.25</td><td>0.05</td><td><img src="b.jpg" alt=""/></td></tr><tr><td>17</td><td>Event</td><td>4</td><td>0.15</td><td>0.05</td><td><img src="c.jpg" alt=""/></td></tr></tbody></table>`;
+    const { epub, report } = narrowEpub(makeEpub({ chapters: [t] }), { screen: PALMA });
+    expect(report.tables.rows).toBe(1);
+    expect(chapter(epub)).toContain('src="top.jpg"');
+  });
+
   it("keeps a wide table with a single data row (a header left behind by a converter)", () => {
     const t = `<table><thead><tr><th></th><th colspan="2">SWEManager</th></tr></thead><tbody><tr><td>Task Type</td><td>Model A</td><td>Model B</td><td>Model C</td><td>n</td><td>Model A</td><td>Model B</td><td>Model C</td><td>n</td></tr></tbody></table>`;
     const { report } = narrowEpub(makeEpub({ chapters: [t] }));

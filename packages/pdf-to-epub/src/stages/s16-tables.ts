@@ -1353,6 +1353,7 @@ function gridOf(
   }
   return {
     head,
+    ...(page.images?.length ? { columns: seps } : {}),
     ...(notes.length ? { notes: cellLines(notes) } : {}),
     ...(lead.length || over.length ? { lead: cellLines([...over, ...lead]) } : {}),
     rows: cells.map((row, r) => {
