@@ -128,6 +128,25 @@ describe("a wiki article's fact box", () => {
       expect(x, gone).not.toContain(gone);
   });
 
+  it("moves pictures that stand side by side together, a narrow one too, but no icon", async () => {
+    const pair = (w: number) => `<tr><td colspan="2"><table><tbody><tr>
+      <td>${img("flag.png", 100)}<div>Flag</div></td>
+      <td><img src="https://wiki.example/arms.png" width="${w}" height="${w}" alt=""><div>Arms</div></td>
+      </tr></tbody></table></td></tr><tr><td colspan="2">${img("quay.jpg")}</td></tr>`;
+    const order = async (w: number) => {
+      const { x } = await convert(
+        wiki(box.replace(/<tr><td colspan="2" class="infobox-image">/, `${pair(w)}$&`)),
+      );
+      return ["flag.png", "arms.png", "<table"].map((s) => x.indexOf(s));
+    };
+    const [flag, arms, table] = (await order(62)) as [number, number, number];
+    expect(flag).toBeGreaterThan(-1);
+    expect(arms).toBeGreaterThan(flag);
+    expect(arms).toBeLessThan(table);
+    const [, icon, under] = (await order(49)) as [number, number, number];
+    expect(icon).toBeGreaterThan(under);
+  });
+
   it("stays when it is built of boxes around its tables", async () => {
     const parts = `<div class="infobox_v3 infobox"><div class="title">Quiet Harbour Town</div><div class="images">${img("quay.jpg")}</div><table><caption>Harbour</caption><tr><th>Built</th><td>1874</td></tr><tr><th>Depth</th><td>9 m</td></tr></table></div>`;
     const { x } = await convert(wiki(parts));

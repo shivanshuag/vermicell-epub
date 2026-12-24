@@ -205,6 +205,8 @@ const FACT_BOX = /(^|[\s_-])infobox([\s_-]|$)/i;
 const FACT_ROWS = 2;
 /** Least width in CSS pixels of a fact box's picture: smaller ones are flags and icons. */
 const FACT_PICTURE = 100;
+/** The same for the longer side of one that stands beside a picture of that width. */
+const FACT_PICTURE_BESIDE = 50;
 const SITE_PARTS =
   "style, script, link, .noprint, .mw-editsection, .navbar, .mw-collapsible-toggle, a[href*='action=edit'][href*='section=']";
 const PLACE_PARTS =
@@ -402,7 +404,9 @@ function readRows(table: Element, out: FactBox): void {
     // More columns than two, or a value beside an icon: a line of its own.
     const drawn = !!a.querySelector("img") && !!b.querySelector("img");
     if (cells.length > 2 || drawn || !line(a) || !(line(b) || b.querySelector(MEDIA))) {
-      for (const c of cells) if (!c.querySelector("table")) pictures(c, out);
+      // Pictures side by side, one a cell (a flag and its narrower coat of arms), move together.
+      const beside = cells.every((c) => all(c, "img").length === 1) && cells.some(hasPicture);
+      for (const c of cells) if (!c.querySelector("table")) pictures(c, out, beside);
       if (bare && out.figures.length === before + cells.length) above = out.figures.slice(before);
       const whole = table.ownerDocument.createElement("td");
       for (const c of cells) whole.append(...Array.from(c.childNodes), " ");
@@ -454,12 +458,22 @@ function captionOf(cell: Element): Element {
   return caption;
 }
 
-/** Moves a cell's pictures out as figures; false when it has none of a picture's size. */
-function pictures(from: Element, out: FactBox): boolean {
-  const imgs = all(from, "img").filter((i) => {
-    const w = Number.parseInt(i.getAttribute("width") ?? "", 10);
-    return !(w < FACT_PICTURE) && !i.closest("math, [class*='mwe-math']");
-  });
+const pixels = (i: Element, side: "width" | "height") =>
+  Number.parseInt(i.getAttribute(side) ?? "", 10);
+const isPicture = (i: Element) =>
+  !(pixels(i, "width") < FACT_PICTURE) && !i.closest("math, [class*='mwe-math']");
+const hasPicture = (cell: Element) => all(cell, "img").some(isPicture);
+
+/**
+ * Moves a cell's pictures out as figures; false when it has none of a picture's size. `beside`:
+ * the cell stands in a row of pictures, where a narrower one goes with the others.
+ */
+function pictures(from: Element, out: FactBox, beside = false): boolean {
+  const imgs = all(from, "img").filter(
+    (i) =>
+      isPicture(i) ||
+      (beside && Math.max(pixels(i, "width"), pixels(i, "height")) >= FACT_PICTURE_BESIDE),
+  );
   if (!imgs.length) return false;
   const doc = from.ownerDocument;
   for (const i of all(from, "img")) if (!imgs.includes(i)) remove(i);

@@ -9481,7 +9481,9 @@ ties to it only in a script still stays out.
 more rows of a name and a value stays where the page has it, as a plain table of two columns. Its
 title is the caption, and is left out when it is the article's. A line across the box stays one, a
 row of more cells becomes one, and pictures go before the table as figures with the words of their
-cell or of the row under them. Location maps, coordinates, edit links and the last row of links to
+cell or of the row under them. A picture under 100 pixels wide is a flag or an icon and stays in its
+line; one of 50 pixels or more that stands beside a wider picture, one a cell, goes with it.
+*(Changed after WP-GU: a coat of arms was left in the table while the flag beside it moved.)* Location maps, coordinates, edit links and the last row of links to
 sister sites stay out; a box in which notes are cited, which was printed before, keeps its maps and
 coordinates. A gallery alone in a plain box is not dropped with the box. A box most of whose values are links to numbered pages (the years
 around one) is navigation and is left to the other rules. *Origin:* new. *Why:* the box was dropped
