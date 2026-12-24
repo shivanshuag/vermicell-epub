@@ -86,6 +86,7 @@ import {
   withoutEmoji,
 } from "./sanitize.ts";
 import { chartBox } from "./svg.ts";
+import { dropViewerWords, largerPictures, unwrapPageForms } from "./text-boxes.ts";
 import { DISCUSSION, findThread, type Thread, threadArticle, threadText } from "./thread.ts";
 import type {
   ArticleMetadata,
@@ -387,6 +388,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   const recipe = declaresRecipe(doc);
   // (Before the clean-up of links with no address, which the openers are.)
   popupTables(doc);
+  unwrapPageForms(doc);
   const titles = candidates.title.map(([t]) => t);
   if (!dropOtherArticles(doc, pageUrl, titles, report.removed))
     dropOtherStories(doc, report.removed);
@@ -404,6 +406,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   report.embeds = replaceEmbeds(doc, pageUrl);
   listTypes(doc);
   treeTables(doc);
+  largerPictures(doc);
   pictureTables(doc);
   pictureGalleries(doc, pageUrl);
   pictureButtons(doc);
@@ -729,6 +732,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   // The headline again as the body's first line (after the length check, which counts it, as
   // the sanitiser's own title heading drop always did).
   if (!thread) dropTitleEcho(article, metadata.title, report.removed);
+  dropViewerWords(article);
   const s = sanitise(article, {
     title: metadata.title,
     notes,

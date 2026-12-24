@@ -389,7 +389,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    - **wikis** (MediaWiki generator) without a dateline use the last edit (`dateModified`),
      not the page's creation date.
    - **authors**: the site's own name and generic bylines ("Contributors to Wikimedia
-     projects", "Staff", "admin") are dropped.
+     projects", "Staff", "admin") are dropped; so are a label before the name ("Author:"), dates
+     and hours, and a role or department on a later line (W-1985).
    - **title**, when no source has one (W-1302): a short line, bold as a whole, that is the
      page's first text on its own (2 to 12 words, at most 90 characters, one sentence; not a
      byline, a date, a label ending in a colon, an advertisement or a cookie notice); else the
@@ -460,7 +461,11 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    picture that is itself the button that enlarges it stays wherever it stands, a figure or a
    row of cells with captions (W-1961), and a plain box of one picture and its caption, among
    the paragraphs, is a figure (W-1962). A picture's own address is never replaced by that of a
-   blurred preview named in another attribute (W-1963).
+   blurred preview named in another attribute (W-1963). A picture linked to its own full file, with
+   the file's name and size in the link, is a figure without them (W-1983).
+   A **box that is the text** stays whatever its name or form: the column that holds 60% of the
+   page's prose though named "sidebar", a wiki portal's framed notes (W-1980), a quote written as
+   `<aside><blockquote>` (W-1981), and a form round the whole page (W-1982).
    A **numbered list lettered or in roman numerals** by its `type` or its own
    `list-style-type` (lower-alpha, upper-roman, …) keeps those marks through a class the
    stylesheet sets, so a text that answers "A) 70–100" matches the list above it.

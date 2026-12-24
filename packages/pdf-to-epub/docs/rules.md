@@ -9850,6 +9850,52 @@ A picture for which only a placeholder was found keeps the class. *Origin:* new.
 books had blurred pictures in the text. *How it could go wrong:* a page whose `src` is a small copy not
 known as a placeholder, with the real address in an attribute that the clean-up does not know.
 
+**W-1980 The text's own column, whatever it is named.** *(New in WP-GZ; html-to-epub, `holdsPageText`
+and `portalText` in `packages/html-to-epub/src/text-boxes.ts`.)* A class or id with "sidebar" in it can
+name a layout that has a sidebar, or a column set as narrow as one. Such a box is the article's when it
+holds three or more paragraphs of prose (80 characters, under half links) and 60% or more of all such
+prose on the page, and its names say nothing of comments, related stories or a newsletter. The clean-up
+leaves it, and its names are set aside while the article extractor reads the page. In the same way a
+wiki's box named "portal" stays when it holds a sentence or a list item of prose and under 40% links; the
+box that links a topic's portal holds an icon and a link. *Origin:* new. *Why:* books that kept
+one paragraph of twenty. *How it could go wrong:* a page of short lines whose only prose stands in its
+real sidebar.
+
+**W-1981 A quote marked as an aside.** *(New in WP-GZ; html-to-epub, `quoteAside` in
+`packages/html-to-epub/src/text-boxes.ts`, used by `keepTextBoxes`.)* Forum software writes a quote as
+`<aside><blockquote>`, and the article extractor deletes every aside. An aside that is a quote (70% or
+more of its words, no heading, form or frame) with 300 characters of unlinked text round it is
+unwrapped and stays a plain quote. The older tests still hold: a quote that repeats the page's own text
+(a pull quote) and one that asks something of the reader go. *Origin:* extends W-1312's rule for boxes in
+the text. *Why:* a review that quotes its sources lost every quote. *How it could go wrong:* a
+testimonial set as a quote in an aside.
+
+**W-1982 A form round the whole page.** *(New in WP-GZ; html-to-epub, `unwrapPageForms` in
+`packages/html-to-epub/src/text-boxes.ts`.)* Some servers post each page back to itself and wrap all of it in one
+form. Forms are dropped with what they hold, so nothing was left. A form that holds the page's main
+part, article or title and half or more of its visible text is unwrapped; its fields and buttons go as
+any others. *Origin:* new. *Why:* whole articles gave up. *How it could go wrong:* a page that is one long
+questionnaire is read as an article.
+
+**W-1983 A picture's file details.** *(New in WP-GZ; html-to-epub, `largerPictures` in
+`packages/html-to-epub/src/text-boxes.ts`.)* A picture that links to its own full file, with the file's name
+and its size in pixels printed in the link, reads as a box of nothing but links, and was dropped. It is a
+figure now, and the printed details go, after the page's length has been judged. *Origin:* new.
+*Why:* forum posts lost their screenshots. *How it could go wrong:* a caption inside the link that also
+gives a size in pixels.
+
+**W-1985 The name in a byline.** *(New in WP-GZ; html-to-epub, `bareByline` in
+`packages/html-to-epub/src/bylines.ts`.)* A byline is often read whole from its box. A label before the
+name ("By:", "Author:", any short line without digits that ends in a colon) goes, and so do a date
+or hour before or after it, and what stands on later lines from the first with a digit, a colon or a
+separator (a role, a department, a date). When only labels and dates are left there is no author. Digits
+in a name written as one word stay (forum names). It works on each author found, not on the choice between
+the page's own list of authors and its visible byline: cleaned earlier, a byline cut to its first name won
+over a paper's full list. *Origin:* extends the older removal of "By". *Why:*
+title pages and libraries showed "By By: ..." and dates as authors. *How it could go wrong:* an author whose
+whole name opens with a listed word ("Von ...") loses that word; "di", "af" and the like go only when
+written small.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

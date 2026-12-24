@@ -1,6 +1,7 @@
 // Metadata from JSON-LD, OpenGraph, meta tags and the page itself, read before Readability
 // changes the document.
 
+import { bareByline } from "./bylines.ts";
 import { all, resolveUrl, textOf } from "./dom.ts";
 import type { ArticleMetadata, Author, Source } from "./types.ts";
 
@@ -675,6 +676,8 @@ export function resolveMetadata(
   }
   // Organisation-only "authors" equal to the site carry no information.
   // as do generic bylines ("Contributors to Wikimedia projects", "Staff").
+  if (sources.authors !== "override")
+    authors = authors.map((a) => ({ ...a, name: bareByline(a.name) }));
   authors = dedupeAuthors(authors).filter(
     (a) => norm(a.name) !== norm(site) && !GENERIC_AUTHOR.test(a.name.trim()),
   );

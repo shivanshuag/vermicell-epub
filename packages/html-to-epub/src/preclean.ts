@@ -27,6 +27,7 @@ import {
 } from "./dom.ts";
 import { markFormulas, TEX_SIGN } from "./math.ts";
 import { chartSvgs, SVG_MARK } from "./svg.ts";
+import { portalText, quoteAside, textColumns } from "./text-boxes.ts";
 
 export { GALLERY_MARK };
 
@@ -1084,6 +1085,7 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
   for (const a of all(body, "aside")) a.setAttribute("data-h2e-aside", "1");
   const totalText = textOf(body).length || 1;
   const headers: Element[] = [];
+  const columns = new Set(textColumns(body));
   for (const el of all(body, "*")) {
     if (!live(el)) continue;
     const t = tag(el);
@@ -1159,6 +1161,8 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
         headers.push(el);
         continue;
       }
+      // The article's own column or a wiki's framed note, whatever it is named.
+      if (columns.has(el) || portalText(el, ci, JUNK)) continue;
       if (textSection(el, ci)) {
         el.setAttribute(SECTION_MARK, "");
         continue;
@@ -1494,6 +1498,16 @@ export function shieldHeadingIds(doc: Document): number {
     el.setAttribute("data-h2e-class", cls);
     el.removeAttribute("class");
     n++;
+  }
+  // The text's own column, named after the sidebar beside it (holdsPageText).
+  for (const el of textColumns(doc)) {
+    for (const name of ["id", "class"]) {
+      const v = el.getAttribute(name);
+      if (!v || !READER_FURNITURE.test(v)) continue;
+      el.setAttribute(`data-h2e-${name}`, v);
+      el.removeAttribute(name);
+      n++;
+    }
   }
   // A section of the text that is only named like furniture (textSection): Readability reads its
   // names too.
@@ -3303,7 +3317,9 @@ export function keepTextBoxes(doc: Document): number {
     // number. The numbers are the text.
     const contacts = contactList(box) && density < CONTACT_LINKS;
     if (density > 0.3 && !(loose && density < 0.5) && !contacts) continue;
-    if (words < (note ? MIN_NOTE_WORDS : loose ? MIN_BOX_WORDS : 20)) continue;
+    // A quote marked as an aside: the text round it may be loose, and the quote short.
+    const quote = quoteAside(box);
+    if (!quote && words < (note ? MIN_NOTE_WORDS : loose ? MIN_BOX_WORDS : 20)) continue;
     let slot: Element = box;
     while (
       slot.parentElement &&
@@ -3321,7 +3337,7 @@ export function keepTextBoxes(doc: Document): number {
         if (tag(c) === "section" && c !== slot) around.push(...c.children);
     const paras = around.filter((c) => tag(c) === "p" && prose(c));
     // A note needs fewer: one paragraph of prose beside it, or none in a list's step.
-    if (paras.length < (note ? (tag(container) === "li" ? 0 : 1) : 2)) continue;
+    if (!quote && paras.length < (note ? (tag(container) === "li" ? 0 : 1) : 2)) continue;
     const mine = fourGrams(text);
     let repeated = 0;
     if (tag(box) === "aside") {
@@ -3349,6 +3365,11 @@ export function keepTextBoxes(doc: Document): number {
     }
     const runs = [...mine.values()].reduce((a, b) => a + b, 0);
     if (runs && repeated * 2 >= runs) continue;
+    if (quote) {
+      unwrap(box);
+      kept++;
+      continue;
+    }
     const div = doc.createElement("div");
     div.setAttribute("data-h2e-box", "1");
     // The box's title set in a box of its own just before it (a heading and a line of dek).

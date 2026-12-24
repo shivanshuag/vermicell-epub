@@ -79,3 +79,7 @@
   captions, and a plain box of a picture and its caption is set as a figure.
 - A picture whose page marks it for lazy loading is no longer replaced by its blurred preview.
 - Long pages with many paragraphs convert faster.
+- The text's own column stays although its class says "sidebar", as do quotes written as asides, a
+  wiki portal's notes, and an article inside a form round the whole page.
+- Pictures that link to their own full file, with its name and size printed, stay.
+- An author's name no longer comes with its label, a date or a role.

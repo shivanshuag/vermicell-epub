@@ -2517,3 +2517,8 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `SIGNS_MIN_SHARE`, `SIGNS_MAX_SHARE` (WP-GS) | 0.05, 0.5 | src/script/legacy-hindi.ts | share of a legacy font's characters that take no width | share of characters (relative) | W-1911 | 0.06 to 0.23 in the legacy fonts seen, 0 in Latin fonts; over half is a font whose widths are missing |
 | `TYPED_RULE` (WP-GS) | 20 | src/stages/s5-furniture.ts | repeats of one sign that make a typed rule | characters | W-1913 | a scene break has three to about ten |
 | `CASELESS_MAX_MIXED` (WP-GS) | 0.05 | src/stages/s2-smallcaps.ts | letters in the rarer case of their letter, over a font's different case-flipping words | share of letters (relative) | W-664 | up to 0.01 in fonts without case, 0.1 and more in names and formulas |
+| `PROSE_CHARS` (WP-GZ; html-to-epub) | 80 | ../html-to-epub/src/text-boxes.ts | shortest paragraph that counts as the page's prose | characters | W-1980 | about one printed line; labels and captions are shorter |
+| `PROSE_PARAGRAPHS` (WP-GZ; html-to-epub) | 3 | ../html-to-epub/src/text-boxes.ts | fewest such paragraphs in a box that is the text's column | paragraphs | W-1980 | a sidebar's note has one or two |
+| `PROSE_SHARE` (WP-GZ; html-to-epub) | 0.6 | ../html-to-epub/src/text-boxes.ts | share of the page's prose that box holds | share | W-1980 | more than half, so only one column can be it |
+| `QUOTE_LEVELS` (WP-GZ; html-to-epub) | 4 | ../html-to-epub/src/text-boxes.ts | levels above a quote where the text round it is looked for | levels | W-1981 | the quote's own frame, then the post |
+| `QUOTE_TEXT_CHARS` (WP-GZ; html-to-epub) | 300 | ../html-to-epub/src/text-boxes.ts | unlinked text round a quote | characters | W-1981 | two or three sentences |
