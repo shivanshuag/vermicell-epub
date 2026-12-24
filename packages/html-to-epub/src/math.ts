@@ -1311,7 +1311,10 @@ function markScripts(doc: Document): void {
   for (const [el, letter] of found) if (faces.cal.has(letter)) el.setAttribute(KEEP_TEX, "1");
 }
 
-/** Marks a formula written as TeX in the text (markFormulas); its text is the TeX as printed. */
+/**
+ * Marks a formula written as TeX in the text (markFormulas): "display" for one the page sets on a
+ * line of its own. Its text is the TeX as printed.
+ */
 export const TEX_MARK = "data-h2e-tex";
 
 /** The page draws its TeX itself, by a script or in boxes named for one. */
@@ -1328,6 +1331,9 @@ const PROSE = /^[^\\]*\p{L}{2,}\s+\p{L}{2,}[^\\]*$/u;
 /** A page's settings that read "$ … $" as a formula. */
 const DOLLAR = /(?:inlineMath|delimiters)[\s\S]{0,200}?["']\$["']/;
 
+/** Settings that read "$$ … $$" as a formula in the line. */
+const DOUBLE_INLINE = /inlineMath["']?\s*[:=]\s*\[(?:\s*\[[^\]]*\]\s*,)*\s*\[\s*["']\$\$["']/;
+
 /**
  * Formulas a script draws once the page is open (W-1817). A page saved after that holds each
  * twice, as signs placed one by one and as its MathML or TeX: the second is kept. A page saved
@@ -1340,9 +1346,11 @@ export function markFormulas(doc: Document): void {
   markScripts(doc);
 }
 function markTex(doc: Document): void {
+  const settings = all(doc, "script:not([src])").map((s) => s.textContent ?? "");
+  const displays = settings.some((s) => DOUBLE_INLINE.test(s)) ? /^\\\[/ : /^(\\\[|\$\$)/;
   const marked = (tex: string) => {
     const span = doc.createElement("span");
-    span.setAttribute(TEX_MARK, "1");
+    span.setAttribute(TEX_MARK, displays.test(tex) ? "display" : "1");
     span.textContent = tex;
     return span;
   };
@@ -1363,7 +1371,7 @@ function markTex(doc: Document): void {
     const tex = textOf(s).trim();
     s.replaceWith(marked(display ? `\\[${tex}\\]` : `\\(${tex}\\)`));
   }
-  const dollar = all(doc, "script:not([src])").some((s) => DOLLAR.test(s.textContent ?? ""));
+  const dollar = settings.some((s) => DOLLAR.test(s));
   const find = dollar ? DELIMITED_ONE : DELIMITED;
   const texts: Text[] = [];
   const walk = (n: Node) => {

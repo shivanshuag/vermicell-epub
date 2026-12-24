@@ -198,13 +198,23 @@ describe("formulas in the text of a page", () => {
 
   it("writes TeX the page draws by a script, over line breaks too", async () => {
     expect(await body(`${script}<p>Take \\(x^{a+b}\\) and $$\\frac{a+b}<br>{c}$$ now.</p>`)).toBe(
-      "<p>Take x<sup>a+b</sup> and (a + b)/c now.</p>\n",
+      '<p>Take x<sup>a+b</sup> and</p>\n<p class="formula">(a + b)/c</p>\n<p class="goes-on">now.</p>\n',
     );
+    // The stop belongs to the formula's line; what follows is the same paragraph.
+    expect(await body(`${script}<p>So \\[a=b\\], <b>Where</b> a is small.</p>`)).toBe(
+      '<p>So</p>\n<p class="formula">a = b,</p>\n<p class="goes-on"><b>Where</b> a is small.</p>\n',
+    );
+    // A cell keeps its line, and so does a page whose settings set "$$" in the line.
+    expect(
+      await body(`${script}<table><tr><td>a $$x$$ b</td><td>c</td></tr></table>`),
+    ).not.toContain("formula");
+    const inline = "<script>MathJax = { tex: { inlineMath: [['$$', '$$']] } };</script>";
+    expect(await body(`${inline}${script}<p>Take $$x$$ now.</p>`)).toBe("<p>Take x now.</p>\n");
   });
 
   it("reads a formula with character references in it", async () => {
     expect(await body(`${script}<p>Let \\(a&gt;0\\), $$x &#8211; y &lt; 1$$ and more.</p>`)).toBe(
-      "<p>Let a &gt; 0, x − y &lt; 1 and more.</p>\n",
+      '<p>Let a &gt; 0,</p>\n<p class="formula">x − y &lt; 1</p>\n<p class="goes-on">and more.</p>\n',
     );
   });
 
@@ -252,6 +262,18 @@ describe("display formulas and the sentence round them", () => {
     const out = await body(`<p>One.</p><p>iPhones sell.</p>${m}<p>Next we go on.</p>`);
     expect(out).toContain("<p>iPhones sell.</p>");
     expect(out).toContain("<p>Next we go on.</p>");
+  });
+
+  it("goes on in a note too", async () => {
+    const note = `<p>We have</p>${m}<p>where b is small.</p>`;
+    const doc = await parseHtml(`<body><div>${note}</div></body>`);
+    const main = await parseHtml('<body><p>Text<a data-h2e-noteref="n1">1</a>.</p></body>');
+    const content = doc.querySelector("div") as Element;
+    const s = sanitise(main.body, {
+      title: "",
+      notes: new Map([["n1", { key: "n1", label: "1", content }]]),
+    });
+    expect(s.notes).toContain('<p class="goes-on">where b is small.</p>');
   });
 
   it("sets formulas aligned by a table on lines, with their numbers", async () => {

@@ -9241,6 +9241,15 @@ Where the page has a picture of a matrix, cases or a wide accent, the picture st
 *Why:* such formulas were printed as raw TeX. *How it could go wrong:* a large matrix is a long
 line, which reads worse than a picture would.
 
+**W-1823 A display formula inside a paragraph.** *(New in WP-GI; html-to-epub, `blockish` and
+`flow` in `packages/html-to-epub/src/sanitize.ts`.)* `$$ … $$` and `\[ … \]` in the middle of a
+paragraph stand on their own line, as the page draws them. The stop or comma after a display goes
+to its line, and the rest of the paragraph is not indented, whatever letter it opens with; W-1818
+holds inside notes too. In a table's cell the formula stays in its line, and so does `$$ … $$` on a page
+whose settings list it for formulas in the line. *Origin:* new. *Why:* displays were run into the
+sentence. *How it could go wrong:* a page with those settings in another file gets short formulas
+on lines of their own.
+
 **W-1824 Slanted names stay slanted.** *(New in WP-GI; html-to-epub, `plainLetters` in
 `packages/html-to-epub/src/math.ts`.)* Two or more slanted mathematical letters in a row, or a name
 that the page marks as italic (`\mathit`, `mathvariant="italic"`), are set in `<i>`. A single letter

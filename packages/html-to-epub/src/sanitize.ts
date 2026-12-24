@@ -531,7 +531,7 @@ class Sanitiser {
         if (done.has(key)) return;
         done.add(key);
         dropPrintedLabel(note);
-        const content = this.flow(note.content, false).trim();
+        const content = markContinuations(this.flow(note.content, false)).trim();
         const cited = (this.refCount.get(key) ?? 0) > 0;
         const label = escapeText(note.label);
         const mark = cited
@@ -641,20 +641,29 @@ class Sanitiser {
       buf = "";
       from = [];
       if (!t) return;
+      // The same paragraph, after its display formula (W-1823).
+      const goesOn = isElement(parent) && tag(parent) === "p" && endsWithFormula(out);
       if (wrap) {
         if (nodes.some(holdsFormula) && onlyFormula(nodes)) {
           out += `<p class="formula">${t}</p>\n`;
           this.stats.paragraphs++;
         } else if (onlyImages(t)) out += `<figure>${t}</figure>\n`;
         else {
-          out += `<p>${t}</p>\n`;
+          out += `<p${goesOn ? ' class="goes-on"' : ""}>${t}</p>\n`;
           this.stats.paragraphs++;
         }
       } else out += lineBreak(out, t) + t;
     };
     for (const child of Array.from(parent.childNodes)) {
       if (child.nodeType === TEXT) {
-        buf += escapeText(collapse(child.textContent ?? ""));
+        let text = collapse(child.textContent ?? "");
+        // The comma or full stop after a display formula stands on its line.
+        const stop = !buf && endsWithFormula(out) ? /^\s*([.,;:]+)(?=\s|$)/.exec(text) : null;
+        if (stop) {
+          out = `${out.slice(0, -"</p>\n".length)}${stop[1]}</p>\n`;
+          text = text.slice(stop[0].length);
+        }
+        buf += escapeText(text);
         from.push(child);
         continue;
       }
@@ -679,7 +688,13 @@ class Sanitiser {
     if (t === "code" && (el.textContent ?? "").includes("\n") && !el.closest("p, li, td, th"))
       return true;
     if (t === "math" && el.getAttribute("display") === "block") return true;
-    if (el.hasAttribute(TEX_MARK)) return false;
+    if (el.hasAttribute(TEX_MARK)) {
+      // A display in the middle of a paragraph stands on its own line (W-1823).
+      const p = el.closest("p");
+      return (
+        el.getAttribute(TEX_MARK) === "display" && !el.closest("td, th") && !(p && onlyFormula([p]))
+      );
+    }
     // A custom element (web component: the tag has a hyphen) holding headings, paragraphs or
     // lists is a container, not phrasing: flattening it would run them into one paragraph.
     if (t.includes("-") && Array.from(el.querySelectorAll("*")).some((d) => BLOCK_TAGS.has(tag(d))))
@@ -794,6 +809,10 @@ class Sanitiser {
       case "math":
         return `<p class="formula"${idAttr}>${mathText(el)}</p>\n`;
       default: {
+        if (el.hasAttribute(TEX_MARK)) {
+          this.stats.paragraphs++;
+          return `<p class="formula"${idAttr}>${texText(el)}</p>\n`;
+        }
         // A discussion thread's blocks (thread.ts): the link, the opening post, each comment
         // with its depth class, and the small author · time line.
         const role = el.getAttribute("data-h2e-thread");
@@ -1615,6 +1634,11 @@ function texText(el: Element): string {
   const tex = textOf(el);
   return (el.hasAttribute(KEEP_TEX) ? undefined : texLine(tex)) ?? escapeText(collapse(tex));
 }
+
+/** What is written so far ends with a display formula. */
+const endsWithFormula = (out: string) =>
+  out.endsWith("</p>\n") &&
+  out.startsWith('<p class="formula"', out.lastIndexOf("\n", out.length - 2) + 1);
 
 /** One formula: MathML, marked TeX, or a picture of one. */
 const isFormula = (el: Element): boolean =>
