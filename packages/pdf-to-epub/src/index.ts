@@ -65,7 +65,7 @@ import { inlineText } from "./stages/s11-inline-styles.ts";
 import { joinPages } from "./stages/s12-joins.ts";
 import { resolveHyphens } from "./stages/s13-hyphenation.ts";
 import { pairCards } from "./stages/s14-cards.ts";
-import { keepBoldLook, labelled, settleHeadings } from "./stages/s14-headings.ts";
+import { demote, keepBoldLook, labelled, settleHeadings } from "./stages/s14-headings.ts";
 import { linkFootnotes } from "./stages/s15-footnotes.ts";
 import {
   candidateRef,
@@ -993,6 +993,14 @@ async function convertOnce(
     );
     addRules(headings.rules);
     warnings.push(...headings.warnings);
+    for (const b of headings.twice) {
+      drops.push(
+        ...pageDrop("W-2010", "title-twice", b.pageIndex, b.lines ?? []).map((d) => ({
+          ...d,
+          wholePage: false,
+        })),
+      );
+    }
     if (scriptBlocks.length) {
       const merged = mergeScriptBlocks(headings.blocks, scriptBlocks, headings.nav);
       headings.blocks = merged.blocks;
@@ -1057,6 +1065,7 @@ async function convertOnce(
     stage("s16");
     const skipped: SkippedPage[] = [];
     let removedChars = linesChars(pages.flatMap((p) => p.lines.filter((l) => l.furniture)));
+    for (const b of headings.twice) removedChars += linesChars(b.lines ?? []);
     // W-400: the leader dots taken off index lines.
     for (const pb of pageBlocks) removedChars += pb.leaderChars ?? 0;
     let contentsOutcome: "linked" | "dropped" | "none" = "none";
@@ -1089,13 +1098,16 @@ async function convertOnce(
       }
       takenKeys = new Set(Object.values(partial).flatMap((ls) => ls.map(lineKey)));
       // A label + title heading (W-44) is listed by either part too ("PART I." / "NUMBER…").
+      // W-2012: a head the outline leaves out is matched as the text it was before that rule.
       const refs = blocks.flatMap((b): HeadingRef[] =>
-        b.kind === "heading"
-          ? [b.navLabel, ...(b.label ? [inlineText(b.label), inlineText(b.content)] : [])].map(
-              (text) => ({ id: b.id, pageIndex: b.pageIndex, text, box: b.box, level: b.level }),
-            )
-          : // W-1146: short text, for entries that name it by page and whole title.
-            candidateRef(b),
+        b.kind === "heading" && headings.unlisted.has(b.id)
+          ? candidateRef(demote(b, "heading-like")).map((r) => ({ ...r, level: b.level }))
+          : b.kind === "heading"
+            ? [b.navLabel, ...(b.label ? [inlineText(b.label), inlineText(b.content)] : [])].map(
+                (text) => ({ id: b.id, pageIndex: b.pageIndex, text, box: b.box, level: b.level }),
+              )
+            : // W-1146: short text, for entries that name it by page and whole title.
+              candidateRef(b),
       );
       const linked = timed("s16", () =>
         linkContents(contents, refs, {
@@ -1113,12 +1125,21 @@ async function convertOnce(
         linked.block.entries.forEach((e, i) => {
           if (e.target && !rank.has(e.target)) rank.set(e.target, i);
         });
-        const made = promoteHeadings(blocks, linked.promoted, headings.nav, rank);
+        const made = promoteHeadings(
+          blocks,
+          linked.promoted,
+          headings.nav,
+          rank,
+          headings.unlisted,
+        );
+        for (const id of linked.promoted.keys())
+          if (!made.refused.has(id)) headings.unlisted.delete(id);
         blocks = made.blocks;
         headings.nav = made.nav;
         // A paragraph left as it is gets no contents link (W-1146).
         for (const e of linked.block.entries)
-          if (e.target && made.refused.has(e.target)) delete e.target;
+          if (e.target && made.refused.has(e.target) && !headings.unlisted.has(e.target))
+            delete e.target;
         if (made.count) addRules({ "W-1146": made.count });
       }
       for (const l of linked.usedLinks) usedLinks.add(l);

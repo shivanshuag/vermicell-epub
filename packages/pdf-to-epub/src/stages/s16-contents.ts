@@ -635,7 +635,8 @@ export function linkContents(
     }
     if (!caption && level !== undefined && level >= 2 && level <= 6) promoted.set(h.id, level);
     else {
-      delete e.target;
+      // W-2012: a heading already keeps its link, but proves no contents page.
+      if (caption || h.level === undefined) delete e.target;
       matched--;
     }
   });
@@ -1118,12 +1119,59 @@ export function candidateRef(b: Block): HeadingRef[] {
  * inside chapter 4, whose "4.5" is listed earlier), the paragraph is not made a heading
  * (`refused`) and its entry is left unlinked: a nav out of book order is worse.
  * `rank` is each linked target's place in the printed contents.
+ *
+ * W-2012: the heads the outline does not list (`unlisted`) are headings already. Those the printed
+ * contents names take its level and its place in the nav, as text would; the others are listed
+ * again after that, each as far below its heading as it was.
  */
 export function promoteHeadings(
   blocks: Block[],
   promoted: Map<string, number>,
   nav: NavEntry[],
   rank: Map<string, number> = new Map(),
+  unlisted: ReadonlySet<string> = new Set(),
+): { blocks: Block[]; nav: NavEntry[]; count: number; refused: Set<string> } {
+  if (!promoted.size || !unlisted.size) return placeHeadings(blocks, promoted, nav, rank, unlisted);
+  const was = new Map(
+    blocks.flatMap((b) => (b.kind === "heading" && unlisted.has(b.id) ? [[b.id, b.level]] : [])),
+  );
+  const listed = new Set<string>();
+  const without = (list: NavEntry[], depth: number): NavEntry[] =>
+    list.flatMap((e) => {
+      if (!unlisted.has(e.target))
+        return [{ ...e, level: depth, children: without(e.children, depth + 1) }];
+      listed.add(e.target);
+      return without(e.children, depth);
+    });
+  const first = placeHeadings(blocks, promoted, without(nav, 1), rank, unlisted);
+  // The rest, in reading order, under the unlisted heads the contents moved.
+  const rest = new Map<string, number>();
+  let moved: { from: number; to: number }[] = [];
+  for (const b of first.blocks) {
+    if (b.kind !== "heading") continue;
+    const own = was.get(b.id);
+    if (own === undefined) {
+      if (b.source !== "contents") moved = [];
+      continue;
+    }
+    moved = moved.filter((m) => m.from < own);
+    const over = moved.at(-1);
+    if (b.source === "contents") moved.push({ from: own, to: b.level });
+    else rest.set(b.id, over ? Math.min(6, over.to + own - over.from) : own);
+  }
+  const inOrder = new Map(first.blocks.map((b, i) => [b.id, i]));
+  const second = placeHeadings(first.blocks, rest, first.nav, inOrder, unlisted, listed);
+  return { blocks: second.blocks, nav: second.nav, count: first.count, refused: first.refused };
+}
+
+/** W-1146: one pass of `promoteHeadings`. `only`: the unlisted heads that may enter the nav. */
+function placeHeadings(
+  blocks: Block[],
+  promoted: Map<string, number>,
+  nav: NavEntry[],
+  rank: Map<string, number>,
+  unlisted: ReadonlySet<string>,
+  only?: ReadonlySet<string>,
 ): { blocks: Block[]; nav: NavEntry[]; count: number; refused: Set<string> } {
   const refused = new Set<string>();
   if (!promoted.size) return { blocks, nav, count: 0, refused };
@@ -1140,7 +1188,8 @@ export function promoteHeadings(
   const made = new Map<string, Block>();
   for (const [i, b] of blocks.entries()) {
     const level = promoted.get(b.id);
-    if (level === undefined || b.kind !== "paragraph") continue;
+    if (level === undefined) continue;
+    if (b.kind !== "paragraph" && !(b.kind === "heading" && unlisted.has(b.id))) continue;
     // The last entry before it in reading order, with its parents.
     let path: NavEntry[] = [];
     const walk = (list: NavEntry[], up: NavEntry[]) => {
@@ -1153,7 +1202,7 @@ export function promoteHeadings(
     const parent = [...path]
       .reverse()
       .find((e) => (levels.get(e.target) ?? Number.POSITIVE_INFINITY) < level);
-    const listed = !!parent && parent.level + 1 <= NAV_MAX_DEPTH;
+    const listed = !!parent && parent.level + 1 <= NAV_MAX_DEPTH && (!only || only.has(b.id));
     let pos = 0;
     let moved: NavEntry[] = [];
     if (parent && listed) {
@@ -1179,7 +1228,7 @@ export function promoteHeadings(
       // The deepest tail comes first in the book.
       for (const l of [...later].reverse()) moved = [...moved, ...l.list.splice(l.from)];
     }
-    const heading = promote(b, level, "contents");
+    const heading = promote(b, level, only ? "style" : "contents");
     made.set(b.id, heading);
     levels.set(b.id, level);
     if (!parent || !listed) continue;

@@ -67,6 +67,10 @@ export interface HeadingsResult {
   nav: NavEntry[];
   /** Ids of the blocks where a chapter (and so a file, W-86) starts, in reading order. */
   chapterStarts: string[];
+  /** W-2012: the headings the outline does not list. The printed contents may still level them. */
+  unlisted: Set<string>;
+  /** W-2010: running headers taken out, which said the title right below them. */
+  twice: Block[];
   /** Which source gave the levels (W-54). */
   source: "tags" | "outline" | "style" | "none";
   rules: Record<string, number>;
@@ -410,8 +414,12 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
   let source: HeadingsResult["source"];
   let navFlat: FlatNav[];
   const junk = { n: 0 };
+  // W-2012: heads below the outline's levels, which start no page, and all the rule made.
+  const inText = new Set<string>();
+  const unlisted = new Set<string>();
+  let twice: Block[] = [];
   const outline = seriesLift(
-    junkFree(linkFree(input.outline, fire), fire, junk, stats.linePitch),
+    junkFree(linkFree(input.outline, fire), fire, junk, stats.linePitch, printedIn(blocks)),
     fire,
   );
   const tagHeadings = blocks.filter((b) => b.kind === "heading" && b.source === "tags");
@@ -426,8 +434,17 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     navFlat = headingNav(blocks);
   } else if (input.outlineUsable && outline.length > 0 && outlineNames(outline, fire, junk.n)) {
     source = "outline";
-    navFlat = applyOutline(blocks, { ...input, outline }, fullKeys, fire, warnings);
+    navFlat = applyOutline(
+      blocks,
+      { ...input, outline },
+      fullKeys,
+      fire,
+      warnings,
+      inText,
+      unlisted,
+    );
     navFlat = outlineBylines(blocks, navFlat, fire, stats.bodySize);
+    twice = titlesTwice(blocks, navFlat, fire);
   } else {
     source = "style";
     // W-1671, W-1672: a centred panel caption or a title following a figure label
@@ -455,13 +472,24 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     navFlat = headingNav(blocks);
   }
 
+  navFlat = numberGaps(blocks, navFlat, inText, fire);
   abstractUnquoted(blocks, fire);
-  const chapterStarts = markChapters(blocks, source, navFlat, input.shortPages, input.blocks, fire);
+  const chapterStarts = markChapters(
+    blocks,
+    source,
+    navFlat,
+    input.shortPages,
+    input.blocks,
+    inText,
+    fire,
+  );
   if (!blocks.some((b) => b.kind === "heading")) source = source === "outline" ? source : "none";
   return {
     blocks,
     nav: buildNav(navFlat, blocks, warnings),
     chapterStarts,
+    unlisted,
+    twice,
     source,
     rules,
     warnings,
@@ -469,6 +497,35 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
 }
 
 type Fire = (rule: string, n?: number) => void;
+
+/**
+ * W-2010: a chapter's title that its page prints twice in a row, first as the running header. The
+ * heading is the second, and the first was left behind at the end of the chapter before. Where the
+ * heading says all of it, but for a number of its own, the first goes; else (the number stands in
+ * the first alone) it follows the heading. Returns the blocks taken out.
+ */
+function titlesTwice(blocks: Block[], nav: FlatNav[], fire: Fire): Block[] {
+  const listed = new Set(nav.map((e) => e.target));
+  const out: Block[] = [];
+  const bare = (b: Block) => solid(blockText(b).replace(TITLE_NUMBER, ""));
+  for (let i = blocks.length - 1; i > 0; i--) {
+    const [above, b] = [blocks[i - 1] as Block, blocks[i] as Block];
+    if (b.kind !== "heading" || !listed.has(b.id)) continue;
+    if (above.kind !== "paragraph" || listed.has(above.id) || !above.lines?.length) continue;
+    if (above.pageIndex !== b.pageIndex || sizeOf(above) >= sizeOf(b)) continue;
+    const title = bare(b);
+    if (!title || bare(above) !== title) continue;
+    fire("W-2010.twice");
+    if (solid(blockText(b)).endsWith(solid(blockText(above)))) {
+      out.unshift(above);
+      blocks.splice(i - 1, 1);
+    } else blocks.splice(i - 1, 2, b, above);
+  }
+  return out;
+}
+
+/** W-2010: the number a title opens with, and what parts them ("3 | ", "2.1 ", "IV. "). */
+const TITLE_NUMBER = /^\s*(?:\d+(?:\.\d+)*[.)]?|[IVXLC]+\.?)(?:\s*[|:–—-]\s*|\s+)(?=\S)/u;
 
 /**
  * W-1796: a head that is a figure's or table's own numbered caption ("Table 2 – ...", its lines
@@ -1015,6 +1072,94 @@ function numberedWholeHeads(blocks: Block[], stats: HeadingsInput["stats"], fire
   }
 }
 
+/** W-2013: most numbers in a row that may be missing between two heads. */
+const GAP_MAX_NUMBERS = 3;
+
+/**
+ * W-2013 (new in WP-HD): headings numbered 2 and 4 with a line "3. Copying in quantity" between
+ * them, set as they are: the 3 is a heading too, though it read as a list of one item, as a
+ * paragraph or as other display text. It takes its sibling's level. The line is whole (at most
+ * HEADING_MAX_LINES lines), is the only one between the two that opens with the number, ends in
+ * no stop its sibling does not end in, and text or a heading follows it.
+ */
+function numberGaps(blocks: Block[], nav: FlatNav[], inText: Set<string>, fire: Fire): FlatNav[] {
+  const numberOf = (text: string) =>
+    /^\s*([1-9]\d?(?:\.\d{1,2}){0,3})\.?\s+(?=\S)/u.exec(text)?.[1];
+  const look = (b: Block) => {
+    const r = b.lines?.flatMap((l) => l.runs).find((x) => /\p{L}/u.test(x.text) && !x.script);
+    return r && { font: r.font, size: b.lines?.[0]?.size ?? 0 };
+  };
+  const textOf = (b: Block | undefined) => (b ? wordsOf(b).trim() : "");
+  const at = new Map(blocks.map((b, i) => [b.id, i]));
+  const heads = blocks.flatMap((b) => {
+    const n = b.kind === "heading" && b.className !== "run-in" ? numberOf(blockText(b)) : undefined;
+    return n ? [{ b: b as HeadingBlock, n, i: at.get(b.id) as number }] : [];
+  });
+  const found = new Map<string, HeadingBlock>();
+  const added: FlatNav[] = [];
+  for (const [k, z] of heads.entries()) {
+    const parts = z.n.split(".");
+    const last = Number(parts.pop());
+    const prefix = parts.join(".");
+    const nth = (n: number) => [...parts, String(n)].join(".");
+    let from = 1;
+    let start = -1;
+    for (let j = k - 1; j >= 0; j--) {
+      const a = heads[j] as (typeof heads)[number];
+      const cut = a.n.lastIndexOf(".");
+      if (a.n === prefix) start = a.i;
+      else if ((cut < 0 ? "" : a.n.slice(0, cut)) === prefix) {
+        from = Number(a.n.slice(cut + 1)) + 1;
+        start = a.i;
+      } else if (Number.parseInt(a.n, 10) < Number.parseInt(z.n, 10)) start = a.i;
+      else continue;
+      break;
+    }
+    if (start < 0 && (prefix || last !== 2)) continue;
+    if (from >= last || last - from > GAP_MAX_NUMBERS) continue;
+    const want = look(z.b);
+    const stops = /[.:]\s*$/u.test(blockText(z.b));
+    for (let n = from; n < last; n++) {
+      const fits = blocks.slice(start + 1, z.i).flatMap((b, j) => {
+        const c = b.kind === "heading" ? undefined : candidateOf(b, true);
+        const text = c ? blockText(c).trim() : "";
+        return c && numberOf(text) === nth(n) ? [{ c, text, i: start + 1 + j }] : [];
+      });
+      const [one] = fits;
+      if (!one || fits.length > 1) continue;
+      // The next number right below it: lines of a list or a talk, not heads over text.
+      const below = textOf(blocks[one.i + 1]);
+      if (new RegExp(`^${nth(n + 1).replaceAll(".", "\\.")}(?![\\d.]*\\d)`, "u").test(below))
+        continue;
+      const own = look(one.c);
+      if (!own || !want || own.font !== want.font || Math.abs(own.size - want.size) > 0.5) continue;
+      if (!(stops ? /[^,;]$/u : /[^.,:;]$/u).test(one.text)) continue;
+      if ((one.c.lines?.length ?? 0) > HEADING_MAX_LINES) continue;
+      // Two heads read as one block ("2 Results" over "2.1 Methods") are no single title.
+      if (one.c.lines?.slice(1).some((l) => numberOf(l.text))) continue;
+      if (one.text.split(/\s+/u).length > HEADING_MAX_WORDS) continue;
+      if (!["paragraph", "heading", "list"].includes(blocks[one.i + 1]?.kind ?? "")) continue;
+      const head = promote({ ...one.c, className: undefined }, z.b.level, "pattern");
+      found.set(one.c.id, head);
+      if (inText.has(z.b.id)) inText.add(head.id);
+      start = one.i;
+      const depth = nav.find((e) => e.target === z.b.id)?.depth;
+      if (depth !== undefined)
+        added.push({
+          label: head.navLabel,
+          target: head.id,
+          depth,
+          order: nav.length + added.length,
+        });
+      fire("W-2013");
+    }
+  }
+  if (!found.size) return nav;
+  for (const [i, b] of blocks.entries()) blocks[i] = found.get(b.id) ?? b;
+  const pos = (e: FlatNav) => at.get(e.target) ?? 0;
+  return [...nav, ...added].sort((x, y) => pos(x) - pos(y) || x.order - y.order);
+}
+
 /** W-141: a bold lead-in that labels a statement or a figure, not a section. */
 const STATEMENT_HEAD =
   /^(?:theorem|lemma|proof|definition|corollary|proposition|remark|example|claim|conjecture|exercise|problem|solution|step|case|note|notes|figure|fig|table|key\s*words?|abbreviations?)\b/iu;
@@ -1185,7 +1330,7 @@ function labelLines(b: HeadingBlock): { label: Line[]; title: Line[] } {
   return { label: lines.slice(0, k), title: lines.slice(k) };
 }
 
-function demote(b: HeadingBlock, className: ParagraphBlock["className"]): ParagraphBlock {
+export function demote(b: HeadingBlock, className: ParagraphBlock["className"]): ParagraphBlock {
   const content: Inline[] = b.label ? [...b.label, { kind: "break" }, ...b.content] : b.content;
   return {
     kind: "paragraph",
@@ -1599,6 +1744,25 @@ const LINK_LAYER_SHARE = 0.2;
 /** W-159 (WP-J): a sequence number glued to the title, with no space ("1作品集目次"). */
 const GLUED_NUMBER = /^(\d+)(?=[\p{L}【「『（(])/u;
 
+/**
+ * W-2011 (new in WP-HD): names the software that made the PDF gives its own marks: a hidden
+ * bookmark ("_GoBack", "_heading=h.30j0zll"), a link's target ("title_link", "result_box"), a
+ * slide without a title ("Slide Number 11"), a list of a page's links ("Active Content List"),
+ * the markup around a title ("&/title;&sec id="). They count only where the book prints no such
+ * words: a manual has sections named "_exit" and "parse_datetime".
+ */
+const SOFTWARE_NAME =
+  /^(?:_\S+|\p{Ll}+(?:_\p{Ll}+)+|slide\s+number\s+\d+|active\s+content\s+list|[&<]\/\p{Ll}+[;>].*)$/iu;
+
+/** W-2011: whether the book prints a title's words. */
+function printedIn(blocks: Block[]): (title: string) => boolean {
+  let all: string | undefined;
+  return (title) => {
+    all ??= solid(blocks.map(wordsOf).join(" "));
+    return all.includes(solid(title));
+  };
+}
+
 /** W-159 (WP-J): a title that names no section: a file, a code or a placeholder. */
 export function junkEntryTitle(title: string): boolean {
   const t = cleanNavLabel(title);
@@ -1623,6 +1787,7 @@ function junkFree(
   fire: Fire,
   junk: { n: number },
   linePitch: number,
+  printed: (title: string) => boolean,
 ): OutlineEntry[] {
   // W-159 (changed in WP-R): an outline with an entry named by a tag type ("Document",
   // "Article", "Figure") is the whole tag tree made into bookmarks, a paragraph an entry: no
@@ -1680,6 +1845,11 @@ function junkFree(
       const key = e.target && label ? `${e.target.pageIndex} ${label}` : undefined;
       if (junkEntryTitle(label) || stems.has(label) || (key && repeats(key, e.target?.y, depth))) {
         fire("W-159");
+        junk.n++;
+        return children;
+      }
+      if (SOFTWARE_NAME.test(label) && !printed(label)) {
+        fire("W-2011");
         junk.n++;
         return children;
       }
@@ -1803,12 +1973,321 @@ function outlineSubheads(
   return levels;
 }
 
+/** W-2012: heads of one style before it reads as a level the outline leaves out. */
+const UNLISTED_MIN_HEADS = 3;
+/** W-2012: share of a style's heads with running text right below them, and with words of their own. */
+const UNLISTED_SHARE = 0.75;
+
+/** W-2012: running text: two lines or more of prose, or a list. */
+function runningText(b: Block | undefined): boolean {
+  if (b?.kind === "list") return true;
+  if (b?.kind !== "paragraph" || b.className) return false;
+  if (b.lines?.some((l) => l.caption) || FLOAT_ENTRY.test(inlinesText(b.content).trim()))
+    return false;
+  return (b.lines?.length ?? 0) >= 2 && wordCount(inlinesText(b.content)) >= UNLISTED_MIN_WORDS;
+}
+
+/** W-2012: letters of the shortest heading a contents page is told by. */
+const CONTENTS_TITLE_LETTERS = 12;
+/** W-2012: words of the shortest line that is looked for in the text beside it. */
+const PULLED_MIN_WORDS = 5;
+/** W-2012: words of the shortest running text. */
+const UNLISTED_MIN_WORDS = 12;
+/** W-2012: a gap this wide inside a line parts two cells or labels; text of its own starts this near. */
+const CELL_GAP_EM = 1.5;
+const CELL_TEXT_LINES = 2;
+/** W-2012: so many pieces set alike side by side are a table's column heads. */
+const TABLE_HEAD_CELLS = 3;
+
+/** W-2012: a head's level, the matched heading over it, and whether its style is unlisted. */
+interface Unlisted {
+  level: number;
+  parent: string;
+  below: boolean;
+}
+
+/**
+ * W-2012 (new in WP-HD): an outline often lists a book's chapters and sections and stops there.
+ * The heads below them are printed in a style of their own, over running text, all through the
+ * book, and they were left as text that only looks like a heading. Such a style is a level the
+ * outline leaves out when its heads stand three times or more on two pages or more, nearly always
+ * with words of their own and with running text right below. A chart's title stands over a picture
+ * and repeats, a form's label over a blank, and words lifted out of the text stand in the text too. A head in a style whose heads the outline mostly
+ * lists, three or more at one level, is one it forgot. Returns each head's level: its style's
+ * where the outline gives one, else below the matched heading it follows, and below a larger
+ * unlisted head that stands between them.
+ */
+function unlistedHeads(
+  blocks: Block[],
+  used: Set<string>,
+  keys: Map<string, string>,
+): Map<string, Unlisted> {
+  type Style = { own: { b: HeadingBlock; at: number }[]; listed: Map<number, number> };
+  const styles = new Map<string, Style>();
+  // A heading's words once more (its running header) are no heading.
+  const said = new Set(blocks.filter((b) => used.has(b.id)).map((b) => unspace(blockText(b))));
+  // A page that prints three or more of the headings found on other pages lists them.
+  const titles = blocks
+    .filter((b) => used.has(b.id))
+    .map((b) => ({ page: b.pageIndex, text: solid(blockText(b)) }))
+    .filter((t) => t.text.length >= CONTENTS_TITLE_LETTERS);
+  const lists = new Map<number, boolean>();
+  const onPage = new Map<number, Block[]>();
+  for (const b of blocks) onPage.set(b.pageIndex, [...(onPage.get(b.pageIndex) ?? []), b]);
+  const contentsPage = (page: number) => {
+    const known = lists.get(page);
+    if (known !== undefined) return known;
+    const text = solid((onPage.get(page) ?? []).map(wordsOf).join(" "));
+    const n = titles.filter((t) => t.page !== page && text.includes(t.text)).length;
+    lists.set(page, n >= UNLISTED_MIN_HEADS);
+    return n >= UNLISTED_MIN_HEADS;
+  };
+  const pulled = (at: number) => {
+    const b = blocks[at] as Block;
+    const words = solid(blockText(b));
+    return [-1, 0, 1].some((d) =>
+      onPage.get(b.pageIndex + d)?.some((x) => runningText(x) && solid(wordsOf(x)).includes(words)),
+    );
+  };
+  // A piece of a line or a title cut in two: the word before it is broken off, or the text goes on
+  // below it in lower case (a numbered head is whole).
+  const piece = (at: number) => {
+    const next = blocks[at + 1];
+    return (
+      /\p{L}[-\u00ad\u2010]$/u.test(wordsOf(blocks[at - 1] ?? (blocks[at] as Block)).trim()) ||
+      (next?.kind === "paragraph" &&
+        /^\p{Ll}+\s/u.test(wordsOf(next)) &&
+        !NUMBERED_HEAD.test(blockText(blocks[at] as Block)))
+    );
+  };
+  const styleOf = (b: Block) =>
+    `${(keys.get(b.id) ?? "").replace(/ face .*$/u, "")} ${headFace(b)}`;
+  let begun = false;
+  for (const [at, b] of blocks.entries()) {
+    if (b.kind !== "heading") continue;
+    const k = styleOf(b);
+    const style: Style = styles.get(k) ?? { own: [], listed: new Map() };
+    if (used.has(b.id)) {
+      begun = true;
+      style.listed.set(b.level, (style.listed.get(b.level) ?? 0) + 1);
+    } else if (
+      begun &&
+      titleShaped(b) &&
+      !piece(at) &&
+      !said.has(unspace(blockText(b))) &&
+      !contentsPage(b.pageIndex)
+    )
+      style.own.push({ b, at });
+    styles.set(k, style);
+  }
+  const rank = new Map<string, { ratio: number; level?: number }>();
+  for (const [k, { own, listed }] of styles) {
+    const [top] = [...listed].sort((x, y) => y[1] - x[1]);
+    const level = top && top[1] >= UNLISTED_MIN_HEADS && top[1] >= own.length ? top[0] : undefined;
+    if (level === undefined) {
+      if (own.length < UNLISTED_MIN_HEADS || new Set(own.map((x) => x.b.pageIndex)).size < 2)
+        continue;
+      const share = (n: number) => n >= UNLISTED_SHARE * own.length;
+      if (!share(new Set(own.map((x) => unspace(blockText(x.b)))).size)) continue;
+      // One label before a colon ("Source: …") on half of them: a field of each piece.
+      const labels = new Map<string, number>();
+      for (const { b } of own) {
+        const label = /^([^:：]+)[:：]/u.exec(blockText(b))?.[1];
+        if (label) labels.set(label, (labels.get(label) ?? 0) + 1);
+      }
+      if (2 * Math.max(0, ...labels.values()) >= own.length) continue;
+      // Words lifted out of the text beside them, set large.
+      const long = own.filter((x) => wordCount(blockText(x.b)) >= PULLED_MIN_WORDS);
+      if (2 * long.filter((x) => pulled(x.at)).length >= Math.max(1, long.length)) continue;
+      // A head right over another one says nothing either way.
+      const next = own.map((x) => blocks[x.at + 1]).filter((b) => b?.kind !== "heading");
+      if (2 * next.length < own.length) continue;
+      if (next.filter(runningText).length < UNLISTED_SHARE * next.length) continue;
+      // Set as the text below them is, they are lines of it.
+      if (2 * own.filter((x) => plainLine(x.b, blocks[x.at + 1])).length > next.length) continue;
+    }
+    rank.set(k, { ratio: styleRatio(k), level });
+  }
+  const out = new Map<string, Unlisted>();
+  // The matched headings over the block, outermost first.
+  let over: HeadingBlock[] = [];
+  let open: number[] = [];
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== "heading") continue;
+    if (used.has(b.id)) {
+      over = [...over.filter((h) => h.level < b.level), b];
+      open = [];
+      continue;
+    }
+    let parent = over.at(-1);
+    const style = rank.get(styleOf(b));
+    if (
+      !parent ||
+      !style ||
+      !titleShaped(b) ||
+      piece(i) ||
+      runsOnInto(b, blocks[i + 1]) ||
+      (!NUMBERED_HEAD.test(blockText(b)) &&
+        (FORMULA.test(blockText(b)) || cellLine(b, blocks[i + 1]))) ||
+      besideOthers(b, onPage.get(b.pageIndex) ?? []) ||
+      contentsPage(b.pageIndex) ||
+      said.has(unspace(blockText(b)))
+    )
+      continue;
+    if (style.level !== undefined) {
+      const next = blocks[i + 1];
+      if (next?.kind !== "paragraph" || !runningText(next) || plainLine(b, next)) continue;
+      // Right below a head set like it: the rest of that title.
+      const last = blocks[i - 1];
+      if (
+        last?.kind === "heading" &&
+        last.pageIndex === b.pageIndex &&
+        styleOf(last) === styleOf(b)
+      )
+        continue;
+      const level = Math.min(style.level, parent.level + 1);
+      out.set(b.id, { level, parent: parent.id, below: false });
+      open = [];
+      continue;
+    }
+    // A head larger than the matched one before it stands beside that one, not below it.
+    const above = over.filter((h) => sizeOf(h) >= sizeOf(b) - 0.25);
+    if (above.length && above.length < over.length) {
+      over = above;
+      parent = above.at(-1) as HeadingBlock;
+      open = [];
+    }
+    open = open.filter((r) => r > style.ratio);
+    const level = Math.min(parent.level + 1 + open.length, 6);
+    out.set(b.id, { level, parent: parent.id, below: true });
+    open.push(style.ratio);
+  }
+  return out;
+}
+
+/** W-2012: a line set as the text below it is: the same face, no larger, not in capitals. */
+function plainLine(b: Block, text: Block | undefined): boolean {
+  if (!text || headFace(b) !== headFace(text)) return false;
+  const [own, below] = [styleKey(b, 1), styleKey(text, 1)];
+  if ((["bold", "italic", "caps"] as const).some((k) => own[k] && !below[k])) return false;
+  return sizeOf(b) < HEADING_SIZE_RATIO * sizeOf(text);
+}
+
+/**
+ * W-2012: `b` ends where its line was full (the first word below had no room left on it) and the
+ * line below begins in its font and size, then turns to another: the start of a bold sentence that
+ * opens its paragraph, not a head.
+ */
+function runsOnInto(b: Block, text: Block | undefined): boolean {
+  if (text?.kind !== "paragraph" || b.pageIndex !== text.pageIndex) return false;
+  if (NUMBERED_HEAD.test(blockText(b))) return false;
+  const last = b.lines?.at(-1);
+  const lines = text.lines ?? [];
+  const lead = lines[0]?.runs.filter((r) => r.text.trim()) ?? [];
+  const [first] = lead;
+  if (!last || !first || first.font !== headFace(b)) return false;
+  if (Math.abs(first.size - sizeOf(b)) > 0.25 || lead.every((r) => r.font === first.font))
+    return false;
+  // The columns of a table's row are no paragraph under it.
+  if (lines.some((l) => Math.abs(l.box.x - last.box.x) > 2 * first.size)) return false;
+  const words = first.text.trim();
+  const word = (first.width * (words.split(/\s/u)[0]?.length ?? 0)) / words.length;
+  const right = Math.max(...lines.map((l) => l.box.x + l.box.width));
+  return right - (last.box.x + last.box.width) < word + 0.2 * first.size;
+}
+
+/** W-2012: an equals sign between two terms: a formula, also in the font of the text. */
+const FORMULA = /[\p{L}\p{M}\p{N})\]]\s*=\s*\S/u;
+
+/** W-2012: where the words of a line start again after a gap as wide as between two columns. */
+function cellStarts(l: Line): number[] {
+  return l.runs.flatMap((r, i) => {
+    const last = l.runs[i - 1];
+    return last && r.x - (last.x + last.width) > CELL_GAP_EM * l.size ? [r.x] : [];
+  });
+}
+
+/**
+ * W-2012: a line of `b` has words set far apart, and no text of its own starts right below: the
+ * column heads of a table that is read as text, or the labels of a drawing.
+ */
+function cellLine(b: Block, below: Block | undefined): boolean {
+  const own = (b.lines ?? []).flatMap(cellStarts);
+  if (!own.length) return false;
+  // The row under column heads opens its cells where they do.
+  const row = b.pageIndex === below?.pageIndex ? (below.lines ?? []).flatMap(cellStarts) : [];
+  if (own.every((x) => row.some((r) => Math.abs(r - x) < sizeOf(b)))) return true;
+  if (below?.kind === "heading" && titleShaped(below)) return false;
+  const [last, first] = [b.lines?.at(-1), below?.lines?.[0]];
+  if (!last || !first || b.pageIndex !== below?.pageIndex) return true;
+  if (first.caption || FLOAT_ENTRY.test(first.text.trim())) return true;
+  // A line that is no title and ends in no stop: one more label.
+  if (below.kind === "heading" && !/[.:!?]["'”’»)]*$/u.test(blockText(below).trim())) return true;
+  return first.box.y - (last.box.y + last.box.height) > CELL_TEXT_LINES * last.size;
+}
+
+/** W-2012: one of three or more pieces set alike side by side: the column heads of a table. */
+function besideOthers(b: Block, page: Block[]): boolean {
+  const own = b.lines?.[0];
+  if (!own) return false;
+  const face = headFace(b);
+  const row = [own.box];
+  for (const x of page) {
+    if (x === b || headFace(x) !== face || Math.abs(sizeOf(x) - sizeOf(b)) > 0.25) continue;
+    const line = x.lines?.find(
+      ({ box }) => box.y < own.box.y + own.box.height && own.box.y < box.y + box.height,
+    );
+    if (line && row.every((c) => line.box.x >= c.x + c.width || c.x >= line.box.x + line.box.width))
+      row.push(line.box);
+  }
+  return row.length >= TABLE_HEAD_CELLS;
+}
+
+/** W-2010, W-2012: the words of any block that prints some. */
+function wordsOf(b: Block): string {
+  if (b.kind === "list")
+    return b.items.map((x) => `${x.marker} ${inlinesText(x.content)}`).join(" ");
+  return b.lines?.length ? b.lines.map((l) => l.text).join(" ") : blockText(b);
+}
+
+/** W-2012: the font of a head's first words. */
+const headFace = (b: Block) =>
+  b.lines?.flatMap((l) => l.runs).find((r) => r.text.trim() && !r.script)?.font ?? "";
+
+/** W-2012: reads as a title: letters, a capital or a number first, no stop at the end, no name or address. */
+function titleShaped(b: HeadingBlock): boolean {
+  // Without its raised and lowered signs: a formula's letters, the note marks of a byline.
+  const runs = b.lines?.flatMap((l) => l.runs) ?? [];
+  const plain = runs.some((r) => r.script)
+    ? runs.map((r) => (r.script ? " " : r.text)).join("")
+    : blockText(b);
+  const text = blockText(b).trim();
+  return (
+    /\p{L}{2}/u.test(plain) &&
+    /^["'“‘«„»¿¡([]*[\p{Lu}\p{Lo}\p{N}]/u.test(text) &&
+    !/[.,;:。，；：、\u00ad\u2010-]$/u.test(text) &&
+    !(text.includes("=") && runs.some((r) => r.style.math)) &&
+    // A name in code or an address.
+    !/\p{L}_\p{L}|\S\/\S*\/|\b10\.\d{4,}\//u.test(text) &&
+    // All of it in brackets, or the end of a bracket or a quotation that opened before it.
+    !/^[^“]*”$/u.test(text) &&
+    !/^[([]?[^([]*[)\]]$/u.test(text) &&
+    !b.lines?.some((l) => l.caption) &&
+    !FLOAT_ENTRY.test(text) &&
+    !MAIL_ADDRESS.test(text) &&
+    !isByline(plain) &&
+    !lettersOnly(text)
+  );
+}
+
 function applyOutline(
   blocks: Block[],
   input: HeadingsInput,
   keys: Map<string, string>,
   fire: Fire,
   warnings: string[],
+  inText: Set<string>,
+  made: Set<string>,
 ): FlatNav[] {
   const { stats } = input;
   const used = new Set<string>();
@@ -1901,9 +2380,10 @@ function applyOutline(
       if (!b.lines?.length || !b.lines.every((l) => l.caption)) return false;
       return similarity(b, title) >= OUTLINE_TITLE_MATCH;
     });
-  const walk = (entries: OutlineEntry[], depth: number, matchedAbove: number) => {
+  const walk = (entries: OutlineEntry[], entryDepth: number, matchedAbove: number) => {
     for (const entry of entries) {
-      const level = Math.min(matchedAbove + 1, 6);
+      let depth = entryDepth;
+      let level = Math.min(matchedAbove + 1, 6);
       let matched = false;
       const target = entry.target;
       const title = numbered
@@ -1988,6 +2468,20 @@ function applyOutline(
           if (hit !== undefined && cutNumberedRest(blocks, hit, title)) {
             fire("W-540.cut");
             index();
+          }
+        }
+        if (hit === undefined && title) {
+          hit = findElsewhere(blocks, used, title, target.pageIndex, claims, entry);
+          if (hit !== undefined) {
+            fire("W-2010");
+            // Its place in the outline is no better than its page: set as two or more headings
+            // of a higher level, it is one of them.
+            const same = keyLevels.get(keys.get((blocks[hit] as Block).id) ?? "") ?? [];
+            const over = [...same].find(([l, n]) => n >= 2 && l < level)?.[0];
+            if (over !== undefined) {
+              level = over;
+              depth = levelDepth.get(over) ?? over;
+            }
           }
         }
         // (Changed in check round) Never after a real heading matched, nor on a numbered
@@ -2125,7 +2619,7 @@ function applyOutline(
           }
         }
       }
-      walk(entry.children, depth + 1, matchedAbove + (matched ? 1 : 0));
+      walk(entry.children, depth + 1, matched ? level : matchedAbove);
     }
   };
   walk(input.outline, 1, 0);
@@ -2154,6 +2648,7 @@ function applyOutline(
   const multi = [...perLevel].filter(([, n]) => n >= 2).map(([l]) => l);
   const topLevel = multi.length ? Math.min(...multi) : 1;
   const subheads = outlineSubheads(blocks, used, stats.bodySize);
+  const unlisted = unlistedHeads(blocks, used, keys);
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i] as Block;
     if (b.kind !== "heading" || used.has(b.id)) continue;
@@ -2182,6 +2677,17 @@ function applyOutline(
       fire("W-55");
       const depth = levelDepth.get(level) ?? level;
       nav.push({ label: b.navLabel || blockText(b), target: b.id, depth, order: order++ });
+    } else if (unlisted.has(b.id)) {
+      const { level: own, parent, below } = unlisted.get(b.id) as Unlisted;
+      blocks[i] = promote(b, own, "style");
+      if (below) inText.add(b.id);
+      made.add(b.id);
+      fire("W-2012");
+      const over = nav.find((e) => e.target === parent)?.depth ?? 1;
+      const up = (blocks.find((x) => x.id === parent) as HeadingBlock).level;
+      const depth = over + own - up;
+      if (depth <= NAV_MAX_DEPTH)
+        nav.push({ label: b.navLabel || blockText(b), target: b.id, depth, order: order++ });
     } else {
       // (Changed in language round) only before the first heading the outline matched: text
       // after a chapter's title belongs to that chapter.
@@ -2628,6 +3134,8 @@ function similarity(b: HeadingBlock | ParagraphBlock, title: string): number {
   );
 }
 
+const sizeOf = (b: Block) => b.lines?.[0]?.size ?? 0;
+
 function findMatch(
   blocks: Block[],
   byPage: Map<number, number[]>,
@@ -2662,7 +3170,15 @@ function findMatch(
         candidateOf(blocks[i] as Block, verse) as HeadingBlock | ParagraphBlock,
         title,
       );
-      if (score >= OUTLINE_TITLE_MATCH && score > bestScore) {
+      // W-2010: of two that match alike on the page, the one set in larger type: the other is
+      // the page's running header.
+      const larger =
+        best !== undefined &&
+        score === bestScore &&
+        blocks[i]?.pageIndex === blocks[best]?.pageIndex &&
+        sizeOf(blocks[best] as Block) < stats.bodySize &&
+        sizeOf(blocks[i] as Block) >= HEADING_SIZE_RATIO * stats.bodySize;
+      if (score >= OUTLINE_TITLE_MATCH && (score > bestScore || larger)) {
         best = i;
         bestScore = score;
       }
@@ -2671,6 +3187,42 @@ function findMatch(
   }
   return undefined;
 }
+
+/**
+ * W-2010 (new in WP-HD): an entry whose target page does not hold its title, though one head
+ * candidate elsewhere in the book is exactly that title: the outline's page is wrong (a section
+ * moved after the outline was made, a part of the paper bound in later), and the entry opened on
+ * unrelated text. Only where the title is printed once as a head, at two words or more or one long
+ * one, no other entry names it, and the page the entry points at does not print it at all.
+ */
+function findElsewhere(
+  blocks: Block[],
+  used: Set<string>,
+  title: string,
+  page: number,
+  claims: { entry: OutlineEntry; title: string }[],
+  entry: OutlineEntry,
+): number | undefined {
+  const want = solid(title);
+  if (want.length < ELSEWHERE_MIN_LETTERS || isLabel(title)) return undefined;
+  if (claims.some((c) => c.entry !== entry && solid(c.title) === want)) return undefined;
+  const same: number[] = [];
+  let here = "";
+  for (const [i, b] of blocks.entries()) {
+    if (b.pageIndex === page) here += solid(wordsOf(b));
+    if (b.kind !== "heading") continue;
+    // Of the title's length, but for a number: the rest need no closer look.
+    const words = blockText(b);
+    if (2 * words.length < want.length || words.length > 3 * want.length + 12) continue;
+    if (solid(words) !== want && solid(words.replace(NUMBERED_HEAD, "")) !== want) continue;
+    if (used.has(b.id)) return undefined;
+    same.push(i);
+  }
+  return same.length === 1 && !here.includes(want) ? same[0] : undefined;
+}
+
+/** W-2010: letters of the shortest title that is looked for away from the entry's own page. */
+const ELSEWHERE_MIN_LETTERS = 8;
 
 /**
  * W-540 (WP-AA): whether a head's text opens with the title's words, whole, and goes on: "Chapter
@@ -3763,6 +4315,7 @@ function markChapters(
   nav: FlatNav[],
   shortPages: ReadonlySet<number> | undefined,
   original: Block[],
+  inText: ReadonlySet<string>,
   fire: Fire,
 ): string[] {
   const starts = new Set<string>();
@@ -3770,7 +4323,7 @@ function markChapters(
   if (source === "outline") {
     // Every outline entry at depth 1 or 2 (as levels: wrappers that matched no heading do not
     // count, see applyOutline), and every heading at those levels.
-    for (const h of headings) if (h.level <= 2) starts.add(h.id);
+    for (const h of headings) if (h.level <= 2 && !inText.has(h.id)) starts.add(h.id);
     const levelOf = new Map(headings.map((h) => [h.id, h.level]));
     for (const e of nav)
       if (!levelOf.has(e.target) && e.depth <= 2 && !e.titlePage) starts.add(e.target);

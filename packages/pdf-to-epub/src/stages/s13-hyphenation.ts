@@ -5,6 +5,7 @@
 
 import { HYPHEN_BOOK_WORD_EVIDENCE_MIN, HYPHEN_HALF_MIN_COUNT } from "../constants.ts";
 import type { Block, Inline } from "../types.ts";
+import { inlineText } from "./s11-inline-styles.ts";
 import { sameStyle, wordStyles } from "./s11-word-styles.ts";
 
 export type JoinMarker = Extract<Inline, { kind: "join" }>;
@@ -205,6 +206,8 @@ export function decideHyphen(
   soft = false,
   /** W-52 "book that does not hyphenate": step 5 keeps every hyphen. */
   unhyphenated = false,
+  /** W-52.2: the words stand in a line set in capitals, mostly a heading. */
+  capitals = false,
 ): HyphenDecision {
   // 1. A soft hyphen is a typesetting break.
   if (soft) return { join: true, step: "soft" };
@@ -213,6 +216,13 @@ export function decideHyphen(
   // 2. "Anglo-Saxon", "COVID-19".
   // (Changed in language round) Indic, Arabic, Hebrew and CJK text is not hyphenated in print,
   // so a hyphen there is part of the text ("हाथी-घोड़ों").
+  // In a line set in capitals the capital says nothing: the book's own words decide, or the hyphen
+  // stays.
+  if (capitals && /^\p{Lu}{2,}$/u.test(a) && /^\p{Lu}{2,}$/u.test(b)) {
+    const joined = lexicon.words.get(fold(`${before}${b}`)) ?? 0;
+    const apart = lexicon.compounds.get(fold(`${before}-${b}`)) ?? 0;
+    if (joined > apart) return { join: true, step: "word" };
+  }
   if (
     /^\p{Lu}/u.test(b) ||
     /\p{N}/u.test(a) ||
@@ -302,8 +312,12 @@ export function resolveHyphens(
   const unhyphenated = bookUnhyphenated ?? doesNotHyphenate(blocks, lexicon);
   result.unhyphenated = unhyphenated;
   if (unhyphenated && bookUnhyphenated === undefined) fire("W-52.no-hyphenation");
+  const titles = new Map(
+    blocks.flatMap((b) => (b.kind === "heading" ? [[b.content, b] as const] : [])),
+  );
   forEachInlines(blocks, (inlines) => {
     let joins = 0;
+    let capitals: boolean | undefined;
     for (let i = inlines.length - 1; i >= 0; i--) {
       const marker = inlines[i];
       if (marker?.kind !== "join") continue;
@@ -352,7 +366,15 @@ export function resolveHyphens(
         continue;
       }
       const { before, after } = words;
-      const decision = decideHyphen(before, after, lexicon, last === SOFT_HYPHEN, unhyphenated);
+      capitals ??= !/\p{Ll}/u.test(inlineText(inlines));
+      const decision = decideHyphen(
+        before,
+        after,
+        lexicon,
+        last === SOFT_HYPHEN,
+        unhyphenated,
+        capitals,
+      );
       if (
         decision.join &&
         decision.step === "no-evidence" &&
@@ -368,6 +390,10 @@ export function resolveHyphens(
       if (decision.join) {
         prev.text = prevText.slice(0, -1);
         result.joined++;
+        // The menu's name for a heading was read off its lines, before this pass.
+        const title = capitals && titles.get(inlines);
+        if (title)
+          title.navLabel = title.navLabel.replace(`${before}${last}${after}`, `${before}${after}`);
       } else {
         if (decision.spaced && nextText !== "") prev.text += " ";
         result.kept++;

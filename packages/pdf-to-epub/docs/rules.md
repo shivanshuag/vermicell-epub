@@ -3396,7 +3396,9 @@ over-joins.
 **W-52 Decide.** Take the line-end word "a-" + "b", and try these in order:
 1. **Soft hyphen:** join.
 2. **Capital or digit:** if "b" starts with a capital letter, or either half has digits, keep
-   the hyphen ("Anglo-Saxon", "COVID-19").
+   the hyphen ("Anglo-Saxon", "COVID-19"). *(Changed in WP-HD.)* In a line set wholly
+   in capitals, mostly a heading, the capital says nothing: join, in the menu too, when the book writes "ab" more often than "a-b"
+   ("BET-" / "TER"), else keep.
 3. **Compound evidence:** if the hyphenated "a-b" occurs mid-line more often than "ab" occurs as
    a word, keep the hyphen.
 4. **Word evidence:** if "ab", or "ab" plus a common inflection (s, es, 's, ed, d, ing, er, ly),
@@ -3609,6 +3611,76 @@ bold outline heading, keep a repeated style of bold mixed-case heading candidate
 deeper. They must be larger than body text and less prominent than their parent (smaller,
 or mixed case under capitals), introduce paragraphs and have distinct titles. A lone candidate,
 a sentence or a caption is insufficient. *Risk:* repeated bold callouts could look like subheads.
+
+**W-2010 An outline entry with the wrong page.** *(New in WP-HD; S14 `findElsewhere`, `findMatch`,
+W-54.)* An outline can point at a page that has nothing to do with the entry: the section moved
+after the outline was made, or a part was bound in later. When the page an entry points at does
+not print its title at all, and one heading candidate elsewhere in the book is exactly that title
+(but for a number before it), the entry opens there. The title has `ELSEWHERE_MIN_LETTERS` letters
+or more, stands once as a candidate, and no other entry names it. Of two lines on the page that
+match an entry alike, the one in larger type is the heading when the other is set below the body
+size: that one is the running header. When two or more headings in the found heading's style have a
+higher level than the outline gives it, it takes theirs: an outline with wrong pages nests wrongly
+too, and the entries below would be too deep for the menu. The running header right above the
+chapter's title says it a second time and stood alone at the end of the chapter before
+(`titlesTwice`): when the heading holds all its words, a number of the heading's own aside, the
+smaller line above goes, into the ledger as `title-twice`; a number that only the smaller line has
+stays, below the heading. *Why:* the menu opened on unrelated text while the heading
+stood elsewhere as a paragraph. *Could go wrong:* a title that is also a heading of another section
+which the outline leaves out.
+
+**W-2011 Names nobody wrote.** *(New in WP-HD; S14 `junkFree`, W-159.)* Entries named by the
+software that made the PDF go, and the entries below them move up: a hidden bookmark ("_GoBack",
+"_heading=h.30j0zll"), a link's target ("title_link", "result_box"), a slide without a title
+("Slide Number 11"), a list of a page's links ("Active Content List"), a title's markup
+("&/title;"). Only a name that the book prints nowhere goes: manuals have sections named "_exit"
+and "parse_datetime". The page an entry pointed at is unchanged.
+
+**W-2012 A level the outline leaves out.** *(New in WP-HD; S14 `unlistedHeads`, W-55.)* Many outlines
+list a book's chapters and sections and stop there; the headings below them stayed
+`heading-like` paragraphs. A style of candidates (W-56's key and the font) that the outline
+matches nowhere is such a level when
+- it has `UNLISTED_MIN_HEADS` heads or more after the first matched heading, on two pages or more;
+- `UNLISTED_SHARE` of them have words of their own, and as many stand right over running text
+  (a paragraph of two lines and `UNLISTED_MIN_WORDS` words, or a list), other headings not counted;
+- they are not set as the text below them is, do not mostly open with one label and a colon, and
+  are not mostly words lifted out of the text beside them (pull quotes).
+
+A head counts only when it is shaped as a title: it opens with a capital, a figure or a letter of a
+script without case, ends in no stop, comma or hyphen, and is no caption, formula, address, name in
+code, byline or bracketed note, nor the piece of a line whose word is broken off above it or whose
+sentence goes on below it: in lower case, or from a full line in the head's own font, which turns to
+the text's within the next line (`runsOnInto`; a bold sentence that opens its paragraph). Not a head either: an unnumbered line with
+an equals sign between two terms (`FORMULA`); an unnumbered line with words more than `CELL_GAP_EM`
+apart that has no text starting within `CELL_TEXT_LINES` of its size below it, or over a row whose
+cells start where its own words do again (`cellStarts`), as column heads and
+labels of a drawing are (`cellLine`); and one of `TABLE_HEAD_CELLS` or more pieces set alike side by
+side (`besideOthers`). A page that prints three or more of the book's other headings is a
+contents page and gives none, and a matched heading's words once more are its running header. The
+level is one below the matched heading before it that is at least as large, and one more below each
+larger unlisted head between them. A single head in a style whose heads the outline mostly lists at
+one level (`UNLISTED_MIN_HEADS` or more, no fewer than it leaves out) takes that level when a
+running paragraph follows. These heads enter the menu down to `NAV_MAX_DEPTH`. The heads below the
+outline's levels start no new page (W-57). The book's printed contents knows better: W-1146 matches
+these heads as the text they were, so that a list of figures is not taken for a linked contents
+page because one of its titles is also a head, and those that it names take its level and its
+place in the menu. The others stay as far below their heading as they were. *Why:* it was the most common fault of headings in
+books, reports and papers with an outline. *Could go wrong:* a repeated bold label over text
+(a box's name, a contributor's name) becomes a heading; no text is lost either way.
+
+**W-2013 A number missing between numbered heads.** *(New in WP-HD; S14 `numberGaps`, W-43.)*
+Headings "2 …" and "4 …" with one line "3 …" between them, in the font and size of the "4": that
+line is a heading of the same level, though it read as a list of one item or as a paragraph. At
+most `GAP_MAX_NUMBERS` numbers may be missing in a row. The line is whole, ends in no stop unless
+the next head does, is the only one between the two with that number, and text, a list or a heading
+follows it that does not open with the next number (a list or a transcript does).
+
+**W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
+W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
+not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of
+them, open with a surname and a comma and carry a year. A part of laws or archives stays in the
+list when the part after it is such a one. *Why:* W-2012 makes these part titles headings, and the
+entries below them would otherwise lose their joined lines and hanging indent.
 
 **W-56 Style ranking without an outline.**
 1. Group heading candidates by a **style key**: size ÷ B rounded to 0.05, bold, italic, all caps,
@@ -11384,6 +11456,10 @@ Sizes are in points unless marked "em" (× B unless marked "local", meaning the 
 | MATH_PAGE_MAX_FRACTION / MATH_CHAR_PAGE_FRACTION | 0.15 / 0.05 | W-92 | WP-Q: also the after-float share of maths outside sentences (was × 3 of all maths) |
 | SLIDE_MIN_PAGES / SLIDE_MAX_WORDS / SLIDE_MIN_TEXT_SIZE | 3 / 100 / 0.028 of the page height | W-93 | round A |
 | SLIDE_ASPECT_TOL / SLIDE_TITLE_RATIO / SLIDE_MIN_TITLED | 0.05 / 1.2 / 0.2 | W-93 | round A |
+| UNLISTED_MIN_HEADS / UNLISTED_SHARE / UNLISTED_MIN_WORDS | 3 / 0.75 / 12 | W-2012 | WP-HD |
+| CONTENTS_TITLE_LETTERS / PULLED_MIN_WORDS | 12 / 5 | W-2012 | WP-HD |
+| CELL_GAP_EM / CELL_TEXT_LINES / TABLE_HEAD_CELLS | 1.5 / 2 / 3 | W-2012 | WP-HD |
+| GAP_MAX_NUMBERS / ELSEWHERE_MIN_LETTERS | 3 / 8 | W-2013, W-2010 | WP-HD |
 | WALL_CAP_MS | 1 hour | W-94, W-1880 | the default of `wallCapMs`; WP-GP (it replaced the CPU budget per page) |
 | ISBN_SCAN_FRONT_PAGES / ISBN_SCAN_BACK_PAGES | 8 / 3 text pages | W-99 | |
 | ISBN_LIST_PAGE_MIN | 3 different ISBNs | W-99 | |

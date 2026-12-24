@@ -42,6 +42,9 @@ const AUTHOR_START =
 const WEAK_HEADING = /^(?:[\dIVX]+\.?\s*)?(?:literature|literatur|sources|quellen)\s*[:.]?\s*$/iu;
 /** W-1060: an entry's year ("2019", "2019a", "(1987)"), or "n.d.", "s.d.", "o.J.". */
 const ENTRY_YEAR = /(?:^|\D)(?:1[5-9]|20)\d\d[a-z]?(?!\d)|\b(?:n\.d|s\.d|o\.J)\./u;
+/** W-2014: an entry's surname and a comma, whatever the style of the first name after it. */
+const SURNAME_START =
+  /^(?:(?:van|von|de|der|del|da|di|le|la)\s+)*(?:[dl]['’])?\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)?,\s+\p{Lu}/u;
 /** W-1061: how far into a line, in characters, a flush list's entry gives its year. */
 const ENTRY_HEAD = 80;
 /** W-1061: the text before an entry's end: a stop, a closing bracket, a page or a URL. */
@@ -62,6 +65,31 @@ const isPara = (b: Block | undefined): b is Para =>
 const isHeadingLike = (b: Block): boolean =>
   b.kind === "heading" || (isPara(b) && b.className === "heading-like");
 
+/**
+ * W-2014 (new in WP-HD): where the part of a reference list under the deeper heading at `at`
+ * ends ("Laws", "Chapter 2"), or undefined where no list goes on there: a third of the paragraphs
+ * under it (the rest are wrapped lines) open with a surname before a comma and carry a year, or,
+ * for a part of laws or archives, those under the part after it do.
+ */
+function partEnd(blocks: Block[], at: number, level: number): number | undefined {
+  const next = (i: number) => {
+    let j = i + 1;
+    while (j < blocks.length && blocks[j]?.kind !== "heading") j++;
+    return j;
+  };
+  const listed = (from: number, to: number) => {
+    const texts = blocks.slice(from, to).flatMap((b) => (isPara(b) ? [blockText(b).trim()] : []));
+    const n = texts.filter((t) => SURNAME_START.test(t) && ENTRY_YEAR.test(t)).length;
+    return n >= REFERENCE_MIN_ENTRIES && 3 * n >= texts.length;
+  };
+  const end = next(at);
+  if (listed(at + 1, end)) return end;
+  const after = blocks[end];
+  return after?.kind === "heading" && after.level > level && listed(end + 1, next(end))
+    ? end
+    : undefined;
+}
+
 /** Where a list that starts at `start` under a heading of `level` ends (W-115). */
 function listEnd(blocks: Block[], start: number, level: number): number {
   let end = start;
@@ -69,7 +97,12 @@ function listEnd(blocks: Block[], start: number, level: number): number {
     const b = blocks[end] as Block;
     if (b.kind === "heading" && b.level <= level) break;
     // An appendix after the list starts with a heading, even a deeper one, that is not an entry.
-    if (b.kind === "heading" && !ENTRY_MARKER.test(blockText(b))) break;
+    if (b.kind === "heading" && !ENTRY_MARKER.test(blockText(b))) {
+      const next = partEnd(blocks, end, level);
+      if (next === undefined) break;
+      end = next;
+      continue;
+    }
     end++;
   }
   return end;

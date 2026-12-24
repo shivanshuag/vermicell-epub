@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { line, para, show, textPara } from "../../test/stream.ts";
-import type { Block, ParagraphBlock } from "../types.ts";
+import { candidate, line, para, show, textPara } from "../../test/stream.ts";
+import type { Block, HeadingBlock, Line, ParagraphBlock } from "../types.ts";
 import { buildLexicon, decideHyphen, lineJoin, resolveHyphens } from "./s13-hyphenation.ts";
 
 /** A paragraph from printed lines, then S13 over it plus the given context paragraphs. */
@@ -70,6 +70,26 @@ describe("S13 hyphenation (W-50…W-53)", () => {
     expect(resolve(["the pass-", "age was dark"], "pass pass age age passages")).toBe(
       "the passage was dark",
     );
+  });
+
+  it("joins a word broken in a line set in capitals only where the book writes it whole", () => {
+    const run = (book: string, kind: (l: Line[]) => Block = candidate) => {
+      const b = kind([line("HOW BET-", 50, 60), line("TER WORK IS DONE", 50, 72)]);
+      resolveHyphens([b, textPara(book)]);
+      return show((b as HeadingBlock).content);
+    };
+    expect(run("a better day")).toBe("HOW BETTER WORK IS DONE");
+    const head = candidate([line("HOW BET-", 50, 60), line("TER WORK", 50, 72)]) as HeadingBlock;
+    head.kind = "heading";
+    head.navLabel = "HOW BET-TER WORK";
+    resolveHyphens([head, textPara("a better day")]);
+    expect(head.navLabel).toBe("HOW BETTER WORK");
+    expect(run("a good day")).toBe("HOW BET-TER WORK IS DONE");
+    expect(run("a better bet-ter day of bet-ter work")).toBe("HOW BET-TER WORK IS DONE");
+    expect(run("a better day", para)).toBe("HOW BETTER WORK IS DONE");
+    const mixed = para([line("The BET-", 50, 60), line("TER firm", 50, 72)]);
+    resolveHyphens([mixed, textPara("a better day")]);
+    expect(show(mixed.content)).toBe("The BET-TER firm");
   });
 
   it("does not count the halves of line-end hyphens as words", () => {

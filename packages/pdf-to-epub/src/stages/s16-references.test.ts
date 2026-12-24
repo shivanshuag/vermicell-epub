@@ -250,3 +250,39 @@ describe("W-1064 a list ends at a page with no entry (new in WP-BB)", () => {
     expect(r.rules["W-1064"]).toBe(1);
   });
 });
+
+describe("W-2014 a reference list goes on through its parts (new in WP-HD)", () => {
+  const sub = (id: string, t: string): Block => ({ ...(heading(t) as HeadingBlock), id, level: 2 });
+  const entries = (k: string) => [
+    para(`${k}1`, "Abbott, DB 1969, The politics of schools, North Press, Leeds."),
+    para(`${k}2`, "Baker, Carla: Growing up in towns. Bern 2012."),
+    para(`${k}3`, "Coleman, R & Dean, P 2021, ‘Parents and teachers’, School Review, vol. 4."),
+  ];
+  const ids = (blocks: Block[]) =>
+    markReferences(blocks, 10)
+      .blocks.filter((b) => b.kind === "paragraph" && b.className === "reference")
+      .map((b) => b.id);
+
+  it("keeps the entries under each deeper heading", () => {
+    const blocks = [
+      heading("References"),
+      sub("s1", "Chapter 1"),
+      ...entries("a"),
+      sub("s2", "Chapter 2"),
+      ...entries("b"),
+    ];
+    expect(ids(blocks)).toEqual(["a1", "a2", "a3", "b1", "b2", "b3"]);
+  });
+
+  it("keeps a part of laws before a part of entries", () => {
+    const laws = para("l1", "Civil Code of 10 December 1907.");
+    const blocks = [heading("Bibliography"), sub("s1", "Laws"), laws, sub("s2", "Works")];
+    expect(ids([...blocks, ...entries("a")])).toEqual(["l1", "a1", "a2", "a3"]);
+  });
+
+  it("still ends at an appendix", () => {
+    const prose = ["p1", "p2", "p3"].map((id) => para(id, "In 2019 the survey was held again."));
+    const blocks = [heading("References"), ...entries("a"), sub("s1", "The survey"), ...prose];
+    expect(ids(blocks)).toEqual(["a1", "a2", "a3"]);
+  });
+});
