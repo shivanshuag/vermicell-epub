@@ -237,6 +237,7 @@ export const ZERO_WIDTH_LETTERS_PER_1K = 20; // letters drawn with no advance, p
 export const LEGACY_LATIN_MIN_FRACTION = 0.5; // of letters, in a book declared non-Latin
 export const LEGACY_ODD_WORD_MIN_FRACTION = 0.05; // of Latin words
 export const LEGACY_PAGE_ODD_MIN_FRACTION = 0.2; // of Latin words, on a page the tables read (W-1740)
+export const LEGACY_CHARS_MAX_FRACTION = 0.2; // of characters, in unread legacy fonts (W-1911)
 export const BROKEN_MIN_CHARS = 200; // script characters before a signal counts
 // W-450 (WP-V): pages kept as pictures of the page (a wrong text layer, a scrambled page) stay
 // under this share of the pages with text; a book more pictured than not is kept as the PDF.

@@ -129,7 +129,7 @@
       "licence": "Public domain text; the PDF is synthetic (Noto Serif Devanagari glyphs, OFL)",
       "made_by": "make-handmade-pdfs.py: embedded CIDFontType2 'KrutiDev010Synthetic', ToUnicode maps glyphs to ASCII (Kruti Dev codes), visual order",
       "exercises": [
-        "legacy non-Unicode Hindi font: looks Hindi, extracts as Latin gibberish; must give up or flag"
+        "legacy non-Unicode Hindi font: looks Hindi, extracts as Latin gibberish; must come out as Hindi"
       ],
       "pages": 26
     },

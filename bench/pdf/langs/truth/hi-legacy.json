@@ -96,7 +96,5 @@
   ],
   "printedContents": false,
   "cover": false,
-  "giveUp": true,
-  "giveUpRule": "legacy non-Unicode Hindi font (Kruti Dev 010 style): the text layer is ASCII (e.g. 'cM+s ?kj dh csVh' for 'बड़े घर की बेटी'); the converter must give up or flag garbled text, never ship Latin gibberish as the book",
   "synthetic": "font name and encoding imitate Kruti Dev 010; glyphs are Noto Serif Devanagari (OFL)"
 }

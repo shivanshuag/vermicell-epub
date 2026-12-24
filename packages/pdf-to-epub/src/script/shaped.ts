@@ -6,12 +6,13 @@
 
 import { REPH_MARK } from "../extract/font-tables.ts";
 import type { NamedGlyph } from "./glyph-units.ts";
+import { TAIL } from "./legacy-hindi.ts";
 
 /**
  * W-1740: stands before each drawn glyph's reading in an item, until the item is in order. A
  * noncharacter: a control code can be a glyph of the PDF (W-721 reads U+0003 as a space).
  */
-const DRAWN = "\uffff";
+export const DRAWN = "\uffff";
 
 /** The scripts whose signs are drawn out of writing order or in parts (Thai and Lao "ำ"). */
 const INDIC = /[ऀ-ൿ\u0e00-\u0eff]/u;
@@ -252,7 +253,10 @@ const ENDS_JOINING = new RegExp(`[${VIRAMAS}]$`, "u");
 const STARTS_JOINING = new RegExp(`^[${VIRAMAS}]\\p{Lo}`, "u");
 const NUKTA = /^[़়਼઼଼]/u;
 /** What stands between two syllables: a point, a space, a digit. */
-const OUTSIDE = new RegExp(`([^\\p{L}\\p{M}\\p{Cf}${REPH_MARK}]+)`, "u");
+const OUTSIDE = new RegExp(`([^\\p{L}\\p{M}\\p{Cf}${REPH_MARK}${TAIL}]+)`, "u");
+const ON_LETTER = /^[ँंु-ृेै॒॑]*$/u;
+const STEM_OF: Record<string, string> = { "ो": "े", "ौ": "ै" };
+const VEDIC_ACCENT = /^[॒॑]$/u;
 const STARTS_LETTER = /^\p{Lo}/u;
 
 /** Whether an item holds glyphs read from their font's tables and still in drawing order. */
@@ -271,6 +275,35 @@ export function writingOrder(text: string): string {
     // A point or a space drawn after a glyph, with another font, ends the syllable.
     .flatMap((u) => u.split(OUTSIDE))
     .filter((u) => u !== "");
+  // W-1912: a sign drawn over the end of a word can come after the space that follows it.
+  for (let i = 2; i < units.length; i++) {
+    const before = units.slice(Math.max(0, i - 6), i - 1).join("");
+    const [space, sign] = units.slice(i - 1, i + 1) as [string, string];
+    if (space !== " " || !SITS_ON_DEVANAGARI.test(sign) || !/[\u0915-\u0939]\p{M}*$/u.test(before))
+      continue;
+    units[i - 1] = sign;
+    units[i] = space;
+  }
+  for (let i = 1; i < units.length; i++) {
+    const [before, unit] = units.slice(i - 1, i + 1) as [string, string];
+    // W-1912: a dot drawn over the hook of a sign that waits for its letter goes with it.
+    if (before === "ि" && /^[ँं]$/u.test(unit)) {
+      units.splice(i - 1, 2, before + unit);
+      continue;
+    }
+    // A Vedic accent is written after all of its syllable, once.
+    if (!VEDIC_ACCENT.test(unit)) continue;
+    let end = i + 1;
+    while (VEDIC_ACCENT.test(units[end] ?? "")) end++;
+    const next = units[end];
+    const accents = new Set(units.slice(i, end));
+    const goesOn =
+      next !== undefined &&
+      !OUTSIDE.test(next) &&
+      (/[ि्]$/u.test(before) || /^[\p{M}\ufdd0\ufdd1]/u.test(next) || next.startsWith(REPH_MARK));
+    units.splice(i, end - i + (goesOn ? 1 : 0), ...(goesOn ? [next] : []), ...accents);
+    if (!goesOn) i += accents.size - 1;
+  }
   let out = "";
   // Where the syllable being written starts, where its letters end, and the sign it waits for.
   let start = 0;
@@ -282,24 +315,59 @@ export function writingOrder(text: string): string {
     sign = "";
   };
   for (const u of units) {
+    if (u === TAIL) {
+      // W-1912: the right half of a letter whose left half is one of its own.
+      const whole = out
+        .slice(0, letters)
+        .replace(/(त्त|त्र|[वपउभ])(?=़?(?:्र?)?$)/u, (left) => HALVED[left] ?? left);
+      out = whole + out.slice(letters);
+      letters = whole.length;
+      continue;
+    }
     if (u.startsWith(REPH_MARK)) {
       const reph = u.slice(1);
+      // W-1912: "ई" is drawn as "इ" with the hook of a reph.
+      if (out.slice(start, letters) === "इ" && reph === "र्") {
+        out = `${out.slice(0, start)}ई${out.slice(letters)}`;
+        continue;
+      }
       out = `${out.slice(0, start)}${reph}${out.slice(start)}`;
       letters += reph.length;
       continue;
     }
     if (PRE_BASE.test(u)) {
+      // W-1912: two of them around a half letter: the stem of the second makes it whole.
+      if (sign && letters === out.length && ENDS_JOINING.test(out)) {
+        out = out.slice(0, -1);
+        letters--;
+      }
       settle();
+      // W-1912: after a half letter it belongs to that letter's syllable.
+      if (letters < out.length || !ENDS_JOINING.test(out)) start = out.length;
       sign = u;
-      start = letters = out.length;
+      letters = out.length;
       continue;
     }
-    if (STARTS_JOINING.test(u) || NUKTA.test(u)) {
+    // W-1912: a stem drawn after a half letter, or after the signs over it, makes it whole ("ख्"
+    // and "ा" are "ख", and with the stem of "ो" they are "खे").
+    const half = /[ाोौ]/u.test(u[0] ?? "") && /़्?$/u.exec(out.slice(start, letters));
+    if (half && ON_LETTER.test(out.slice(letters))) {
+      const over = STEM_OF[u[0] as string] ?? "";
+      out = `${out.slice(0, letters - half[0].length)}${half[0].slice(1)}${out.slice(letters)}${over}${u.slice(1)}`;
+      letters--;
+      continue;
+    }
+    if (STARTS_JOINING.test(u) || NUKTA.test(u) || (u === "्" && letters > start)) {
       out = `${out.slice(0, letters)}${u}${out.slice(letters)}`;
       letters += u.length;
       continue;
     }
     if (STARTS_LETTER.test(u)) {
+      // W-1912: a dot drawn over a half letter is written after the letter it joins.
+      const dot = ENDS_JOINING.test(out.slice(0, letters))
+        ? (/^[ँं]$/u.exec(out.slice(letters))?.[0] ?? "")
+        : "";
+      if (dot) out = out.slice(0, letters);
       const joined = letters === out.length && ENDS_JOINING.test(out);
       const waiting = sign !== "" && letters === start;
       if (!joined && !waiting) {
@@ -309,8 +377,8 @@ export function writingOrder(text: string): string {
       // A form that holds its own vowel sign ("গু") ends its letters before it.
       const marks = /(?:(?![़়਼઼଼])\p{M})+$/u.exec(u)?.[0] ?? "";
       const own = ENDS_JOINING.test(u) ? "" : marks;
-      out += u;
-      letters = out.length - own.length;
+      out += u + dot;
+      letters = out.length - own.length - dot.length;
       continue;
     }
     if (/^\p{M}/u.test(u)) {
@@ -325,9 +393,35 @@ export function writingOrder(text: string): string {
   return compose(out);
 }
 
+/** A reph, or Devanagari signs over or under a letter: one beside its letter is not drawn late. */
+const SITS_ON_DEVANAGARI = new RegExp(`^(?:${REPH_MARK}र्|[ऀ-ं़ु-ै्]+$)`, "u");
+const HALVED: Record<string, string> = {
+  व: "क",
+  प: "फ",
+  उ: "ऊ",
+  भ: "झ",
+  त्त: "क्त",
+  त्र: "क्र",
+};
+/** W-1912: Devanagari vowels and signs drawn in parts, each pair as the one it is written as. */
+const PAIRS: Array<[RegExp, string]> = [
+  [/([ँं])([ा-ौ]+)/gu, "$2$1"],
+  [/ाे/gu, "ो"],
+  [/ाै/gu, "ौ"],
+  [/ाॅ/gu, "ॉ"],
+  [/अा/gu, "आ"],
+  [/अो|आे/gu, "ओ"],
+  [/अौ|आै/gu, "औ"],
+  [/अॉ|आॅ/gu, "ऑ"],
+  [/एे/gu, "ऐ"],
+  [/्{2,}/gu, "्"],
+  // A stroke typed twice, drawn on itself.
+  [/([ेैोौऐऔ])े+/gu, "$1"],
+  [/औै/gu, "औ"],
+];
+
 /** Signs drawn in parts, as the one character they are written as. */
 export const compose = (text: string): string =>
-  text
-    .normalize("NFC")
+  PAIRS.reduce((t, [parts, one]) => t.replace(parts, one), text.normalize("NFC"))
     .replace(/\u0e4d([\u0e48-\u0e4b]?)\u0e32/gu, "$1\u0e33")
     .replace(/\u0ecd([\u0ec8-\u0ecb]?)\u0eb2/gu, "$1\u0eb3");

@@ -48,8 +48,8 @@ const jobs = jobsFrom(args);
  *             one column), acl-dropout (ACL, footnotes), long-swelancer (ICML, many tables),
  *             tricol-tidepools (three columns); each with the forced run too
  *   langs     zh-gb1-cmap (CJK needing CMaps), zh-wikisource (Traditional Chinese), ja-vertical
- *             (vertical text: the give-up), hi-typeset (Devanagari), hi-legacy (legacy-font Hindi:
- *             the broken-text give-up), ar-typeset (Arabic, right to left); both extractor runs
+ *             (vertical text: the give-up), hi-typeset (Devanagari), hi-legacy (Hindi in a font
+ *             from before Unicode), ar-typeset (Arabic, right to left); both extractor runs
  *   articles  mdn-array-map (code), wp-tardigrade (Wikipedia: tables, references)
  */
 export const QUICK = [

@@ -815,6 +815,51 @@ when a minority of the pages are like that. W-121's own 0.05 is too low here: an
 reference list or budget line beside repaired text reaches it with its addresses and
 abbreviations.
 
+**W-1910 Hindi fonts from before Unicode.** *(New in WP-GS; extractor `readLegacyFonts`,
+`src/script/legacy-hindi.ts`.)* Kruti Dev, DevLys, Walkman Chanakya, Chanakya and their many copies
+draw Devanagari at the codes of Latin letters, and a PDF gives those letters: "tyok;q" for "जलवायु".
+Such a font is told by its advance widths: the keys of the vowel signs, drawn over and under their
+letters, take none (at most 60 thousandths of an em; two such keys at least), and the keys of letters
+do (three at least). No Latin font has an "s", a "q" and a "w" without a width. A page that draws too
+few of them to tell (a heading, a font used for its full stops) goes by the font's name, never
+against the widths, and never for a font that has Devanagari characters of its own. There are three
+tables: the typewriter layout; its variant whose "Q" is only the right half of क, फ, ऊ and क्त, with
+other keys for digits; and the layout made for typesetting, with the companion font that holds the
+Vedic accents. The tables were written from the drawn shapes. The text is then in drawing order and
+is put in writing order as W-1740 does. Text in a real Latin font on the same page stays Latin.
+*Why:* whole Hindi books came out as Latin letters, in capitals at that, and were handed out as good
+ones. The capitals came from W-664, which took the typed case for noise. Fonts of one layout differ in a few keys (brackets or ";" and "द्ध"; "त्र" with or without
+its stem), which their widths tell.
+
+**W-1911 A legacy layout that is not known.** *(New in WP-GS; `drawsSigns`; S1 `legacyChars`; extends
+W-121 and W-450.)* The same kind of font exists for Nepali, Telugu, Bengali and others, and can't be
+read here. It is recognised on a page by its text: at least three different Latin characters take no
+width, accents apart, and they make up 5 to 50 % of at least 40 characters. Fonts of Latin
+letters have none; the legacy fonts seen have 6 to 23 %. A font that maps more of its text to letters
+of another script than to Latin characters is not one: its few Latin characters are signs that its
+map left out. Nor is a subset that draws at least three control codes (U+0002, U+0003 …): it numbers
+its letters from 1 up, as no keyboard does. When more than `LEGACY_CHARS_MAX_FRACTION`
+(0.2) of the book's characters are in such fonts, the book is refused as W-121 refuses it, whatever
+language it declares; when a minority of its pages are, those are kept as pictures (W-450).
+
+**W-1912 Signs typed in the order of the eye.** *(New in WP-GS; `writingOrder`, `compose`,
+`shapedItems`, `isVisarga`.)* In these fonts a letter is often a half letter and a stem, which make
+the whole letter, also with a sign drawn between them ("श्र्", "े", "ा" are "श्रे"); a sign drawn over or
+under its letter can be typed after the space that follows its word, or twice (one that stands
+beside its letter is left where it is); the hook that makes "इ" an "ई" is that of a
+reph; a dot can be typed before its letter; a Vedic accent goes after its whole syllable, once,
+though it is drawn under each part. The parts can come from two fonts. The colon's key also draws the
+visarga: it is one inside a word, and after a word of a short list that ends in one ("अतः", "प्रायः");
+elsewhere it stays a colon. "ि" typed after a half letter
+belongs to that letter's syllable, and a dot drawn over the half letter waits for the letter after
+it. The tail that makes "क" of "व" also makes "झ" of "भ" and "क्र" of "त्र", and can follow a "र" drawn
+below its letter ("कुफ्र").
+
+**W-1913 A rule typed under the running heads.** *(New in WP-GS; S5 `typedRules`.)* A line that is one
+sign repeated at least 20 times ("~~~~") at the same height on at least half of the pages goes with
+the running heads. *Why:* it came out as a line of text on every page, in the middle of paragraphs.
+A form's lines to write on stand at many heights and stay.
+
 **W-1741 A sign the font's `cmap` leaves out.** *(New in WP-GB; `missingSigns`.)* A subset can
 drop the character of a sign that is never drawn alone (Tamil "ு", always inside a letter's
 form). When at least `MIN_SIGN_FORMS` forms of a letter and one unread glyph are all mapped to

@@ -588,17 +588,91 @@
   },
   "langs/hi-legacy/ours-cmaps": {
     "score": {
+      "fidelity.found": 5,
+      "fidelity.reversed": 0,
+      "garbledPct": 0,
+      "compatPct": 0,
+      "orphansPer1k": 0,
+      "chapters.found": 2,
+      "paragraphs.intact": 12,
+      "footnotes.popups": 0,
+      "furniture.headLines": 0,
+      "furniture.pageNums": 0,
+      "epubcheck.errors": 0,
       "giveUpOk": 1,
-      "giveUp": 1
+      "giveUp": 0
     },
-    "checks": {}
+    "checks": {
+      "link-text": 0,
+      "link-targets": 0,
+      "page-list": 0,
+      "style-mid-word": 0,
+      "script": 0,
+      "script-form": 0,
+      "contents-order": 0,
+      "spine-order": 0,
+      "nav-on-heading": 0,
+      "nav-nesting": 0,
+      "heading-skips": 0,
+      "headings-in-nav": 0,
+      "printed-contents": 0,
+      "landmarks": 0,
+      "bookmarks": 0,
+      "text-missing": 0,
+      "text-extra": 0,
+      "content-lost": 0,
+      "drop-suspicious": 0,
+      "centred": 0,
+      "word-order": 0,
+      "replaced-glyph": 0,
+      "broken-text": 0,
+      "bleed": 0,
+      "display-text": 0
+    }
   },
   "langs/hi-legacy/ours-default": {
     "score": {
+      "fidelity.found": 5,
+      "fidelity.reversed": 0,
+      "garbledPct": 0,
+      "compatPct": 0,
+      "orphansPer1k": 0,
+      "chapters.found": 2,
+      "paragraphs.intact": 12,
+      "footnotes.popups": 0,
+      "furniture.headLines": 0,
+      "furniture.pageNums": 0,
+      "epubcheck.errors": 0,
       "giveUpOk": 1,
-      "giveUp": 1
+      "giveUp": 0
     },
-    "checks": {}
+    "checks": {
+      "link-text": 0,
+      "link-targets": 0,
+      "page-list": 0,
+      "style-mid-word": 0,
+      "script": 0,
+      "script-form": 0,
+      "contents-order": 0,
+      "spine-order": 0,
+      "nav-on-heading": 0,
+      "nav-nesting": 0,
+      "heading-skips": 0,
+      "headings-in-nav": 0,
+      "printed-contents": 0,
+      "landmarks": 0,
+      "bookmarks": 0,
+      "text-missing": 0,
+      "text-extra": 0,
+      "content-lost": 0,
+      "drop-suspicious": 0,
+      "centred": 0,
+      "word-order": 0,
+      "replaced-glyph": 0,
+      "broken-text": 0,
+      "bleed": 0,
+      "display-text": 0
+    }
   },
   "langs/hi-typeset/ours-cmaps": {
     "score": {

@@ -20,8 +20,10 @@ import {
   reorderByGlyphs,
   unplacedNames,
 } from "../script/glyph-units.ts";
+import { drawsSigns, isVisarga, legacyReading, NUKTA_FIRST } from "../script/legacy-hindi.ts";
 import {
   agreedNames,
+  DRAWN,
   inDrawingOrder,
   nameByTables,
   SHAPED_SCRIPT,
@@ -811,6 +813,8 @@ async function readPage(
     !ownText &&
     actualText !== undefined &&
     readShapedGlyphs(page, drawn, () => actualText().shaped(index));
+  // W-1910 to W-1912: Hindi drawn at the codes of Latin letters.
+  const legacy = withText ? readLegacyFonts(pdfjs, page, ops, drawn) : NO_LEGACY;
   text.items = keepUnjoined(
     joinReadMarks(shapedItems(reorderGlyphItems(drawn, text.items)), drawn.marks),
     given,
@@ -898,7 +902,8 @@ async function readPage(
     height: viewport.height,
     items,
     ...(clipped.length ? { dropped: clipped } : {}),
-    ...(reread ? { reread } : {}),
+    ...(reread || legacy.read ? { reread: true } : {}),
+    ...(legacy.unread.length ? { legacyFonts: legacy.unread } : {}),
     ...(drawn.unread?.length ? { unread: drawn.unread } : {}),
     fonts,
     images,
@@ -2315,8 +2320,106 @@ export function readShapedGlyphs(
   return true;
 }
 
+/** W-1910, W-1911: whether a font of the page was read, and the ids of those that can't be. */
+interface LegacyFonts {
+  read: boolean;
+  unread: string[];
+}
+const NO_LEGACY: LegacyFonts = { read: false, unread: [] };
+
+/**
+ * W-1910: names the glyphs of the page's Hindi typewriter fonts by what their layout reads as.
+ */
+export function readLegacyFonts(
+  pdfjs: Pdfjs,
+  page: PDFPageProxy,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  drawn: PageGlyphs,
+): LegacyFonts {
+  const fonts = new Map<string, { widths: Map<string, number>; counts: Map<string, number> }>();
+  const objects: object[] = [];
+  // The same walk as `pageGlyphs`, so the n-th glyph here is the n-th there.
+  eachGlyph(pdfjs, ops, (g, id) => {
+    objects.push(g);
+    let font = fonts.get(id);
+    if (!font) {
+      font = { widths: new Map(), counts: new Map() };
+      fonts.set(id, font);
+    }
+    font.counts.set(g.unicode, (font.counts.get(g.unicode) ?? 0) + 1);
+    if (typeof g.width === "number") font.widths.set(g.unicode, g.width);
+  });
+  const readings = new Map<string, Record<string, string>>();
+  const unread: string[] = [];
+  for (const [id, { widths, counts }] of fonts) {
+    const loaded = page.commonObjs.has(id)
+      ? (page.commonObjs.get(id) as { name?: string } | null)
+      : undefined;
+    const reading = legacyReading(loaded?.name ?? "", widths);
+    if (reading) readings.set(id, reading);
+    else if (drawsSigns(counts, widths)) unread.push(id);
+  }
+  if (!readings.size || objects.length !== drawn.glyphs.length) return { read: false, unread };
+  const read = drawn.glyphs.map((g) => {
+    const reading = readings.get(g.font);
+    return reading && Object.hasOwn(reading, g.text) ? reading[g.text] : undefined;
+  });
+  // W-1912: the word before a colon's key, and the glyph after it, tell a visarga.
+  const wordBefore = (i: number) => {
+    let k = i;
+    while (k > 0 && i - k < 12 && !drawn.glyphs[k]?.moved && read[k - 1] !== undefined) k--;
+    return writingOrder(DRAWN + read.slice(k, i).join(DRAWN));
+  };
+  drawn.glyphs.forEach((g, i) => {
+    let text = read[i];
+    if (text === undefined) return;
+    // A dot drawn before its letter goes after it.
+    if (text === NUKTA_FIRST) text = "";
+    else if (i && read[i - 1] === NUKTA_FIRST) text += "\u093c";
+    const next = drawn.glyphs[i + 1];
+    const after = next && !next.moved ? (read[i + 1] ?? "") : "";
+    if (text === ":" && isVisarga(wordBefore(i), after)) text = "\u0903";
+    // A digit, a point: nothing to put in order.
+    const named = /[\p{L}\p{M}\ufdd0]/u.test(text) ? DRAWN + text : text;
+    if (named === g.text) return;
+    drawn.glyphs[i] = { ...g, named };
+    drawn.names.set(objects[i] as object, writingOrder(DRAWN + text));
+  });
+  return { read: true, unread };
+}
+
+/** The glyph objects of the page's shown text that have a character, each with its font's id. */
+function eachGlyph(
+  pdfjs: Pdfjs,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  see: (
+    glyph: { unicode: string; width?: number; originalCharCode?: number },
+    font: string,
+  ) => void,
+): void {
+  const OPS = pdfjs.OPS;
+  const stack: string[] = [];
+  let font = "";
+  ops.fnArray.forEach((fn, i) => {
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    if (fn === OPS.save) stack.push(font);
+    else if (fn === OPS.restore) font = stack.pop() ?? font;
+    else if (fn === OPS.setFont) font = String(args[0]);
+    else if (fn === OPS.showText && Array.isArray(args[0]))
+      for (const g of args[0] as unknown[]) {
+        const glyph = g as { unicode?: string } | null;
+        if (glyph && typeof glyph === "object" && glyph.unicode)
+          see(glyph as { unicode: string }, font);
+      }
+  });
+}
+
 /** W-1740: how far apart (in em) two pieces of a word may stand and still touch. */
 const PIECE_GAP = 0.1;
+
+/** W-1912: a half letter, a sign written after the letter it is drawn before, with an accent. */
+const ENDS_OPEN = /[्ि][॒॑\ufdd0]*$/u;
+const STARTS_ACCENT = new RegExp(`^${DRAWN}[॒॑]`, "u");
 
 const ARABIC_MARKS = /^[\u064b-\u0655]+$/u;
 
@@ -2399,7 +2502,11 @@ function shapedItems(entries: TextEntry[]): TextEntry[] {
       continue;
     }
     const before = last ? (out[last.at] as GlyphEntry) : undefined;
-    if (last && before && before.fontName === e.fontName) {
+    // W-1912: a letter's half and its stem, a sign and its letter, a letter and its accent can
+    // come from two fonts.
+    const accent = STARTS_ACCENT.test(e.str);
+    const halves = accent || (last && ENDS_OPEN.test(last.drawn) && e.str.startsWith(DRAWN));
+    if (last && before && (before.fontName === e.fontName || halves)) {
       const [size = 0, , , , x = 0, y = 0] = before.transform as number[];
       const [, , , , x2 = 0, y2 = 0] = e.transform as number[];
       const joined = last.drawn + e.str;
@@ -2409,7 +2516,7 @@ function shapedItems(entries: TextEntry[]): TextEntry[] {
         y === y2 &&
         x2 >= x &&
         x2 - x - before.width <= PIECE_GAP * Math.abs(size) &&
-        text !== `${writingOrder(last.drawn)}${writingOrder(e.str)}`
+        (accent || text !== `${writingOrder(last.drawn)}${writingOrder(e.str)}`)
       ) {
         const width = Math.max(before.width, x2 + e.width - x);
         out[last.at] = { ...before, str: text, width, hasEOL: e.hasEOL };

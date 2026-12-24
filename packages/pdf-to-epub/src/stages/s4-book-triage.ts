@@ -7,6 +7,7 @@ import {
   BROKEN_MATRA_PER_1K,
   BROKEN_MIN_CHARS,
   GARBLE_MAX_FRACTION,
+  LEGACY_CHARS_MAX_FRACTION,
   LEGACY_LATIN_MIN_FRACTION,
   LEGACY_ODD_WORD_MIN_FRACTION,
   LEGACY_PAGE_ODD_MIN_FRACTION,
@@ -166,7 +167,7 @@ function giveUpEarly(
   } else {
     // W-1740: a page made good by its fonts' tables no longer counts against the book, but a
     // legacy font beside them does against the page.
-    const bad = input.pages.filter((p) => p.reread && legacyBeside(p));
+    const bad = input.pages.filter((p) => (p.reread && legacyBeside(p)) || drawnAsLatin([p]));
     const textPages = input.pages.filter((p) => p.chars > 0).length;
     if (bad.length && bad.length < PICTURED_PAGES_MAX_FRACTION * textPages) {
       const pages = [...new Set(bad.map((p) => p.index))].sort((a, b) => a - b);
@@ -226,6 +227,7 @@ export function textLayerGiveUp(
     numerals += p.numerals ?? 0;
   }
   if (chars === 0) return undefined;
+  if (drawnAsLatin(pages)) return brokenText(LEGACY_FONT);
   const broken = brokenTextLayer(pages, letters, language);
   if (broken) return broken;
   // W-92 (changed in WP-BK): the letter share is taken over the characters that belong to a
@@ -266,6 +268,7 @@ export function pageTextBroken(p: PageTriage, language?: string): boolean {
   if (garbleOf(p) / p.chars > GARBLE_MAX_FRACTION) return true;
   if (p.letters && (1000 * (p.zeroWidthLetters ?? 0)) / p.letters > ZERO_WIDTH_LETTERS_PER_1K)
     return true;
+  if (drawnAsLatin([p])) return true;
   const s = p.script;
   if (!s) return false;
   if (s.devanagari && (1000 * s.badMatras) / s.devanagari > BROKEN_MATRA_PER_1K) return true;
@@ -291,6 +294,14 @@ const legacyLatin = (p: PageTriage, minOdd: number): boolean =>
  */
 const legacyBeside = (p: PageTriage): boolean =>
   (p.script?.latinLetters ?? 0) >= BROKEN_MIN_CHARS && legacyLatin(p, LEGACY_PAGE_ODD_MIN_FRACTION);
+
+/**
+ * W-1911: a part of the text is in fonts that draw another script at Latin codes by a layout that
+ * is not known, whatever language the book declares.
+ */
+const drawnAsLatin = (pages: PageTriage[]): boolean =>
+  pages.reduce((n, p) => n + (p.legacyChars ?? 0), 0) >
+  LEGACY_CHARS_MAX_FRACTION * pages.reduce((n, p) => n + p.chars, 0);
 
 /** Languages written in a script other than Latin (W-121). */
 const NON_LATIN_LANGS = new Set(

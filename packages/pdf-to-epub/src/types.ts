@@ -218,6 +218,8 @@ export interface ItemsPage extends PageBase {
   dropped?: Array<{ rule: string; text: string; size?: number }>;
   /** W-1740: some of the page's glyphs were read from their fonts' own tables. */
   reread?: boolean;
+  /** W-1911: ids of fonts that draw another script at Latin codes by a layout not known. */
+  legacyFonts?: string[];
   /** W-1750: the text given for each joined sign that the fonts' tables read only in part. */
   unread?: string[];
   fonts: Record<string, FontInfo>;
@@ -315,6 +317,8 @@ export interface PageTriage {
   zeroWidthLetters?: number;
   /** W-1740: some of the page's glyphs were read from their fonts' own tables. */
   reread?: boolean;
+  /** W-1911: characters in fonts that draw another script at Latin codes, unread. */
+  legacyChars?: number;
   /**
    * W-92 (changed in WP-BK): characters that are neither letters nor garble in any script:
    * decimal digits and dot leaders (three or more of one dot character in a row).

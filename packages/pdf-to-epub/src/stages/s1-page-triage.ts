@@ -102,6 +102,8 @@ export function triagePage(page: PageInput): PageTriage {
         (triage.zeroWidthLetters ?? 0) + (t.text.match(/\p{L}/gu) ?? []).length;
     }
     triage.chars += chars;
+    if (page.entry === "items" && page.legacyFonts?.includes(t.font))
+      triage.legacyChars = (triage.legacyChars ?? 0) + chars;
     if (t.vertical) {
       triage.verticalRuns++;
       triage.verticalChars += chars;

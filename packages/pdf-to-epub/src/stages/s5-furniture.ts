@@ -238,6 +238,7 @@ export function detectFurniture(
   for (const page of pages)
     for (const line of marginLineNumbers(page, shape.size)) tag(line, "line-number", "W-160");
 
+  for (const line of typedRules(pages)) tag(line, "running-head", "W-1913");
   const candidates = findCandidates(pages);
 
   // W-18: page numbers, by a constant offset between the printed number and the page index.
@@ -907,6 +908,29 @@ function artifactStacks(lines: Line[], pitch: number): Line[][] {
     stacks.set(root(i), [...(stacks.get(root(i)) ?? []), l]);
   });
   return [...stacks.values()];
+}
+
+/** W-1913: a rule typed as a row of one sign ("~~~~", "____"), at least this many of it. */
+const TYPED_RULE = /^([~_=*.·-])\1{19,}$/u;
+
+/**
+ * W-1913: the typed rules under the running heads: at one height on as many pages as a running
+ * head repeats on, and on half the pages. A form's lines to write on stand at many heights.
+ */
+function typedRules(pages: PageLines[]): Line[] {
+  const heights = new Map<number, Map<number, Line>>();
+  for (const page of pages)
+    for (const line of page.lines) {
+      if (line.furniture || !TYPED_RULE.test(line.text.replace(/\s+/g, ""))) continue;
+      const at = Math.round(line.baseline);
+      heights.set(at, (heights.get(at) ?? new Map<number, Line>()).set(page.index, line));
+    }
+  const withText = pages.filter((p) => p.lines.length > 0).length;
+  return [...heights.values()].flatMap((lines) =>
+    lines.size >= Math.max(RUNNING_HEAD_MIN_REPEAT, WATERMARK_MIN_FRACTION * withText)
+      ? [...lines.values()]
+      : [],
+  );
 }
 
 function findCandidates(pages: PageLines[]): Candidate[] {

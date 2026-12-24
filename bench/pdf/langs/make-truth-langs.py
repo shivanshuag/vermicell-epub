@@ -174,10 +174,7 @@ if __name__ == "__main__":
     books.append(ja)
 
     hl = from_body("hi-legacy", build, {
-        "giveUp": True,
-        "giveUpRule": "legacy non-Unicode Hindi font (Kruti Dev 010 style): the text layer is ASCII "
-                      "(e.g. 'cM+s ?kj dh csVh' for 'बड़े घर की बेटी'); the converter must give up or flag "
-                      "garbled text, never ship Latin gibberish as the book",
+        # the text layer is Latin ("cM+s ?kj dh csVh" for "बड़े घर की बेटी"): the text must come out in Hindi
         "synthetic": "font name and encoding imitate Kruti Dev 010; glyphs are Noto Serif Devanagari (OFL)"})
     hl["footnotes"] = {"count": 0}
     hl["textFidelity"] = hl["textFidelity"][:6]
