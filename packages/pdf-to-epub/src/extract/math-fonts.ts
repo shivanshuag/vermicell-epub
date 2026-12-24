@@ -695,6 +695,45 @@ const ITALIC_DESCENDS = /^[fxz]$/u;
 /** W-1863: a letter descends when its ink reaches this far under the baseline (em); round
  * letters overshoot it by less. */
 const DESCENDER_EM = 0.1;
+/** W-1863: the Greek letters that always rise above the x-height, and those that never do (φ
+ * and ψ do in some faces only). */
+const GREEK_ASCENDS = new Set([..."βδζθλξϑ"]);
+const GREEK_LOW = new Set([..."αγεηικμνοπρστυχωϖϵς"]);
+/** W-1863: a letter rises above the x-height when its ink reaches this high (em); x-heights
+ * run about 0.45 to 0.55 em, ascenders 0.68 and more. */
+const ASCENDER_EM = 0.6;
+/** W-1863: every descending lower-case Greek letter rises above the baseline about twice as far
+ * as it goes under it; a dot or a disc centred on the baseline (a picture font's piece) rises
+ * no further than it sinks. A witness rising less than this many times its depth is no letter. */
+const LETTER_RISE = 1.5;
+/** W-1863: where "χ" is told by its two feet: this share of the way down its descender. */
+const FEET_DEPTH = 0.7;
+/** W-1863: two strokes that far apart (em) or more at that depth are two feet. */
+const FEET_GAP_EM = 0.05;
+
+/**
+ * W-1863: the strokes a glyph's outline crosses at `FEET_DEPTH` of its descender, strokes
+ * closer than `FEET_GAP_EM` as one: "χ" stands on two feet, every other descending Greek
+ * letter on one tail.
+ */
+function feet(g: FontGlyph): number {
+  const cs = contours(g.path) ?? [];
+  const y = FEET_DEPTH * Math.min(...cs.map((c) => c.y0));
+  const xs: number[] = [];
+  for (const c of cs)
+    c.trace.forEach(([x0, y0], i) => {
+      const [x1, y1] = c.trace[(i + 1) % c.trace.length] as [number, number];
+      if (y0 > y !== y1 > y) xs.push(x0 + ((y - y0) * (x1 - x0)) / (y1 - y0));
+    });
+  xs.sort((a, b) => a - b);
+  let n = 0;
+  let end = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    if ((xs[i] as number) - end >= FEET_GAP_EM) n++;
+    end = xs[i + 1] as number;
+  }
+  return n;
+}
 /** W-1863: no letter's outline spans more than this from its foot to its top (em); a big
  * radical, bracket or brace of a maths extension font does. */
 const LETTER_SPAN_EM = 1.1;
@@ -766,7 +805,11 @@ function readGreekAtLatin(glyphs: FontGlyph[]): Map<number, string> {
   // a witness drawn in level and upright strokes only (a floor, a bracket) or as one straight
   // stroke (a slash) is no Greek letter: the font is a maths symbol font, whose letters keep
   // their text
-  if (letters.some((g) => witness(g) && (squareOnly(g) || oneStroke(g)))) return out;
+  // nor is one that rises above the baseline less than `LETTER_RISE` times its depth (a dot or a
+  // disc centred on the baseline, a picture font's piece)
+  const ys = (g: FontGlyph) => (contours(g.path) ?? []).flatMap((c) => [c.y0, c.y1]);
+  const flat = (g: FontGlyph) => Math.max(...ys(g)) < -LETTER_RISE * Math.min(...ys(g));
+  if (letters.some((g) => witness(g) && (squareOnly(g) || oneStroke(g) || flat(g)))) return out;
   const fits = GREEK_LAYOUTS.filter((l) =>
     letters.every((g) => {
       const greek = l[g.text];
@@ -778,11 +821,26 @@ function readGreekAtLatin(glyphs: FontGlyph[]): Map<number, string> {
   // no layout fits: nothing says the letters are Greek (legacy faces of other scripts put
   // their letters at Latin codes too), so they keep their text
   if (!fits.length) return out;
-  // only a witness is read, where every fitting layout gives it one letter: a glyph that
-  // stays above the baseline proves nothing about which Greek letter it is (a font may put
-  // "ω" at "u"), so it is drawn
+  // only a witness is read, and only where its outline leaves one letter: of the letters
+  // every layout puts at its code, fitting the font or not (fonts mix them: "c" may be "γ" in
+  // a font laid out as Symbol, where "c" is "χ"), those that reach under the baseline and rise
+  // above the x-height as the outline does, and stand on two feet exactly when "χ" is among
+  // them ("γ" or "χ" at "c"). None left, or two, and it is drawn. A glyph that stays above the
+  // baseline proves nothing about which Greek letter it is (a font may put "ω" at "u"), so it
+  // is drawn too.
+  const tall = (g: FontGlyph) =>
+    Math.max(...(contours(g.path) ?? []).map((c) => c.y1)) > ASCENDER_EM;
   for (const g of letters) {
-    const read = new Set(fits.map((l) => l[g.text]));
+    const read = new Set(
+      GREEK_LAYOUTS.map((l) => l[g.text] ?? "").filter(
+        (greek) =>
+          greek &&
+          GREEK_DESCENDS.has(greek) === descends.get(g.code) &&
+          !(GREEK_ASCENDS.has(greek) && !tall(g)) &&
+          !(GREEK_LOW.has(greek) && tall(g)) &&
+          (greek === "χ") === feet(g) >= 2,
+      ),
+    );
     out.set(g.code, witness(g) && read.size === 1 ? ([...read][0] as string) : UNREAD_GLYPH);
   }
   return out;

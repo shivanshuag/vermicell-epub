@@ -16,6 +16,15 @@ import {
 import { pageGlyphs, readShapedGlyphs } from "./pdfjs.ts";
 
 // pdf.js DrawOPS: 0 move, 1 line, 2 curve, 4 close
+// a filled disc of radius r centred on the baseline, as sixteen sides
+const disc = (r: number) =>
+  Array.from({ length: 16 }, (_, i) => [
+    i ? 1 : 0,
+    r + r * Math.cos((i * Math.PI) / 8),
+    r * Math.sin((i * Math.PI) / 8),
+  ])
+    .flat()
+    .concat(4);
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
   0,
   x0,
@@ -405,6 +414,13 @@ const sansX = timesCross;
 const xLetter = rect(0.05, 0, 0.45, 0.45);
 // a letter that reaches under the baseline, with a slanted edge (all lines, as some fonts draw)
 const downLetter = [0, 0.05, -0.2, 1, 0.45, -0.2, 1, 0.5, 0.3, 1, 0.45, 0.45, 1, 0.05, 0.45, 4];
+// a letter that reaches under the baseline and rises above the x-height, as "β" does
+const downTall = [0, 0.05, -0.2, 1, 0.45, -0.2, 1, 0.5, 0.3, 1, 0.45, 0.7, 1, 0.05, 0.7, 4];
+// "χ": two strokes crossing, so two feet under the baseline
+const twoFeet = [
+  0, 0.05, -0.2, 1, 0.12, -0.2, 1, 0.45, 0.45, 1, 0.38, 0.45, 4, 0, 0.38, -0.2, 1, 0.45, -0.2, 1,
+  0.12, 0.45, 1, 0.05, 0.45, 4,
+];
 const floorSign = [...rect(0.05, -0.2, 0.12, 0.75), ...rect(0.05, -0.2, 0.4, -0.13)];
 const tallLetter = [...rect(0.05, 0, 0.45, 0.7), ...rect(0.12, 0.08, 0.38, 0.4)];
 const highPrime = raise(prime, -0.26); // a prime whose foot stands at 0.04 em
@@ -470,7 +486,7 @@ describe("W-1863 Greek letters at Latin codes", () => {
     // the Symbol font's layout: "m" is mu (descends), "b" beta (descends); "p" (pi there) stays
     // above the baseline, which says nothing of which letter it is: it is drawn
     const symbol = readLetterFont([
-      { code: 98, text: "b", path: downLetter },
+      { code: 98, text: "b", path: downTall },
       { code: 109, text: "m", path: downLetter },
       { code: 112, text: "p", path: xLetter },
     ]);
@@ -500,17 +516,65 @@ describe("W-1863 Greek letters at Latin codes", () => {
     expect(none.size).toBe(0);
     // "b" (beta) is alike in both layouts; "u" too, but a font may draw omega there: it is drawn
     const both = readLetterFont([
-      { code: 98, text: "b", path: downLetter },
+      { code: 98, text: "b", path: downTall },
       { code: 117, text: "u", path: xLetter },
     ]);
     expect([both.get(98), both.get(117)]).toEqual(["β", UNREAD_GLYPH]);
-    // "c" is chi in one (descends) and gamma in the other (descends): both fit and differ, so
-    // "c" is drawn while "b", beta in both, is read
+    // "c" is chi in one (descends) and gamma in the other (descends): both fit and differ, and
+    // the outline decides: one tail, no two feet, is gamma; "b", beta in both, is read
     const differ = readLetterFont([
-      { code: 98, text: "b", path: downLetter },
+      { code: 98, text: "b", path: downTall },
       { code: 99, text: "c", path: downLetter },
     ]);
-    expect([differ.get(98), differ.get(99)]).toEqual(["β", UNREAD_GLYPH]);
+    expect([differ.get(98), differ.get(99)]).toEqual(["β", "γ"]);
+  });
+  it("reads a letter only where its outline leaves one, whichever layout fits the font", () => {
+    // a made-up font laid out as Symbol but for "γ" at "c": "r" descends and stays low, which
+    // only Symbol's "ρ" does (alphabet order puts "σ" there), so Symbol alone fits; still "c"
+    // is "χ" in Symbol and "γ" in alphabet order, both descending and low, and its one tail
+    // (no two feet, as "χ" has) makes it "γ"
+    const mixed = readLetterFont([
+      { code: 98, text: "b", path: downTall },
+      { code: 99, text: "c", path: downLetter },
+      { code: 114, text: "r", path: downLetter },
+      { code: 110, text: "n", path: xLetter },
+      { code: 100, text: "d", path: tallLetter },
+    ]);
+    expect([98, 99, 114, 110, 100].map((c) => mixed.get(c))).toEqual([
+      "β",
+      "γ",
+      "ρ",
+      UNREAD_GLYPH,
+      UNREAD_GLYPH,
+    ]);
+    // a "c" standing on two feet is "χ"; a "w" on two feet is no "ψ" (alphabet order's
+    // letter there), though it descends and stays low as "ψ" may: it is drawn
+    const chi = readLetterFont([
+      { code: 98, text: "b", path: downTall },
+      { code: 99, text: "c", path: twoFeet },
+      { code: 119, text: "w", path: twoFeet },
+    ]);
+    expect([chi.get(98), chi.get(99), chi.get(119)]).toEqual(["β", "χ", UNREAD_GLYPH]);
+    // a "b" that descends but stays under the x-height is no "β": it is drawn
+    const low = readLetterFont([
+      { code: 98, text: "b", path: downLetter },
+      { code: 109, text: "m", path: downLetter },
+    ]);
+    expect([low.get(98), low.get(109)]).toEqual([UNREAD_GLYPH, "μ"]);
+  });
+  it("leaves a font whose witness rises no further than it sinks, a disc of a picture font", () => {
+    // a picture font's filled dot at "r" and disc at "u", centred on the baseline, would read
+    // "ρ" and "φ"
+    for (const [code, text, path] of [
+      [114, "r", disc(0.15)],
+      [117, "u", disc(0.3)],
+    ] as const) {
+      const read = readLetterFont([
+        { code, text, path: [...path] },
+        { code: 98, text: "b", path: downTall },
+      ]);
+      expect(read.size).toBe(0);
+    }
   });
   it("leaves a maths extension font, whose big radical at a letter code spans no letter's height", () => {
     // TeX's extension font puts big radicals at "p" to "t": an "r" that descends would read rho

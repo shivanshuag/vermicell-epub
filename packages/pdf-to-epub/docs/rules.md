@@ -647,7 +647,22 @@ and swash faces draw them descending, and an italic "x" read "ξ" in "forallx", 
 and "B" drawn. A font with a witness drawn in level and upright strokes only (a floor), its
 stroke ends rounded off in slanted edges no longer than `STROKE_END_SHARE` of its height, or as
 one straight stroke (a slash), is a maths symbol font and keeps all its text: "⌊β⌋" with "⌊" at
-"b" read "ββ", and a grammar's backslash at "n" read "ξ".)*
+"b" read "ββ", and a grammar's backslash at "n" read "ξ".)* *(Changed in WP-GJ: the outline
+decides, not the layout. A font may follow one layout but for a letter or two (Symbol's, with
+"γ" at "c" where Symbol has "χ"), and the layout that fitted the font's other letters gave
+"χ" for every "γ". Now a witness is read only when, of the letters that any layout puts at its
+code, fitting the font or not, one alone agrees with its outline: it reaches under the baseline
+as the outline does, and rises above `ASCENDER_EM` as the outline does where the letter always
+rises (β, δ, ζ, θ, λ, ξ) or never does (α, γ, μ, ρ, χ, …), and stands on two feet (two strokes
+`FEET_GAP_EM` apart at `FEET_DEPTH` of its descender) exactly when the letter is "χ". "c" is
+"γ" or "χ", both low and descending: one tail makes it "γ", two feet "χ". A glyph no letter or
+more than one letter fits is drawn: a "b" that stays low (no "β"), a "w" on two feet (no "ψ",
+which alphabet order puts there; a font drew "χ" at "w"). A witness that rises above the
+baseline less than `LETTER_RISE` times as far as it sinks under it (a picture font's dot or disc
+centred on the baseline, read "ρ" at "r" or "φ" at "u") is no letter: the font keeps its text.
+*Could go wrong:* a font with its own layout putting at "b", "h", "l", "m", "n", "r", "u", "v"
+or "w" a letter of the same height, depth and feet as the one the published layouts give
+there; none is known.)*
 
 **W-1869 A font that draws words in the text layer.** *(New in WP-GJ, extractor,
 `textWordFonts`, for W-1862 and W-1863.)* W-1862 and W-1863 read signs and Greek letters only in
