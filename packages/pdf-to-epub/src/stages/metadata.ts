@@ -14,6 +14,13 @@ import type {
   PdfMetadata,
   Report,
 } from "../types.ts";
+import {
+  authorNames,
+  isJobName,
+  isPrintedTitle,
+  type Printed,
+  repairField,
+} from "./book-details.ts";
 import { scriptTitleText } from "./s9-screenplay.ts";
 
 /** Used when nothing else gives a date, so output never depends on the clock (W-96, W-98). */
@@ -41,6 +48,10 @@ export interface DetectedMetadata {
   scriptTitle?: string;
   /** W-1236 (WP-BY): the book is a screenplay (its PDF title is cut short of draft words). */
   screenplay?: boolean;
+  /** W-1990, W-1991: what the first pages print, to check the PDF's title and authors by. */
+  printed?: Printed;
+  /** W-1992: the document's own DOI. */
+  doi?: Identifier;
   /** W-1236 (WP-BY): the running head of a screenplay's pages, cut short of draft words. */
   scriptRunningTitle?: string;
 }
@@ -65,8 +76,13 @@ export function resolveMetadata(
     return undefined;
   };
   const caller = (value: string | undefined) => (value === undefined ? undefined : value.trim());
-  const xmp = (key: string) => clean(pdf.xmp[key]);
-  const junkTitle = (t: string | undefined) => usableTitle(t, [pdf.producer, pdf.creator]);
+  const xmp = (key: string) => repairField(pdf.xmp[key]);
+  const junkTitle = (t: string | undefined) => {
+    const title = usableTitle(repairField(t), [pdf.producer, pdf.creator]);
+    // W-1990: a title the first pages don't print gives way to the one they do.
+    if (!title || !detected.title || detected.screenplay || !detected.printed) return title;
+    return isPrintedTitle(title, detected.printed, detected.title) ? title : undefined;
+  };
 
   const pdfTitle = junkTitle(xmp("dc:title")) ?? junkTitle(pdf.title);
   // W-1236 (changed in WP-BY): a screenplay's PDF title is mostly its draft's file name; it
@@ -91,7 +107,11 @@ export function resolveMetadata(
       ["caller", input.authors?.filter((a) => a.name.trim()).map(trimAuthor)],
       [
         "pdf",
-        usableAuthors(xmp("dc:creator") ?? pdf.author, pdf.producer).map((name) => ({ name })),
+        usableAuthors(
+          repairField(pdf.xmp["dc:creator"]) ?? repairField(pdf.author),
+          pdf.producer,
+          detected.printed,
+        ).map((name) => ({ name })),
       ],
     ) ?? [];
   const language =
@@ -100,7 +120,13 @@ export function resolveMetadata(
       ["caller", caller(input.language)],
       // W-100: the PDF's language counts only when it agrees with the text ("en-GB" refines
       // "en"), or when detection was inconclusive.
-      ["pdf", pdfLanguage(clean(pdf.language) ?? xmp("dc:language"), detected.language)],
+      [
+        "pdf",
+        pdfLanguage(
+          languageTag(clean(pdf.language)) ?? languageTag(xmp("dc:language")),
+          detected.language,
+        ),
+      ],
       ["detected", detected.language],
       ["default", "und"],
     ) ?? "und";
@@ -122,6 +148,12 @@ export function resolveMetadata(
       source = detected.source;
       sources.source = { value: detected.source.value, source: "detected" };
     }
+  }
+
+  // W-1992: the document's own DOI, as an identifier.
+  if (detected.doi && !identifiers.some((id) => id.scheme === "doi")) {
+    identifiers.push(detected.doi);
+    sources.doi = { value: detected.doi.value, source: "detected" };
   }
 
   const xmpDescription = xmp("dc:description");
@@ -202,7 +234,19 @@ const PLACEHOLDER_TITLE =
 const APP_PREFIX =
   /^(microsoft (word|powerpoint|excel)|libreoffice|openoffice|adobe [a-z]+|pages)\s*-/i;
 
-/** W-89: drops titles that are placeholders, file names or tool boilerplate. */
+/**
+ * W-1992: a language tag in its standard form ("EN" is "en", the old "iw" is "he"), or undefined
+ * for what is no tag ("English").
+ */
+function languageTag(value: string | undefined): string | undefined {
+  if (!value || !/^[a-z]{2,3}([-_][a-z0-9]{2,8})*$/i.test(value)) return undefined;
+  try {
+    return Intl.getCanonicalLocales(value.replace(/_/g, "-"))[0];
+  } catch {
+    return undefined;
+  }
+}
+
 function pdfLanguage(pdf: string | undefined, detected: string | undefined) {
   if (!pdf || !detected) return pdf;
   if (pdf.toLowerCase().split(/[-_]/)[0] === detected.toLowerCase()) return pdf;
@@ -213,6 +257,7 @@ function pdfLanguage(pdf: string | undefined, detected: string | undefined) {
   return script?.lang && scriptOfLanguage(pdf) === script ? pdf : undefined;
 }
 
+/** W-89: drops titles that are placeholders, file names or tool boilerplate. */
 export function usableTitle(
   title: string | undefined,
   apps: Array<string | undefined> = [],
@@ -220,7 +265,7 @@ export function usableTitle(
   const t = clean(title);
   if (!t) return undefined;
   if (/^[\p{P}\p{S}\s]*$/u.test(t) || /^\d+$/.test(t)) return undefined;
-  if (PLACEHOLDER_TITLE.test(t) || APP_PREFIX.test(t)) return undefined;
+  if (PLACEHOLDER_TITLE.test(t) || APP_PREFIX.test(t) || isJobName(t)) return undefined;
   if (/\.(pdf|docx?|odt|rtf|txt|indd|tex|pages)$/i.test(t)) return undefined;
   if (/_/.test(t) && !/\s/.test(t)) return undefined;
   if (apps.some((app) => app && clean(app)?.toLowerCase() === t.toLowerCase())) return undefined;
@@ -236,20 +281,24 @@ export function titleFromFileName(fileName: string | undefined): string | undefi
   return clean(base?.replace(/_+/g, " "));
 }
 
-export function usableAuthors(author: string | undefined, producer?: string): string[] {
+export function usableAuthors(
+  author: string | undefined,
+  producer?: string,
+  printed?: Printed,
+): string[] {
   const a = clean(author);
   if (!a) return [];
-  return a
-    .split(/\s*(?:;|&|\band\b)\s*/i)
+  const names = a
+    .split(/\s*;\s*/)
     .map((s) => s.trim())
     .filter(
       (s) =>
         s &&
-        !/^(administrator|admin|user|owner|unknown)$/i.test(s) &&
         !/@/.test(s) &&
         !/^[a-z]*\d[a-z0-9]*$/.test(s) && // a login name
         s !== clean(producer),
     );
+  return authorNames(names, printed);
 }
 
 function clean(text: string | undefined): string | undefined {

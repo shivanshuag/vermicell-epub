@@ -17,6 +17,14 @@ import { keepPngs } from "./epub/png.ts";
 import { SourceCache } from "./extract/cache.ts";
 import { pdfjsExtractor } from "./extract/pdfjs.ts";
 import { turnedRenderer, turnVerticalPage } from "./script/vertical.ts";
+import {
+  doiIdentifier,
+  isbnRows,
+  ownDoi,
+  printedOn,
+  printedTitle,
+  referenceLines,
+} from "./stages/book-details.ts";
 import { imageType, resolveMetadata, sha256 } from "./stages/metadata.ts";
 import { markParallelText } from "./stages/parallel-text.ts";
 import { photoAlbum, slideBlocks } from "./stages/photo-slides.ts";
@@ -1395,13 +1403,14 @@ async function convertOnce(
     }
     const textPages = pages.filter((p) => p.triage.kind === "text" && bodyLines(p).length > 0);
     const scan = isbnScanPages(textPages);
+    const cited = referenceLines(blocks);
     const backFrom =
       textPages.length > ISBN_SCAN_FRONT_PAGES + ISBN_SCAN_BACK_PAGES
         ? (textPages[textPages.length - ISBN_SCAN_BACK_PAGES] as PageLines).index
         : Number.POSITIVE_INFINITY;
     const isbn = timed("s16", () =>
       discoverIsbn(
-        scan.map((p) => ({ index: p.index, lines: bodyLines(p).map((l) => l.text) })),
+        scan.map((p) => ({ index: p.index, lines: isbnRows(bodyLines(p), cited) })),
         backFrom,
       ),
     );
@@ -1548,6 +1557,7 @@ async function convertOnce(
     const panels = pages.length === 1 && pages[0] ? panelColumns(blocks, pages[0].lines) : blocks;
     const usePanelHeadings = panels !== blocks && !nav.length;
     blocks = panels;
+    const doi = ownDoi(info.metadata, pages[0], cited);
     const { metadata, sources } = resolveMetadata(
       options.metadata ?? {},
       info.metadata,
@@ -1556,7 +1566,10 @@ async function convertOnce(
         language: language.language,
         isbn: isbn.identifier,
         source: isbn.source,
-        title: pageTitle,
+        // W-1990 to W-1992: the title whole, and the details checked against the first pages.
+        title: poster ? pageTitle : printedTitle(pages, stats.bodySize),
+        printed: printedOn(pages, doi),
+        doi: doiIdentifier(doi),
         // W-1236: a screenplay's title is the first lines of its title page.
         scriptTitle: script?.title,
         screenplay: script !== undefined,

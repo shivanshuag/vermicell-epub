@@ -7454,6 +7454,69 @@ field the caller did not give, use the PDF as follows, and ignore junk values:
 *Origin:* new; neither spec covers metadata. *Why:* the library view on every reader depends on
 title, author and language. Language also selects the hyphenation and stop-word behaviour.
 
+**W-1990 The title is the one the pages print.** *(New in WP-HA; `stages/book-details.ts`;
+refines W-89.)* The PDF's title is often the typesetter's name for the job, a journal's or a
+template's name, or text stored wrongly.
+- *Repairs, for every text field:* character references are read ("&#x2084;" is "₄"), UTF-8 stored as
+  Latin-1 is read back, object marks and soft hyphens go, and a value stored twice in a row (one
+  copy per language) counts once, when it has at least three words.
+- *Junk, beside W-89's list:* a job name (ends in a page range "1..28", in a typesetting, drawing
+  or slide program's extension, or in "Layout 1"), and the whole title being the name of a part or
+  kind of document ("References", "Contents", "Original article"…, in several languages).
+- *Check:* when a printed title was found, the PDF's title must have at least half of its words
+  (three letters or more) on the first `FRONT_MATTER_PAGES` pages; else the printed one is used.
+  Fewer than `PROOF_LETTERS` letters there, a script without spaces, or a title in another script
+  than the pages prove nothing; nor does a printed title that is a part of the PDF's, or has fewer
+  than three words.
+- *The printed title, whole:* W-89's search still says where it starts. It stops at three lines, and
+  at a side column's line that falls between two. The title goes on, up and down, over lines of
+  its size and weight (from 1.5 × the body size on, of any weight) that overlap it sideways, each at most 1.25 × the last pitch away (1.6 × its
+  size for the first), so a second title in another language, set further off, is not joined.
+  A title beside it on the same rows (a page of abstracts) is left out. When the largest text is the
+  name of a part, a publisher's or university's name, a sentence of 25 words or more (a dedication), or
+  the masthead of a periodical the page cites itself by ("Boats 2008, 9:19"), the search runs again
+  without it, and takes only text of at least 1.4 × the body size. After a part's name that is not on
+  the first page ("Contents") it looks only at the pages before; after a university's or publisher's
+  name, only at smaller text, as a title page set all in one size doesn't tell which line is the
+  title. A title whose capitals lie as separate pieces of its size inside its lines can't be read as
+  a line and is not used. A colon or comma at the end is left off.
+- The search that marks title lines in the text (W-56) is not changed, so the chapters are the same.
+
+*Why:* it is the name in the library. *Risk:* a cover that prints only a short form of the title
+beside a different text; then half the words are usually still on the next pages.
+
+**W-1991 Authors are people the pages name.** *(New in WP-HA; refines W-89.)* Names repeated in
+the field count once. A comma list comes apart when every part is a name of two to five words with
+no word of an organisation in it; two parts only when the page prints both and does not print
+them as one name turned round ("Family, Given"). Placeholders ("Firstname Lastname", "Windows
+User"), a sentence, a single lower-case word and, when the first pages hold `PROOF_LETTERS`
+letters of the name's script, a name with no word (three letters or more) printed there, nor whole
+on a line of a later page, are dropped. First pages of which more than half are pictures (a scanned
+book behind a library's notice) prove nothing, and a public body's name (ministry, agency,
+foundation) always stays, whole. A full name
+(two words or more, the first and last with a capital) is dropped only from a paper with a DOI of its own or a
+thesis, whose pages always name their authors; any other document may name nobody, and keeps it.
+Accents don't count, and a body's initials count as printed when the first pages print its name in
+full. Names are still
+never taken from the page text.
+
+**W-1992 Language tags, and whose number it is.** *(New in WP-HA; refines W-98 to W-100.)* The
+PDF's language is written in its standard form ("EN" is `en`, the old `iw` is `he`); what is no tag
+("English") is ignored. ISBN discovery (W-99) does not read lines of a reference list: the blocks
+under a references heading up to the next heading of its level, and the entries W-1060 marked. An ISBN alone on its
+row, outside an entry, still counts: a catalogue card often follows the list without a heading. On such a
+page the words of the list still help to tell a copyright page. The
+document's own DOI becomes an identifier: the one in its XMP (`prism:doi`, `crossmark:doi`,
+`pdfx:doi`), else the only one the first page prints, running lines included, outside the
+references, on a line with at most `DOI_LINE_CHARS` other characters. A number still to be filled
+in ("xxxx", "nnnnnnn"), or cut after the journal's ISSN, is none. Two different ones on the page: none is taken.
+
+**W-1993 A narrowed table keeps every link target.** *(New in WP-HA; `packages/epub-narrow`,
+`src/tables.ts` `keepIds`, `src/index.ts`.)* When a table becomes row blocks or is unwrapped, the id
+of a row, of a section of rows or of an empty cell moves to the block of its row, or to a mark at
+the start of that block's first line. A book narrowed a second time comes back unchanged: what an
+earlier run's stylesheet holds is not added again.
+
 **W-90 Stylesheet.** Ship one small CSS file that follows the minimal CSS policy in W-106: body
 paragraphs get no indent, margin, size, font or line height from us, and only the semantic
 classes are styled. Whether the book was indented or spaced (W-29) affects paragraph detection

@@ -16,6 +16,9 @@
 - A photo in a table's cell (`data-kind="photo"`) is counted as half a line, so a table of
   photos is set as row blocks on a pocket screen rather than with thumbnails.
 
+- A table taken apart keeps the ids of its rows and sections, so links to them work; narrowing a
+  book twice returns it unchanged (W-1993).
+
 - First public release: `narrowEpub` (wide tables as row blocks, figures widened or turned,
   code wrapping, fixed widths, floats and columns removed), with a report that maps each
   rewritten element between the two copies; `fit` (table fitting for a 6-inch screen, shared by

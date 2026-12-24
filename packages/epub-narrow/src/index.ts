@@ -82,6 +82,23 @@ export interface NarrowResult {
 
 export const NARROW_CSS_PATH = "narrow.css";
 
+const CSS_MARK = "/* Added for a narrow screen. */\n";
+const NO_PARTS = { tables: false, turned: false, code: false, images: false };
+
+/** The rules of one part of the narrow stylesheet. */
+const narrowCssPart = (part: keyof typeof NO_PARTS) =>
+  narrowCss({ ...NO_PARTS, [part]: true }).slice(CSS_MARK.length);
+
+/** The narrow stylesheet an earlier run added to the book. */
+function narrowSheetOf(epub: Epub): string | undefined {
+  for (const item of epub.items) {
+    const data = item.mediaType === "text/css" ? epub.files.get(item.path) : undefined;
+    const css = data ? strFromU8(data) : "";
+    if (css.startsWith(CSS_MARK)) return css;
+  }
+  return undefined;
+}
+
 /** The stylesheet added to every rewritten document; only the parts the book needs. */
 export function narrowCss(parts: {
   tables: boolean;
@@ -89,7 +106,7 @@ export function narrowCss(parts: {
   code: boolean;
   images: boolean;
 }): string {
-  let css = "/* Added for a narrow screen. */\n";
+  let css = CSS_MARK;
   if (parts.images) css += "img { max-width: 100%; height: auto; }\n";
   if (parts.code)
     css +=
@@ -255,6 +272,12 @@ export function narrowEpub(bytes: Uint8Array, options: NarrowOptions = {}): Narr
         sheetsChanged = true;
       }
     }
+
+  // W-1993: a book narrowed before has the sheet; what it holds is not needed again.
+  const before = narrowSheetOf(epub);
+  if (before)
+    for (const part of Object.keys(need) as Array<keyof typeof need>)
+      if (need[part] && before.includes(narrowCssPart(part))) need[part] = false;
 
   const needed = need.tables || need.turned || need.code || need.images;
   if (report.documentsChanged === 0 && !sheetsChanged && !needed && report.images.shrunk === 0) {

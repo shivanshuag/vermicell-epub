@@ -260,6 +260,46 @@ function trimNodes(nodes: Node[]): Node[] {
   return nodes;
 }
 
+/** The ids inside `table` (its own too), each with the row it belongs to, before it is taken apart. */
+function idsOf(table: El): Array<{ id: string; tr?: El }> {
+  const rows = rowsOf(table);
+  const own = new Map<El, El>();
+  for (const { tr } of [...rows].reverse()) {
+    if (tr.parent && tr.parent !== table) own.set(tr.parent, tr);
+    for (const e of findAll(tr)) own.set(e, tr);
+    own.set(tr, tr);
+  }
+  return [table, ...findAll(table)].flatMap((e) => {
+    const id = attr(e, "id");
+    return id ? [{ id, tr: own.get(e) }] : [];
+  });
+}
+
+/**
+ * W-1993: an id whose element went with the table (a section of rows, a row, an empty cell)
+ * goes on the block that stands for its row, so that a link to it still works; an id of the
+ * header goes to the start of the whole.
+ */
+function keepIds(ids: Array<{ id: string; tr?: El }>, out: El, blocks: Map<El, El>): void {
+  const kept = new Set([out, ...findAll(out)].map((e) => attr(e, "id")));
+  for (const { id, tr } of ids.reverse()) {
+    if (kept.has(id)) continue;
+    kept.add(id);
+    const block = (tr && blocks.get(tr)) ?? out;
+    if (!attr(block, "id")) {
+      setAttr(block, "id", id);
+      continue;
+    }
+    // The mark goes inside the block's first line, never bare in the block.
+    let into = block;
+    for (let c: El | undefined = into; c && /^(p|div)$/.test(local(c)); c = childEls(c)[0])
+      into = c;
+    const mark = el("span", { id });
+    mark.parent = into;
+    into.children.unshift(mark);
+  }
+}
+
 /**
  * W-2017: the rows of a table of pictures without headings, in bands: a row with a picture and no
  * words in every column, then the rows of text under it. Undefined for any other table.
@@ -286,6 +326,8 @@ function pictureBands(grid: El[][], width: number): number[][] | undefined {
  * are copies without ids or note marks.
  */
 function asRows(table: El, labelSep: string): El | undefined {
+  const ids = idsOf(table);
+  const blocks = new Map<El, El>();
   const rows = rowsOf(table);
   const grid = gridOf(rows);
   const width = Math.max(0, ...grid.map((g) => g.length));
@@ -475,6 +517,7 @@ function asRows(table: El, labelSep: string): El | undefined {
     const rid = attr((rows[ri] as Row).tr, "id");
     if (rid) setAttr(row, "id", rid);
     append(out, row);
+    blocks.set((rows[ri] as Row).tr, row);
     const distinct = [...new Set(line.filter(Boolean))];
     // A cell across the whole row (a note, a picture): as it is. So is the only text of a row,
     // set over columns with different headings: it names the rows below, not a value (W-2016).
@@ -600,6 +643,7 @@ function asRows(table: El, labelSep: string): El | undefined {
     out.children.splice(caption ? 1 : 0, 0, p);
     p.parent = out;
   }
+  keepIds(ids, out, blocks);
   return out;
 }
 
@@ -620,6 +664,8 @@ function isLayoutTable(table: El): boolean {
 function unwrap(table: El): void {
   const out: Node[] = [];
   const id = attr(table, "id");
+  const ids = idsOf(table);
+  const blocks = new Map<El, El>();
   const wrapper = el("div", { class: "narrow-unwrapped" });
   if (id) setAttr(wrapper, "id", id);
   for (const r of rowsOf(table))
@@ -629,7 +675,9 @@ function unwrap(table: El): void {
       if (cid) setAttr(div, "id", cid);
       for (const n of [...cell.children]) append(div, n);
       append(wrapper, div);
+      if (!blocks.has(r.tr)) blocks.set(r.tr, div);
     }
+  keepIds(ids, wrapper, blocks);
   out.push(wrapper);
   replaceWith(table, out);
 }

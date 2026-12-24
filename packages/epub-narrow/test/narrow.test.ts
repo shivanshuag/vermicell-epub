@@ -770,4 +770,40 @@ describe("unchanged books", () => {
     expect(report.unchanged).toBe(false);
     expect(Object.keys(files(epub)).some((p) => p.endsWith("narrow.css"))).toBe(true);
   });
+
+  it("a narrowed book passes through a second run unchanged", () => {
+    const code =
+      "<pre><code>const result = someVeryLongFunctionName(argumentOne, argumentTwo, argumentThree);</code></pre>";
+    const first = narrowEpub(makeEpub({ chapters: [wideTable, code] }));
+    expect(first.report.unchanged).toBe(false);
+    const second = narrowEpub(first.epub);
+    expect(second.report.unchanged).toBe(true);
+    expect(second.epub).toBe(first.epub);
+  });
+});
+
+describe("ids of a table taken apart", () => {
+  const cells = (tag: string, words: string[]) =>
+    words.map((w) => `<${tag}>${w}</${tag}>`).join("");
+  const head = cells("th", ["Region of the study", "Method used", "First outcome", "Second one"]);
+  const row = cells("td", ["Northern lowland", "Questionnaire", "Improvement", "No difference"]);
+
+  it("keeps the ids of the table, its sections and its rows, each on its own row", () => {
+    const t = `<table id="t"><thead id="h"><tr id="hr">${head}</tr></thead><tbody id="b"><tr id="r1">${row}</tr><tr id="r2">${row}</tr></tbody><tbody id="b2"><tr>${row}</tr></tbody></table>`;
+    const { epub, report } = narrowEpub(makeEpub({ chapters: [t] }));
+    expect(report.tables.rows).toBe(1);
+    const html = chapter(epub);
+    const all = ids(html);
+    expect([...all].sort()).toEqual(["b", "b2", "h", "hr", "r1", "r2", "t"]);
+    expect(html).toMatch(
+      /id="r1"><p class="narrow-lead"><span id="h"><\/span><span id="hr"><\/span><span id="b">/,
+    );
+    expect(html).toContain('<div class="narrow-row" id="b2">');
+  });
+
+  it("keeps the ids of the rows and cells of a table that only laid out its content", () => {
+    const t = `<table id="t"><tbody id="b"><tr id="r1"><td id="c1">One.</td></tr><tr id="r2"><td>Two.</td></tr></tbody></table>`;
+    const html = chapter(narrowEpub(makeEpub({ chapters: [t] })).epub);
+    expect([...ids(html)].sort()).toEqual(["b", "c1", "r1", "r2", "t"]);
+  });
 });
