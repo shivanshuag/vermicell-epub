@@ -50,6 +50,13 @@ const CJK_FONT = /cjk|sourcehan|hansans|hanserif|noto(sans|serif)(sc|tc|hk|jp|kr
 
 /** W-03: font names that look like maths fonts. */
 const MATH_FONT = /CMMI|CMSY|CMEX|MSAM|MSBM|Symbol|STIX.*Math|Cambria ?Math|Math/i;
+/**
+ * W-1881: the symbol fonts an operating system falls back on for a sign the text's font lacks.
+ * They draw arrows, ticks, bullets and pictures (one also has an alphabet, so whole tables are set
+ * in it) in any kind of document, and say nothing of maths; the maths signs in them still count as
+ * signs.
+ */
+const FALLBACK_SYMBOL_FONT = /^(Segoe ?UI ?Symbol|Apple ?Symbols|Noto ?Sans ?Symbols)/i;
 
 /** Drops a subset prefix ("ABCDEF+Minion-It" → "Minion-It"). */
 export function baseFontName(name: string): string {
@@ -66,8 +73,12 @@ export function fontNameTokens(name: string): string[] {
     .filter(Boolean);
 }
 
+export function isFallbackSymbolFont(name: string): boolean {
+  return FALLBACK_SYMBOL_FONT.test(baseFontName(name));
+}
+
 export function isMathFont(name: string): boolean {
-  return MATH_FONT.test(baseFontName(name));
+  return MATH_FONT.test(baseFontName(name)) && !isFallbackSymbolFont(name);
 }
 
 export function fontStyle(font: FontInfo | undefined): FontStyle {

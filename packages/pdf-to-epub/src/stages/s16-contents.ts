@@ -671,6 +671,56 @@ export function linkContents(
   return { block, entries: total, matched, usedLinks, seeds, warnings, promoted };
 }
 
+/** W-1882: at least this share of the numbers under one another rise in a list of pages. */
+const RISING_NUMBERS_MIN = 0.9;
+
+/**
+ * W-1882: the contents blocks S10 made that are still in the book after `linkContents`: no page of
+ * a contents was found there, or it was none after all (W-480). With no heading to link to, the
+ * number printed at the end of an entry is all that says where to look (or what it costs, on a
+ * price list), so it goes back after its title. Returns the leader dots left out on purpose: all
+ * but the one mark that stands for them. Where the numbers do not rise down the lists they are no
+ * page numbers in order (the columns of an index read across): then no dots are returned, and the
+ * characters put back are, as `unproven`, which W-83 must not take for text that was kept.
+ */
+export function restorePageNumbers(blocks: Block[]): {
+  entries: number;
+  leaderChars: number;
+  unproven: number;
+} {
+  let entries = 0;
+  let leaderChars = 0;
+  let chars = 0;
+  let pairs = 0;
+  let rising = 0;
+  for (const b of blocks) {
+    // The linked block (W-77) shows no numbers, and holds no lines of its own.
+    if (b.kind !== "contents" || !b.lines) continue;
+    let above: number | undefined;
+    for (const e of b.entries) {
+      if (e.pageNumber === undefined || e.target) continue;
+      const n = /^\d+$/.test(e.pageNumber) ? Number(e.pageNumber) : undefined;
+      if (n !== undefined && above !== undefined) {
+        pairs++;
+        if (n >= above) rising++;
+      }
+      above = n ?? above;
+      chars += e.pageNumber.length + (e.leaders ? 1 : 0);
+      const dots = e.leaders ?? 0;
+      e.content = [
+        ...e.content,
+        { kind: "text", text: `${dots ? " … " : "\u2003"}${e.pageNumber}` },
+      ];
+      delete e.pageNumber;
+      entries++;
+      leaderChars += Math.max(0, dots - 1);
+    }
+  }
+  return rising >= RISING_NUMBERS_MIN * pairs
+    ? { entries, leaderChars, unproven: 0 }
+    : { entries, leaderChars: 0, unproven: chars };
+}
+
 /**
  * W-847 (WP-AP): a contents title that turns over onto a second row ("1.1. La larga data … de
  * las" / "rebeldías acontecidas … XVIII ....... 28") is one entry. The first row has no page

@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 import { bodyText, line, page } from "../../test/lines.ts";
 import { region, stats, line as synthLine } from "../../test/synthetic-lines.ts";
-import { timeBudgetSpent } from "../index.ts";
 import type { Block, Box, FloatRegion, Line, PageLines, PageZones } from "../types.ts";
 import { columnGrid, orderPage } from "./s6-reading-order.ts";
 import { buildParagraphs } from "./s9-paragraphs.ts";
@@ -96,18 +95,6 @@ describe("W-84 joins split inside a web address (round A)", () => {
       para("occasional intervals."),
     ]);
     expect(h.broken).toBe(1);
-  });
-});
-
-describe("W-94 time budget (round A)", () => {
-  it("does not give up on a slow wall clock when little CPU was spent (should not fire)", () => {
-    expect(timeBudgetSpent(9000, 2000, 0, 5000)).toBe(false);
-  });
-
-  it("gives up on CPU spent, and past the wall-clock hard cap (should fire)", () => {
-    expect(timeBudgetSpent(6000, 5500, 0, 5000)).toBe(true);
-    expect(timeBudgetSpent(21000, 100, 0, 5000)).toBe(true);
-    expect(timeBudgetSpent(6000, undefined, undefined, 5000)).toBe(true);
   });
 });
 

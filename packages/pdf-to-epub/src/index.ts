@@ -1,7 +1,6 @@
 // pdf-to-epub: turns a PDF into a reflowable EPUB 3. See README.md and docs/rules.md.
 
 import {
-  BROWSER_WALL_CAP_MS,
   CACHE_BYTES,
   CACHE_PNGS_SHARE,
   COVER_MAX_WORDS,
@@ -10,10 +9,8 @@ import {
   ISBN_SCAN_FRONT_PAGES,
   MATH_CHAR_PAGE_FRACTION,
   MATH_PAGE_MAX_FRACTION,
-  MAX_SECONDS_PER_PAGE,
-  MIN_BUDGET_PAGES,
   PICTURED_PAGES_MAX_FRACTION,
-  WALL_CAP_FACTOR,
+  WALL_CAP_MS,
 } from "./constants.ts";
 import type { EpubBook } from "./epub/model.ts";
 import { keepPngs } from "./epub/png.ts";
@@ -69,6 +66,7 @@ import {
   linkContents,
   pageForLabel,
   promoteHeadings,
+  restorePageNumbers,
 } from "./stages/s16-contents.ts";
 import {
   detectFloats,
@@ -248,6 +246,8 @@ interface Pass {
   rerun?: PagePicture[];
   /** W-1256: the drawings and pictures both passes share. */
   cache?: SourceCache;
+  /** W-1880: when the conversion started, for every pass of it. */
+  started?: number;
   /** W-1750: only judge the text the PDF itself gives; `verdict` is what S4 says of it. */
   ownText?: boolean;
   verdict?: GiveUp;
@@ -259,8 +259,8 @@ interface Pass {
  * failure becomes a give-up (W-94). Rejects only when `signal` aborts.
  *
  * W-450 (new in WP-V): when the book reads a few of its pages out of order (W-84), it is
- * converted again with those pages kept as pictures of the page. Should that second pass run
- * out of time or fail, the first pass's result stands.
+ * converted again with those pages kept as pictures of the page. Should that second pass fail,
+ * the first pass's result stands.
  */
 export async function convertPdf(
   bytes: Uint8Array,
@@ -287,7 +287,8 @@ async function convertTwice(
   const replay = () => {
     for (const [k, v] of held) inspect?.(k, v as never);
   };
-  const first: Pass = { cache };
+  const started = performance.now();
+  const first: Pass = { cache, started };
   const result = await convertOnce(
     bytes,
     inspect
@@ -304,8 +305,14 @@ async function convertTwice(
     replay();
     return result;
   }
-  const second = await convertOnce(bytes, options, { picturePages: first.rerun, cache });
-  if (second.gaveUp && (second.gaveUp.code === "timeout" || second.gaveUp.code === "error")) {
+  const second = await convertOnce(bytes, options, {
+    picturePages: first.rerun,
+    cache,
+    started,
+  });
+  // W-1880: a second pass that runs out of time is a conversion that did. The first pass's book
+  // in its place would be one book on a slow machine and another on a fast one.
+  if (second.gaveUp?.code === "error") {
     replay();
     return result;
   }
@@ -321,7 +328,7 @@ async function convertOnce(
   const { signal, onProgress } = options;
   const inspect = (options as InspectOptions).inspect;
   const report = emptyReport(extractor.name);
-  const started = performance.now();
+  const started = pass.started ?? performance.now();
   const warnings: string[] = [];
   const addRules = (rules: Record<string, number>) => {
     for (const [k, v] of Object.entries(rules)) report.rules[k] = (report.rules[k] ?? 0) + v;
@@ -346,12 +353,8 @@ async function convertOnce(
     signal?.throwIfAborted();
     onProgress?.({ phase: "rebuild", stage: s });
   };
-  let deadline = Number.POSITIVE_INFINITY;
-  const cpuStart = cpuMs();
-  const overTime = () => timeBudgetSpent(performance.now() - started, cpuMs(), cpuStart, deadline);
-  // W-1283: the figure stage stops at the hard cap only (see timeCapPassed).
-  const pastCap = () =>
-    timeCapPassed(performance.now() - started, cpuStart !== undefined, deadline);
+  // W-1880: time only ever ends a conversion. No choice about the book may ask for it.
+  const overTime = () => timeCapPassed(performance.now() - started, options.wallCapMs);
   const timeout: GiveUp = {
     code: "timeout",
     rule: "W-94",
@@ -385,7 +388,6 @@ async function convertOnce(
     }
     const { info } = session;
     report.timings.extract = performance.now() - t0;
-    deadline = timeBudgetMs(info.pageCount, cpuStart !== undefined, options.wallCapMs);
 
     // Pass A, per page as it streams in: S1–S3. Raw items are dropped after S3 (rules §1.2).
     let pages: PageLines[] = [];
@@ -531,7 +533,7 @@ async function convertOnce(
     // W-1750: the fonts' tables left signs open, so the PDF's own text decides, by the same
     // tests, whether its text layer is too broken to convert.
     if (inPart) {
-      const own: Pass = { ownText: true };
+      const own: Pass = { ownText: true, started };
       await convertOnce(bytes, { ...options, onProgress: undefined }, own);
       signal?.throwIfAborted();
       const code = own.verdict?.code;
@@ -569,11 +571,12 @@ async function convertOnce(
       const album = await timedAsync("s16", () =>
         slideBlocks(pages, async (i, o) => {
           signal?.throwIfAborted();
-          if (pastCap()) return;
+          if (overTime()) return;
           return draw(i, o);
         }),
       );
-      if (!album) return giveUp(pastCap() ? timeout : slides);
+      if (overTime()) return giveUp(timeout);
+      if (!album) return giveUp(slides);
       inspect?.("pages", pages);
       inspect?.("blocks", album.blocks);
       inspect?.("ledger", drops);
@@ -1159,6 +1162,11 @@ async function convertOnce(
         }
       blocks = kept;
     }
+    // W-1882: the entries of the contents blocks left as they are show their page numbers.
+    const numbered = restorePageNumbers(blocks);
+    if (numbered.entries) addRules({ "W-1882": numbered.entries });
+    removedChars += numbered.leaderChars;
+    const unprovenChars = numbered.unproven;
 
     const imagePage = (p: PageLines): ImagePage => ({
       index: p.index,
@@ -1273,7 +1281,7 @@ async function convertOnce(
         coverPage: renderedCover,
         linePitch: stats.linePitch,
         bodySize: stats.bodySize,
-        overTime: pastCap,
+        overTime,
       }),
     );
     // W-1283 (new in WP-CY): a figure stage that passed the hard cap gives up; a book without
@@ -1305,7 +1313,7 @@ async function convertOnce(
           );
           return r?.box.width ?? (pages[pageIndex]?.width ?? box.width) * 0.75;
         },
-        overTime: pastCap,
+        overTime,
       }),
     );
     if (placedFloats.stopped) return giveUp(timeout);
@@ -1340,7 +1348,7 @@ async function convertOnce(
       placeSideways(
         blocks,
         sideFloats.filter((f) => !skipPages.has(f.pageIndex) && f.pageIndex !== renderedCover),
-        { render: source.render, bodySize: stats.bodySize, overTime: pastCap },
+        { render: source.render, bodySize: stats.bodySize, overTime },
       ),
     );
     if (besides.stopped) return giveUp(timeout);
@@ -1372,8 +1380,9 @@ async function convertOnce(
     const draw = source.render;
     const poster =
       single?.triage.kind === "text" && draw
-        ? await timedAsync("s16", () => posterFlow(single, draw, pastCap))
+        ? await timedAsync("s16", () => posterFlow(single, draw, overTime))
         : undefined;
+    if (overTime()) return giveUp(timeout);
     if (poster) {
       blocks = poster.blocks;
       headings.nav = [];
@@ -1452,6 +1461,7 @@ async function convertOnce(
         blocks,
         extractedChars,
         removedOnPurpose: removedChars,
+        unproven: unprovenChars,
         pages: pages.length,
         lines: pages,
         hasStructure:
@@ -1493,24 +1503,15 @@ async function convertOnce(
     if (noText)
       return giveUp({ code: "no-text", message: "No text was found to put in the book." });
     // W-450 (new in WP-V): pages the book reads out of order (W-84, `scrambledPages`) are kept
-    // as pictures in a second pass, while they stay a minority of the pages with text and the
-    // first pass ran within its time budget. The second pass has a budget of its own (W-94).
-    // The first pass still finishes: its result stands if the second fails.
+    // as pictures in a second pass, while they stay a minority of the pages with text. The first pass still finishes: its result stands if the second fails.
     if (
       !pass.picturePages &&
       session.render &&
       quality.scrambledPages.length &&
       quality.scrambledPages.length + picturedPages.size <
         PICTURED_PAGES_MAX_FRACTION * pages.filter((p) => p.triage.chars > 0).length
-    ) {
-      if (!overTime())
-        pass.rerun = quality.scrambledPages.map((pageIndex) => ({ pageIndex, rule: "W-84" }));
-      // W-94 (changed in WP-CM): the book says when the budget kept those pages as text.
-      else
-        warnings.push(
-          `page-picture-skipped: ${quality.scrambledPages.length} pages read out of order were kept as text; the time budget was spent (W-94)`,
-        );
-    }
+    )
+      pass.rerun = quality.scrambledPages.map((pageIndex) => ({ pageIndex, rule: "W-84" }));
     if (quality.giveUp) return giveUp(quality.giveUp);
     // W-190 (new in WP-R): a book that is its pictures, with a title over them.
     const pictured = textInPictures(blocks, pages);
@@ -1656,15 +1657,6 @@ function dropStrayJoins(value: unknown): number {
   return n;
 }
 
-/** This process's CPU time in ms, where the runtime reports it (Node, Bun, Deno). */
-function cpuMs(): number | undefined {
-  const proc = (globalThis as { process?: { cpuUsage?: () => { user: number; system: number } } })
-    .process;
-  if (typeof proc?.cpuUsage !== "function") return undefined;
-  const u = proc.cpuUsage();
-  return (u.user + u.system) / 1000;
-}
-
 /**
  * W-1281: an exception as the report's warning: its name and message, then its stack. V8's stack
  * starts with them; SpiderMonkey's and JavaScriptCore's hold the frames alone, so a failure
@@ -1678,43 +1670,9 @@ export function errorText(err: unknown): string {
 }
 
 /**
- * W-94's budget in ms for a book of `pages` pages. W-1280: where the runtime reports CPU time it
- * is `MAX_SECONDS_PER_PAGE` per page of CPU; where it does not (a browser), wall time is all
- * there is, and it also counts the time the tab or the machine was slowed down by things
- * outside the conversion, so the budget is one long wall-clock cap whatever the page count
- * (changed in WP-CW): `wallCapMs`, by default `BROWSER_WALL_CAP_MS` (an hour).
+ * W-94, W-1880: whether a conversion has run for longer than it may: `wallCapMs` of wall time, by
+ * default `WALL_CAP_MS` (an hour), whatever the page count and wherever it runs.
  */
-export function timeBudgetMs(
-  pages: number,
-  cpuClock: boolean,
-  wallCapMs: number = BROWSER_WALL_CAP_MS,
-): number {
-  if (!cpuClock) return wallCapMs;
-  return MAX_SECONDS_PER_PAGE * 1000 * Math.max(pages, MIN_BUDGET_PAGES);
-}
-
-/**
- * W-1283 (new in WP-CY): the hard cap alone, for the figure stage: `WALL_CAP_FACTOR` × the budget
- * of wall time where CPU time is reported, the budget itself (the long wall cap, W-1280) where it
- * is not. By that stage the text is laid out and the book will finish; a soft overrun there used
- * to finish too, and stopping it would give up on a book that converts.
- */
-export function timeCapPassed(wallMs: number, cpuClock: boolean, budget: number): boolean {
-  return wallMs > (cpuClock ? WALL_CAP_FACTOR * budget : budget);
-}
-
-/**
- * W-94 (changed in round A): the conversion is over its budget when it has spent `budget` ms of
- * CPU time, or, where CPU time is not reported, of wall time; and in any case when the wall
- * clock passes WALL_CAP_FACTOR × the budget (a hard cap against runaway input).
- */
-export function timeBudgetSpent(
-  wallMs: number,
-  cpuNow: number | undefined,
-  cpuStart: number | undefined,
-  budget: number,
-): boolean {
-  if (wallMs > WALL_CAP_FACTOR * budget) return true;
-  if (cpuNow === undefined || cpuStart === undefined) return wallMs > budget;
-  return cpuNow - cpuStart > budget;
+export function timeCapPassed(wallMs: number, wallCapMs: number = WALL_CAP_MS): boolean {
+  return wallMs > wallCapMs;
 }

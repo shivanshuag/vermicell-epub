@@ -1066,6 +1066,8 @@ export interface ContentsEntry {
   level?: number;
   /** The printed page number after the leaders, when there is one (W-66). */
   pageNumber?: string;
+  /** W-1882: the leader dots printed between the two, spaces left out. */
+  leaders?: number;
   /** W-1142: a subtitle or the authors printed under the entry, shown after its link. */
   after?: Inline[];
 }
@@ -1262,10 +1264,10 @@ export interface ConvertOptions {
    */
   cacheBytes?: number;
   /**
-   * Where the runtime reports no CPU time (a browser), the conversion gives up after this many
-   * ms of wall time, whatever the page count (W-1280). Defaults to `BROWSER_WALL_CAP_MS` (an
-   * hour): the person's own computer does the work and can cancel it. Where CPU time is
-   * reported (Node), W-94's budget of CPU time per page applies and this is not used.
+   * The conversion gives up after this many ms of wall time, whatever the page count (W-94,
+   * W-1880). Defaults to `WALL_CAP_MS` (an hour), so that the same PDF gives the same book on a
+   * slow machine as on a fast one. A host that cannot wait so long passes less, or stops the
+   * process or worker the conversion runs in.
    */
   wallCapMs?: number;
 }

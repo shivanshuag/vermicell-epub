@@ -242,17 +242,11 @@ export const BROKEN_MIN_CHARS = 200; // script characters before a signal counts
 // W-450 (WP-V): pages kept as pictures of the page (a wrong text layer, a scrambled page) stay
 // under this share of the pages with text; a book more pictured than not is kept as the PDF.
 export const PICTURED_PAGES_MAX_FRACTION = 0.5;
-// W-94 (changed in round A): the budget is CPU time where the runtime reports it, so a busy
-// machine (other conversions, other processes) does not turn a slow wall clock into a give-up;
-// wall time keeps a hard cap against runaway input.
-export const MAX_SECONDS_PER_PAGE = 1; // CPU seconds per page (all threads count)
-export const MIN_BUDGET_PAGES = 20; // a short document still gets this many pages' budget
-export const WALL_CAP_FACTOR = 4; // the wall-clock cap, × the CPU budget
-// W-1280 (changed in WP-CW): where only wall time is known (a browser), the conversion runs on the
-// person's own computer, which they can cancel, and wall time also counts a tab in the background
-// or a slow machine doing no more work; so there is no budget per page, only this one long cap
-// against runaway input (the default of `wallCapMs`).
-export const BROWSER_WALL_CAP_MS = 60 * 60 * 1000;
+// W-94, W-1880: the one time limit, wall time for the whole conversion, against input that never
+// ends (the default of `wallCapMs`). It is long because reaching it says how slow the machine is,
+// not what the document is: a limit near the time a real book takes refuses it on one machine and
+// converts it on another.
+export const WALL_CAP_MS = 60 * 60 * 1000;
 // W-1256, W-1257 (WP-CM): bytes a conversion keeps to avoid making a drawing, a picture or a
 // PNG twice (the default of `cacheBytes`; a phone runs it too), and the PNGs' share of them
 // (drawings and pictures share the rest).

@@ -169,6 +169,14 @@ non-letters and gave up as garbled.
 
 *Origin:* new. *Why:* feeds W-92. Maths does not reflow sensibly.
 
+*(Changed in WP-GP, W-1881.)* **The system's symbol fonts are no maths fonts.** The name of a font an
+operating system falls back on for a sign the text's font lacks (Segoe UI Symbol, Apple Symbols,
+Noto Sans Symbols) holds "Symbol" but says nothing of maths, here, in the word styles (W-56) and in
+W-114's displays. In W-114 a run of signs alone in such a font ("①")
+still counts: a formula or a code line with a callout keeps its picture. *Why:* an audit report set the cells of its tables in one of them, which has an
+alphabet too, and was given up as heavy with maths. *Could go wrong:* a formula typed in such a font
+is known by its signs alone.
+
 *(Changed in language round.)* pdf.js reports upright CJK glyphs set in vertical columns as
 horizontal items, one glyph each. A chain of at least `VERTICAL_CHAIN_MIN` single CJK glyphs at
 the same x (within 0.15 × size), each `0.5`…`VERTICAL_STEP_MAX` × size below the one before,
@@ -2352,6 +2360,18 @@ last line of a cover's credits, on page 1, agreed with the count of the page num
 dropped. A text with a word in it is no page number when the sequence has `FOLIO_PLACE_MIN` folios
 or more and none on another page stands level with it (`FOLIO_PLACE_LINES` × its size, from the top
 or the foot). *Could go wrong:* a worded folio at a place of its own on one page stays in the text.
+
+**W-1883 An entry beside its number is no watermark.** *(New in WP-GP; S5, W-22.)* A list set in
+columns can name one thing under several heads: the contents of a report whose chapters have
+sections of the same name lost each such entry, on every page, and kept its number. A repeated
+line stays when a piece that is a number and nothing else stands level with it (`SAME_ROW_EM` ×
+its size), clear of it on the left or the right, and no other text of the row is nearer to that
+number ("3. A sentence" has its own); that number is one of `NUMBER_COLUMN_MIN` or
+more with the same left or right edge on the page, the next of them at most `NUMBER_STEP_MAX_EM` ×
+its size above or below; and no line is drawn over it. A running head beside its page number stays
+furniture even where the page's formula numbers share that number's edge. *Why:* a mark laid
+over the page has no number of its own. *Could go wrong:* a mark that falls beside a column of
+figures, clear of the text, stays, which costs a repeat, not a loss.
 
 **W-1842 A title's first line is no watermark.** *(New in WP-GL; S5, W-22.)* A set of sheets titled
 "What to do in / a flood", "What to do in / a storm" lost the first line of every title. A line
@@ -6362,6 +6382,20 @@ contents run of 1,650 entries over every page: kept as a list it lost its volume
 columns and wove the two columns. Left as text, the form converts whole, and the index gives up
 on W-83 (its tables do not reflow), as it did before W-401.
 
+**W-1882 A contents list left as it is keeps its page numbers.** *(New in WP-GP; S10, S16
+`restorePageNumbers`; changes W-66 and W-480.)* A contents block that S10 made and S16 did not link
+or drop (W-480, or no contents found there) shows each entry's number after its title:
+"Title … 12" where the page has leader dots, a wide space where it has none. The dots left out, all
+but that one mark, count as removed on purpose (W-83). Where less than `RISING_NUMBERS_MIN` of the
+numbers rise from one entry to the next, they are shown but do not count as kept text, nor the dots
+as removed: a magazine's index of four columns (title, volume, number, page) was read across its
+columns, and only its lost numbers had refused it. *Why:* W-480 leaves such a page "numbers and
+all", but S10 had already taken the numbers and the dots off its entries, so a PDF that is only the
+contents of a larger book kept 52% of its text and was given up, and one that passed lost its
+prices or page numbers without a word. With no heading to link to, the number is what says where to
+look. The linked contents still shows none (W-77). *Could go wrong:* a contents page that W-77 does not
+recognise shows page numbers that a reflowed book does not have; its page list has them.
+
 **W-481 A maths letter is no first letter of a word.** *(New in WP-X; S3 `attachDropcaps`;
 changes W-443.)* W-443 takes a lone first letter back onto the line at its right only when the
 letter is not a maths letter (Mathematical Alphanumeric Symbols U+1D400–1D7FF, Letterlike Symbols
@@ -7293,6 +7327,12 @@ the four that stay given up weave lines (0.05 to 0.52). Clean papers measure 0 t
 page read out of order is kept as a picture of the page in a second pass (W-450), whether or not
 the book gives up.
 
+*Tried and left out in WP-GP:* not counting the cuts beside a displayed formula that says a word or
+two ("a = b, with c = d for all n") in a book whose prose lines are all in order. The paper it let
+through had its prose in order and its mathematics in pieces: letters missing or wrong, words set
+as subscripts, limits and fractions fallen apart. The gate was right about it for a reason it does
+not measure. To be tried again once letters and displays in such papers come out right.
+
 **W-85 Structure health.** A book of more than `STRUCTURE_MIN_PAGES` pages with no outline, no
 tagged headings and no chapter starts is flagged **low structure**. See Q-09 for whether to give
 up or ship with size-only splits. *Origin:* new.
@@ -7693,12 +7733,29 @@ open sets, the books that took longest spent their time in pdf.js (drawing regio
 colour-converting pictures, also during extraction, where the pixels are not used), not in
 repeated or quadratic work of the converter's own; W-1256 and W-1257 remove what was repeated.
 *(Changed in WP-CU.)* Where no CPU time is reported (a browser), the budget is the wall-clock
-cap itself, `WALL_CAP_FACTOR` × the CPU budget (W-1280); an exception's warning in the report
+cap itself, four times the CPU budget (W-1280); an exception's warning in the report
 starts with its name and message (W-1281). *(Changed in WP-CW.)* There it is no longer a budget
 per page but one long cap, an hour of wall time by default (W-1280).
 *(Changed in WP-CY.)* The figure stage checks the hard cap, before each page's pictures and each
 float (W-1283); before, no limit was checked in that stage, which a picture book could spend
 most of its time in. The CPU budget is still not checked there.
+*(Changed in WP-GP.)* There is no CPU budget and no budget per page any more: one cap, an hour of
+wall time by default, wherever the converter runs, and time chooses nothing about the book
+(W-1880).
+
+**W-1880 One long cap, the same everywhere.** *(New in WP-GP; `timeCapPassed` in `src/index.ts`;
+changes W-94, W-450, W-1280 and W-1283.)* A conversion gives up with `timeout` after `wallCapMs`
+of wall time, by default `WALL_CAP_MS` (an hour), counted from its start over all its passes, in
+a browser and in Node alike. Time decides nothing else: pages read out of order are always
+converted again as pictures (W-450), a second pass that runs out of time ends the conversion, and
+so does a figure, a slide or a poster left undrawn. *Origin:* new. *Why:* the CPU budget of a second a
+page refused books that would have finished: a paper of 15 pages of dense drawings needs 20 to 22 s
+on one machine, just under or over its 20 s, and 10 s on another, so the same PDF was a book for
+one person and "took too long" for the next. Past the budget, a book with scrambled pages also
+kept them as scrambled text on a slow machine and as pictures on a fast one. A host that
+has less than an hour to give stops the process itself or passes a shorter cap. *How it could go
+wrong:* a document that would never finish holds a command-line run for an hour (`wallCapMs` or
+Ctrl-C ends it); a stage that never returns is not interrupted, as before.
 
 **W-95 Explain the decision.** Record, per book, which sources were used (tags, outline,
 geometry), how many pages fell into each kind, how many rules fired, and any give-up reason.
@@ -8862,10 +8919,11 @@ the gutter's middle (a heading over the left column alone) is read in the left c
 is where it stands.
 
 **W-1280 Where only wall time is known, there is one long cap.** *(New in WP-CU; changed in
-WP-CW; `timeBudgetMs` in `src/index.ts`.)* A runtime that reports CPU time (`process.cpuUsage`)
-keeps W-94's budget of `MAX_SECONDS_PER_PAGE` CPU seconds a page and its wall-clock cap. One that
+WP-CW; since WP-GP the same cap holds in every runtime, W-1880, and what follows is why it is
+long.)* A runtime that reports CPU time (`process.cpuUsage`)
+kept W-94's budget of one CPU second a page and its wall-clock cap. One that
 does not (a browser, where the converter runs in a Web Worker) has no budget per page: the
-conversion gives up after `wallCapMs` of wall time, by default `BROWSER_WALL_CAP_MS` (an hour),
+conversion gives up after `wallCapMs` of wall time, by default `WALL_CAP_MS` (an hour),
 whatever the page count. *Origin:* new. *Why:* in a browser, wall time also counts the time
 the conversion was not running: a tab left in the background, a laptop on battery or in an
 energy-saving mode, other tabs and programs, and a slower engine or machine than the one the
@@ -8905,8 +8963,7 @@ platform whose canvas refuses a size of zero keeps the old behaviour (the error 
 **W-1283 The time cap in the figure stage.** *(New in WP-CY; `timeCapPassed` in
 `src/index.ts`, `overTime` in `placeFigures` (S16) and `placeFloats`.)* W-94's hard cap is
 checked before each page's pictures, before each table drawn as a picture and before each
-float: `WALL_CAP_FACTOR` × the budget of wall time where CPU time is reported, the long wall cap
-(W-1280, an hour by default) where it is not. Once it is passed the conversion gives up with
+float *(since WP-GP the one cap of W-1880)*. Once it is passed the conversion gives up with
 `timeout`. The CPU budget itself is not checked there, as before. *Origin:* new. *Why:* drawing
 regions of the page is the costliest work in a picture book, and no limit was checked during it:
 a book of dense drawings spent most of its time there, and in a browser could run past the
@@ -8914,9 +8971,8 @@ hour's cap without stopping. Giving up was chosen over finishing without the pic
 drawn: a book missing pictures is missing content (W-150), and the person keeps the PDF. Only
 the hard cap, because by then the text is laid out and the book will finish: a 52-page
 newsletter that spends 72 s of CPU, 20 s past its budget, all of it drawing pictures, converted
-before and would give up under the CPU budget. In W-450's second pass a timeout keeps the first
-pass's book, as before. *How it could go wrong:* a book whose pictures take more than four times
-its budget gives up where it used to finish after a long wait.
+before and would give up under the CPU budget. *How it could go wrong:* a book whose pictures
+take longer than the cap gives up where it used to finish after a long wait.
 
 **W-1284 A picture drawn again at the same place is shown once.** *(New in WP-CY; `sameBox`,
 `REPEAT_BOX_SHARE` in S16.)* On one page, a kept picture whose image is one already placed, in
@@ -10851,8 +10907,7 @@ Sizes are in points unless marked "em" (× B unless marked "local", meaning the 
 | MATH_PAGE_MAX_FRACTION / MATH_CHAR_PAGE_FRACTION | 0.15 / 0.05 | W-92 | WP-Q: also the after-float share of maths outside sentences (was × 3 of all maths) |
 | SLIDE_MIN_PAGES / SLIDE_MAX_WORDS / SLIDE_MIN_TEXT_SIZE | 3 / 100 / 0.028 of the page height | W-93 | round A |
 | SLIDE_ASPECT_TOL / SLIDE_TITLE_RATIO / SLIDE_MIN_TITLED | 0.05 / 1.2 / 0.2 | W-93 | round A |
-| MAX_SECONDS_PER_PAGE | 1 (CPU s) | W-94 | CPU time (changed in round A) |
-| MIN_BUDGET_PAGES / WALL_CAP_FACTOR | 20 pages / 4 | W-94 | round A |
+| WALL_CAP_MS | 1 hour | W-94, W-1880 | the default of `wallCapMs`; WP-GP (it replaced the CPU budget per page) |
 | ISBN_SCAN_FRONT_PAGES / ISBN_SCAN_BACK_PAGES | 8 / 3 text pages | W-99 | |
 | ISBN_LIST_PAGE_MIN | 3 different ISBNs | W-99 | |
 | LANG_SAMPLE_WORDS | 5000 | W-100 | |
@@ -11088,6 +11143,10 @@ fragment. Assert both "should" and "should not".
 - *A LaTeX maths paper.* Expected: give up (maths).
 - *A magazine spread.* Expected: give up (layout).
 - *A novel with one image-only map page.* Expected: success, with the map as a figure.
+- *The same PDF with a clock that runs a thousand times too fast.* Expected: the same bytes (W-1880).
+- *A report whose tables are set in the system's symbol font.* Expected: success (W-1881).
+- *The contents pages of a book, as a file of their own.* Expected: success, with the page
+  numbers (W-1882).
 
 ---
 

@@ -72,7 +72,7 @@ import type {
   TableGrid,
   VerseBlock,
 } from "../types.ts";
-import { baseFontName } from "./fonts.ts";
+import { baseFontName, isFallbackSymbolFont } from "./fonts.ts";
 import { lineText } from "./s2-characters.ts";
 import { PICTURE_MARK } from "./s3-inline-pictures.ts";
 import { hangs as hangingSign } from "./s3-lines.ts";
@@ -386,10 +386,11 @@ export function floatMetrics(pages: PageLines[]): FloatMetrics {
   return { bodySize, linePitch, smallSize: smallTypeCut(fine, bodySize) };
 }
 
-function isMathRun(font: string, fonts: PageLines["fonts"], styleMath: boolean): boolean {
-  if (styleMath) return true;
-  const name = baseFontName(fonts[font]?.name ?? "");
-  return MATH_FONT.test(name);
+function isMathRun(r: Run, fonts: PageLines["fonts"]): boolean {
+  if (r.style.math) return true;
+  const name = baseFontName(fonts[r.font]?.name ?? "");
+  // W-1881: words and figures in a system's symbol font are no maths; signs alone still count.
+  return MATH_FONT.test(name) && !(isFallbackSymbolFont(name) && /[\p{L}\p{Nd}]/u.test(r.text));
 }
 
 /** W-03's maths-block characters, for the page count. */
@@ -410,7 +411,7 @@ export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false)
     (line.text.replace(PICTURE_MARK, " ").match(/(?<!\p{L})\p{Ll}{3,}(?!\p{L})/gu) ?? []).length >=
       2;
   for (const r of line.runs) {
-    const m = isMathRun(r.font, fonts, r.style.math);
+    const m = isMathRun(r, fonts);
     let text = r.text;
     if (prose && text.includes("\uFFF9")) {
       n += (text.match(PICTURE_MARK) ?? []).length;
@@ -6211,7 +6212,7 @@ export function strayMathChars(line: Line, fonts: PageLines["fonts"]): number {
   if (!math) return 0;
   let prose = 0;
   for (const r of line.runs) {
-    if (isMathRun(r.font, fonts, r.style.math)) continue;
+    if (isMathRun(r, fonts)) continue;
     for (const w of r.text.split(/\s+/)) if (PROSE_WORD.test(w) && ++prose >= 2) return 0;
   }
   return math;
@@ -6286,7 +6287,7 @@ export function pageStrayMath(page: PageLines, m: FloatMetrics): number {
 function proseWords(line: Line, fonts: PageLines["fonts"]): number {
   let prose = 0;
   for (const r of line.runs) {
-    if (isMathRun(r.font, fonts, r.style.math)) continue;
+    if (isMathRun(r, fonts)) continue;
     for (const w of r.text.split(/\s+/)) if (PROSE_WORD.test(w)) prose++;
   }
   return prose;

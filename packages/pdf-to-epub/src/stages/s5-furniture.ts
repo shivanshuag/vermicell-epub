@@ -54,6 +54,12 @@ export interface FurnitureOptions {
 
 /** W-403: words a piece needs before a closing full stop makes it a sentence. */
 const NOTE_MIN_WORDS = 6;
+/** W-22: pieces whose baselines are this × their size apart, or less, stand on one row. */
+const SAME_ROW_EM = 0.3;
+/** W-1883: numbers under one another, or more, are a column of a list. */
+const NUMBER_COLUMN_MIN = 3;
+/** W-1883: and the next of them stands at most this × the size above or below. */
+const NUMBER_STEP_MAX_EM = 6;
 /** Our reading of "differs from the body in size" (W-17): more than this share apart. */
 /** A running head in the same place, size and font as confirmed ones (our W-19 extension). */
 const SLOT_BASELINE_TOL = 1;
@@ -536,6 +542,7 @@ export function detectFurniture(
         !inTextRow(line, page.lines) &&
         !inTextFlow(line, page) &&
         !(inParagraph(line, page.lines) && atManyHeights(key)) &&
+        !inNumberedRow(line, page.lines) &&
         !titleStart(line, page) &&
         // W-22: a numbered note can have the same wrapped ending on many pages.
         !page.lines.some(
@@ -1461,7 +1468,7 @@ function inTextRow(line: Line, lines: Line[]): boolean {
       o.row === line.row &&
       !o.furniture &&
       Math.abs(o.size - size) <= SAME_SIZE_TOL * size &&
-      Math.abs(o.baseline - line.baseline) <= 0.3 * size &&
+      Math.abs(o.baseline - line.baseline) <= SAME_ROW_EM * size &&
       Math.max(o.box.x - (line.box.x + line.box.width), line.box.x - (o.box.x + o.box.width)) <=
         GUTTER_MIN_EM * size,
   );
@@ -1571,6 +1578,40 @@ function inParagraph(line: Line, lines: Line[]): boolean {
           COLUMN_NARROW_GUTTER_EM * size) &&
       wordCount(o.text) >= ARTIFACT_SENTENCE_MIN_WORDS,
   );
+}
+
+/**
+ * W-1883: an entry of a list set in columns: level with it, clear of it on the left or the right,
+ * stands a piece that is a number and nothing else (the entry's own, or the page it is on), in a
+ * column of `NUMBER_COLUMN_MIN` such pieces, the next at most `NUMBER_STEP_MAX_EM` away (a page
+ * number beside a running head is far from the numbers of the page's formulas), with no other text
+ * nearer to it, and no line is drawn over it. A mark laid over the page has no number of its own.
+ */
+function inNumberedRow(line: Line, lines: Line[]): boolean {
+  const { box, size } = line;
+  const end = (l: Line) => l.box.x + l.box.width;
+  const others = lines.filter((o) => o !== line && o.text.trim() !== "");
+  const level = (o: Line) => Math.abs(o.baseline - line.baseline) <= SAME_ROW_EM * size;
+  const row = others.filter(level);
+  if (row.some((o) => o.box.x < end(line) && box.x < end(o))) return false;
+  const gap = (a: Line, b: Line) => Math.max(b.box.x - end(a), a.box.x - end(b));
+  const numbers = others.filter(
+    (o) => !o.furniture && /^[(（]?(?:\p{Nd}+|[ivxlcdm]+)[)）.．]?$/iu.test(o.text.trim()),
+  );
+  return numbers.some((n) => {
+    if (!level(n)) return false;
+    // "3. A sentence" beside a mark: the number is the sentence's.
+    if (!row.every((o) => numbers.includes(o) || gap(o, n) >= gap(line, n))) return false;
+    const column = numbers.filter(
+      (o) =>
+        Math.abs(o.box.x - n.box.x) <= SAME_ROW_EM * size ||
+        Math.abs(end(o) - end(n)) <= SAME_ROW_EM * size,
+    );
+    return (
+      column.length >= NUMBER_COLUMN_MIN &&
+      column.some((o) => o !== n && Math.abs(o.baseline - n.baseline) <= NUMBER_STEP_MAX_EM * size)
+    );
+  });
 }
 
 /**

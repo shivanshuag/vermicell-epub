@@ -503,7 +503,11 @@ export function classifyBlocks(
         const entry: ContentsEntry = {
           content: e ? [{ kind: "text", text: e.title }] : inlineContent([l], stats),
         };
-        if (e) entry.pageNumber = e.page;
+        if (e) {
+          entry.pageNumber = e.page;
+          const chars = (t: string) => t.replace(/\s+/gu, "").length;
+          entry.leaders = Math.max(0, chars(l.text) - chars(e.title) - chars(e.page));
+        }
         entries.push(entry);
       }
       const last = blocks.at(-1);

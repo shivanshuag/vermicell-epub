@@ -1,38 +1,59 @@
-import { describe, expect, it } from "vitest";
-import {
-  BROWSER_WALL_CAP_MS,
-  MAX_SECONDS_PER_PAGE,
-  MIN_BUDGET_PAGES,
-  WALL_CAP_FACTOR,
-} from "./constants.ts";
-import { errorText, timeBudgetMs, timeBudgetSpent, timeCapPassed } from "./index.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { makePdf, type TextSpec } from "../test/pdf.ts";
+import { WALL_CAP_MS } from "./constants.ts";
+import { convertPdf, errorText, timeCapPassed } from "./index.ts";
 
-describe("W-1280 the time budget where only wall time is known", () => {
-  it("is CPU time per page where the runtime reports CPU time (unchanged)", () => {
-    expect(timeBudgetMs(372, true)).toBe(372 * MAX_SECONDS_PER_PAGE * 1000);
-    expect(timeBudgetMs(3, true)).toBe(MIN_BUDGET_PAGES * MAX_SECONDS_PER_PAGE * 1000);
+describe("W-1880 one long cap, the same everywhere", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is an hour of wall time, or the caller's own", () => {
+    expect(WALL_CAP_MS).toBe(60 * 60 * 1000);
+    expect(timeCapPassed(WALL_CAP_MS - 1)).toBe(false);
+    expect(timeCapPassed(WALL_CAP_MS + 1)).toBe(true);
+    expect(timeCapPassed(10_001, 10_000)).toBe(true);
   });
 
-  it("keeps the wall-clock cap beside the CPU budget (unchanged)", () => {
-    const cpu = timeBudgetMs(372, true);
-    expect(timeBudgetSpent(WALL_CAP_FACTOR * cpu + 1, 0, 0, cpu)).toBe(true);
-    expect(timeBudgetSpent(WALL_CAP_FACTOR * cpu - 1, 0, 0, cpu)).toBe(false);
+  const WORDS =
+    "the rain fell in torrents all night and in the morning the river was high over the bank so that nobody could cross it before the water went down again".split(
+      " ",
+    );
+  /** 20 lines of eight words that run on, `pitch` apart. */
+  const text = (top: number, pitch: number, from: number): TextSpec[] =>
+    Array.from({ length: 20 }, (_, i) => ({
+      x: 60,
+      y: top + pitch * i,
+      size: 10,
+      text: Array.from({ length: 8 }, (_, k) => WORDS[(from + 8 * i + k) % WORDS.length]).join(" "),
+    }));
+  // Ten pages of plain text, and one drawn as two texts whose lines take turns down the page:
+  // read out of order, so kept as a picture in a second pass (W-450).
+  const book = () =>
+    makePdf([
+      ...Array.from({ length: 10 }, (_, p) => ({ texts: text(60, 12, p) })),
+      { texts: [...text(60, 24, 0), ...text(72, 24, 5)] },
+    ]);
+
+  it("makes the same book however much time the machine takes (should not fire)", async () => {
+    const pdf = await book();
+    const quick = await convertPdf(pdf);
+    // Each look at a clock finds a minute of processor time and a second gone by.
+    let looks = 0;
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => now() + 1000 * looks++);
+    vi.spyOn(process, "cpuUsage").mockImplementation(() => ({ user: 6e7 * looks++, system: 0 }));
+    const slow = await convertPdf(pdf);
+    expect(quick.report.rules["W-450"]).toBe(1);
+    expect(slow.gaveUp).toBeUndefined();
+    expect(slow.epub).toEqual(quick.epub);
   });
 
-  it("is one hour of wall time where it does not, whatever the page count (should fire)", () => {
-    expect(BROWSER_WALL_CAP_MS).toBe(60 * 60 * 1000);
-    for (const pages of [3, 372, 5000])
-      expect(timeBudgetMs(pages, false)).toBe(BROWSER_WALL_CAP_MS);
-    const wall = timeBudgetMs(372, false);
-    // A short book slowed far past four seconds a page in a background tab carries on...
-    expect(timeBudgetSpent(30 * 60 * 1000, undefined, undefined, wall)).toBe(false);
-    // ...and runaway work still stops at the hour.
-    expect(timeBudgetSpent(BROWSER_WALL_CAP_MS + 1, undefined, undefined, wall)).toBe(true);
-  });
-
-  it("takes the caller's cap where there is no CPU clock, and ignores it where there is", () => {
-    expect(timeBudgetMs(372, false, 10_000)).toBe(10_000);
-    expect(timeBudgetMs(372, true, 10_000)).toBe(372 * MAX_SECONDS_PER_PAGE * 1000);
+  it("still ends a conversion that never would (should fire)", async () => {
+    const pdf = await book();
+    let looks = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => WALL_CAP_MS * looks++);
+    const result = await convertPdf(pdf);
+    expect(result.gaveUp?.code).toBe("timeout");
+    expect(result.epub).toBeUndefined();
   });
 });
 
@@ -48,20 +69,5 @@ describe("W-1281 an exception's warning says what it was", () => {
     const err = new RangeError("Array buffer allocation failed");
     expect(errorText(err)).toBe(err.stack);
     expect(errorText("boom")).toBe("boom");
-  });
-});
-
-describe("W-1283 the figure stage stops at the hard cap only", () => {
-  it("lets a CPU overrun finish where CPU time is reported, not one past the wall cap", () => {
-    const cpu = timeBudgetMs(52, true);
-    expect(timeBudgetSpent(cpu, 2 * cpu, 0, cpu)).toBe(true);
-    expect(timeCapPassed(cpu, true, cpu)).toBe(false);
-    expect(timeCapPassed(WALL_CAP_FACTOR * cpu + 1, true, cpu)).toBe(true);
-  });
-
-  it("is the long wall cap where only wall time is known", () => {
-    const wall = timeBudgetMs(52, false);
-    expect(timeCapPassed(BROWSER_WALL_CAP_MS - 1, false, wall)).toBe(false);
-    expect(timeCapPassed(BROWSER_WALL_CAP_MS + 1, false, wall)).toBe(true);
   });
 });

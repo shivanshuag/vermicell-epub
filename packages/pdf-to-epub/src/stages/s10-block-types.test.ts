@@ -266,6 +266,8 @@ describe("S10 block types", () => {
       "9",
       "17",
     ]);
+    // W-1882: the dots printed between title and number.
+    expect(toc?.kind === "contents" && toc.entries.map((e) => e.leaders)).toEqual([8, 10, 11]);
   });
 
   it("makes tab-aligned rows a table (W-65)", () => {

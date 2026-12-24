@@ -81,8 +81,13 @@ export interface Retention {
  * counts what rules deliberately dropped (a typographic cover, dropped contents pages,
  * leader dots and page numbers), which does not count as a loss.
  */
-export function retention(blocks: Block[], extracted: number, removedOnPurpose = 0): Retention {
-  const kept = blocks.reduce((n, b) => n + nonSpace(blockText(b)) + markerChars(b), 0);
+export function retention(
+  blocks: Block[],
+  extracted: number,
+  removedOnPurpose = 0,
+  unproven = 0,
+): Retention {
+  const kept = blocks.reduce((n, b) => n + nonSpace(blockText(b)) + markerChars(b), -unproven);
   const base = Math.max(1, extracted - removedOnPurpose);
   return { extracted, kept, retention: Math.min(1, kept / base) };
 }
@@ -345,6 +350,8 @@ export interface QualityInput {
   blocks: Block[];
   extractedChars: number;
   removedOnPurpose?: number;
+  /** W-1882: characters in the blocks that do not count as kept. */
+  unproven?: number;
   pages: number;
   /** An outline was usable, or tagged headings or chapter starts were found (W-85). */
   hasStructure: boolean;
@@ -364,7 +371,7 @@ export interface QualityResult {
 
 /** W-83…W-85. Low structure is a flag only (Q-09: ship with size-only splits). */
 export function qualityGate(input: QualityInput): QualityResult {
-  const ret = retention(input.blocks, input.extractedChars, input.removedOnPurpose);
+  const ret = retention(input.blocks, input.extractedChars, input.removedOnPurpose, input.unproven);
   const joins = joinHealth(input.blocks);
   const lowStructure = input.pages > STRUCTURE_MIN_PAGES && !input.hasStructure;
   const order = input.lines ? orderHealth(input.lines, input.blocks) : undefined;
