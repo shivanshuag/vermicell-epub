@@ -7950,6 +7950,74 @@ anchor. A complete figure or table label can name its caption directly. Do not t
 bare number elsewhere on the page as the reference marker.
 
 
+**W-1930 A link lands on the text of its own line.** *(New in WP-GV; S18 `homeLists`, `wrapText`,
+`wrapAt`; changes W-103.)* A link was placed by its words and the words before them, over the whole
+page; when those words were not found (a reference whose number had moved to its marker, a line cut at
+a wide gap), the last try was the link's words alone, and "https://doi." took the first address of
+the page. Now a link is first looked for only in the text read from the line it lies on, at the
+place nearest to where it lies in that line; a short context can go no further from there than
+two lines of characters. Elsewhere it needs `OWN_CONTEXT` characters before it, the start of an address
+not counted, or words that are themselves the link's address beyond the start that many share, or
+as many characters with its own words counted, when they stand only once on the page (a title set in
+rows, repeated whole in the citation beside it); else it is dropped: a wrong link is worse than none. After so short a context a number never lands
+inside a longer one ("7" after "6" is not in "5679"). Several rectangles over
+one address, each longer than the last, fill up one link. A block with no known lines (a figure,
+a grid) is searched as before. A run-in heading cut from
+a paragraph shares that paragraph's first line, and an item that runs on in the next column takes
+its later lines along. *Could go wrong:* text moved off its line by another rule loses its
+link.
+
+**W-1931 Link targets a reader can open.** *(New in WP-GV; S18 `openableUrl`.)* Characters that an
+address may not hold as they are (square brackets, spaces and quotes after the host) are written
+as codes; a validator calls the book invalid otherwise. A byte order mark left inside an address,
+also misread as three letters, is taken out. An address with no host, or with a space in
+it ("http://Creative Commons"), gives no link; its words stay. A space beside a dot of the host
+("https://github. com/") is a slip and goes.
+
+**W-1932 A destination lands on the entry at its height.** *(New in WP-GV; S18 `landedEntry`;
+changes W-1330 and W-1660.)* References cut from one paragraph all keep that paragraph's box, a list is
+one block, and a list begun on the page before has no box on this one: citations went to a
+neighbouring entry, to the top of the list or to the page. The entry is now the paragraph or list
+item whose own printed line starts nearest the destination's height, within a line and in its column;
+a list item gets its own anchor. A bare number ("[7]") goes to the item that prints it, when that
+item stands in the list the destination lies on, on its page, or starts within two lines of it: many
+producers set destinations too high. Where the destination has no x and the page has columns, the
+link's words choose, or the old answer stays. A figure or heading that the box test found stays, and
+so does the answer for a number after "Eq." or "Fig.". The links of notes that found no reference
+(W-55 gives those notes up) are placed like any other. *Could go wrong:* a destination set
+nearer the entry above than its own goes one entry up.
+
+**W-1933 A printed address is set right from its own link.** *(New in WP-GV; S18
+`s18-addresses.ts`.)* An address broken over a line or drawn with wide gaps came out with spaces in it
+("https://doi . org / 10 . 1016"), or without the hyphen its line ended in. Where the words under a
+web link are the link's own address (the same letters, digits and signs in the same order, or the same
+DOI after another resolver's name), the spaces the address does not have are taken out, the
+hyphens it has are put back, and a hyphen between two letters that it does not have (a word break,
+"em-" / "bed") goes. Letters, digits, signs and other printed hyphens never change; ordinary
+words under a link are left alone, also where the address repeats them: the match must hold a "/", or start at the
+address's start and have a dot inside, and be `ADDRESS_MIN_CHARS` long. The marks between the pieces of one address are
+linked too, as is its own start right before the link ("https://doi." before "org/10.1000/x"), and
+pieces of one style become one link. In a table's cells the words stay as printed and only the
+links are joined: an address made whole is one long word, for which W-135 could write the table
+as row blocks. *Could go wrong:* a link to another
+edition of the same address, differing only in hyphens, gives the printed one its hyphens.
+
+**W-1934 An address goes on over a line end.** *(New in WP-GV; S11 `urlContinues`, S12, S13
+`endsInAddress`; changes W-40, W-1445 and W-52.)* A DOI printed with no "https://" is an address
+too. No space comes in where the next line opens with a mark no sentence opens with, right before a
+letter or digit (".118095", "/ncomms10340"), and across a page as across a line. The hyphen
+at an address's line end stays where another step of W-52 keeps it, and also between two words of the
+book that it does not write as one ("favela-" / "protagoniza"); a break inside a word is joined
+("cerve-" / "ceria"). A link's own target decides over both (W-1933). *Could go wrong:* an
+unlinked address keeps a word break whose halves are both words, and loses its own hyphen where one
+half is a name or a word the book never writes.
+
+**W-1935 A link in a note stays in the note.** *(New in WP-GV; S18 `pageBlocks`, `wrapText`;
+changes W-103.)* Notes were left out of the text a link may go on: an address or title linked in a
+footnote lost its link, or gave it to the same words in the text above. A link that lies on a line
+a note was read from now goes on the words of that note, and on no other note. *Could go
+wrong:* nothing known; a note whose lines are not known takes no link, as before.
+
 **W-1661 Multiple links in a pictured panel.** On a single-page handout
 require distinct vertical rows and at least two different destinations.
 After at most one introductory line, the linked labels must occupy a

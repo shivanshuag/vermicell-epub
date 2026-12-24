@@ -33,6 +33,22 @@ export function lineJoin(endText: string, startText: string): JoinMarker | undef
   return undefined;
 }
 
+/** W-1934: whether the text ends in a web address or a DOI. */
+export function endsInAddress(text: string): boolean {
+  return /(?:https?:\/\/|www\.)\S*$|(?:^|[\s:([])10\.\d{4,9}\/\S*$/i.test(text);
+}
+
+/**
+ * W-1934: whether the hyphen at an address's line end stands between two words of the book, which
+ * does not write them as one: then it is the address's own ("favela-" / "protagoniza"). A break
+ * inside a word leaves a half that is no word ("cerve-" / "ceria").
+ */
+function betweenWords(before: string, after: string, lexicon: Lexicon): boolean {
+  const a = fold(before.split(/[-‐]/).at(-1) ?? "");
+  const b = fold(after.split(/[-‐]/)[0] ?? "");
+  return lexicon.words.has(a) && lexicon.words.has(b) && !lexicon.words.has(a + b);
+}
+
 // ---------------------------------------------------------------------------------------------
 // The book lexicon (W-51)
 
@@ -337,6 +353,16 @@ export function resolveHyphens(
       }
       const { before, after } = words;
       const decision = decideHyphen(before, after, lexicon, last === SOFT_HYPHEN, unhyphenated);
+      if (
+        decision.join &&
+        decision.step === "no-evidence" &&
+        endsInAddress(endText) &&
+        betweenWords(before, after, lexicon)
+      ) {
+        fire("W-1934");
+        result.kept++;
+        continue;
+      }
       fire(decision.step === "suspended" ? "W-1220" : `W-52.${stepNumber[decision.step]}`);
       result.decisions.push({ before, after, ...decision });
       if (decision.join) {

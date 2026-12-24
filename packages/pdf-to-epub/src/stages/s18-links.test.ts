@@ -395,3 +395,272 @@ it("targets the complete numbered display when the equation label is inside the 
   expect(target([equation])).toBe("#display");
   expect(target([equation, { ...equation, id: "duplicate" }])).toBe("#r");
 });
+
+describe("W-1930 a link lands on its own line's text", () => {
+  // Two references on one page whose addresses begin alike; the first lost its context.
+  const url = (n: number) => `https://doi.org/10.1000/paper${n}`;
+  const entry = (n: number, y: number, text: string) => {
+    const l = line(text, 60, y, { pageIndex: 0 });
+    return {
+      l,
+      block: { ...para(text), id: `e${n}`, box: l.box, lines: [l] } as ParagraphBlock,
+    };
+  };
+  const at = (l: Line, from: number, to: number) => ({
+    x: l.box.x + from * 5,
+    y: l.box.y,
+    width: (to - from) * 5,
+    height: l.box.height,
+  });
+  const hrefs = (b: Block) =>
+    (b as ParagraphBlock).content.flatMap((i) =>
+      i.kind === "text" && i.href ? [[i.text, i.href]] : [],
+    );
+
+  it("puts it in the entry on the link's line, not the first one that reads the same", () => {
+    const one = entry(1, 150, `A. ${url(1)}`);
+    const two = entry(2, 170, `Bb. ${url(1)}`);
+    // The second entry's text differs from its line (its number went to the marker).
+    two.block.content = [{ kind: "text", text: url(1) }];
+    const out = placeLinks({
+      blocks: [one.block, two.block],
+      pages: [
+        {
+          index: 0,
+          lines: [one.l, two.l],
+          links: [{ box: at(two.l, 4, 4 + url(1).length), url: url(2) }],
+        },
+      ],
+    });
+    expect(hrefs(out.blocks[0] as Block)).toEqual([]);
+    expect(hrefs(out.blocks[1] as Block)).toEqual([[url(1), url(2)]]);
+  });
+
+  it("drops a link whose own line's text does not hold it, rather than misplace it", () => {
+    const one = entry(1, 150, `A. ${url(1)}`);
+    const two = entry(2, 170, `Bb. ${url(1)}`);
+    two.block.content = [{ kind: "text", text: "Bb." }];
+    const out = placeLinks({
+      blocks: [one.block, two.block],
+      pages: [
+        {
+          index: 0,
+          lines: [one.l, two.l],
+          links: [{ box: at(two.l, 4, 4 + url(1).length), url: url(2) }],
+        },
+      ],
+    });
+    expect(out.blocks.flatMap(hrefs)).toEqual([]);
+  });
+
+  it("lets several rectangles over one address, each longer, make one link", () => {
+    const one = entry(1, 150, `A. ${url(1)}`);
+    const n = url(1).length;
+    const out = placeLinks({
+      blocks: [one.block],
+      pages: [
+        {
+          index: 0,
+          lines: [one.l],
+          links: [8, 16, n].map((k) => ({ box: at(one.l, 3, 3 + k), url: url(1) })),
+        },
+      ],
+    });
+    expect(hrefs(out.blocks[0] as Block)).toEqual([[url(1), url(1)]]);
+  });
+});
+
+describe("W-1932 a destination lands on the entry its height names", () => {
+  const words = "as shown [7].";
+  const width = [...words].reduce(
+    (a, c) => a + (/\d/.test(c) ? 5 : /[[\]. ]/.test(c) ? 3 : 5.5),
+    0,
+  );
+  const source = line(words, 60, 150, { width });
+  const link = (y: number) => ({
+    box: boxOver(source, 10, 11),
+    target: { pageIndex: 1, x: 60, y },
+  });
+  const cite = { ...para("as shown [7]."), box: source.box, lines: [source] } as ParagraphBlock;
+  const go = (blocks: Block[], y: number) => {
+    const out = placeLinks({
+      blocks: [cite, ...blocks],
+      pages: [{ index: 0, lines: [source], links: [link(y)] }],
+    });
+    const hit = (out.blocks[0] as ParagraphBlock).content.find((i) => i.kind === "text" && i.href);
+    return { href: hit?.kind === "text" ? hit.href : undefined, blocks: out.blocks };
+  };
+
+  it("tells apart the entries cut from one paragraph, which keep its box", () => {
+    const box = { x: 60, y: 92, width: 300, height: 60 };
+    const cut = [100, 120, 140].map((y, k): Block => {
+      const l = line(`Author ${k}. Title.`, 60, y, { pageIndex: 1 });
+      return { ...para(l.text), id: `c${k}`, pageIndex: 1, box, lines: [l] };
+    });
+    expect(go(cut, 130).href).toBe("#c2");
+  });
+
+  it("goes to the item of a list, not to the whole list", () => {
+    const items = [100, 120, 140].map((y, k) => {
+      const text = `Author ${k}. Title.`;
+      return {
+        marker: `${k + 5}.`,
+        content: [{ kind: "text", text }] as Inline[],
+        lines: [line(text, 75, y, { pageIndex: 1 })],
+      };
+    });
+    const list: Block = {
+      kind: "list",
+      id: "l",
+      pageIndex: 1,
+      ordered: true,
+      items,
+      box: { x: 60, y: 92, width: 300, height: 60 },
+    } as Block;
+    const out = go([list], 130);
+    expect(out.href).toBe("#l-item-3");
+    const placed = out.blocks[1];
+    expect(placed?.kind === "list" && placed.items[2]?.anchorId).toBe("l-item-3");
+    // Set nearer the entry above, it still goes to the item that prints the link's number.
+    expect(go([list], 125).href).toBe("#l-item-3");
+  });
+});
+
+describe("W-1935 a link in a note stays in the note", () => {
+  const url = "https://law.example/acts/8";
+  const body = line("The Shore Act 2018 set a duty on the towns.37", 60, 100);
+  const foot = line("37 Shore Act 2018, s86", 60, 700);
+  const note: Block = {
+    kind: "note",
+    id: "fn-1",
+    noteId: "fn-1",
+    pageIndex: 0,
+    marker: "37",
+    content: [{ kind: "text", text: "Shore Act 2018, s86" }],
+    lines: [foot],
+  };
+  const text: ParagraphBlock = { ...para(body.text), box: body.box, lines: [body] };
+  const go = (l: Line, words: string) => {
+    const from = l.text.indexOf(words);
+    const box = { ...l.box, x: l.box.x + from * 5, width: words.length * 5 };
+    const link = { box, url };
+    const out = placeLinks({
+      blocks: [text, note],
+      pages: [{ index: 0, lines: [body, foot], links: [link] }],
+    });
+    return out.blocks.map((b) =>
+      b.kind === "paragraph" || b.kind === "note"
+        ? b.content.flatMap((i) => (i.kind === "text" && i.href ? [i.text] : []))
+        : [],
+    );
+  };
+
+  it("links the note's words, not the same words in the text above", () => {
+    expect(go(foot, "Shore Act 2018")).toEqual([[], ["Shore Act 2018"]]);
+  });
+
+  it("leaves the note alone when the link lies in the text", () => {
+    expect(go(body, "Shore Act 2018")).toEqual([["Shore Act 2018"], []]);
+  });
+});
+
+describe("W-1930 links whose place is easily missed", () => {
+  const over = (l: Line, words: string) => {
+    const from = l.text.indexOf(words);
+    return { ...l.box, x: l.box.x + from * 5, width: words.length * 5 };
+  };
+
+  it("finds the words in a run-in heading cut from the line's paragraph", () => {
+    const l = line("S1 Fig. Runs. Plots of each run", 60, 100);
+    const text = (t: string): Inline[] => [{ kind: "text", text: t }];
+    const heading = {
+      kind: "heading",
+      id: "h",
+      pageIndex: 0,
+      level: 2,
+      content: text("S1 Fig. Runs."),
+    };
+    const rest = { ...para("Plots of each run"), box: l.box, lines: [l] };
+    const out = placeLinks({
+      blocks: [heading as Block, rest],
+      pages: [
+        { index: 0, lines: [l], links: [{ box: over(l, "S1 Fig"), url: "https://a.example/s1" }] },
+      ],
+    });
+    const h = out.blocks[0];
+    expect(h?.kind === "heading" && linked(h.content)).toEqual(["S1 Fig"]);
+  });
+
+  it("keeps a second link on one address off a title that reads the same", () => {
+    const url = "https://a.example/on-the-shore";
+    const title = line("Lee, A. On the shore. Available at", 60, 100);
+    const address = line(url, 60, 112);
+    const block = { ...para(`${title.text} ${url}`), box: title.box, lines: [title, address] };
+    const out = placeLinks({
+      blocks: [block],
+      pages: [
+        {
+          index: 0,
+          lines: [title, address],
+          links: [
+            { box: address.box, url },
+            { box: { ...over(address, "on-the-shore"), height: address.box.height * 2 }, url },
+          ],
+        },
+      ],
+    });
+    expect(linked((out.blocks[0] as ParagraphBlock).content)).toEqual([url]);
+  });
+
+  // A title set over two lines, each its own row, and the citation that repeats it in one piece.
+  const rows = [line("Tides of the long", 60, 100), line("northern shore", 60, 124)];
+  const cited = "Lee A (2018) Tides of the long northern shore.";
+  const beside = line(cited, 60, 300);
+  const verse = {
+    kind: "verse",
+    id: "t",
+    pageIndex: 0,
+    rows: rows.map((r) => [{ kind: "text", text: r.text }]),
+    lines: rows,
+  } as unknown as Block;
+  const title = (blocks: Block[]) => {
+    const box = { x: 60, y: rows[0]?.box.y ?? 0, width: 200, height: 24 + 12 };
+    return placeLinks({
+      blocks,
+      pages: [
+        { index: 0, lines: [...rows, beside], links: [{ box, url: "https://a.example/full" }] },
+      ],
+    }).blocks.map((b) => (b.kind === "paragraph" ? linked(b.content) : []));
+  };
+  const citation = (id: string) => ({ ...para(cited), id, box: beside.box, lines: [beside] });
+
+  it("keeps the link of long words that no single row holds, where they stand once", () => {
+    expect(title([verse, citation("c1")])).toEqual([[], ["Tides of the long northern shore"]]);
+  });
+
+  it("drops it where those words stand twice", () => {
+    expect(title([verse, citation("c1"), citation("c2")])).toEqual([[], [], []]);
+  });
+
+  it("puts a note's number on the number, not inside a longer one", () => {
+    // The numbers stand in the margin as lines of their own: "6", then "7".
+    const six = line("6", 60, 100);
+    const seven = line("7", 60, 112);
+    const text = "Cole, B. Tides. https://a.example/5679";
+    const own = line(text, 80, 112);
+    const block = { ...para(`${text} 7 Dunn, C.`), box: own.box, lines: [own, seven] };
+    const out = placeLinks({
+      blocks: [block],
+      pages: [
+        {
+          index: 0,
+          lines: [six, seven, own],
+          links: [{ box: seven.box, url: "https://a.example/back" }],
+        },
+      ],
+    });
+    const content = (out.blocks[0] as ParagraphBlock).content;
+    expect(linked(content)).toEqual(["7"]);
+    expect(content[0]).toEqual({ kind: "text", text: `${text} ` });
+  });
+});

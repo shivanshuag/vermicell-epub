@@ -18,6 +18,7 @@ import type {
   ParagraphBlock,
   VerseBlock,
 } from "../types.ts";
+import { urlContinues } from "./s11-inline-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpace } from "./scripts.ts";
 
@@ -163,6 +164,8 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       const tail: ParagraphBlock = { ...n, content: item.content, lines: list.lines ?? [] };
       appendParagraph(tail, n);
       list.lines = tail.lines;
+      // W-1930: the item's own lines too, by which its links find it.
+      if (item.lines) item.lines = [...item.lines, ...(n.lines ?? [])];
       seg.blocks.splice(first, 1);
       fire("W-1338");
       counted(seg);
@@ -868,6 +871,7 @@ function appendParagraph(p: ParagraphBlock, n: ParagraphBlock) {
     if (join) p.content.push(join);
     else if (
       !(pText.trimEnd().endsWith("/") && /^\S+\.\S/u.test(nText.trimStart())) &&
+      !(!pText.trimEnd().endsWith("/") && urlContinues(pText, nText.trimStart())) &&
       !joinsWithoutSpace(pText, nText)
     ) {
       // W-40: one space, except after a line-final "/" in what looks like a URL, and (changed

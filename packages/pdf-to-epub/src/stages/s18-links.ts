@@ -5,6 +5,7 @@
 
 import { LINK_DEST_Y_TOL, LINK_RECT_OVERLAP } from "../constants.ts";
 import type { Block, Box, Destination, Inline, Line, PdfLink } from "../types.ts";
+import { namesAddress, openableUrl, repairAddresses } from "./s18-addresses.ts";
 import { blockPages, blockText, gridLists, inlineLists, inlineText } from "./s18-inlines.ts";
 
 export interface LinkPage {
@@ -31,6 +32,8 @@ export interface PlaceLinksResult {
   internal: number;
   external: number;
   dropped: number;
+  /** W-1933: printed addresses set right from their link. */
+  addresses: number;
   warnings: string[];
 }
 
@@ -125,6 +128,123 @@ export function destinationHref(
   if (carrying && carrying.pageIndex !== dest.pageIndex) return `#page-${dest.pageIndex + 1}`;
   const first = onPage[0] ?? carrying;
   return first ? `#${first.id}` : `#page-${dest.pageIndex + 1}`;
+}
+
+/** W-1932: one place a destination can land on: a text block, or an item of a list. */
+interface Entry {
+  block: Block;
+  /** The index of a list's item. */
+  item?: number;
+  /** Its lines on one page. */
+  lines: Line[];
+  text: string;
+  /** The item's printed number ("12" of "[12]"). */
+  number?: string;
+}
+
+interface Landed extends Entry {
+  /** Where the box test alone would have gone. */
+  from: string | undefined;
+}
+
+/** W-1932: the entries on each page, from their own source lines. */
+function entryIndex(blocks: Block[]): Map<number, Entry[]> {
+  const out = new Map<number, Entry[]>();
+  const add = (entry: Omit<Entry, "lines">, lines: Line[] | undefined) => {
+    const byPage = new Map<number, Line[]>();
+    for (const l of lines ?? []) {
+      const list = byPage.get(l.pageIndex);
+      if (list) list.push(l);
+      else byPage.set(l.pageIndex, [l]);
+    }
+    for (const [page, own] of byPage) {
+      const list = out.get(page);
+      const e = { ...entry, lines: own };
+      if (list) list.push(e);
+      else out.set(page, [e]);
+    }
+  };
+  for (const block of blocks) {
+    if (block.kind === "paragraph" || block.kind === "heading")
+      add({ block, text: blockText(block) }, block.lines);
+    else if (block.kind === "list")
+      block.items.forEach((it, item) => {
+        const number = /^\[?(\d+)[.)\]]?$/u.exec(it.marker.trim())?.[1];
+        add({ block, item, text: `${it.marker} ${inlineText(it.content)}`, number }, it.lines);
+      });
+  }
+  return out;
+}
+
+/**
+ * W-1932: the entry whose printed line starts nearest the destination's height. A block's box
+ * can't tell: the entries cut from one paragraph all keep that paragraph's box, a list is one
+ * block, and a list or paragraph begun on an earlier page has no box on this one. Only where the
+ * box test found running text or nothing but the page; a figure or a heading it found stays.
+ * Undefined when the box test's answer stands.
+ */
+function landedEntry(
+  entries: Map<number, Entry[]>,
+  dest: Destination,
+  linePitch: number,
+  texts: string[],
+  byId: Map<string, Block>,
+  from: string | undefined,
+): Landed | undefined {
+  const { x, y } = dest;
+  if (y === undefined) return undefined;
+  const old = from ? byId.get(from.slice(1)) : undefined;
+  if (old ? old.kind !== "paragraph" && old.kind !== "list" : !from?.startsWith("#page-"))
+    return undefined;
+  const near: { entry: Entry; line: Line; off: number }[] = [];
+  for (const entry of entries.get(dest.pageIndex) ?? []) {
+    let best: Line | undefined;
+    let off = linePitch;
+    for (const l of entry.lines) {
+      if (x !== undefined && (x < l.box.x - linePitch || x > l.box.x + l.box.width)) continue;
+      const d = Math.abs(l.box.y - y);
+      if (d < off || (d === off && !best)) {
+        best = l;
+        off = d;
+      }
+    }
+    if (best) near.push({ entry, line: best, off });
+  }
+  // A destination often lies above its entry, on the end of the one before, and in some files
+  // further down the page the more: the item of that list with the link's own number is meant.
+  const cited = /^[[(]?(\d+)[\])]?$/u.exec(texts[0]?.trim() ?? "")?.[1];
+  const numbered = (entries.get(dest.pageIndex) ?? []).filter(
+    (e) =>
+      cited !== undefined &&
+      e.number === cited &&
+      (e.block.id === old?.id || Math.abs((e.lines[0]?.box.y ?? Number.NaN) - y) <= 2 * linePitch),
+  );
+  if (numbered.length === 1 && numbered[0]) return { ...numbered[0], from };
+  if (!near.length) return undefined;
+  const names = linkNames(texts);
+  const score = (e: Entry) => nameScore(e.text, names);
+  near.sort((a, b) => a.off - b.off);
+  let pick = near[0] as (typeof near)[number];
+  // With no x to go by, each column has a line at that height: the link's words must choose.
+  const columns = near.some((n) => {
+    const a = n.line.box;
+    const b = pick.line.box;
+    return a.x >= b.x + b.width || b.x >= a.x + a.width;
+  });
+  const ranked = near
+    .map((n) => ({ ...n, score: score(n.entry) }))
+    .sort((a, b) => b.score - a.score);
+  const [top, second] = ranked;
+  if (top && top.score > 0 && top.score > (second?.score ?? 0) && top.score > score(pick.entry))
+    pick = top;
+  else if (columns && x === undefined && !(top && top.score > (second?.score ?? 0)))
+    return undefined;
+  const { entry } = pick;
+  // What the box test found is this entry, or names the link better.
+  if (old && entry.block.id === old.id && !entry.item) return undefined;
+  if (old && old.kind !== "list" && nameScore(blockText(old), names) > score(entry))
+    return undefined;
+  return { ...entry, from };
 }
 
 /** W-1330: words in link text that never name an entry: "et al.", "and", "Section", "Fig.". */
@@ -254,6 +374,9 @@ export interface Anchor {
   before: string;
   /** W-1458: that line's own text before it, when `before` took the line above too. */
   own?: string;
+  /** W-1930: the anchor's first line, and the part of it the link covers. */
+  line?: Line;
+  at?: Box;
 }
 
 /**
@@ -343,7 +466,16 @@ export function anchorInBox(lines: Line[], box: Box): Anchor | undefined {
   let text = pieces.map((p) => p.text).join(" ");
   const tail = REF_NUMBER_TAIL.exec(text);
   if (tail && (OTHER_KIND_WORD.test(before) || FLOAT_WORD.test(before))) text = tail[1] as string;
-  return before === first.before ? { text, before } : { text, before, own: first.before };
+  const line = lines[first.line] as Line;
+  const x = Math.max(line.box.x, box.x);
+  const at = {
+    ...line.box,
+    x,
+    width: Math.max(0, Math.min(line.box.x + line.box.width, box.x + box.width) - x),
+  };
+  return before === first.before
+    ? { text, before, line, at }
+    : { text, before, own: first.before, line, at };
 }
 
 /** W-1444: a reference number ("4.1", "C.16", "3b") with a short lower-case word after it. */
@@ -408,6 +540,7 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
   const destinations = destinationIndex(input.blocks);
   const bodyLines = new Map<PlaceLinksInput["pages"][number], Line[]>();
   const onPage = pageBlocks(blocks);
+  const notesOn = pageBlocks(blocks, true);
 
   // W-1330: each link's anchor text, and the texts of all links naming each destination.
   const lineLists = (page: LinkPage) => {
@@ -449,6 +582,7 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       markers.set(line.pageIndex, list);
     });
   });
+  let entries: Map<number, Entry[]> | undefined;
   const marked = new Set<number>();
   const mark = (b: number, item: number, attrs: { anchorId?: string; markerHref?: string }) => {
     let block = blocks[b];
@@ -516,20 +650,25 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       continue;
     }
     let href: string | undefined;
+    // W-1932: the entry the destination's height names, when it isn't what the box test found.
+    let landed: Landed | undefined;
     if (link.url) {
-      if (/^(https?:|mailto:)/i.test(link.url)) href = link.url;
-      else {
+      if (/^(https?:|mailto:)/i.test(link.url)) href = openableUrl(link.url);
+      if (!href) {
         dropped++;
         continue;
       }
-    } else if (link.target)
-      href = destinationHref(
-        input.blocks,
-        link.target,
-        input.linePitch,
-        destinations,
-        pooled.get(destinationKey(link.target)),
-      );
+    } else if (link.target) {
+      const texts = pooled.get(destinationKey(link.target)) ?? [];
+      href = destinationHref(input.blocks, link.target, input.linePitch, destinations, texts);
+      // (A number after "Eq." or "Fig." names no entry: the rules below know those.)
+      const kind = anchors.get(link)?.before ?? "";
+      if (!EQUATION_WORD.test(kind) && !FLOAT_WORD.test(kind)) {
+        entries ??= entryIndex(input.blocks);
+        landed = landedEntry(entries, link.target, input.linePitch ?? 14, texts, byId, href);
+      }
+      if (landed && landed.item === undefined) href = `#${landed.block.id}`;
+    }
     if (!href) {
       dropped++;
       continue;
@@ -564,7 +703,12 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
               onFloat,
             );
       if (hit) href = `#${hit.id}`;
-    } else if (eq && link.target && !namesOther(anchor as Anchor, eq[1] as string, href, byId)) {
+    } else if (
+      eq &&
+      link.target &&
+      landed?.number !== eq[1] &&
+      !namesOther(anchor as Anchor, eq[1] as string, href, byId)
+    ) {
       const pageIndex = link.target.pageIndex;
       const hit = blocks.find(
         (b) =>
@@ -628,8 +772,24 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
         href = `#${anchorId}`;
       }
     }
+    // W-1932: a list's own item, when no rule above found something better.
+    if (landed?.item !== undefined && href === landed.from) {
+      const b = blocks.findIndex((x) => x.id === landed?.block.id);
+      const anchorId = `${landed.block.id}-item-${landed.item + 1}`;
+      mark(b, landed.item, { anchorId });
+      href = `#${anchorId}`;
+    }
     let placed = false;
-    if (anchor) placed = wrapText(blocks, onPage(page.index), cloned, page.index, anchor, href);
+    if (anchor)
+      placed = wrapText(
+        blocks,
+        onPage(page.index),
+        cloned,
+        page.index,
+        anchor,
+        href,
+        notesOn(page.index),
+      );
     else {
       // A link over no text wraps the image under it.
       const fig = blocks.findIndex(
@@ -660,7 +820,7 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
               matches,
               cloned,
               page.index,
-              { text: l.text, before: "" },
+              { text: l.text, before: "", line: l, at: l.box },
               href,
             );
         }
@@ -681,7 +841,19 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
     else internal++;
   }
   if (dropped) warnings.push(`link-dropped: ${dropped} PDF links were not kept`);
-  return { blocks, internal, external, dropped, warnings };
+  // W-1933: only blocks that took a link here, which are copies.
+  let addresses = 0;
+  if (external)
+    for (const b of cloned) {
+      const block = blocks[b] as Block;
+      // A table's cells keep their words: an address made whole is one long word, and the
+      // table would no longer fit the screen as it did (W-135).
+      const cells = new Set(
+        block.kind === "figure" ? block.grid?.rows.flatMap((r) => r.map((c) => c.content)) : [],
+      );
+      for (const list of linkLists(block)) addresses += repairAddresses(list, cells.has(list));
+    }
+  return { blocks, internal, external, dropped, addresses, warnings };
 }
 
 /**
@@ -780,12 +952,12 @@ function destinationKey(d: Destination): string {
 /** Finds `anchor` in a block on `page` and sets `href` on the matching text (W-103). */
 /**
  * (Speed round) For each page, the indices (in order) of the blocks whose span covers it and
- * that are not notes: the only blocks wrapAt looks in.
+ * that are not notes: the only blocks wrapAt looks in. `notes`: the notes instead (W-1935).
  */
-function pageBlocks(blocks: Block[]): (page: number) => number[] {
+function pageBlocks(blocks: Block[], notes = false): (page: number) => number[] {
   const byPage = new Map<number, number[]>();
   blocks.forEach((block, b) => {
-    if (block.kind === "note") return;
+    if ((block.kind === "note") !== notes) return;
     const span = blockPages(block);
     const pages = new Set<number>();
     for (let p = span.first; p <= span.last; p++) pages.add(p);
@@ -801,6 +973,12 @@ function pageBlocks(blocks: Block[]): (page: number) => number[] {
   return (page) => byPage.get(page) ?? [];
 }
 
+/** W-1930: characters of a link's line text that tell its place on the page on their own. */
+const OWN_CONTEXT = 12;
+
+/** W-1930: the start of an address, the same in every entry of a reference list. */
+const ADDRESS_START = /(?:https?:|www\.|10\.\d{4}).*$/iu;
+
 function wrapText(
   blocks: Block[],
   candidates: number[],
@@ -808,22 +986,156 @@ function wrapText(
   page: number,
   anchor: Anchor,
   href: string,
+  /** W-1935: the page's notes, for a link that lies on a note's own line. */
+  notes: number[] = [],
 ): boolean {
-  const keep = (t: string) => [...t].filter((c) => !IGNORED.test(c)).join("");
-  const target = keep(anchor.text);
-  const before = keep(anchor.before);
+  const target = keepText(anchor.text);
+  const before = keepText(anchor.before);
   if (!target) return false;
   // W-103 (link round): the occurrence the link is on is the one after the same line text;
   // with less and less of that text, then none (only at a word edge), as a fallback.
   // W-1458 (new in WP-DW): then the words of the link's own line alone ("Fig. " opening a
   // paragraph, whose line above ends the paragraph before), before none.
-  const own = keep(anchor.own ?? "");
+  const own = keepText(anchor.own ?? "");
   const contexts = [
     ...new Set([before, before.slice(-24), before.slice(-12), before.slice(-6), own, ""]),
   ];
-  for (const ctx of contexts)
-    if (wrapAt(blocks, candidates, cloned, page, ctx, target, href)) return true;
+  // W-1930: first in the text that was read from the link's own line, at the place nearest to
+  // where the link lies in it. There even a word on its own is safe.
+  const near = notes.length ? [...candidates, ...notes] : candidates;
+  const homes = homeLists(blocks, near, page, anchor);
+  if (homes.size) {
+    const state = { already: false };
+    for (const ctx of contexts)
+      if (wrapAt(blocks, near, cloned, page, ctx, target, href, homes, state)) return true;
+      // An address linked twice over is one link; with less context it would go to a title
+      // that reads the same.
+      else if (state.already) return true;
+  }
+  // Elsewhere only after enough of its line's text. Where the words stand alone ("https://doi."),
+  // text whose own lines are known, and are not the link's, is not the place.
+  const address = ADDRESS_START.exec(before)?.[0].length ?? 0;
+  const named = namesAddress(anchor.text, href);
+  for (const ctx of contexts) {
+    const words = ctx.length - address;
+    const weak =
+      words < OWN_CONTEXT && !named && !standsAlone(blocks, near, ctx, target, words, href);
+    if (weak && homes.size) continue;
+    if (wrapAt(blocks, candidates, cloned, page, ctx, target, href, weak ? "unknown" : undefined))
+      return true;
+  }
   return false;
+}
+
+/**
+ * W-1930: words that are long enough and stand once on the page show their place themselves: a
+ * title set in rows, whose words the citation beside it repeats in one piece, or a line whose
+ * neighbour above was read wrong. The start of an address counts only when it is the link's own.
+ */
+function standsAlone(
+  blocks: Block[],
+  near: number[],
+  ctx: string,
+  target: string,
+  /** The characters of `ctx` that count. */
+  words: number,
+  href: string,
+): boolean {
+  const start = ADDRESS_START.exec(target);
+  if (start && !namesAddress(start[0], href)) return false;
+  if (Math.max(0, words) + target.length < OWN_CONTEXT) return false;
+  const whole = ctx + target;
+  let found = 0;
+  for (const b of near)
+    for (const list of linkLists(blocks[b] as Block)) {
+      const text = keepText(list.map((i) => (i.kind === "text" ? i.text : "")).join(""));
+      for (let k = text.indexOf(whole); k >= 0; k = text.indexOf(whole, k + 1))
+        if (++found > 1) return false;
+    }
+  return found === 1;
+}
+
+/** The characters that count when matching anchor text. */
+function keepText(t: string): string {
+  return [...t].filter((c) => !IGNORED.test(c)).join("");
+}
+
+/** W-1930: the source lines of each of `linkLists`' lists, where they are known. */
+function listLines(block: Block): (Line[] | undefined)[] {
+  switch (block.kind) {
+    case "heading":
+      return block.label ? [block.lines, block.lines] : [block.lines];
+    case "verse":
+      return block.rows.map((_, i) =>
+        block.lines?.length === block.rows.length ? [block.lines[i] as Line] : block.lines,
+      );
+    case "list":
+      return block.items.flatMap((item) => [
+        item.lines,
+        ...(item.children ? listLines(item.children) : []),
+      ]);
+    case "aside":
+      return block.blocks.flatMap(listLines);
+    case "paragraph":
+      return [block.lines];
+    case "note":
+      return [block.lines, ...(block.more ?? []).map(() => block.lines)];
+    default:
+      return [];
+  }
+}
+
+/** W-1930: a line's place in one list: the characters expected before the link, and the slack. */
+interface Home {
+  expected: number;
+  /** The same counted from the block's start on an earlier page, for a block read whole. */
+  whole: number;
+  slack: number;
+}
+
+/** W-1930: the lists read from the line a link lies on, keyed "block:list". */
+function homeLists(
+  blocks: Block[],
+  candidates: number[],
+  page: number,
+  anchor: Anchor,
+): Map<string, Home> {
+  const homes = new Map<string, Home>();
+  const { at, line } = anchor;
+  if (!at || !line) return homes;
+  const middle = at.y + at.height / 2;
+  const right = at.x + at.width;
+  for (const b of candidates)
+    for (const [l, lines] of listLines(blocks[b] as Block).entries()) {
+      let before = 0;
+      let earlier = 0;
+      for (const own of lines ?? []) {
+        if (own.pageIndex !== page) {
+          if (own.pageIndex < page) earlier += keepText(own.text).length;
+          continue;
+        }
+        const { x, y, width, height } = own.box;
+        if (middle > y && middle < y + height && at.x < x + width && x < right) {
+          const head = keepText(anchor.own ?? anchor.before).length;
+          homes.set(`${b}:${l}`, {
+            expected: before + head,
+            whole: earlier + before + head,
+            slack: 2 * keepText(line.text).length,
+          });
+          // A run-in heading cut from the paragraph's start keeps no lines: the line is its too.
+          const cut = blocks[b - 1];
+          if (cut?.kind === "heading" && !cut.lines?.length && cut.pageIndex === page) {
+            const [title, text] = [keepText(blockText(cut)), keepText(line.text)];
+            if (title && (text.startsWith(title) || title.includes(text.slice(0, OWN_CONTEXT))))
+              for (const k of inlineLists(cut).keys())
+                homes.set(`${b - 1}:${k}`, { expected: head, whole: head, slack: 0 });
+          }
+          break;
+        }
+        before += keepText(own.text).length;
+      }
+    }
+  return homes;
 }
 
 /** W-103 (changed in WP-K2): the text a link may wrap, a text table's cells too (W-130). */
@@ -839,7 +1151,12 @@ function wrapAt(
   ctx: string,
   target: string,
   href: string,
+  /** W-1930: only these lists, each at the place nearest the one expected; or only the lists
+   * whose source lines aren't known. */
+  only?: Map<string, Home> | "unknown",
+  state?: { already: boolean },
 ): boolean {
+  const web = /^https?:/i.test(href);
   for (const b of candidates) {
     const block = blocks[b] as Block;
     // W-1443 (new in WP-DW): a float's caption never links to the float itself. Found there
@@ -880,13 +1197,19 @@ function wrapAt(
           space = false;
         });
       });
+      const home = only instanceof Map ? only.get(`${b}:${l}`) : undefined;
+      if (only instanceof Map ? !home : only && listLines(block)[l]?.length) continue;
       const flat = chars.map((c) => c.c).join("");
-      let from = 0;
-      for (;;) {
-        const found = flat.indexOf(ctx + target, from);
-        if (found < 0) break;
-        from = found + 1;
-        const at = found + ctx.length;
+      const places: number[] = [];
+      for (let k = flat.indexOf(ctx + target); k >= 0; k = flat.indexOf(ctx + target, k + 1))
+        places.push(k + ctx.length);
+      if (home) {
+        const off = (k: number) => Math.abs(k - (loose ? home.whole : home.expected));
+        places.sort((x, y) => off(x) - off(y));
+        if (places.length > 1 && ctx.length < OWN_CONTEXT)
+          while (places.length && off(places.at(-1) as number) > home.slack) places.pop();
+      }
+      for (const at of places) {
         // Without context, never inside a word: "1" is not the 1 of "COVID-19".
         const edge = (k: number) => {
           const c = chars[k];
@@ -894,6 +1217,12 @@ function wrapAt(
           return !c || !p || c.space || !WORD.test(c.c || "x") || !WORD.test(p.c || "x");
         };
         if (!ctx && (!edge(at) || !edge(at + target.length))) continue;
+        // W-1930: nor inside a longer number after a word or less: "7" after "6" is not in "5679".
+        const cuts = (k: number) => {
+          const [p, c] = [chars[k - 1], chars[k]];
+          return p?.i === c?.i && p?.o === (c?.o ?? 0) - 1 && /^\d\d$/.test(`${p?.c}${c?.c}`);
+        };
+        if (ctx.length < OWN_CONTEXT && (cuts(at) || cuts(at + target.length))) continue;
         // W-103 (changed in check round): the link takes the whole word in the block, as the
         // anchor did on its line: a word joined across a line-end hyphen ("Edit-" + "ing"), or
         // a year's letter on the next line ("2024" + "b"), is not cut by the link's edge.
@@ -904,7 +1233,16 @@ function wrapAt(
         const start = chars[s0] as { i: number; o: number };
         const end = chars[s1 - 1] as { i: number; o: number };
         const range = list.slice(start.i, end.i + 1);
-        if (range.some((x) => x.kind === "text" && x.href)) {
+        // W-1930: a PDF can lay several links over one address, each longer than the last: they
+        // fill up what the shorter ones left.
+        const others = range.some((x) => x.kind === "text" && x.href && x.href !== href);
+        const linked = range.some((x) => x.kind === "text" && x.href);
+        const open = range.some((x) => x.kind === "text" && !x.href);
+        if (linked && !others && web && !open) {
+          if (state) state.already = true;
+          continue;
+        }
+        if (linked && (others || !web)) {
           // W-1460: reordered brackets can give adjacent citations overlapping
           // labels ("2" and "2[]1"). Complete the group only for the same target.
           if (

@@ -96,6 +96,23 @@ describe("S13 hyphenation (W-50…W-53)", () => {
     expect(resolve(["in 1990-", "91 it rained"])).toBe("in 1990-91 it rained");
   });
 
+  it("keeps a web address's line-end hyphen between two words of the book only", () => {
+    const url = ["see https://a.example/a-favela-", "protagoniza/ now"];
+    expect(resolve(url, "The favela. It protagoniza.")).toBe(
+      "see https://a.example/a-favela-protagoniza/ now",
+    );
+    // A half that is no word: the line broke inside a word.
+    expect(resolve(url, "The favela.")).toBe("see https://a.example/a-favelaprotagoniza/ now");
+    // Both halves are words, but so is the joined word.
+    expect(resolve(["https://a.example/the-in-", "form/ now"], "in a form, inform")).toBe(
+      "https://a.example/the-inform/ now",
+    );
+    // Outside an address nothing changes.
+    expect(resolve(["a new favela-", "protagoniza now"], "The favela. It protagoniza.")).toBe(
+      "a new favelaprotagoniza now",
+    );
+  });
+
   it("removes every join marker and counts the decisions", () => {
     const p = para([
       line("a beauti-", 50, 60),

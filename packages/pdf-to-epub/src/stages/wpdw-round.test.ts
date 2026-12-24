@@ -364,6 +364,14 @@ describe("W-1445 a URL broken over a line end joins without a space", () => {
     expect(urlContinues("see https://www.example.org.", "The next sentence")).toBe(false);
     expect(urlContinues("as in the paper.", "org/abs")).toBe(false);
   });
+  it("W-1934: goes on after a DOI with no scheme, and at a mark no sentence opens with", () => {
+    expect(urlContinues("doi:10.1038/", "nature10137")).toBe(true);
+    expect(urlContinues("https://doi.org/10.1016/j.neuroimage.2021", ".118095, PubMed")).toBe(true);
+    expect(urlContinues("https://doi.org/10", ".5281/zenodo.2021")).toBe(true);
+    expect(urlContinues("https://www.example.org", "The next line")).toBe(false);
+    expect(urlContinues("the ratio 10.5/", "nature")).toBe(false);
+    expect(urlContinues("as in the paper", ".118095")).toBe(false);
+  });
 });
 
 const head = (id: string, text: string, level: number, pageIndex = 0): HeadingBlock => ({

@@ -1041,7 +1041,8 @@ async function convertOnce(
     dropStrayJoins(blocks);
     warnings.push(...notes.warnings);
     report.footnotes = { found: notes.found, linked: notes.linked };
-    const usedLinks = new Set<PdfLink>(notes.usedLinks);
+    // W-1932: notes that found no reference took no link: theirs are ordinary links to that text.
+    const usedLinks = new Set<PdfLink>(notes.trusted ? notes.usedLinks : []);
 
     // S16 front matter: the printed contents page (W-77, W-102), the cover (W-82), figures
     // (W-79…W-81), ISBN (W-99) and language (W-100).
@@ -1535,6 +1536,7 @@ async function convertOnce(
       }),
     );
     blocks = unlinkReferenceNumbers(links.blocks).blocks;
+    if (links.addresses) addRules({ "W-1933": links.addresses });
     // W-123: maths italic/bold letters become plain letters in <i>/<b>, in text, alt and nav.
     const mathLetters: MathLetterCounts = { mapped: {}, kept: {} };
     blocks = mapMathLetters(blocks, mathLetters);

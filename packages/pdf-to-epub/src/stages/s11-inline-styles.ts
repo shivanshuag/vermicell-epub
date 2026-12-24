@@ -5,7 +5,7 @@
 import type { BookStats, Inline, InlineStyle, Line, LineRun } from "../types.ts";
 import { mathReading, pieceStyle, scriptPieces } from "./s3-scripts.ts";
 import { hasStyle, sameStyle, wordStyles } from "./s11-word-styles.ts";
-import { lineJoin } from "./s13-hyphenation.ts";
+import { endsInAddress, lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpace } from "./scripts.ts";
 
 /** W-1470: a quarter-em word space measured at the base letter's size. */
@@ -199,15 +199,21 @@ export function inlineContent(lines: Line[], stats: BookStats): Inline[] {
  * W-1445 (new in WP-DW): nor inside a URL's scheme ("http:" then "//arxiv.org/…"), nor after a
  * URL's line-final "." when the next line's first word goes on with a "/" ("https://doi.org/10."
  * then "1214/17-AOS1549"): a sentence after a URL opens with no slash.
+ * W-1934: a DOI printed with no "https://" is an address too ("10.1038/" then "nature10137"),
+ * and a line that opens with a mark no sentence opens with, right before a letter or digit,
+ * goes on with the address above it ("…neuroimage.2021" then ".118095, PubMed").
  */
 export function urlContinues(end: string, start: string): boolean {
   const e = end.trimEnd();
   if (/^\s/.test(start)) return false;
   if (/(?:^|\s)https?:$/i.test(e)) return start.startsWith("//");
-  if (!/(https?:\/\/|www\.)\S*$/i.test(e)) return false;
-  if (e.endsWith("/")) return true;
+  if (!endsInAddress(e)) return false;
+  if (e.endsWith("/") || ADDRESS_MARK.test(start)) return true;
   return e.endsWith(".") && /^[^\s/]+\/\S/.test(start);
 }
+
+/** W-1934: the mark an address goes on with on its next line, and a letter or digit after it. */
+const ADDRESS_MARK = /^[./_?=&%#~][\p{L}\p{N}]/u;
 
 /** S11 for verse (W-38): one span list per printed line. */
 export function inlineRows(lines: Line[], stats: BookStats): Inline[][] {

@@ -465,7 +465,7 @@ describe("W-1338 a list item runs on at the top of the next page", () => {
     id: `l${page}`,
     pageIndex: page,
     ordered: false,
-    items: items.map(({ marker, content }) => ({ marker, content })),
+    items: items.map(({ marker, content, line: l }) => ({ marker, content, lines: [l] })),
     box: { x, y: items[0]?.line.box.y ?? 0, width: 280, height: 30 },
     lines: [sline("• In Section 4,", x, 500, { page }), ...items.map((i) => i.line)],
   });
@@ -490,6 +490,8 @@ describe("W-1338 a list item runs on at the top of the next page", () => {
     expect(lists[0]?.items).toHaveLength(2);
     expect(show(lists[0]?.items[0]?.content ?? [])).toContain("con-^sequence");
     expect(show(lists[0]?.items[0]?.content ?? [])).toContain("sequence, the errors");
+    // The item's own lines come along, for the links that lie on them.
+    expect(lists[0]?.items[0]?.lines).toHaveLength(2);
   });
 
   it("leaves a paragraph at the margin after an item that ended its sentence", () => {
