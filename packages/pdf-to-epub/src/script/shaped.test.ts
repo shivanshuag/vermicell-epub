@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { REPH_MARK } from "../extract/font-tables.ts";
 import { pageTextBroken } from "../stages/s4-book-triage.ts";
 import type { PageTriage } from "../types.ts";
-import { type NamedGlyph, renameByGlyphs } from "./glyph-units.ts";
+import { type NamedGlyph, renameByGlyphs, unplacedNames } from "./glyph-units.ts";
 import {
   agreedNames,
   compose,
@@ -134,6 +134,31 @@ describe("W-1740 items of two fonts", () => {
     ];
     const items = [{ str: "ข.", dir: "ltr", fontName: "f" }];
     expect(renameByGlyphs(items, glyphs)[0]?.str).toBe("ก.");
+  });
+});
+
+describe("W-1740 a letter the PDF has as a space", () => {
+  // "दिखा", every glyph placed by a move of its own; the "ख" is mapped to a space
+  const glyphs = (near: boolean): NamedGlyph[] =>
+    [
+      { text: "द", code: 1 },
+      { text: "ि", code: 2 },
+      { text: " ", code: 3, named: "ख" },
+      { text: "ा", code: 4 },
+    ].map((g) => ({ ...g, font: "f", moved: true, ...(near ? { near } : {}) }));
+  const items = ["दि", " ", "ा"].map((str) => ({ str, dir: "ltr", fontName: "f" }));
+
+  it("goes into its word when it stands where the last glyph ended (should fire)", () => {
+    const used = new Set<number>();
+    const out = renameByGlyphs(items, glyphs(true), undefined, used);
+    expect(out.map((i) => i.str).join("")).toBe("दिखा");
+    expect(unplacedNames(glyphs(true), used)).toEqual([]);
+  });
+
+  it("is reported when it stands elsewhere (should not fire)", () => {
+    const used = new Set<number>();
+    expect(renameByGlyphs(items, glyphs(false), undefined, used)).toBe(items);
+    expect(unplacedNames(glyphs(false), used)).toEqual(["ख"]);
   });
 });
 

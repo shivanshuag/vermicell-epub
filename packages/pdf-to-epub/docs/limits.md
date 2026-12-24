@@ -2470,6 +2470,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `MAX_MAPPED` (WP-GB) | 65 536 | src/extract/actual-text.ts | codes of a ToUnicode map that are read | codes | W-1740 | all a two-byte code can be |
 | `MAX_RESOURCES` (WP-GB) | 2000 | src/extract/actual-text.ts | fonts and forms looked at for one page's fonts | objects | W-1740 | a guard against resources that name each other |
 | `PIECE_GAP` (WP-GB) | 0.1 em | src/extract/pdfjs.ts | the gap at which two pieces of an Indic or Thai word still touch | em (relative) | W-1740 | well under the narrowest word space, about 0.2 em |
+| `SPACE_GAP` (WP-GB) | 1 em | src/extract/pdfjs.ts | how far after a white glyph the next glyph of a line may stand | em (relative) | W-1740 | a justified word space is under it; a column gutter is more |
 | `LEGACY_PAGE_ODD_MIN_FRACTION` (WP-GB) | 0.2 | constants.ts | share of odd Latin words that makes a repaired page a legacy font's | share of Latin words (relative) | W-1740, W-121 | pages of a legacy font have 0.35 to 0.5, English pages up to about 0.1 |
 | `SHORT_TITLE_SHARE` | 0.5 | src/stages/s14-headings.ts | each of two titles one over the other, right to left, fills less than this share of the measure | share | W-1746 | a title that wrapped filled its line |
 | `TOUCH_EM` (WP-GB) | 0.02 em | src/script/unjoined.ts | the gap at which two Arabic letters still touch | em (relative) | W-1745 | rounding only; a word space is about ten times wider |

@@ -801,6 +801,13 @@ letter is read where it was drawn. A font with no `cmap` in the file has nothing
 left as it was, W-121 included. Bengali is left out: the one book it was tried on, a budget
 speech, gained right prose but kept wrong words from a font without tables, so W-121 still refuses it.
 
+A letter the PDF maps to a space is in no text item, only a gap. It goes to the item it is drawn
+beside, also in a PDF that places every letter with a move of its own, when the move ends where the
+last glyph did (`PIECE_GAP`) or, after a white glyph, up to `SPACE_GAP` on. One that still finds no
+item is treated as W-1750 treats a sign read in part: it is in the drop ledger, and a book whose own
+text is broken stays refused. *Why:* a Hindi book converted without two of its letters
+("दि ाई" for "दिखाई").
+
 A page repaired this way can also hold a legacy font, whose letters come out as Latin ones. With
 200 Latin letters and more than `LEGACY_PAGE_ODD_MIN_FRACTION` (0.2) of its Latin words odd ones,
 such a page counts as broken (W-121) whatever the book declares, and is kept as a picture (W-450)

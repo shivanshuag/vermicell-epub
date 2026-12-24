@@ -14,7 +14,12 @@ import type {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { ROTATION_TOL } from "../constants.ts";
 import { encodePng } from "../epub/png.ts";
-import { type NamedGlyph, renameByGlyphs, reorderByGlyphs } from "../script/glyph-units.ts";
+import {
+  type NamedGlyph,
+  renameByGlyphs,
+  reorderByGlyphs,
+  unplacedNames,
+} from "../script/glyph-units.ts";
 import {
   agreedNames,
   inDrawingOrder,
@@ -1912,7 +1917,11 @@ function readGlyphPaint(
 function reorderGlyphItems(drawn: PageGlyphs, items: TextEntry[]): TextEntry[] {
   const words = items.filter((e): e is GlyphEntry => !isMarker(e));
   const done = new Set<number>();
-  const named = renameByGlyphs(words, drawn.glyphs, done);
+  const used = new Set<number>();
+  const named = renameByGlyphs(words, drawn.glyphs, done, used);
+  // W-1750: a letter read for a glyph the PDF has as a space, but not placed in the text.
+  const lost = unplacedNames(drawn.glyphs, used).map(writingOrder);
+  if (lost.length) drawn.unread = [...(drawn.unread ?? []), ...lost];
   const rest = done.size ? words.filter((_, i) => !done.has(i)) : words;
   const reordered = reorderByGlyphs(
     rest,
@@ -2000,6 +2009,7 @@ export function pageGlyphs(
   const composite = new Map<string, boolean>();
   const stack: string[] = [];
   let moved = true;
+  const pen = textPen(OPS);
   const MOVES = new Set([
     OPS.beginText,
     OPS.moveText,
@@ -2013,6 +2023,7 @@ export function pageGlyphs(
     const fn = ops.fnArray[i] as number;
     const args = (ops.argsArray[i] ?? []) as unknown[];
     if (MOVES.has(fn)) moved = true;
+    pen.follow(fn, args);
     if (fn === OPS.save) stack.push(font);
     else if (fn === OPS.restore) font = stack.pop() ?? font;
     else if (fn === OPS.setFont) font = String(args[0]);
@@ -2040,6 +2051,7 @@ export function pageGlyphs(
       const twoByte = composite.get(font);
       let run = 0;
       for (const g of args[0] as unknown[]) {
+        const near = pen.show(g);
         if (!g || typeof g !== "object") continue;
         const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
         if (!unicode) continue;
@@ -2062,7 +2074,10 @@ export function pageGlyphs(
           }
           for (const c of `${unicode}${unicode.normalize("NFKD")}`) set.add(c);
         }
-        const at: Pick<NamedGlyph, "moved" | "originalCharCode" | "code"> = moved ? { moved } : {};
+        const at: Pick<NamedGlyph, "moved" | "near" | "originalCharCode" | "code"> = moved
+          ? { moved }
+          : {};
+        if (at.moved && glyphs.length && near(glyphs.at(-1)?.text ?? "")) at.near = true;
         if (twoByte && originalCharCode !== undefined) {
           at.code = originalCharCode;
           coded.set(glyphs.length, g);
@@ -2109,6 +2124,82 @@ export function pageGlyphs(
   const maths = readMathGlyphs(page, suspects, glyphs, names);
   readLetterGlyphs(page, suspects, letters, wordy, glyphs, names);
   return { glyphs, names, objects: coded, ...(maths.size ? { maths } : {}) };
+}
+
+/** W-1740: how far (em) a letter may stand after a word space, justified lines included. */
+const SPACE_GAP = 1;
+
+/**
+ * W-1740: follows where the page's glyphs are drawn. `show` takes the next piece of a shown text
+ * (a glyph or a gap) and says whether that glyph goes on, along the same baseline, where the
+ * last one ended, or a word space after a white one.
+ */
+function textPen(OPS: Pdfjs["OPS"]) {
+  type State = { ctm: Matrix; size: number; tc: number; tw: number; th: number };
+  const start: Matrix = [1, 0, 0, 1, 0, 0];
+  let st: State = { ctm: start, size: 0, tc: 0, tw: 0, th: 1 };
+  const stack: State[] = [];
+  let tm = start;
+  let line = start;
+  let leading = 0;
+  let end: { ctm: Matrix; tm: Matrix } | undefined;
+  const move = (x: number, y: number) => {
+    tm = line = multiply(line, [1, 0, 0, 1, x, y]);
+  };
+  const advance = (x: number) => {
+    tm = multiply(tm, [1, 0, 0, 1, x * st.th, 0]);
+  };
+  const near = (from: typeof end, to: { ctm: Matrix; tm: Matrix }, before: string) => {
+    const [a, b, c, d, e, f] = multiply(to.ctm, to.tm);
+    const em = Math.hypot(a, b) * Math.abs(st.size);
+    const det = a * d - b * c;
+    if (!from || !em || !det) return false;
+    const last = multiply(from.ctm, from.tm);
+    const [x, y] = [e - last[4], f - last[5]];
+    const along = (x * a + y * b) / Math.hypot(a, b) / em;
+    const across = (y * a - x * b) / Math.hypot(a, b) / em;
+    const gap = /^\s*$/u.test(before) ? SPACE_GAP : PIECE_GAP;
+    return Math.abs(across) <= PIECE_GAP && along >= -PIECE_GAP && along <= gap;
+  };
+  return {
+    follow(fn: number, args: unknown[]) {
+      const n = (i: number) => Number(args[i]) || 0;
+      if (fn === OPS.save) stack.push({ ...st });
+      else if (fn === OPS.restore) st = stack.pop() ?? st;
+      else if (fn === OPS.transform)
+        st.ctm = multiply(st.ctm, Array.from(args as number[]) as Matrix);
+      else if (fn === OPS.paintFormXObjectBegin || fn === OPS.beginGroup) {
+        stack.push({ ...st });
+        const m =
+          fn === OPS.beginGroup ? (args[0] as { matrix?: unknown } | null)?.matrix : args[0];
+        if (m) st.ctm = multiply(st.ctm, Array.from(m as ArrayLike<number>) as Matrix);
+      } else if (fn === OPS.paintFormXObjectEnd || fn === OPS.endGroup) st = stack.pop() ?? st;
+      else if (fn === OPS.beginText) tm = line = start;
+      else if (fn === OPS.setTextMatrix) {
+        const m = (args[0] && typeof args[0] === "object" ? args[0] : args) as ArrayLike<number>;
+        tm = line = Array.from(m).slice(0, 6) as Matrix;
+      } else if (fn === OPS.moveText) move(n(0), n(1));
+      else if (fn === OPS.setLeadingMoveText) {
+        leading = -n(1);
+        move(n(0), n(1));
+      } else if (fn === OPS.setLeading) leading = n(0);
+      else if (fn === OPS.nextLine) move(0, -leading);
+      else if (fn === OPS.setFont) st.size = n(1);
+      else if (fn === OPS.setCharSpacing) st.tc = n(0);
+      else if (fn === OPS.setWordSpacing) st.tw = n(0);
+      else if (fn === OPS.setHScale) st.th = (n(0) || 100) / 100;
+    },
+    show(piece: unknown): (before: string) => boolean {
+      if (typeof piece === "number") advance((-piece / 1000) * st.size);
+      if (!piece || typeof piece !== "object") return () => false;
+      const { width = 0, isSpace } = piece as { width?: number; isSpace?: boolean };
+      const from = end;
+      const at = { ctm: st.ctm, tm };
+      advance((width / 1000) * st.size + st.tc + (isSpace ? st.tw : 0));
+      end = { ctm: st.ctm, tm };
+      return (before) => near(from, at, before);
+    },
+  };
 }
 
 /** W-1740: the name of a composite (two-byte) TrueType font, or undefined for any other. */

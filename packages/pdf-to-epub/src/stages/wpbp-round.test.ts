@@ -158,6 +158,28 @@ describe("W-1181 the page's glyphs", () => {
     expect(out.names.size).toBe(1);
   });
 
+  it("tells a glyph moved to where the last one ended from one moved elsewhere (W-1740)", () => {
+    const shown = (unicode: string) => [[{ unicode, originalCharCode: 1, width: 500 }]];
+    const M = OPS.setLeadingMoveText;
+    const out = pageGlyphs(pdfjs, page(new Map()), {
+      fnArray: [OPS.beginText, OPS.setFont, ...[0, 1, 2, 3, 4].flatMap(() => [M, OPS.showText])],
+      argsArray: [
+        null,
+        ["f1", 10],
+        ...[
+          [[50, 700], shown("a")],
+          [[5, 0], shown(" ")],
+          [[8, 0], shown("b")],
+        ].flat(),
+        ...[
+          [[8, 0], shown("c")],
+          [[5, -12], shown("d")],
+        ].flat(),
+      ],
+    });
+    expect(out.glyphs.map((g) => g.near === true)).toEqual([false, true, true, false, false]);
+  });
+
   it("leaves a composite font's glyphs (should not fire)", () => {
     const d = new Map([[1, "uni0628"]]);
     const out = pageGlyphs(pdfjs, page(d, true), ops([{ unicode: FFFD, originalCharCode: 1 }]));

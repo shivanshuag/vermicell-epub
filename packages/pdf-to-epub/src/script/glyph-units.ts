@@ -131,6 +131,8 @@ export interface NamedGlyph {
   mark?: boolean;
   /** The first glyph drawn after the text position was set (a new line, or a move in one). */
   moved?: boolean;
+  /** W-1740: the same, but it stands where the glyph before it ended, or a word space on. */
+  near?: boolean;
 }
 
 /**
@@ -143,7 +145,8 @@ export interface NamedGlyph {
  * item (it read it as white space or an invisible mark) is found between the item's glyphs, or
  * next to its first or last one, and takes the place of the space pdf.js put there, if any.
  * Items that cannot be matched exactly are left as they are. Returns the same array when
- * nothing changed; `done` gets the indexes of the items it rebuilt.
+ * nothing changed; `done` gets the indexes of the items it rebuilt, `used` those of the
+ * invisible glyphs it read into an item.
  */
 export function renameByGlyphs<
   T extends {
@@ -152,7 +155,7 @@ export function renameByGlyphs<
     fontName: string;
     hasEOL?: boolean;
   },
->(items: T[], glyphs: NamedGlyph[], done?: Set<number>): T[] {
+>(items: T[], glyphs: NamedGlyph[], done?: Set<number>, used = new Set<number>()): T[] {
   // The strings pdf.js gave the named glyphs, per font: an item with none is not looked at,
   // unless the font has a named glyph pdf.js leaves out of its items.
   const misread = new Map<string, Set<string>>();
@@ -183,8 +186,7 @@ export function renameByGlyphs<
   // W-1743: one letter with a mark and one without are the same item to pdf.js when it drops the
   // mark, so every item is followed through the stream.
   const inStep = glyphs.some((g) => g.mark);
-  // Invisible glyphs already read into an item: two items never take the same one.
-  const used = new Set<number>();
+  // Two items never take the same invisible glyph: `used` holds those already read into one.
   // pdf.js gives a white glyph after an item's last one an item of its own (" "): when the
   // item before (`at`) took that glyph's name, the space is gone and its width is that item's.
   let owed: { at: number; spaces: number } | undefined;
@@ -276,11 +278,12 @@ function renamed(
   // Named invisible glyphs drawn just before the item's first glyph, with only invisible glyphs
   // between (a word's start: white space before it is the space before the word), and just
   // after its last, with none between (a word space after the item ends its word). Never across
-  // a move of the text position: glyphs drawn after one start another line or run. An earlier
-  // item takes those just after it first.
+  // a move of the text position: glyphs drawn after one start another line or run, unless they
+  // go on where the last glyph ended (some PDFs place every letter of a line). An earlier item
+  // takes those just after it first.
   const first = s.glyph[at] as number;
   const lastGlyph = s.glyph[end - 1] as number;
-  const moved = (g: number) => glyphs[g]?.moved === true;
+  const moved = (g: number) => glyphs[g]?.moved === true && !glyphs[g]?.near;
   let lead = first;
   while (lead > 0 && !moved(lead) && invisible(lead - 1) && !used.has(lead - 1)) lead--;
   while (lead < first && !isNamed(lead)) lead++;
@@ -355,3 +358,16 @@ function renamed(
   const spaces = space ? 0 : Math.max(0, after - run.length);
   return { text, dir: bidi.ltr ? "ltr" : "rtl", end, spaces, named };
 }
+
+/** W-1740: the letters and signs named for glyphs pdf.js read as white space, in no item. */
+export const unplacedNames = (glyphs: NamedGlyph[], used: ReadonlySet<number>): string[] =>
+  glyphs.flatMap((g, i) =>
+    g.code !== undefined &&
+    g.named !== undefined &&
+    !g.mark &&
+    !used.has(i) &&
+    INVISIBLE.test(pdfjsNormalize(g.text)) &&
+    /[\p{L}\p{N}]/u.test(g.named)
+      ? [g.named]
+      : [],
+  );
