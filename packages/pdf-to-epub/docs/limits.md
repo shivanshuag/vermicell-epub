@@ -2367,6 +2367,15 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `FOLIO_PLACE_LINES` | 3 | src/stages/s5-furniture.ts | folios this near in height stand level | × its size | W-1773 | a drifting foot moves by a line or two |
 | `CREDIT_STEP_EM` | 1.7 | src/stages/s16-photo-credits.ts | a turned line goes on with the credit beside it | × its size | W-1775 | open leading |
 | `CREDIT_REACH_EM` | 2 | src/stages/s16-photo-credits.ts | a credit stands beside a picture | × its size | W-1775 | a line's room between them |
+| `NOTE_REACH_EM` | 3 | src/stages/s16-sideways.ts | a line this near a sideways table is one of its notes | × its size | W-1850 | a blank line or two under a table |
+| `TABLE_MIN_LINES` | 4 | src/stages/s16-sideways.ts | lines under a table caption with no rules found | lines | W-1850 | fewer are no table |
+| `PAD_PT` | 3 | src/stages/s16-sideways.ts | padding of a turned picture | pt | W-1850 | keeps the outer rules in it |
+| `CREDIT_SMALL` | 0.85 | src/stages/s16-photo-credits.ts | a credit known by its shape is at most this large | × B | W-1852 | credits are set in small type; sideways prose is not |
+| `CREDIT_PAGE_EDGE` | 0.06 | src/stages/s16-photo-credits.ts | …or stands in this outer share of the page | page width | W-1852 | inside a page's margin |
+| `CREDIT_PICTURE_EM` | 10 | src/stages/s16-photo-credits.ts | a picture it stands at, at least, both ways | × its size | W-1852 | less is an icon or a logo |
+| `CREDIT_REPEATS` | 3 | src/stages/s16-photo-credits.ts | a line on this many pages is a running line | pages | W-1852 | as furniture repeats |
+| `TURNED_SPACE_EM` | 0.15 | src/stages/s19-ledger.ts | a gap between runs of a turned line that is a space | × its size | W-1853 | under a word space (about 0.25) |
+| `PIECE_TOUCH_PT` | 0.2 | src/stages/s16-floats.ts | two pieces of a rule meet within this, and are as thick within it | pt | W-1854 | rounding in the file; a dash's gap is wider |
 | `CELL_RULE_COVER` | 0.9 | src/stages/s16-diagrams.ts | a cell's rules run along this share of its text's sides | share | W-1778 | pieces of a rule meet within a hair; a rule under part of a line is no cell's |
 | `HEAD_MAX_ROWS` | 3 | src/stages/s16-tables.ts | rows of names under a group's label | rows | W-1779 | the most header rows a ruled table is given (W-130) |
 | `PHOTO_MIN_EM` | 2 | src/stages/s16-photo-tables.ts | a photo in a table's cell is at least this large both ways | × B | W-1781 | less is an icon (as W-1160) |

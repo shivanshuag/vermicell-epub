@@ -532,7 +532,7 @@ async function renderPage(
     }
     const page = held.page ?? (await doc.getPage(pageIndex + 1));
     held.page = page;
-    const rotation = page.rotate + turn;
+    const rotation = page.rotate + turn + (options.turn ?? 0);
     const full = page.getViewport({ scale: 1, rotation });
     const box = options.box ?? { x: 0, y: 0, width: full.width, height: full.height };
     let scale = options.scale;
@@ -546,8 +546,9 @@ async function renderPage(
     const ctx = target.context as {
       getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
     };
-    const boxes = recordedBoxes(page);
-    const recording = !options.box && !boxes;
+    // W-1850: the record holds places on the page as it is read, not on one turned further.
+    const boxes = options.turn ? undefined : recordedBoxes(page);
+    const recording = !options.box && !options.turn && !boxes;
     const task = page.render({
       canvas: target.canvas as unknown as Params["canvas"],
       canvasContext: ctx as unknown as Params["canvasContext"],

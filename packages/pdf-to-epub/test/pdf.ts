@@ -73,6 +73,8 @@ export interface PageSpec {
   height?: number;
   texts?: TextSpec[];
   images?: ImageSpec[];
+  /** Thin lines, end to end (top-left origin, points). */
+  rules?: Array<{ from: [number, number]; to: [number, number] }>;
 }
 
 export async function makePdf(pages: PageSpec[], info: { title?: string; author?: string } = {}) {
@@ -137,6 +139,12 @@ export async function makePdf(pages: PageSpec[], info: { title?: string; author?
         });
       }
     }
+    for (const { from, to } of spec.rules ?? [])
+      page.drawLine({
+        start: { x: from[0], y: height - from[1] },
+        end: { x: to[0], y: height - to[1] },
+        thickness: 0.5,
+      });
     for (const t of spec.texts ?? []) {
       if (t.runs) {
         const f = await font(t.font ?? "TimesRoman");

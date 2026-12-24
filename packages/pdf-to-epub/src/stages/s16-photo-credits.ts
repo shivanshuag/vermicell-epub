@@ -1,9 +1,10 @@
 // W-1775 Photo credits printed up the side of a picture. S16, after the pictures are placed.
 
 import { ROTATION_TOL } from "../constants.ts";
-import type { Block, Box, FigureBlock, PageLines, Run } from "../types.ts";
+import type { Block, Box, FigureBlock, PageLines, ParagraphBlock, Run } from "../types.ts";
 import { normaliseAngle } from "./s1-page-triage.ts";
 import { turnedBox } from "./s16-floats.ts";
+import { afterSentence } from "./s16-sideways.ts";
 import type { Drop } from "./s19-ledger.ts";
 
 /** W-1775: a turned line continues the credit beside it within this many of its sizes. */
@@ -15,14 +16,37 @@ const CREDIT_REACH_EM = 2;
 const CREDIT_LEAD =
   /^(?:©|\(c\)\s|(?:photo(?:graph)?|foto(?:graf[ií]a|grafie)?|fotografia|bild(?:er)?|image|imagen|immagine|illustration|picture|credit|cr[ée]dit(?:o|os)?)s?(?:\s[^:]{1,40})?\s?:|(?:photo(?:graph)?|image|illustration|picture)s?\sby\s)/iu;
 
+/**
+ * W-1852: a credit in any language by its shape: a word or two, a colon and a name, with no figure
+ * or address in it.
+ */
+const CREDIT_SHAPE = /^\p{L}[\p{L}\p{M}\s/&+,-]{1,40}:\s?\p{L}[^\d@]*$/u;
+const ADDRESS = /https?:|www\.|\d{4}|\d[.,/:]\d|@/iu;
+/** W-1852: such a line is smaller than the text, by this share of its size. */
+const CREDIT_SMALL = 0.85;
+/** W-1852: …and stands at the edge of a picture, or in this outer share of the page's width. */
+const CREDIT_PAGE_EDGE = 0.06;
+/** W-1852: a picture is this many of the line's sizes wide and high at least. */
+const CREDIT_PICTURE_EM = 10;
+/** W-1852: a line printed on this many pages is a running line, not a credit. */
+const CREDIT_REPEATS = 3;
+
+type CreditPage = Pick<PageLines, "index" | "rotated" | "floats"> &
+  Partial<Pick<PageLines, "images" | "width">>;
+
 interface Credit {
+  /** The turned runs it is made of. */
+  runs: Run[];
   text: string;
   box: Box;
   size: number;
 }
 
 /** A page's turned lines that open as a credit does, each with the lines set right after it. */
-export function turnedCredits(runs: Run[]): Credit[] {
+export function turnedCredits(
+  runs: Run[],
+  shaped: (line: { text: string; box: Box; size: number }) => boolean = () => false,
+): Credit[] {
   const lines: Array<Credit & { up: boolean; across: number; along: number }> = [];
   for (const run of runs) {
     const angle = run.angle === undefined ? 0 : normaliseAngle(run.angle);
@@ -42,15 +66,16 @@ export function turnedCredits(runs: Run[]): Credit[] {
     ) {
       line.text += (gap > 0.1 * run.size && !/\s$/u.test(line.text) ? " " : "") + run.text;
       line.box = union(line.box, box);
-    } else lines.push({ text: run.text, box, size: run.size, up, across, along });
+      line.runs.push(run);
+    } else lines.push({ runs: [run], text: run.text, box, size: run.size, up, across, along });
   }
   const credits: Credit[] = [];
   let last: (typeof lines)[number] | undefined;
   for (const line of lines) {
     const credit = credits.at(-1);
     const step = last ? line.across - last.across : 0;
-    if (CREDIT_LEAD.test(line.text.trim())) {
-      credits.push({ text: line.text.trim(), box: line.box, size: line.size });
+    if (CREDIT_LEAD.test(line.text.trim()) || shaped(line)) {
+      credits.push({ runs: line.runs, text: line.text.trim(), box: line.box, size: line.size });
       last = line;
     } else if (
       credit &&
@@ -62,6 +87,7 @@ export function turnedCredits(runs: Run[]): Credit[] {
       Math.min(bottom(line.box), bottom(last.box)) > Math.max(line.box.y, last.box.y)
     ) {
       credit.text += ` ${line.text.trim()}`;
+      credit.runs = [...credit.runs, ...line.runs];
       credit.box = union(credit.box, line.box);
       last = line;
     } else last = undefined;
@@ -100,9 +126,27 @@ const holds = (o: Box, b: Box, by: number) => {
  */
 export function placePhotoCredits(
   blocks: Block[],
-  pages: Array<Pick<PageLines, "index" | "rotated" | "floats">>,
-): { blocks: Block[]; placed: number; drops: Drop[] } {
+  pages: CreditPage[],
+  bodySize = 0,
+): {
+  blocks: Block[];
+  placed: number;
+  /** W-1852: credits kept as a paragraph of their own, or known by their shape. */
+  kept: number;
+  drops: Drop[];
+  /** The turned runs accounted for here, in the book or in the ledger. */
+  runs: Set<Run>;
+} {
   const drops: Drop[] = [];
+  const used = new Set<Run>();
+  const loose: Array<{ credit: Credit; pageIndex: number }> = [];
+  const pagesWith = new Map<string, number>();
+  for (const page of pages)
+    for (const t of new Set(page.rotated.map((r) => r.text.trim())))
+      pagesWith.set(t, (pagesWith.get(t) ?? 0) + 1);
+  const repeated = (c: { runs: Run[] }) =>
+    c.runs.some((r) => (pagesWith.get(r.text.trim()) ?? 0) >= CREDIT_REPEATS);
+  let kept = 0;
   let placed = 0;
   const out = [...blocks];
   // Where each page's pictures stand, found once: a long book can have a credit on every page.
@@ -120,7 +164,32 @@ export function placePhotoCredits(
     if (!page.rotated.length) continue;
     const pictures = at.get(page.index) ?? [];
     const boxOf = (i: number) => (out[i] as FigureBlock).box as Box;
-    for (const credit of turnedCredits(page.rotated)) {
+    // W-1852: at the edge of a picture drawn on the page, in the book or not.
+    const byPicture = (c: { box: Box; size: number }) =>
+      (page.images ?? []).some(
+        ({ box }) =>
+          Math.min(box.width, box.height) >= CREDIT_PICTURE_EM * c.size &&
+          distance(box, c.box) <= CREDIT_REACH_EM * c.size,
+      );
+    const byEdge = (c: { box: Box }) => {
+      const width = page.width ?? 0;
+      const x = c.box.x + c.box.width / 2;
+      return width > 0 && (x <= CREDIT_PAGE_EDGE * width || x >= (1 - CREDIT_PAGE_EDGE) * width);
+    };
+    let shapes = 0;
+    const shaped = (c: { text: string; box: Box; size: number }) => {
+      const is =
+        c.size <= CREDIT_SMALL * bodySize &&
+        CREDIT_SHAPE.test(c.text.trim()) &&
+        !ADDRESS.test(c.text) &&
+        (pagesWith.get(c.text.trim()) ?? 0) < CREDIT_REPEATS &&
+        (byPicture(c) || byEdge(c));
+      if (is) shapes++;
+      return is;
+    };
+    const credits = turnedCredits(page.rotated, shaped);
+    kept += shapes;
+    for (const credit of credits) {
       if (page.floats?.some((f) => holds(f.box, credit.box, 0))) continue;
       // One between two photos belongs to the nearer: it is set against its own photo's edge.
       const away = (i: number) => distance(boxOf(i), credit.box);
@@ -129,6 +198,19 @@ export function placePhotoCredits(
         .sort((a, b) => away(a) - away(b) || area(boxOf(a)) - area(boxOf(b)))[0];
       // A label with no name after it ("Photos:") credits nobody.
       const under = /:$/u.test(credit.text) ? undefined : (near ?? pictures.at(-1));
+      for (const r of credit.runs) used.add(r);
+      // W-1852: a name with no picture of its own page in the book (its photo is the page's
+      // backdrop, or on the facing page) is a line of its own; a licence line is not.
+      if (
+        under === undefined &&
+        !/:$/u.test(credit.text) &&
+        !ADDRESS.test(credit.text) &&
+        !repeated(credit) &&
+        (byPicture(credit) || (!/^(?:©|\(c\))/iu.test(credit.text) && byEdge(credit)))
+      ) {
+        loose.push({ credit, pageIndex: page.index });
+        continue;
+      }
       if (under === undefined) {
         drops.push({
           rule: "W-1775",
@@ -149,7 +231,20 @@ export function placePhotoCredits(
       placed++;
     }
   }
-  return { blocks: out, placed, drops };
+  // After the pictures, whose places are numbered.
+  for (const [n, { credit, pageIndex }] of loose.entries()) {
+    const last = out.findLastIndex((b) => b.pageIndex <= pageIndex && b.kind !== "note");
+    const line: ParagraphBlock = {
+      kind: "paragraph",
+      id: `credit-p${pageIndex + 1}-${n + 1}`,
+      pageIndex,
+      box: credit.box,
+      content: [{ kind: "text", text: credit.text }],
+    };
+    out.splice(afterSentence(out, last + 1), 0, line);
+    kept++;
+  }
+  return { blocks: out, placed, kept, drops, runs: used };
 }
 
 const area = (b: Box) => b.width * b.height;

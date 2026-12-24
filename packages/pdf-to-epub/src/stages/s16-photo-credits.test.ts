@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { run } from "../../test/lines.ts";
-import type { Block, FigureBlock, Run } from "../types.ts";
+import type { Block, FigureBlock, RawImage, Run } from "../types.ts";
 import { inlinesText } from "./s14-headings.ts";
 import { placePhotoCredits } from "./s16-photo-credits.ts";
 
@@ -104,5 +104,77 @@ describe("W-1775 photo credits printed up the side of a picture", () => {
       return n;
     };
     expect(reads(80)).toBeLessThan(2.5 * reads(40));
+  });
+});
+
+describe("W-1852 credits known by their shape, and credits with no picture", () => {
+  const words = (id: string, pageIndex: number, text: string): Block => ({
+    kind: "paragraph",
+    id,
+    pageIndex,
+    box: { x: 50, y: 100, width: 300, height: 40 },
+    content: [{ kind: "text", text }],
+  });
+  const photo = { id: "raw", box: { x: 0, y: 0, width: 420, height: 595 } } as RawImage;
+  const pageOf = (index: number, rotated: Run[], images: RawImage[] = []) => ({
+    index,
+    rotated,
+    floats: [],
+    images,
+    width: 420,
+  });
+  const texts = (blocks: Block[]) =>
+    blocks.map((b) => (b.kind === "paragraph" ? inlinesText(b.content) : b.kind));
+
+  it("a small line of a word, a colon and a name at a picture's edge, in any language", () => {
+    for (const text of ["Visualisierung: hafen", "Rendu : Agence Exemple", "Фото: Иван Пример"]) {
+      const r = placePhotoCredits(
+        [figure("a", 50, 50, 200, 150)],
+        [pageOf(0, [turned(text, 247, 190)], [photo])],
+        10,
+      );
+      expect((r.blocks[0] as FigureBlock).caption).toEqual([{ kind: "text", text }]);
+    }
+  });
+  it("not a licence line, an address, a line as large as the text, or one on every page", () => {
+    const over = (text: string, extra: Partial<Run> = {}, pages = 1) =>
+      placePhotoCredits(
+        [],
+        Array.from({ length: pages }, (_, i) =>
+          pageOf(i, [{ ...turned(text, 412, 400), ...extra }], [photo]),
+        ),
+        10,
+      ).blocks.length;
+    expect(over("Rendering: Ann Example")).toBe(1);
+    expect(over("Downloaded from: www.example.org")).toBe(0);
+    expect(over("Licence: valid until 2031")).toBe(0);
+    expect(over("Rendering: Ann Example", { size: 10 })).toBe(0);
+    expect(over("Rendering: Ann Example", {}, 3)).toBe(0);
+  });
+  it("with no picture in the book, is a line after the page's text and its sentence", () => {
+    const blocks = [
+      words("p1", 0, "The harbour was built by hand and"),
+      words("p2", 1, "finished in a year."),
+      words("p3", 1, "Then the ships came."),
+    ];
+    const r = placePhotoCredits(blocks, [pageOf(0, [turned("Photo: Ann Example", 412, 500)])], 10);
+    expect(texts(r.blocks)).toEqual([
+      "The harbour was built by hand and",
+      "finished in a year.",
+      "Photo: Ann Example",
+      "Then the ships came.",
+    ]);
+    expect(r.drops).toEqual([]);
+    expect(r.runs.size).toBe(1);
+  });
+  it("a credit set in several runs accounts for each of them", () => {
+    const runs = [turned("Photo: Ann ", 247, 190), turned("Example", 247, 140)];
+    const width = (runs[0] as Run).width;
+    (runs[1] as Run).baseline = 190 - width;
+    const r = placePhotoCredits([figure("a", 50, 50, 200, 150)], [pageOf(0, runs, [photo])], 10);
+    expect((r.blocks[0] as FigureBlock).caption).toEqual([
+      { kind: "text", text: "Photo: Ann Example" },
+    ]);
+    expect(r.runs.size).toBe(2);
   });
 });

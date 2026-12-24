@@ -213,6 +213,46 @@ a page with no picture, or with no name in it, goes to the ledger (W-150). *Why:
 missing from the book and from the ledger. *Could go wrong:* a page's one credit reads under a
 picture that is not the only one it is for.
 
+*(Changed in WP-GM by W-1852.)* More lines are known as credits, and one with no picture to go
+under is written in the book, not only in the ledger.
+
+**W-1850 A table printed sideways beside upright text.** *(New in WP-GM; S2 `sidewaysPages`, S16
+`s16-sideways.ts`; changes W-04.)* W-04 turns a page only when most of its text is sideways, so a
+sideways table in one column of an upright page was left out, with no warning. The text at each
+quarter turn is now read a second time as a page of its own, turned upright with the page's
+pictures and paths, and the float rules (W-114) look for tables there. One is kept when it has a
+caption or a grid and no upright text stands in it; the lines beside or under it within
+`NOTE_REACH_EM` are its notes. It is a table of cells only when the cells, notes and caption hold
+exactly the signs of the sideways runs printed there (`gridComplete`) and no row is cut inside a
+cell (`rowsCut`: a row with an empty cell whose text goes on from the cell above). Otherwise it is
+one upright picture of the whole table, with its caption as text; a table's caption with
+`TABLE_MIN_LINES` lines or more under it and no rules found is drawn too. It is written after the
+text it stands in, never inside a sentence (`afterSentence`). *Why:* whole tables of results were
+missing. *Could go wrong:* a table with neither caption nor grid is not found; its text goes to
+the ledger (W-1853).
+
+**W-1851 A figure whose caption is printed sideways is turned with it.** *(New in WP-GM; S16
+`s16-sideways.ts`, with W-1850.)* The caption decides: axis titles and labels alone never turn a
+figure, and text inside an upright figure stays its label. A sideways caption with no sideways
+figure is text. *Why:* the caption was lost and the figure stood on its side.
+
+**W-1852 Credits known by their shape, and credits with no picture.** *(New in WP-GM; S16
+`placePhotoCredits`; changes W-1775.)* Words for a picture differ by language, so a line is a credit
+by its place and shape too: turned a quarter, smaller than the text (`CREDIT_SMALL`), at the edge
+of a picture at least `CREDIT_PICTURE_EM` of its sizes both ways or in the outer
+`CREDIT_PAGE_EDGE` of the page, a few words, a colon and a name, with no address, year or
+number. A line printed on `CREDIT_REPEATS` pages is a running line. A credit whose picture is not
+in the book (a background, a cover) becomes a paragraph after the page's text, never inside a
+sentence; one up the page's edge that opens with © is a licence line and stays in the ledger.
+*Why:* photographers' names were in the ledger only, or nowhere. *Could go wrong:* a sideways
+"word: name" that is no credit is read as one; it is a short line and nothing is lost.
+
+**W-1853 Turned text left out is named in the ledger.** *(New in WP-GM; S19 `turnedTextDrops`;
+changes W-04, W-1600.)* Each turned run that no rule wrote, no picture shows and W-1600 did not
+name is a drop (W-150), the runs of one line together: `sideways-text` at a quarter turn (running
+heads, licence lines, tabs), `turned-text` at any other angle (stamps, watermarks). A table of
+cells is no picture. The EPUB does not change. *Why:* W-04 left text out without a word.
+
 **W-05 Tagged-content hooks.** When pdf.js marked-content markers are available:
 - content inside an **Artifact** marker is flagged as furniture;
 - every other run is linked to its struct-tree leaf.
@@ -4760,6 +4800,12 @@ spaced by W-864's ratio and at least 0.8 × their size apart) beside a figure, w
 unless a line of prose would come inside. *Why:* the value labels of bar and line charts sat
 further from the plot than a label's side reach and were written after the picture as a column
 of loose numbers.
+
+**W-1854 A narrow piece belongs to its rule.** *(New in WP-GM; S16 `ruleStacks`; changes W-114
+step 1.)* A table's rule drawn in one piece per column was joined only from pieces at least 3 B
+wide, so a narrow column broke it and the table fell into pieces. Pieces of 1 B or more are joined
+first and the whole rule is measured after. A piece under 3 B joins only where it touches the next
+and is as thick (`PIECE_TOUCH_PT`): dashes and underlined words do neither.
 
 **W-868 A diagram of labelled shapes is no sidebar.** *(New in WP-AQ; S16, W-114 step 2,
 changes the uncaptioned-words test.)* An uncaptioned cluster with over 60 words inside, over four

@@ -32,6 +32,7 @@ import {
   mapSymbolEncodings,
   repairSymbolFonts,
 } from "./stages/s2-glyphs.ts";
+import { type SidewaysLines, sidewaysPages } from "./stages/s2-sideways.ts";
 import { caselessFonts, markSmallCaps } from "./stages/s2-smallcaps.ts";
 import { type InlinePicture, markInlinePictures } from "./stages/s3-inline-pictures.ts";
 import { buildLines } from "./stages/s3-lines.ts";
@@ -71,6 +72,7 @@ import {
 } from "./stages/s16-contents.ts";
 import {
   detectFloats,
+  floatMetrics,
   outsideFloats,
   placeFloats,
   retargetNav,
@@ -97,6 +99,7 @@ import {
 import { placePhotoCredits } from "./stages/s16-photo-credits.ts";
 import { posterFlow } from "./stages/s16-posters.ts";
 import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.ts";
+import { findSidewaysFloats, placeSideways, type SidewaysFloat } from "./stages/s16-sideways.ts";
 import {
   markTitleBlocks,
   moveLicenceNotes,
@@ -123,6 +126,7 @@ import {
   ledgerReport,
   marginStampDrops,
   pageDrop,
+  turnedTextDrops,
 } from "./stages/s19-ledger.ts";
 import { conversionDetails, type SkippedPage } from "./stages/s19-report.ts";
 import type {
@@ -134,6 +138,7 @@ import type {
   ExtractorSession,
   GiveUp,
   HeadingBlock,
+  ItemsPage,
   Line,
   OutlineEntry,
   PageBlocks,
@@ -390,6 +395,8 @@ async function convertOnce(
     const inlinePictures = new Map<string, InlinePicture>();
     // W-158: the pages turned for vertical writing, with their own size.
     const turned = new Map<number, { width: number; height: number }>();
+    // W-1850: the lines of text printed sideways, by page, read turned back.
+    const sideways = new Map<number, SidewaysLines[]>();
     let missingLineBoxes = false;
     let ligatures = 0;
     let glyphPages = 0;
@@ -418,9 +425,7 @@ async function convertOnce(
       let lines: PageLines["lines"];
       let rotated: PageLines["rotated"] = [];
       if (page.entry === "items") {
-        const clean = timed("s2", () => {
-          for (const item of page.items) ligatures += countLigatures(item.text);
-          if (page.mathGlyphs && !turnedPage) glyphPages++;
+        const read = (page: ItemsPage) => {
           const c = cleanRuns(page);
           // W-108 symbol-font repair, then W-109 small caps, before lines are built.
           // W-1081: symbol-font bullets first, so they never count as unmapped text.
@@ -434,6 +439,12 @@ async function convertOnce(
             // W-1730: the glyph boxes, for S3's formulas; not kept past S3.
             ...(page.mathGlyphs && !turnedPage ? { glyphs: page.mathGlyphs } : {}),
           };
+        };
+        const items = page;
+        const clean = timed("s2", () => {
+          for (const item of items.items) ligatures += countLigatures(item.text);
+          if (items.mathGlyphs && !turnedPage) glyphPages++;
+          return read(items);
         });
         rotated = clean.rotated;
         for (const d of page.dropped ?? [])
@@ -448,6 +459,28 @@ async function convertOnce(
           });
         lines = timed("s3", () => buildLines(clean, page.index));
         for (const p of markInlinePictures(lines, page.index, 0)) inlinePictures.set(p.id, p);
+        if (rotated.length && !turnedPage) {
+          const turns = timed("s3", () =>
+            sidewaysPages(items).map(
+              ({ turn, page: side }): SidewaysLines => ({
+                turn,
+                page: {
+                  index: side.index,
+                  width: side.width,
+                  height: side.height,
+                  lines: buildLines(read(side), side.index),
+                  rotated: [],
+                  images: side.images,
+                  paths: side.paths,
+                  links: [],
+                  triage,
+                  fonts: side.fonts,
+                },
+              }),
+            ),
+          );
+          if (turns.length) sideways.set(page.index, turns);
+        }
       } else {
         // §1.3: pre-built lines get character cleanup only.
         if (page.lines.some((l) => !l.box || l.runs.some((r) => !r.font))) missingLineBoxes = true;
@@ -732,6 +765,18 @@ async function convertOnce(
       addRules({ "W-450": pagePictures.made.length });
     }
     inspect?.("floats", floats);
+    // W-1850/W-1851: tables and captioned figures printed sideways beside upright text.
+    const sideFloats: Array<SidewaysFloat & { pageIndex: number }> = [];
+    if (sideways.size && session.render) {
+      const m = timed("s16", () => floatMetrics(pages));
+      for (const page of pages) {
+        const lines = sideways.get(page.index);
+        if (!lines || picturedPages.has(page.index) || script?.pages.has(page.index)) continue;
+        for (const f of timed("s16", () => findSidewaysFloats(page, lines, m)))
+          sideFloats.push({ ...f, pageIndex: page.index });
+      }
+      sideways.clear();
+    }
     // W-181 (WP-P): and the stray maths is a real share of the book's text, as much as makes
     // one page maths-heavy: pages whose text is nearly all pictures leave a few characters,
     // and two stray scripts there count that page while the book reads as text.
@@ -1290,16 +1335,38 @@ async function convertOnce(
     Object.assign(figures.images, placedFloats.images);
     report.images += placedFloats.placed;
 
+    // W-1850/W-1851: and what is printed sideways, drawn or written upright.
+    const besides = await timedAsync("s16", () =>
+      placeSideways(
+        blocks,
+        sideFloats.filter((f) => !skipPages.has(f.pageIndex) && f.pageIndex !== renderedCover),
+        { render: source.render, bodySize: stats.bodySize, overTime: pastCap },
+      ),
+    );
+    if (besides.stopped) return giveUp(timeout);
+    blocks = besides.blocks;
+    warnings.push(...besides.warnings);
+    Object.assign(figures.images, besides.images);
+    report.images += Object.keys(besides.images).length;
+    for (const f of sideFloats) {
+      if (besides.failed.some((x) => x.runs === f.runs) || skipPages.has(f.pageIndex))
+        pages[f.pageIndex]?.rotated.push(...f.runs);
+      else if (f.pageIndex !== renderedCover)
+        addRules({ [f.region?.kind === "table" ? "W-1850" : "W-1851"]: 1 });
+    }
+
     // W-1775: credits printed up the side of a picture are text under it.
     const credits = timed("s16", () =>
       placePhotoCredits(
         blocks,
         pages.filter((p) => !skipPages.has(p.index) && p.index !== renderedCover),
+        stats.bodySize,
       ),
     );
     blocks = credits.blocks;
     drops.push(...credits.drops);
     if (credits.placed) addRules({ "W-1775": credits.placed });
+    if (credits.kept) addRules({ "W-1852": credits.kept });
 
     const single = pages.length === 1 ? pages[0] : undefined;
     const draw = source.render;
@@ -1356,7 +1423,13 @@ async function convertOnce(
     if (pieces) addRules({ "W-1247": pieces });
     inspect?.("blocks", blocks);
     // W-150: S5's furniture joins the ledger last (S16 may have taken lines back as floats).
-    drops.unshift(...furnitureDrops(pages), ...marginStampDrops(pages));
+    // W-1853: and what is still set aside as turned, on every page not drawn whole.
+    const named = credits.runs;
+    const stamps = marginStampDrops(pages, named);
+    const readPages = poster ? [] : pages.filter((p) => p.index !== renderedCover);
+    const turnedText = turnedTextDrops(readPages, named);
+    if (turnedText.length) addRules({ "W-1853": turnedText.length });
+    drops.unshift(...furnitureDrops(pages), ...stamps, ...turnedText);
     inspect?.("ledger", drops);
     // W-1831: a picture in a table's box that the table does not show is in the ledger.
     const unshown = pages

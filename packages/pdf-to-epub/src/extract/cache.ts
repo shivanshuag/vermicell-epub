@@ -128,7 +128,13 @@ export class SourceCache {
 
 function renderKey(o: RenderOptions): string {
   const b = o.box;
-  return [o.scale, o.format ?? "", o.raw ? 1 : 0, b ? `${b.x},${b.y},${b.width},${b.height}` : ""]
+  return [
+    o.scale,
+    o.format ?? "",
+    o.raw ? 1 : 0,
+    o.turn ?? 0,
+    b ? `${b.x},${b.y},${b.width},${b.height}` : "",
+  ]
     .map(String)
     .join("|");
 }

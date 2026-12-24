@@ -259,6 +259,11 @@ export interface RenderOptions {
   format?: "png" | "jpeg";
   /** W-114: return the RGBA pixels unencoded (S16 cuts several floats out of one render). */
   raw?: boolean;
+  /**
+   * W-1850: draw the page turned clockwise by this many degrees more, so text printed sideways
+   * on it stands upright; `box` is then in the turned page's points.
+   */
+  turn?: 90 | 270;
 }
 
 /** Draws a page (or part of one) to pixels; injectable so S16 works without a canvas. */

@@ -4,7 +4,7 @@
 // (missing = PDF words − EPUB words − ledger). The ledger never changes the EPUB.
 
 import { LEDGER_SAMPLE_MAX, ROTATION_TOL } from "../constants.ts";
-import type { Line, PageLines } from "../types.ts";
+import type { Line, PageLines, Run } from "../types.ts";
 import { normaliseAngle } from "./s1-page-triage.ts";
 import { turnedBox } from "./s16-floats.ts";
 
@@ -64,7 +64,7 @@ const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 const ARCHIVE_STAMP =
   /^[\p{L}][\p{L}\d.-]*:\s*(?:\d{4}\.\d{4,5}|[a-z][a-z.-]*\/\d{7})v\d+\s+(?:\[[\w.-]+\]\s+)?\d{1,2}\s+[a-z]{3}\s+\d{4}$/iu;
 
-export function marginStampDrops(pages: PageLines[]): Drop[] {
+export function marginStampDrops(pages: PageLines[], seen?: Set<Run>): Drop[] {
   const drops: Drop[] = [];
   for (const page of pages) {
     if (!page.lines.length || !page.rotated.length) continue;
@@ -93,6 +93,7 @@ export function marginStampDrops(pages: PageLines[]): Drop[] {
         )
       )
         continue;
+      seen?.add(run);
       drops.push({
         rule: "W-1600",
         kind: "margin-stamp",
@@ -101,6 +102,67 @@ export function marginStampDrops(pages: PageLines[]): Drop[] {
         size: run.size,
         edge: true,
       });
+    }
+  }
+  return drops;
+}
+
+/** W-1853: pieces of one turned line further apart than this (in its sizes) are words apart. */
+const TURNED_SPACE_EM = 0.15;
+
+/**
+ * W-1853: every turned run that is in no picture of the book and was not written or named
+ * already (`seen`): sideways running heads, licence lines, tabs and stamps, and any text no rule
+ * placed. The runs of one turned line are one drop.
+ */
+export function turnedTextDrops(pages: PageLines[], seen: Set<Run>): Drop[] {
+  const drops: Drop[] = [];
+  for (const page of pages) {
+    let last: { run: Run; end: number; across: number; drop: Drop } | undefined;
+    for (const run of page.rotated) {
+      if (!run.text.trim() || seen.has(run)) continue;
+      const box = turnedBox(run);
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const drawn = page.floats?.some((f) => {
+        const b = f.crop ?? f.box;
+        return !f.grid && x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
+      });
+      if (drawn) continue;
+      // Places along and across the line, as it is read.
+      const angle = run.angle === undefined ? -90 : run.angle;
+      const t = (angle * Math.PI) / 180;
+      const start = run.x * Math.cos(t) - run.baseline * Math.sin(t);
+      const across = run.x * Math.sin(t) + run.baseline * Math.cos(t);
+      const end = start + run.width;
+      const gap = last ? start - last.end : 0;
+      if (
+        last &&
+        last.run.angle === run.angle &&
+        Math.abs(last.across - across) <= 0.2 * run.size &&
+        gap >= -0.5 * run.size &&
+        gap <= 2 * run.size
+      ) {
+        last.drop.text += `${gap > TURNED_SPACE_EM * run.size ? " " : ""}${run.text}`;
+        last = { ...last, run, end };
+        continue;
+      }
+      const quarter = Math.abs(Math.abs(normaliseAngle(angle)) - 90) <= ROTATION_TOL;
+      const edge =
+        x <= LEDGER_EDGE_SHARE * page.width ||
+        x >= (1 - LEDGER_EDGE_SHARE) * page.width ||
+        y <= LEDGER_EDGE_SHARE * page.height ||
+        y >= (1 - LEDGER_EDGE_SHARE) * page.height;
+      const drop: Drop = {
+        rule: "W-1853",
+        kind: quarter ? "sideways-text" : "turned-text",
+        pageIndex: page.index,
+        text: run.text,
+        size: run.size,
+        ...(edge ? { edge } : {}),
+      };
+      drops.push(drop);
+      last = { run, end, across, drop };
     }
   }
   return drops;
