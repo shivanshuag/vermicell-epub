@@ -405,6 +405,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   figuresFromCaptions(doc);
   dropIcons(doc);
   keepTextBoxes(doc);
+  const under = standfirsts(doc, titles, [...candidates.description, ...candidates.altHeadline]);
   removeBoilerplate(doc, report.removed);
   const panels = shelvePanels(doc);
   flattenRepeatedItems(doc);
@@ -446,6 +447,12 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     stories: outermost(el, "article"),
   });
   const blocks = [...order].map(toBlock);
+  // (One known by its class alone, and dropped by the clean-up, stays out.)
+  const decks = under.filter((d) => d.said || doc.documentElement.contains(d.el));
+  for (const d of decks) {
+    const last = d.seq.slice(0, d.before).findLast((e) => order.has(e));
+    d.i = ((last && order.get(last)) ?? -1) + 0.4;
+  }
   const loose = heroImgs.map(toBlock);
   const lists = textLists(doc);
   const rows = textRows(blocks);
@@ -519,6 +526,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       parsed = again;
     }
   }
+  // (A short text has used `spare` up above.)
+  if (parsed?.content && !bare) restoreSections(parsed.content, spare);
   if (parsed?.content) {
     restoreRecipes(parsed.content, blocks);
     restoreClasses(parsed.content);
@@ -560,15 +569,21 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       article,
       blocks,
       loose,
+      decks,
       // The lead image, as the page names it and as its meta tag does: shown as before (put
       // first, or the cover), not again beside the headline in another size or format.
       [leadInfo.src, metadata.leadImage].filter((u): u is string => !!u),
     );
     restoreFigures(article, blocks);
-    restoreProse(article, blocks);
+    restoreProse(article, blocks, decks);
     restoreLists(article, lists);
     restoreRows(article, rows);
     restoreOpening(article, blocks);
+    const now = slotKey(article);
+    const late = decks.filter((x) => x.said && !deckIn(x, now)).reverse();
+    for (const d of late) putDeck(article, d, article.firstChild);
+    // The paragraphs that follow the late one in its box.
+    if (late.length) restoreProse(article, blocks, decks);
     // Code class names set aside before Readability (shieldCodeClasses), in the text it kept
     // and in what was put back from the copies taken before it.
     restorePanels(article, panels, report.removed);
@@ -1283,7 +1298,9 @@ function dropLeadingJunk(article: Element, authors: string[]): void {
   // Everything before the first real paragraph.
   for (const el of all(article, "p, div, span")) {
     if (el.closest("figure, figcaption")) continue;
-    if (tag(el) === "p" && textOf(el).trim().length >= 60 && !el.querySelector("p, div")) break;
+    const long = tag(el) === "p" && textOf(el).trim().length >= 60 && !el.querySelector("p, div");
+    // (Not the standfirst: the byline may follow it.)
+    if (long && !el.matches(".lede")) break;
     if (!article.contains(el) || !textOf(el).trim()) continue;
     if (el.querySelector("img, picture, figure")) continue;
     const t = norm(textOf(el));
@@ -1377,7 +1394,7 @@ const BOX_HEAD_WORDS = 6;
  * is, unless the article already holds a heading of that text. The heading is marked minor
  * (`data-h2e-minor`): it labels the box, the contents list keeps to the text's own sections.
  */
-function restoreBoxHeading(article: Element, b: Block, node: Element): void {
+function restoreBoxHeading(article: Element, b: { head?: Element }, node: Element): void {
   if (!b.head) return;
   const key = (e: Element) => textOf(e).replace(/\s+/g, " ").trim();
   const t = key(b.head);
@@ -1439,18 +1456,153 @@ function listItem(el: Element): Block["item"] {
 /** Fewest words in each point of a lead summary (leadSummary). */
 const SUMMARY_ITEM_WORDS = 6;
 
+/** A line under the headline (standfirsts). */
+interface Deck {
+  el: Element;
+  /** Its place among the page's blocks, just after the block before it. */
+  i: number;
+  text: string;
+  clone: Element;
+  /** The heading that opens its box ("Abstract"), a copy. */
+  head?: Element;
+  /** The page's own description opens with the same words. */
+  said: boolean;
+  /** The page's blocks, from the headline on, and how many of them come before it. */
+  seq: Element[];
+  before: number;
+}
+/** Blocks that hold others: an element with one of these inside is not a line of text itself. */
+const HOLDS_BLOCKS =
+  "p, div, section, article, header, ul, ol, dl, table, figure, blockquote, pre, h1, h2, h3, h4, h5, h6, form, button, input, img, video, audio, iframe";
+/** A class part that names a standfirst (standfirsts). */
+const DECK_NAME =
+  /(^|[^a-z])(dek|standfirst|strapline|sub-?(title|head|heading|headline|deck)|chapo|entradilla|bajada|sottotitolo|abstract)([^a-z]|$)/i;
+/** Marks a standfirst put back (putDeck), for the rules after it. */
+const DECK_MARK = "data-h2e-deck";
+/** The writer's name inside a standfirst, which the header says. */
+const DECK_BYLINE = '[class*="byline" i], [class*="author" i], [rel~="author"]';
+/** A class or id part of the site's own motto (standfirsts). */
+const MOTTO = /tag-?line|slogan|site-?(desc|title|name)|branding|logo/i;
+/** A line of facts about the story: its day, its length, the parts of a byline set by bars. */
+const DECK_FACTS =
+  /\b(19|20)\d\d\b.*\||\|.*\b(19|20)\d\d\b|\b[\d,.]+ (words|min(ute)?s?)\b|\bmin(ute)?s? read\b/i;
+/** Letters of a line and of the page's description that must be the same (standfirsts). */
+const DECK_LETTERS = 20;
+/** Letters compared when both are longer. */
+const DECK_KEY = 40;
+/** Fewest words of a standfirst known by its class, or by a description that says more. */
+const DECK_WORDS = 6;
+
+/**
+ * The standfirst under the headline, wherever the page sets it (W-1950): a plain box, a small
+ * heading, a paragraph after the byline, with or without a full stop. Known by the page itself:
+ * its own description or second headline opens with the same words, or the box is named a
+ * standfirst (then it is DECK_WORDS words or more, and no line of facts). After the headline
+ * (restoreLead takes those before the text), not a link, a pitch, a line that leads into a list
+ * or the site's motto, nor in a sidebar, the navigation, a form or a figure. Read before the
+ * clean-up, which can drop the whole header they sit in.
+ */
+function standfirsts(
+  doc: Document,
+  titles: string[],
+  descriptions: Array<[string, unknown]>,
+): Deck[] {
+  const heads = titles.map(lettersOf).filter(Boolean);
+  const told = descriptions
+    .map(([d]) => lettersOf(String(d)))
+    .filter((d) => d.length >= DECK_LETTERS);
+  const out: Deck[] = [];
+  let seq: Element[] | undefined;
+  for (const el of all(doc, "p, h1, h2, h3, h4, h5, h6, div, span, section, header, figure, dd")) {
+    const t = tag(el);
+    if (!seq && (t === "h1" || t === "h2")) {
+      // The page's headline: what comes before it is not under it.
+      const k = slotKey(el);
+      if (k && heads.some((h) => h.startsWith(k) || k.startsWith(h))) {
+        seq = [el];
+        continue;
+      }
+    }
+    if (!seq) continue;
+    const before = seq.length;
+    if (/^(p|h1|h2|dd|figure)$/.test(t)) seq.push(el);
+    if (t === "figure" || t === "dd" || t === "h1" || el.querySelector(HOLDS_BLOCKS)) continue;
+    if (t === "span" && el.parentElement?.closest("p, h1, h2, h3, h4, h5, h6, li, span")) continue;
+    const text = spoken(el);
+    const key = lettersOf(text);
+    if (key.length < DECK_LETTERS || /[:：]$/.test(text)) continue;
+    // (The first name in the description, on its own in some box, is not the description.)
+    const said = told.some(
+      (d) =>
+        key.startsWith(d.slice(0, DECK_KEY)) ||
+        (d.startsWith(key.slice(0, DECK_KEY)) && (key.length >= DECK_KEY || d === key)),
+    );
+    const named = [el, el.parentElement].find((e) =>
+      DECK_NAME.test(e?.getAttribute("class") ?? ""),
+    );
+    if (!said) {
+      if (!named || countWords(text) < DECK_WORDS || DECK_FACTS.test(text)) continue;
+      // (A box of the same name with other words: the cards of other stories.)
+      const kind = boxKind(named);
+      if (all(doc, tag(named)).some((e) => boxKind(e) === kind && lettersOf(spoken(e)) !== key))
+        continue;
+    }
+    if (out.some((d) => lettersOf(d.text) === key)) continue;
+    if (heads.some((h) => h.startsWith(key) || key.startsWith(h))) continue;
+    if (linkedLength(el) >= 0.3 * text.length || BOX_PITCH.test(text)) continue;
+    if (el.closest(`${STRAY_BOXES}, a, li`) || motto(el)) continue;
+    const clone = el.cloneNode(true) as Element;
+    for (const by of all(clone, DECK_BYLINE)) by.remove();
+    const parent = el.parentElement;
+    const head =
+      boxHeading(el) ?? (parent?.childElementCount === 1 ? boxHeading(parent) : undefined);
+    // (A fold's own buttons are no heading.)
+    const fold = !!head && /\b(read|show|see|view) (more|less)\b/i.test(textOf(head));
+    out.push({ el, i: 0, text, clone, head: fold ? undefined : head, said, seq, before });
+  }
+  return out;
+}
+/** Puts a standfirst into the article, as a paragraph, with the heading of its box. */
+function putDeck(at: Element, d: Deck, anchor: Node | null): void {
+  const p = at.ownerDocument.createElement("p");
+  p.setAttribute("class", "lede");
+  p.setAttribute(DECK_MARK, "");
+  p.append(...Array.from(at.ownerDocument.importNode(d.clone, true).childNodes));
+  at.insertBefore(p, anchor);
+  restoreBoxHeading(at, d, p);
+}
+const lettersOf = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** The article has it: its words before the clean-up, or after it (a hidden "Permalink"). */
+const deckIn = (d: Deck, letters: string) =>
+  [lettersOf(d.text), slotKey(d.el)].some((t) => t !== "" && letters.includes(t));
+function motto(el: Element): boolean {
+  for (const e of [el, el.parentElement, el.parentElement?.parentElement])
+    if (e && MOTTO.test(`${e.getAttribute("class") ?? ""} ${e.id}`)) return true;
+  return false;
+}
+
 /**
  * What sits between the page's headline and the article's container, which Readability leaves
  * out: a standfirst or summary paragraph right under the <h1>, and a hero figure (the last one
  * before the text, with its caption). Both go back at the top, in page order.
  */
-function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs: string[]): void {
+function restoreLead(
+  article: Element,
+  blocks: Block[],
+  loose: Block[],
+  decks: Deck[],
+  leadSrcs: string[],
+): void {
   const long = (b: Block) => b.kind === "p" && b.text.length > 100;
   // Readability may re-parse the page on a retry, so match by text as well as by node.
   const inArticle = new Set(
     all(article, "p, h1, h2").map((e) => textOf(e).replace(/\s+/g, " ").trim()),
   );
   const kept = (b: Block) => article.contains(b.el) || (b.text !== "" && inArticle.has(b.text));
+  const letters = slotKey(article);
+  const lost = decks.filter((d) => !deckIn(d, letters));
+  // (With no such paragraph, a text set in boxes, only what the page itself calls its description
+  // comes back: convertPage.)
   const first = blocks.find((b) => long(b) && kept(b));
   if (!first) return;
   const before = blocks.filter((b) => b.i < first.i && !kept(b));
@@ -1483,10 +1635,29 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
     if (!isLede(b)) break;
     ledes.push(b);
   }
+  // And a standfirst the run above does not see (standfirsts), unless the text has its words.
+  // (Not the first of a run of paragraphs that were all left out: that may be the text's
+  // opening, which restoreOpening puts back whole.)
+  const opens = (d: Deck) => {
+    const [own, next] = blocks.filter((b) => b.kind === "p" && b.i > d.i);
+    return own?.el === d.el && !!next && long(next) && !kept(next) && next.box === own.box;
+  };
+  const back = lost.filter(
+    (d) =>
+      d.i < first.i &&
+      !opens(d) &&
+      !ledes.some((x) => x.el.contains(d.el) || d.el.contains(x.el) || x.text === d.text),
+  );
   // (A caption's paragraph is not the text: the hero's own caption comes after it.)
   const prevPara = before.findLast(
-    (b) => long(b) && !ledes.includes(b) && !b.el.closest("figure") && !inBio(b),
+    (b) =>
+      long(b) &&
+      ![...ledes, ...back].some((l) => l.el === b.el || l.text === b.text) &&
+      !b.el.closest("figure") &&
+      !inBio(b),
   );
+  // (With a standfirst put back, not a picture above the headline.)
+  const above = prevPara?.i ?? (back.length ? (h1?.i ?? back[0]?.i ?? -1) : -1);
   const srcs = new Set(all(article, "img").map((i) => i.getAttribute("src")));
   const stems = new Set(
     all(article, "img")
@@ -1501,11 +1672,7 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
   // (Not a gallery's thumbnail, pictureGalleries: the hero is the picture they follow.)
   let hero = before.findLast(
     (b) =>
-      b.kind === "figure" &&
-      b.src &&
-      b.i > (prevPara?.i ?? -1) &&
-      fresh(b) &&
-      !b.el.hasAttribute(GALLERY_MARK),
+      b.kind === "figure" && b.src && b.i > above && fresh(b) && !b.el.hasAttribute(GALLERY_MARK),
   );
   // Else the picture set beside the headline: the page's hero, often in a plain box
   // rather than a figure, or above a note ("co-published with …") that ends the run above.
@@ -1532,7 +1699,8 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
         )
       : [];
   const heroes = slides.length > 1 ? slides : hero ? [hero] : [];
-  const add = [...ledes, ...heroes, ...summary.slice(0, 1)].sort((a, b) => a.i - b.i);
+  const add: Array<Block | Deck> = [...ledes, ...back, ...heroes, ...summary.slice(0, 1)];
+  add.sort((a, b) => a.i - b.i);
   if (!add.length) return;
   const at =
     article.childElementCount === 1 && article.firstElementChild?.firstElementChild
@@ -1540,6 +1708,10 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
       : article;
   const anchor = at.firstChild;
   for (const b of add) {
+    if ("said" in b) {
+      putDeck(at, b, anchor);
+      continue;
+    }
     if (b === summary[0]) {
       // The summary's points, as the list they were.
       const doc = article.ownerDocument;
@@ -1569,7 +1741,10 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
     }
     if (b.kind !== "figure" && b.kind !== "img") node.setAttribute("class", "lede");
     at.insertBefore(node, anchor);
-    if (b.kind === "p") restoreBoxHeading(article, b, node);
+    if (b.kind === "p") {
+      const deck = lost.find((d) => d.text === b.text);
+      restoreBoxHeading(article, deck?.head ? deck : b, node);
+    }
   }
 }
 
@@ -1798,6 +1973,96 @@ function restoreFigures(article: Element, blocks: Block[]): void {
   }
 }
 
+/** Fewest words of prose that sections must lack to be put back (restoreSections). */
+const SECTION_LOST = 100;
+/** Fewest words of a line that counts as prose there. */
+const SECTION_LINE = 8;
+/** Least share of a section's prose, or of the article's, that makes it kept (or in the row). */
+const SECTION_KEPT = 0.5;
+
+/**
+ * Whole sections that Readability left out beside kept ones (W-1951): a manual page cut into a
+ * row of boxes of one kind, each opened by its own heading, of which it takes one, or only a
+ * large table in one. When half or more of the article comes from such a row, and sections of
+ * the row it lacks hold SECTION_LOST words of prose or more, the row stands in for the article:
+ * its sections in page order, and beside them only what the article already had. Not a section of
+ * links, a pitch, or one in a sidebar, footer or form. `page` is the cleaned page.
+ */
+function restoreSections(article: Element, page: Document): void {
+  const norm = (s: string) => s.replace(/\s+/g, "");
+  const rows = new Map<Element, Set<Element>>();
+  for (const h of all(page, "h2, h3, h4")) {
+    let e: Element = h;
+    while (e.parentElement?.firstElementChild === e) {
+      e = e.parentElement;
+      const up = e.parentElement;
+      if (!up || !/^(div|section)$/.test(tag(e))) continue;
+      const kind = boxKind(e);
+      if (Array.from(up.children).filter((c) => boxKind(c) === kind).length < 2) continue;
+      rows.set(up, (rows.get(up) ?? new Set()).add(e));
+    }
+  }
+  let have: string | undefined;
+  let runs = new Map<string, number>();
+  // (A line that the article holds cut in two, or without the caption in it, is there too.)
+  const there = (t: string, words: string) => {
+    if (have?.includes(t)) return true;
+    const mine = [...fourGrams(words).keys()];
+    return mine.length > 0 && mine.filter((g) => runs.has(g)).length >= 0.5 * mine.length;
+  };
+  for (const [box, sections] of rows) {
+    if (sections.size < 2 || box.closest(STRAY_BOXES)) continue;
+    if (have === undefined) {
+      have = norm(textOf(article));
+      runs = fourGrams(textOf(article).replace(/\s+/g, " ").trim());
+    }
+    const text = have;
+    const lines = (root: Element) =>
+      all(root, "p, li, dd, pre, td")
+        .filter((e) => !e.querySelector("p, li, dd, pre, td"))
+        .map((e) => {
+          const t = textOf(e).replace(/\s+/g, " ").trim();
+          return [norm(t), countWords(t), t] as const;
+        })
+        .filter(([, n]) => n >= SECTION_LINE);
+    let kept = 0;
+    let lost = 0;
+    const bad = new Set<Element>();
+    for (const sec of sections) {
+      const said = lines(sec);
+      const words = said.reduce((n, [, w]) => n + w, 0);
+      const got = said.reduce((n, [t, w, line]) => n + (there(t, line) ? w : 0), 0);
+      kept += got;
+      if (words && got >= SECTION_KEPT * words) continue;
+      const t = textOf(sec).trim();
+      if (linkedLength(sec) >= 0.3 * t.length || BOX_PITCH.test(t.slice(0, 200))) {
+        if (!got) bad.add(sec);
+      } else lost += words - got;
+    }
+    const mine = lines(article);
+    const total = mine.reduce((n, [, w]) => n + w, 0);
+    if (lost < SECTION_LOST || kept < SECTION_KEPT * total) continue;
+    const at = article.querySelector("#readability-page-1") ?? article;
+    const parts = Array.from(box.children).filter((c) => {
+      if (sections.has(c)) return !bad.has(c);
+      const t = norm(textOf(c));
+      if (t && text.includes(t)) return true;
+      // The page's own words before and between its sections.
+      return (
+        (lines(c).length > 0 || (tag(c) === "p" && t !== "")) &&
+        !c.matches(STRAY_BOXES) &&
+        linkedLength(c) < 0.3 * textOf(c).length &&
+        !BOX_PITCH.test(textOf(c))
+      );
+    });
+    // Nothing that the article has may go missing.
+    const now = parts.map((c) => norm(textOf(c))).join("\n");
+    if (mine.some(([t]) => !now.includes(t))) continue;
+    at.replaceChildren(...parts.map((c) => article.ownerDocument.importNode(c, true)));
+    return;
+  }
+}
+
 /**
  * Paragraphs of the text that Readability left out among kept ones: a body cut into many small
  * boxes of a paragraph or two, of which it keeps the larger ones. A paragraph of prose (15 or more
@@ -1810,13 +2075,25 @@ function restoreFigures(article: Element, blocks: Block[]): void {
  * one, or one that repeats the text (a pull quote: half or more of its runs of four words are in
  * the article).
  */
-function restoreProse(article: Element, blocks: Block[]): void {
+function restoreProse(article: Element, blocks: Block[], decks: Deck[]): void {
   const norm = (s: string) => s.replace(/\s+/g, " ").trim();
-  const inArticle = new Map(all(article, "p").map((p) => [norm(textOf(p)), p] as const));
+  // (A standfirst put back stands for its own element only: the page's cards of stories may say
+  // it again, and their neighbours are other stories.)
+  const inArticle = new Map(
+    all(article, `p:not([${DECK_MARK}])`).map((p) => [norm(textOf(p)), p] as const),
+  );
+  const deckAt = new Map(
+    decks.flatMap((d) => {
+      const p = all(article, `p[${DECK_MARK}]`).find((x) => textOf(x) === textOf(d.clone));
+      return p ? [[d.el, p] as const] : [];
+    }),
+  );
   const back = new Map<Block, Element>();
   const paras = blocks.filter((b) => b.kind === "p" && b.text && !b.el.closest("figure"));
   const nodeOf = (b: Block) =>
-    article.contains(b.el) ? b.el : (back.get(b) ?? (b.text ? inArticle.get(b.text) : undefined));
+    article.contains(b.el)
+      ? b.el
+      : (back.get(b) ?? deckAt.get(b.el) ?? (b.text ? inArticle.get(b.text) : undefined));
   // A paragraph the page repeats (two embeds' "Video (youtube.com)" lines) is not taken for the
   // last kept one by its text: the kept one may be the other.
   const seen = new Map<string, number>();
@@ -2174,6 +2451,8 @@ function closingBox(prev: Block, b: Block, paras: Block[]): boolean {
   return prose.length >= 2 && words >= 0.6 * all;
 }
 
+const STRAY_BOXES =
+  'figure, aside, nav, footer, form, button, details, table, [hidden], [aria-hidden="true"], [style*="display:none" i], [style*="display: none" i]';
 const STRAY_NOT_TEXT =
   'a, figure, aside, nav, footer, header, form, button, details, td, th, [hidden], [aria-hidden="true"], [style*="display:none" i], [style*="display: none" i]';
 
@@ -2265,9 +2544,16 @@ function leadImageInfo(
   };
 }
 
+/** A box that is a caption by its tag or by a part of its class name. */
+const isCaption = (e: Element) =>
+  tag(e) === "figcaption" ||
+  /(^|[^a-z])caption([^a-z]|$)/i.test(
+    (e.getAttribute("class") ?? "").replace(/([a-z])([A-Z])/g, "$1-$2"),
+  );
+
 /**
  * The caption of a hero image: its figure's figcaption, else a caption-like element (a class
- * naming a caption, or <small>) beside it within a few levels up.
+ * naming a caption, or <small>) right after it or beside it within a few levels up.
  */
 function captionNear(img: Element): string | undefined {
   const clean = (e: Element | null | undefined) => {
@@ -2275,7 +2561,22 @@ function captionNear(img: Element): string | undefined {
     return t.length >= 3 && t.length <= 400 ? t : undefined;
   };
   const fig = img.closest("figure");
-  if (fig) return clean(fig.querySelector("figcaption"));
+  const own = fig?.querySelector("figcaption");
+  if (own) return clean(own);
+  // The caption set right after the box or the link that holds only the picture (W-1953).
+  let box: Element = img;
+  while (box.parentElement && all(box.parentElement, "img").length === 1 && !box.nextElementSibling)
+    box = box.parentElement;
+  const after = box.nextElementSibling;
+  if (
+    after &&
+    !spacedText(box) &&
+    !after.querySelector("img, p + p") &&
+    isCaption(after) &&
+    countWords(textOf(after)) > 1
+  )
+    return clean(after);
+  if (fig) return undefined;
   let up: Element | null = img.parentElement;
   for (let i = 0; i < 8 && up && all(up, "img").length === 1; i++, up = up.parentElement) {
     const near = all(up, 'figcaption, [class*="caption" i], small').find((e) => !e.contains(img));

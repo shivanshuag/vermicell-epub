@@ -15,6 +15,8 @@ export interface Candidates {
   modified: Array<[string, Source]>;
   language: Array<[string, Source]>;
   description: Array<[string, Source]>;
+  /** The second headline a page's data names: its standfirst (W-1950). */
+  altHeadline: Array<[string, Source]>;
   canonicalUrl: Array<[string, Source]>;
   leadImage: Array<[string, Source]>;
   h1?: string;
@@ -215,6 +217,7 @@ export function collectCandidates(doc: Document, url: string): Candidates {
     modified: [],
     language: [],
     description: [],
+    altHeadline: [],
     canonicalUrl: [],
     leadImage: [],
   };
@@ -270,6 +273,7 @@ export function collectCandidates(doc: Document, url: string): Candidates {
       "json-ld",
     );
     push("description", str(a.description), "json-ld");
+    push("altHeadline", str(a.alternativeHeadline), "json-ld");
     push("language", str(a.inLanguage), "json-ld");
     const img = a.image ?? a.thumbnailUrl;
     push("leadImage", Array.isArray(img) ? str(img[0]) : str(img), "json-ld");

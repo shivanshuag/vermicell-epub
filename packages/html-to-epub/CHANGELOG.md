@@ -67,3 +67,9 @@
   (`limits.imageTimeMs`, 180 s), and `report.imagesNotFetched` counts those that did not come. A
   `fetchImage` that throws `pictureFailure(response)` gives the converter what it needs for this;
   `nodeImageFetcher()` now throws a `FetchError` where it gave null.
+- The line under the headline (a standfirst, a subtitle, an abstract with its heading) is kept
+  wherever the page sets it; before, only a paragraph that ends like a sentence was.
+- A manual page made of a row of headed sections keeps all of them; before, one section, or one
+  large table, could be taken for the whole page.
+- The caption set right after the lead picture's figure or link is read as its caption.
+- Square brackets, braces, bars and backslashes in a link's address are written as their codes.

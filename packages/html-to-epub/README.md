@@ -271,7 +271,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    a side, one named as an icon, logo, avatar or sprite, or a counter with no file name; it
    is the lead, so it is dropped, not linked, when it cannot be fetched or is under 400 px
    wide, and then the page's lead image stands in for it; when it is the page's lead image
-   itself, that is put first as before, with its caption). A hero that is one slide of a
+   itself, that is put first as before, with its caption, also one set right after its
+   figure or link, W-1953). A hero that is one slide of a
    carousel (three or more boxes side by side of one tag and class, each one picture with no
    heading or linked words) comes back with the carousel's other slides that the text does
    not show, in page order. A picture is known by its source: a resizing proxy that names
@@ -333,7 +334,13 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    a standfirst under 60 characters is put back when it is a sentence (6 words or more, ending
    in a full stop, question or exclamation mark: a one-line dek). A standfirst set as an h2
    straight after the headline (an "alternative headline") is put back the same way, as a
-   paragraph, when it is such a sentence. A list of points written as prose (30 or more words,
+   paragraph, when it is such a sentence. Any other line of 20 or more letters under the
+   headline (a box, a small heading, no full stop) is put back when the page's description or
+   second headline opens with the same words, or when its box is named a standfirst and it has
+   6 or more words, with the heading of its box ("Abstract"); never a motto, a line of facts, a
+   pitch or a line of links (W-1950). When half or more of the text comes from a row of headed
+   boxes of one kind and the row's other boxes hold 100 or more words of prose that it lacks,
+   the whole row is taken (W-1951). A list of points written as prose (30 or more words,
    under 30% links; not in another list, a recipe, nav, header, footer, aside, form or table)
    that stood between two paragraphs Readability kept, and that it left out, goes back between
    them when none of its items is in the article already and the two paragraphs (or the parts

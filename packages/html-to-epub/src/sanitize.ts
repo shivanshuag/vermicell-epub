@@ -224,6 +224,20 @@ const CARD_BLURB_WORDS = 40;
 /** Words (other than its number) a numbering heading may hold: "Step", "Schritt", "Stage". */
 const LABEL_WORDS = 1;
 
+/**
+ * An address a reader app can open (W-1954): a browser forgives a bare "%", a space, a square
+ * bracket, a brace, a bar or a backslash after the host, but they are not allowed there in an
+ * EPUB. Written as their codes, they lead to the same page.
+ */
+function openableUrl(href: string): string {
+  const host = /^https?:\/\/[^/?#]*/i.exec(href)?.[0] ?? "";
+  const rest = href
+    .slice(host.length)
+    .replace(/%(?![0-9A-Fa-f]{2})/g, "%25")
+    .replace(/[[\]<>"{}|\\^`\s]/g, (c) => encodeURIComponent(c));
+  return host + rest;
+}
+
 /** Phrasing tags that sites also use as boxes (blockish). */
 const WRAPPERS = new Set(["span", "a", "label", "b", "strong", "em", "i", "small", "u"]);
 /** Blocks of text such a wrapper may hold. */
@@ -1330,9 +1344,7 @@ class Sanitiser {
         f = decodeURIComponent(f);
       } catch {}
       target = `#${this.mapId(f)}`;
-    } else if (/^(https?:|mailto:)/i.test(href))
-      // A bare "%" ("…#40%") or a space is not a valid URL in an EPUB: encode them.
-      target = href.replace(/%(?![0-9A-Fa-f]{2})/g, "%25").replace(/\s/g, "%20");
+    } else if (/^(https?:|mailto:)/i.test(href)) target = openableUrl(href);
     if (this.inLink || !target) {
       const inner = this.inlineChildren(a);
       return id ? `<span id="${id}">${inner}</span>` : inner;

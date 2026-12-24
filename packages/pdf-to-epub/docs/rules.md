@@ -9685,6 +9685,48 @@ a very slow line, a page of hundreds of pictures loses its last ones; the count 
 thumbnails on the page, not to those that arrived first. *Origin:* new. *Why:* the same page could
 give two different books, depending on which picture was quicker. *How it could go wrong:* none known.
 
+**W-1950 The line under the headline.** *(New in WP-GX; html-to-epub, `standfirsts` and
+`restoreLead` in `packages/html-to-epub/src/index.ts`.)* A standfirst, subtitle or abstract set
+between the headline and the text comes back as the first paragraph of the book, whatever it is made
+of: a plain box, a small heading, a paragraph without a full stop, or a line in a header that the
+clean-up drops whole. The page itself has to say that it is one: its description or its second
+headline (`alternativeHeadline`) opens with the same 40 letters (a shorter line has to be all of it), or
+its box is named a standfirst
+(`dek`, `standfirst`, `subtitle`, `chapo`, `abstract` and the like) and the line has six words or
+more. Left out: the site's motto, a line of facts (a date between bars, "1,965 words", "7 min read"),
+a line that ends in a colon, a pitch, a line of links, the writer's name inside the line, a box whose
+name other lines on the page share (cards of other stories), and anything in a sidebar, menu, form,
+table or figure. The heading of its box ("Abstract") comes with it. A line that the article already has
+is not said twice. *Origin:* new. *Why:* it was the largest loss left: the article extractor takes the
+box that holds the running text, and the line above it is in another box. The older rule took only
+paragraphs that end like a sentence. *How it could go wrong:* a description written for search
+engines that is also printed under the headline is taken for a standfirst.
+
+**W-1951 Sections left out beside kept ones.** *(New in WP-GX; html-to-epub, `restoreSections` in
+`packages/html-to-epub/src/index.ts`.)* A manual page is often a row of boxes of one kind, each
+opened by its own heading. The article extractor can take one of them, or only a large table inside
+one. When half or more of the article comes from such a row, and the row's other sections hold 100
+words of prose or more that the book lacks, the whole row stands in for the article, in page order,
+with the page's own prose between the sections. It is not done when any line of the article would go
+missing. A section of links or a pitch stays out, and so does a
+row in a sidebar, footer or form. *Origin:* new. *Why:* one page of a database manual kept one table
+of 2,400 words and lost 8,600 words. *How it could go wrong:* a page whose text and extras (other
+stories, a biography) are boxes of the same kind under headings gets those extras back.
+
+**W-1953 A caption beside the lead picture.** *(New in WP-GX; html-to-epub, `captionNear` in
+`packages/html-to-epub/src/index.ts`.)* The lead picture's caption is also read from the element right
+after the figure, or right after the link that holds only the picture, when that element is a
+`figcaption` or its class name has the part "caption". *Origin:* new. *Why:* the caption was looked for
+inside the figure only, and beside a picture only while no other picture was near. *How it could go
+wrong:* none known.
+
+**W-1954 Addresses that a reader app can open.** *(New in WP-GX; html-to-epub, `openableUrl` in
+`packages/html-to-epub/src/sanitize.ts`.)* In a link's address, after the host, square brackets, braces,
+bars, backslashes, quotes and angle brackets are written as their codes, as a space and a bare "%"
+already were. *Origin:* extends the older rule. *Why:* browsers forgive them, but they are not valid
+in an EPUB and some reader apps refuse the link. *How it could go wrong:* none known; the coded
+address leads to the same page.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.
