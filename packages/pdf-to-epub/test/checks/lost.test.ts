@@ -28,6 +28,17 @@ describe("content-lost", () => {
   const body = [0, 1, 2].map((i) => `Some body text ${i}`).join(" ");
   const more = [0, 1, 2].map((i) => `More body text ${i}`).join(" ");
 
+  it("an invisible letter read as one word with a shown one is explained by its drop", () => {
+    const glued = fakePdf([[["The nTranstorno study", 72, 300, 10]]]);
+    const book = fakeBook({ chapters: ["<p>The Transtorno study</p>"] });
+    const white = { rule: "W-1784", kind: "clipped" as const };
+    expect(checkLost(book, glued, { drops: [drop(0, "n", white)] }).unexplained).toBe(0);
+    // another rule's drop, or a rest the EPUB lacks, explains nothing
+    expect(checkLost(book, glued, { drops: [drop(0, "n")] }).unexplained).toBe(1);
+    const other = fakeBook({ chapters: ["<p>The Other study</p>"] });
+    expect(checkLost(other, glued, { drops: [drop(0, "n", white)] }).unexplained).toBe(1);
+  });
+
   it("a running head the ledger lists is explained; a lost line is not", () => {
     const book = fakeBook({ chapters: [`<p>${body}</p><p>${more}</p>`] });
     const ledger = { drops: [drop(0, "The Book Title"), drop(1, "The Book Title")], bodySize: 10 };
@@ -317,6 +328,17 @@ describe("drop ledger audit", () => {
       ],
     });
     expect(r.suspicious[0]?.detail).toMatch(/^one drop of \d+ words/);
+  });
+
+  it("a drop of text painted in the paper's colour is not suspicious", () => {
+    const lines = bodyLines(30)
+      .map((l) => l[0])
+      .join("\n");
+    const r = checkLost(fakeBook({ chapters: [`<p>${text(3)}</p>`] }), pdf, {
+      bodySize: 10,
+      drops: [drop(1, lines, { rule: "W-1784", kind: "clipped" })],
+    });
+    expect(r.suspicious).toEqual([]);
   });
 });
 

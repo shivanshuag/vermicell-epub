@@ -1297,8 +1297,10 @@ export function splitScriptHeads(items: RawItem[], draws: ScriptPair[]): RawItem
             .filter(([head]) => it.text.length > head.length && it.text.startsWith(head))
             .flatMap(([, list]) => list)
             .find(([a, b]) => {
-              const rest = it.text.slice(a.text.trimEnd().length).trimStart();
-              const next = b.text.trimStart();
+              // W-1785 (changed in WP-GN): a draw's word spaces may be moves, not glyphs
+              // ("whenthetransmural" for "when the transmural"), so spaces are not compared.
+              const rest = it.text.slice(a.text.trimEnd().length).replace(/\s+/gu, "");
+              const next = b.text.replace(/\s+/gu, "");
               return (
                 it.font === a.font &&
                 rest !== "" &&

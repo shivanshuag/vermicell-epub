@@ -1307,6 +1307,10 @@ font, and lines of prose came out as subscripts. *Could go wrong:* an item that 
 draws by chance at the same place; the first draw's size, baseline and position must match the
 item. Real scripts that hold words ("max", "inc") stay scripts: only what is drawn back at full
 size moves.
+*(Changed in WP-GN)* The texts are compared without their spaces: a draw's word spaces may be
+moves between its glyphs, not glyphs ("whenthetransmural" for the item's "when the transmural"),
+and an index "0" before a whole line of prose stayed a subscript holding the line, which S9 then
+set apart from its sentence.
 
 **W-1786 A dash belongs to what follows it.** *(New in WP-GD, extractor, after W-1785.)* A
 lone dash, hyphen or minus item, no larger than the item right after it (within `DASH_SAME`)
@@ -1426,6 +1430,16 @@ left has its mark at its left, so a mark touching its right side is the word bef
 it as it did. A mark set up to an em off its word is not taken, and nor is then any mark of its row:
 the hole it left would split the line. *Could go wrong:*
 the same run at the end of a word is a raised figure in any book; letters are never taken.
+
+**W-1860 A long list of note numbers is a superscript.** *(New in WP-GN; S3 `bestOverlap`, W-11.)*
+A small run of twelve or more characters is a line of small type (W-11) unless it shares a row's
+baseline. A list of note numbers ("7,14,29,30,35") is that long too: raised over the end of a line, it
+was set as a line of its own and then joined the row above it as a subscript, so the numbers moved to
+the end of the line before, ahead of the words they follow. A small run of digits and list signs only
+(commas, dashes, brackets), raised by at least `NOTE_RAISE_MIN_EM` and at most one em of the row's
+size, that starts within `NOTE_TOUCH_EM` of the end of a larger run on the row's baseline, is taken
+as a script of that row. *Could go wrong:* a column of small figures set just after a line's end
+(a table's) joins that line; it must touch a run's end and be raised over it.
 
 **W-12 Superscript and subscript marking.** The line's **reference baseline** is the baseline
 carrying the most characters. Mark a run as:

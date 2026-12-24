@@ -32,6 +32,10 @@ import { bracketTerm, DELIMITER_ONLY, fractionText, nestScripts, termText } from
 
 /** A neighbouring run is horizontally "near" a line when within this many em (W-11 step 2). */
 const ATTACH_REACH_EM = 2;
+/** W-1860: how far a note list's baseline is raised at least, × the row's size. */
+const NOTE_RAISE_MIN_EM = 0.2;
+/** W-1860: how far a note list may start from the end of the run it follows, × that run's size. */
+const NOTE_TOUCH_EM = 0.3;
 
 interface Cluster {
   runs: Run[];
@@ -710,7 +714,7 @@ function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
     // the next column, a caption), not a super- or subscript. It joins a full-size line only
     // on the same baseline and a word space from one of its runs, as small capitals or a
     // smaller font inside the line are.
-    if (charCount(run) >= SMALL_LINE_MIN_CHARS) {
+    if (charCount(run) >= SMALL_LINE_MIN_CHARS && !noteList(c, run, local)) {
       const tight = BASELINE_TOL_ACROSS_GAP * Math.min(run.size, local.refSize);
       const beside = c.runs.some((r) => horizontalGap(r, run) < Math.max(r.size, run.size));
       if (!beside || Math.abs(run.baseline - local.ref) >= tight) continue;
@@ -723,6 +727,27 @@ function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
     }
   }
   return best;
+}
+
+/** W-1860: the characters of a list of note numbers ("7,14,29–35", "[35, 36, 40]"). */
+const NOTE_LIST = /^[\s\d,;.\-–—[\]()]+$/u;
+
+/**
+ * W-1860 (new in WP-GN): a long small run that holds only note numbers ("7,14,29,30,35") and is
+ * raised over a full-size run of the row, touching its end, is that run's superscript, not a
+ * line of small type. As a line of its own it stood between two rows and joined the row above,
+ * so the numbers moved to the start of their printed line, before the words they follow.
+ */
+function noteList(c: Cluster, run: Run, local: { ref: number; refSize: number }): boolean {
+  if (!NOTE_LIST.test(run.text) || !/\d/u.test(run.text)) return false;
+  const raise = local.ref - run.baseline;
+  if (raise < NOTE_RAISE_MIN_EM * local.refSize || raise > local.refSize) return false;
+  return c.runs.some(
+    (r) =>
+      r.size > run.size &&
+      Math.abs(r.baseline - local.ref) < 0.05 * r.size &&
+      Math.abs(run.x - (r.x + r.width)) < NOTE_TOUCH_EM * r.size,
+  );
 }
 
 /** The extent and reference baseline of a cluster's runs within `reach` of `run` across. */

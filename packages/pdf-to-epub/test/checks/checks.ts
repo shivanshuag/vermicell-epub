@@ -1222,6 +1222,16 @@ export function checkLost(
         }
       }
     }
+    // W-1784: an invisible letter painted against a shown word reads as one word with it in the
+    // PDF's text layer ("n" and "Transtorno" as "nTranstorno"): the drop explains that word when
+    // the rest of it is a word the EPUB has.
+    if (d.rule === "W-1784")
+      for (const w of tokens(d.text))
+        for (const [m, k] of budget)
+          if (k > 0 && m !== w && (m.startsWith(w) || m.endsWith(w))) {
+            const rest = m.startsWith(w) ? m.slice(w.length) : m.slice(0, -w.length);
+            if (e.has(rest)) take(m);
+          }
     return got;
   });
   // The PDF's text layer may also lose a line's spaces ("womeninthelab ourmarket" for a running
@@ -1335,6 +1345,9 @@ export function checkLost(
     if (!n || coverPages.has(d.pageIndex) || d.kind === "contents") return;
     // W-301 (WP-L): a hidden copy whose shown copy the EPUB keeps lost nothing.
     if (hiddenCopy.get(d)?.kept) return;
+    // W-1784: text painted in the paper's colour shows nothing on the page, so dropping it
+    // loses nothing a reader saw, however many words it holds.
+    if (d.rule === "W-1784") return;
     const at = `page ${d.pageIndex + 1} ${d.rule} ${d.kind}`;
     const flag = (why: string) =>
       suspicious.push({

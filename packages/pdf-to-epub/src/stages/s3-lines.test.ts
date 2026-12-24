@@ -48,6 +48,48 @@ describe("S3 lines (W-11)", () => {
     expect(got[0]?.runs[0]).toMatchObject({ text: "12", script: "sup" });
   });
 
+  it("W-1860: keeps a long list of note numbers on the line it is raised over", () => {
+    const got = lines([
+      item("a full line of body text set across the whole column", 50, 100, { width: 380 }),
+      item("the last words end.", 50, 112, { width: 120 }),
+      item("7,14,29,30,35 ", 170, 108, { size: 6.7, width: 40 }),
+      item("The next sentence starts here.", 214, 112, { width: 150 }),
+    ]);
+    expect(got.map((l) => l.text)).toEqual([
+      "a full line of body text set across the whole column",
+      "the last words end.7,14,29,30,35 The next sentence starts here.",
+    ]);
+    expect(got[1]?.runs.find((r) => r.text.startsWith("7,14"))?.script).toBe("sup");
+  });
+
+  it("W-1860: leaves rows of small digits that are not a mark after a word's end", () => {
+    // a table row in small type under a line, starting at the column's edge
+    const table = lines([
+      item("a full line of body text set across the whole column", 50, 100, { width: 380 }),
+      item("12 34 56 78 90 11", 50, 108, { size: 6.7, width: 60 }),
+      item("the next line of body text.", 50, 120, { width: 140 }),
+    ]);
+    expect(table.map((l) => l.text)).toEqual([
+      "a full line of body text set across the whole column",
+      "12 34 56 78 90 11",
+      "the next line of body text.",
+    ]);
+    // raised over the middle of a word (a numerator's place), not after its end
+    const over = lines([
+      item("a full line of body text set across the whole column", 50, 100, { width: 380 }),
+      item("the last words end.", 50, 112, { width: 120 }),
+      item("1,234,567,890", 80, 108, { size: 6.7, width: 40 }),
+    ]);
+    expect(over.find((l) => l.text.includes("last words"))?.text).toBe("the last words end.");
+    // a footnote's own long number at the start of its line, before its words
+    const note = lines([
+      item("a full line of body text set across the whole column", 50, 100, { width: 380 }),
+      item("12,13,14,15,16 ", 50, 108, { size: 6.7, width: 40 }),
+      item("The note's own text follows.", 92, 112, { width: 150 }),
+    ]);
+    expect(note.find((l) => l.text.includes("note's"))?.runs[0]?.text).not.toMatch(/^12,13/);
+  });
+
   it("marks a subscript (H₂O)", () => {
     const got = lines([
       item("H", 50, 100, { width: 7 }),

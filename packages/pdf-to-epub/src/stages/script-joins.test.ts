@@ -31,6 +31,17 @@ describe("W-1785 a script joined to the full-size words after it", () => {
       "(restored",
     ]);
   });
+  it("splits where the second draw's word spaces are moves, not glyphs", () => {
+    const spaced = item("0 when the pressure is zero", 20, 92, { size: 7, width: 120 });
+    const pair: [typeof script, typeof words] = [
+      { ...script, text: "0" },
+      { ...words, x: 26, text: "whenthepressureiszero" },
+    ];
+    expect(splitScriptHeads([spaced], [pair])).toMatchObject([
+      { text: "0", size: 7 },
+      { text: " when the pressure is zero", x: 26, size: 10, baseline: 90 },
+    ]);
+  });
   it("leaves a larger first draw, other fonts, a shared baseline and other text alone", () => {
     for (const [a, b] of [
       [{ ...script, size: 12 }, words],

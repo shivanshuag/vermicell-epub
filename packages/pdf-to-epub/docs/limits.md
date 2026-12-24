@@ -2460,3 +2460,5 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `SAME_SIZE`, `SAME_SCALE` (WP-GB) | 1.6, 1.15 | src/extract/font-outlines.ts | how much smaller a mark can be drawn in a glyph that holds several, and how much more one way than the other | ratio | W-1743 | fonts draw such marks at two thirds |
 | `SAMPLES` (WP-GB) | 48 | src/extract/font-outlines.ts | points an outline is compared at | points | W-1743 | enough for a letter; the time grows with its square |
 | `MAX_GLYPHS` (WP-GB) | 2000 | src/extract/font-outlines.ts | glyphs of a font whose outlines are read | glyphs | W-1743 | a guard; the subsets concerned have under a hundred |
+| `NOTE_RAISE_MIN_EM` (WP-GN) | 0.2 | src/stages/s3-lines.ts | how far a note list's baseline is raised at least | × the row's size | W-1860 | a note mark is raised a third of an em or more; a run on the row's baseline needs no rule |
+| `NOTE_TOUCH_EM` (WP-GN) | 0.3 | src/stages/s3-lines.ts | how far a note list may start from the end of the run it follows | × that run's size | W-1860 | a mark touches its word; a word space is about 0.25 em, and a list set further off is not a mark |
