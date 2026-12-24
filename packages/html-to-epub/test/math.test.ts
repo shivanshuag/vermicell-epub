@@ -156,6 +156,16 @@ describe("a formula as a line of text", () => {
     expect(
       await mathml('<mover accent="true"><mi mathvariant="bold-italic">w</mi><mo>¯</mo></mover>'),
     ).toBe("<b>w̄</b>");
+    // A name that the page has slanted stays so; one letter, or an upright name, is plain.
+    expect(await mathml("<mi>𝑡</mi><mo>=</mo><mi>𝑙𝑒𝑛𝑔𝑡ℎ</mi><mo>/</mo><mi>max</mi>")).toBe(
+      "t = <i>length</i>/max",
+    );
+    expect(await mathml('<mi mathvariant="italic">top</mi><mo>+</mo><mi>low</mi>')).toBe(
+      "<i>top</i> + low",
+    );
+    expect(tex("\\mathit{diff}(x) + \\mathit{a} + \\textit{high}")).toBe(
+      "<i>diff</i>(x) + a + <i>high</i>",
+    );
     expect(await mathml("<mi>X</mi><mover><mo>→</mo><mi>d</mi></mover><mi>Y</mi>")).toBe(
       "X →<sup>d</sup> Y",
     );

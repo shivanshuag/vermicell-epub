@@ -528,11 +528,13 @@ function alphabet(t: string, style: string): string {
     script: [0x1d49c, 0x1d4b6],
     fraktur: [0x1d504, 0x1d51e],
     bold: [0x1d400, 0x1d41a],
+    italic: [0x1d434, 0x1d44e],
   };
   const holes: Record<string, string> = {
     "double-struck": "CℂHℍNℕPℙQℚRℝZℤ",
     script: "BℬEℰFℱHℋIℐLℒMℳRℛeℯgℊoℴ",
     fraktur: "CℭHℌIℑRℜZℨ",
+    italic: "hℎ",
   };
   const from = start[style];
   if (!from) return t;
@@ -551,7 +553,8 @@ function alphabet(t: string, style: string): string {
 
 /**
  * Bold and slanted letters of the mathematical alphabets, which few fonts have, as plain ones: a
- * letter of a formula is slanted anyway, and a bold one (a vector) is set in `<b>`.
+ * letter of a formula is slanted anyway, and a bold one (a vector) is set in `<b>`. Two slanted
+ * letters or more in a row are a name that the page has slanted, and stay so (W-1824).
  */
 function plainLetters(html: string): string {
   const letter = (c: string): [string, boolean] => {
@@ -562,7 +565,11 @@ function plainLetters(html: string): string {
     const face = Math.floor((n - 0x1d400) / 52);
     return [String.fromCharCode(at < 26 ? 65 + at : 71 + at), face !== 1];
   };
-  return html.replace(/(?:[\u{1d400}-\u{1d49b}\u{1d7ce}-\u{1d7d7}]\p{M}*)+/gu, (run) => {
+  const names = html.replace(
+    /[\u{1d434}-\u{1d467}\u210e]{2,}(?!\p{M})/gu,
+    (run) => `<i>${[...run].map((c) => (c === "\u210e" ? "h" : letter(c)[0])).join("")}</i>`,
+  );
+  return names.replace(/(?:[\u{1d400}-\u{1d49b}\u{1d7ce}-\u{1d7d7}]\p{M}*)+/gu, (run) => {
     let out = "";
     let was = false;
     for (const c of run) {
@@ -619,6 +626,9 @@ function mathml(el: Element): Item {
       if (/script|fraktur|double/.test(style))
         return { k: "atom", t: alphabet(s, style.replace(/^bold-/, "")) };
       if (/^bold/.test(style)) return { k: "atom", t: alphabet(s, "bold") };
+      // (One letter is slanted without saying so; a name that is says so.)
+      if (style === "italic" && /^[A-Za-z]{2,}$/.test(s))
+        return { k: "atom", t: alphabet(s, style) };
       return /^[\p{L} ]+$/u.test(s) ? name(s) : operator(s);
     }
     case "mn":
@@ -821,7 +831,7 @@ const FACES: Record<string, string> = {
   mathscr: "script",
   mathfrak: "fraktur",
   mathbf: "bold",
-  mathit: "",
+  mathit: "italic",
   mathsf: "",
   mathtt: "",
   boldsymbol: "bold",
@@ -1096,6 +1106,8 @@ class Tex {
         if (s) out.push({ k: "space" });
       } else if (/^(math|oper)/.test(c)) out.push(name(w.replace(/\s+/g, "")));
       else if (JOINING.test(w)) out.push({ k: "atom", t: w, word: true });
+      else if (c === "textit" && /^[A-Za-z]{2,}$/.test(s))
+        out.push({ k: "atom", t: alphabet(w, "italic") });
       else if (/^[\p{L}\p{N}_-]+$/u.test(s)) out.push(name(w));
       else out.push({ k: "atom", t: w.replace(/\s+/g, " "), word: true });
       return;

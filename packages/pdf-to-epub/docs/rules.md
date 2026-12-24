@@ -9241,6 +9241,12 @@ Where the page has a picture of a matrix, cases or a wide accent, the picture st
 *Why:* such formulas were printed as raw TeX. *How it could go wrong:* a large matrix is a long
 line, which reads worse than a picture would.
 
+**W-1824 Slanted names stay slanted.** *(New in WP-GI; html-to-epub, `plainLetters` in
+`packages/html-to-epub/src/math.ts`.)* Two or more slanted mathematical letters in a row, or a name
+that the page marks as italic (`\mathit`, `mathvariant="italic"`), are set in `<i>`. A single letter
+stays plain. *Origin:* new. *Why:* names of variables ran into the words beside them. *How it could
+go wrong:* two factors that the page typed in slanted letters are set in `<i>` as well.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.
