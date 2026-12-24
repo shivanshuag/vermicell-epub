@@ -73,3 +73,9 @@
   large table, could be taken for the whole page.
 - The caption set right after the lead picture's figure or link is read as its caption.
 - Square brackets, braces, bars and backslashes in a link's address are written as their codes.
+- A news page saved after it scrolled on into other stories keeps its own story only; before, another
+  story could stand under the headline.
+- A picture that is itself the button that enlarges it is kept, a gallery of them comes with its
+  captions, and a plain box of a picture and its caption is set as a figure.
+- A picture whose page marks it for lazy loading is no longer replaced by its blurred preview.
+- Long pages with many paragraphs convert faster.

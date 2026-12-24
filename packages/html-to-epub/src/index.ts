@@ -20,10 +20,13 @@ import { findFootnotes } from "./footnotes.ts";
 import { type BookImage, prepareImage, processImages } from "./images/process.ts";
 import { browserImageDecoder, browserSvgRenderer } from "./images/rasterize.ts";
 import {
+  captionedBoxes,
   dropOtherArticles,
+  dropOtherStories,
   factBoxes,
   keepUnits,
   openPanels,
+  pictureButtons,
   restorePanels,
   shelvePanels,
 } from "./kept-parts.ts";
@@ -385,7 +388,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   // (Before the clean-up of links with no address, which the openers are.)
   popupTables(doc);
   const titles = candidates.title.map(([t]) => t);
-  dropOtherArticles(doc, pageUrl, titles, report.removed);
+  if (!dropOtherArticles(doc, pageUrl, titles, report.removed))
+    dropOtherStories(doc, report.removed);
   openPanels(doc);
   keepUnits(doc);
   unwrapInline(doc);
@@ -402,6 +406,8 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   treeTables(doc);
   pictureTables(doc);
   pictureGalleries(doc, pageUrl);
+  pictureButtons(doc);
+  captionedBoxes(doc);
   figuresFromCaptions(doc);
   dropIcons(doc);
   keepTextBoxes(doc);
@@ -1906,7 +1912,9 @@ function restoreFigures(article: Element, blocks: Block[]): void {
       (linkedLength(f.clone) > 0.5 * f.text.length || text.includes(f.text))
     )
       continue;
-    const prev = paras.findLast((p) => p.i < f.i);
+    // A gallery of buttons may stand below the page's facts, which are no part of the article.
+    const opens = f.el.getAttribute(GALLERY_MARK) === "opens";
+    const prev = paras.findLast((p) => p.i < f.i && (!opens || !!nodeOf(p)));
     const next = paras.find((p) => p.i > f.i);
     const after = prev && nodeOf(prev);
     const anchor = next && nodeOf(next);
@@ -1965,7 +1973,7 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     }
     // A closing picture: after the last kept paragraph, in the same kind of box as it (a
     // teaser for the next story sits in a box of its own kind and stays out).
-    if (paras.some((p) => p.i > prev.i && nodeOf(p)) || f.box !== prev.box) continue;
+    if (paras.some((p) => p.i > prev.i && nodeOf(p)) || (f.box !== prev.box && !opens)) continue;
     const node = article.ownerDocument.importNode(f.clone, true) as Element;
     (closing.get(prev) ?? after).after(node);
     closing.set(prev, node);
@@ -2019,7 +2027,8 @@ function restoreSections(article: Element, page: Document): void {
     const text = have;
     const lines = (root: Element) =>
       all(root, "p, li, dd, pre, td")
-        .filter((e) => !e.querySelector("p, li, dd, pre, td"))
+        // (In page order: one that holds another is followed by it.)
+        .filter((e, i, found) => !found[i + 1] || !e.contains(found[i + 1] as Element))
         .map((e) => {
           const t = textOf(e).replace(/\s+/g, " ").trim();
           return [norm(t), countWords(t), t] as const;

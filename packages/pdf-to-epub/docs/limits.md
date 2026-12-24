@@ -2506,3 +2506,6 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `SECTION_LOST` (WP-GX; html-to-epub) | 100 | ../html-to-epub/src/index.ts | prose that the row's other sections must hold and the book lack | words | W-1951 | a real section, not a note |
 | `SECTION_LINE` (WP-GX; html-to-epub) | 8 | ../html-to-epub/src/index.ts | shortest line that counts as prose there | words | W-1951 | menu entries and labels are shorter |
 | `SECTION_KEPT` (WP-GX; html-to-epub) | 0.5 | ../html-to-epub/src/index.ts | part of the article that must come from the row, and part of a section's prose that makes it kept | share | W-1951 | more than half: the row is the article |
+| `DATE_LINE` (WP-GY; html-to-epub) | 80 | ../html-to-epub/src/kept-parts.ts | longest line that is a story's day or hour | characters | W-1960 | a day, an hour and "updated" with both again |
+| `BUTTON_PICTURE` (WP-GY; html-to-epub) | 100 | ../html-to-epub/src/kept-parts.ts | narrowest declared width of a picture in a button that is no icon | px | W-1961 | the width under which other pictures count as icons |
+| `BOX_CAPTION` (WP-GY; html-to-epub) | 300 | ../html-to-epub/src/kept-parts.ts | longest line under a picture that is its caption | characters | W-1961, W-1962 | about three printed lines; a paragraph is longer |

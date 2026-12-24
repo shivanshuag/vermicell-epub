@@ -9746,6 +9746,49 @@ already were. *Origin:* extends the older rule. *Why:* browsers forgive them, bu
 in an EPUB and some reader apps refuse the link. *How it could go wrong:* none known; the coded
 address leads to the same page.
 
+**W-1960 The next stories on a page that scrolls on.** *(New in WP-GY; html-to-epub,
+`dropOtherStories` in `packages/html-to-epub/src/kept-parts.ts`.)* A news page can load the next
+stories under the one that was asked for. Saved after scrolling, it holds several, and the book could
+get the longest one under the first one's headline. W-1874 needs the address of each story; this rule
+goes by structure. The page has two or more boxes of the same kind (element and first class), each with
+its own main heading (`h1`), the writer, day or hour before its first paragraph, and a paragraph of 15
+words or more. Exactly one main heading on the page says what the page's own title says (its shared
+title, `og:title`; without one, the window's title), whole or without the site's name. That heading
+stands in the first box. Then the other boxes go, and the report names each. Nothing changes when no
+heading or more than one says the title, when the title stands outside the boxes, when a box carries no
+writer or day (an article cut into parts), or when the page calls itself a live blog. *Origin:* new.
+*Why:* another story's text under this story's headline is as bad as lost text. *How it could go wrong:*
+a digest whose own title is that of its first entry would keep only that entry.
+
+**W-1961 A picture that is a button.** *(New in WP-GY; html-to-epub, `pictureButtons` in
+`packages/html-to-epub/src/kept-parts.ts`, and `restoreFigures`.)* The clean-up drops buttons with all
+they hold. A picture that is itself the button that opens it larger now stays: one picture in the button,
+no SVG, not declared under 100 px, not in a menu or form, and the button is in a figure or says that
+it enlarges (label, class or target). A button with words of its own is left out, but for a message that
+several picture buttons repeat ("scroll to load"). A picture also shown outside a button is a second
+copy. A row of such buttons, each in a cell with at most a caption, becomes a row of figures with those
+captions; it goes after the text when it stands there, also below a box of facts. *Origin:* new.
+*Why:* picture essays lost 9 of 10 pictures, and papers lost their figures. *How it could go wrong:* a
+large control drawn as a photograph.
+
+**W-1962 A plain box of a picture and its caption.** *(New in WP-GY; html-to-epub, `captionedBoxes` in
+`packages/html-to-epub/src/kept-parts.ts`.)* A box of just one picture and one line of up to 300
+characters under it, with two or more paragraphs of 15 words beside it, is a figure, and the line is
+its caption. The line has to open with a label and a number ("Figure 4.") or say what the picture's
+description says. As a figure it goes back into the text when the article extractor leaves it out.
+*Origin:* new. *Why:* pages made from AsciiDoc mark figures as plain boxes, and one lost all its
+pictures. *How it could go wrong:* a teaser whose line repeats its picture's description, set among
+the paragraphs without a link.
+
+**W-1963 The picture, not its blurred preview.** *(New in WP-GY; html-to-epub, `fixUrlsAndImages` in
+`packages/html-to-epub/src/preclean.ts`.)* The article extractor gives a picture whose class says
+"lazy" the address found in the last of its attributes that holds one. When the page also names a
+blurred preview or a small copy in an attribute, that one won. The clean-up has already found the
+picture's own address, so it takes the word out of the class, and the extractor leaves the address alone.
+A picture for which only a placeholder was found keeps the class. *Origin:* new. *Why:* a site's
+books had blurred pictures in the text. *How it could go wrong:* a page whose `src` is a small copy not
+known as a placeholder, with the real address in an attribute that the clean-up does not know.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

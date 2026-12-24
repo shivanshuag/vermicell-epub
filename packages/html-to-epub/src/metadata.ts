@@ -177,10 +177,12 @@ function people(v: Json | undefined): Author[] {
   return out;
 }
 
-function meta(doc: Document, ...keys: string[]): string | undefined {
-  for (const k of keys) {
+/** `metas`: the page's meta elements, found once (a search for each name reads the whole page). */
+function meta(metas: Element[], ...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const k = key.toLowerCase();
     for (const attr of ["property", "name", "itemprop"]) {
-      const el = doc.querySelector(`meta[${attr}="${k}" i]`);
+      const el = metas.find((m) => m.getAttribute(attr)?.toLowerCase() === k);
       const v = el?.getAttribute("content");
       if (v && clean(v)) return clean(v);
     }
@@ -209,6 +211,7 @@ export function splitByline(s: string): Author[] {
 }
 
 export function collectCandidates(doc: Document, url: string): Candidates {
+  const metas = all(doc, "meta");
   const c: Candidates = {
     title: [],
     authors: [],
@@ -235,7 +238,7 @@ export function collectCandidates(doc: Document, url: string): Candidates {
   const dl = [...doc.querySelectorAll(DATELINE)].find(notComment);
   const dateline =
     dl?.getAttribute("datetime") ?? dl?.getAttribute("content") ?? dl?.getAttribute("title");
-  c.wiki = /^MediaWiki\b/i.test(meta(doc, "generator") ?? "");
+  c.wiki = /^MediaWiki\b/i.test(meta(metas, "generator") ?? "");
 
   // JSON-LD: the article object first, then any other.
   const objs = jsonLdObjects(doc);
@@ -281,14 +284,18 @@ export function collectCandidates(doc: Document, url: string): Candidates {
   for (const o of objs) if (types(o).includes("WebSite")) push("site", str(o.name), "json-ld");
 
   // OpenGraph and friends.
-  push("title", meta(doc, "og:title"), "opengraph");
-  push("site", meta(doc, "og:site_name"), "opengraph");
-  push("description", meta(doc, "og:description"), "opengraph");
-  push("published", meta(doc, "article:published_time", "og:article:published_time"), "opengraph");
-  push("modified", meta(doc, "article:modified_time", "og:updated_time"), "opengraph");
-  push("leadImage", meta(doc, "og:image:secure_url", "og:image", "og:image:url"), "opengraph");
-  push("canonicalUrl", meta(doc, "og:url"), "opengraph");
-  push("language", meta(doc, "og:locale"), "opengraph");
+  push("title", meta(metas, "og:title"), "opengraph");
+  push("site", meta(metas, "og:site_name"), "opengraph");
+  push("description", meta(metas, "og:description"), "opengraph");
+  push(
+    "published",
+    meta(metas, "article:published_time", "og:article:published_time"),
+    "opengraph",
+  );
+  push("modified", meta(metas, "article:modified_time", "og:updated_time"), "opengraph");
+  push("leadImage", meta(metas, "og:image:secure_url", "og:image", "og:image:url"), "opengraph");
+  push("canonicalUrl", meta(metas, "og:url"), "opengraph");
+  push("language", meta(metas, "og:locale"), "opengraph");
   const articleAuthors = metaAll(doc, "article:author").filter((a) => !/^https?:/.test(a));
   push(
     "authors",
@@ -299,7 +306,7 @@ export function collectCandidates(doc: Document, url: string): Candidates {
   // Other meta tags.
   push(
     "title",
-    meta(doc, "twitter:title", "citation_title", "dc.title", "parsely-title", "sailthru.title"),
+    meta(metas, "twitter:title", "citation_title", "dc.title", "parsely-title", "sailthru.title"),
     "meta",
   );
   const metaAuthors = [
@@ -319,7 +326,7 @@ export function collectCandidates(doc: Document, url: string): Candidates {
   push(
     "published",
     meta(
-      doc,
+      metas,
       "citation_publication_date",
       "dc.date",
       "dcterms.date",
@@ -333,9 +340,9 @@ export function collectCandidates(doc: Document, url: string): Candidates {
     ),
     "meta",
   );
-  push("description", meta(doc, "description", "twitter:description", "dc.description"), "meta");
-  push("leadImage", meta(doc, "twitter:image", "twitter:image:src"), "meta");
-  push("language", meta(doc, "dc.language", "content-language", "language"), "meta");
+  push("description", meta(metas, "description", "twitter:description", "dc.description"), "meta");
+  push("leadImage", meta(metas, "twitter:image", "twitter:image:src"), "meta");
+  push("language", meta(metas, "dc.language", "content-language", "language"), "meta");
   const httpLang = doc
     .querySelector('meta[http-equiv="content-language" i]')
     ?.getAttribute("content");

@@ -362,6 +362,11 @@ export function fixUrlsAndImages(doc: Document, pageUrl: string): void {
       img.removeAttribute(k);
     if (best) img.setAttribute("src", best);
     else img.removeAttribute("src");
+    // The article extractor gives a picture whose class says "lazy" the address of its last
+    // attribute that has one, a blurred preview for one (W-1963). This one has its address.
+    const cls = img.getAttribute("class");
+    if (best && !isPlaceholder(best) && cls && /lazy/i.test(cls))
+      img.setAttribute("class", cls.replace(/lazy/gi, "").trim());
     // The smaller copies, tried in turn when the first cannot be fetched (processImages);
     // kept already from an earlier pass when there is no srcset now.
     const smaller = order.slice(1);

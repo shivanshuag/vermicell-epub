@@ -14,7 +14,7 @@ import {
   tag,
   textOf,
 } from "./dom.ts";
-import { BOX_PITCH, fourGrams, JUNK, JUNK_TEXT, SITE_HEADING } from "./preclean.ts";
+import { BOX_PITCH, fourGrams, GALLERY_MARK, JUNK, JUNK_TEXT, SITE_HEADING } from "./preclean.ts";
 
 const wordsOf = (t: string) =>
   t
@@ -614,3 +614,211 @@ const address = (el: Element, base: string) => {
 /** The title a box gives itself: in an attribute, or in its first main heading. */
 const titleOf = (el: Element) =>
   wordsOf(el.getAttribute("data-title") || line(el.querySelector('h1, [class~="h1"]'))).join(" ");
+
+/** Longest line that is the story's day (dropOtherStories). */
+const DATE_LINE = 80;
+/** What a story says of itself under its headline: its author, its day. */
+const STORY_MARK =
+  'time, [rel~="author"], [itemprop="author"], [itemprop="datePublished"], [class*="byline" i], [class*="author" i], [class*="date" i]';
+const kindOf = (e: Element) =>
+  `${tag(e)}.${(e.getAttribute("class") ?? "").trim().split(/\s+/)[0]}`;
+
+/**
+ * Other stories on a page that scrolls on into them (W-1960), known by structure alone, where
+ * no box states its address (dropOtherArticles): boxes of one kind, each holding one main
+ * heading, the story's author, day or hour before its first paragraph, and a paragraph of
+ * prose. When just one main heading on the page is the page's own title, and it stands in the
+ * first of the boxes, the others go. A live blog, a digest, an article cut into sections under
+ * main headings (they carry no author or day), and a page whose title stands outside the boxes
+ * stay whole.
+ */
+export function dropOtherStories(doc: Document, removed: string[]): number {
+  const heads = all(doc, "h1").filter((h) => wordsOf(line(h)).length > 0);
+  if (heads.length < 2) return 0;
+  const names = pageNames(doc);
+  const own = heads.filter((h) => {
+    const its = wordsOf(line(h)).join(" ");
+    return names.some((n) => n === its || (its.length > 20 && n.startsWith(`${its} `)));
+  });
+  const mine = own[0];
+  if (own.length !== 1 || !mine || LIVE_BLOG.test(doc.documentElement.innerHTML)) return 0;
+  const others = heads.filter((h) => h !== mine);
+  for (let box = mine.parentElement; box; box = box.parentElement) {
+    const first = box;
+    if (/^(body|html)$/.test(tag(first)) || others.some((h) => first.contains(h))) break;
+    if (!first.getAttribute("class") || !isStory(first, mine)) continue;
+    const kind = kindOf(first);
+    const twins = others.flatMap((h) => {
+      for (let e = h.parentElement; e; e = e.parentElement)
+        if (kindOf(e) === kind) return [{ e, h }];
+      return [];
+    });
+    if (!twins.length || twins.some(({ e }) => !startsBefore(first, e))) continue;
+    const stories = twins.filter(
+      ({ e, h }) => all(e, "h1").every((x) => x === h || !line(x)) && isStory(e, h),
+    );
+    if (stories.length !== twins.length) continue;
+    for (const { e, h } of stories) {
+      removed.push(`another story "${line(h).slice(0, 40)}"`);
+      remove(e);
+    }
+    return stories.length;
+  }
+  return 0;
+}
+const LIVE_BLOG = /LiveBlogPosting/;
+/**
+ * The page's title as its head gives it, whole and without the site's name before or after it:
+ * the title it is shared under, else the window's (which follows the story in view on a page
+ * that was scrolled).
+ */
+function pageNames(doc: Document): string[] {
+  const shared = doc.querySelector('meta[property="og:title"], meta[name="og:title"]');
+  const told = shared?.getAttribute("content") || doc.querySelector("title")?.textContent || "";
+  const parts = told.split(/\s+[|\-–—:·•»]\s+/);
+  const names = new Set<string>();
+  for (let i = 1; i <= parts.length; i++) names.add(wordsOf(parts.slice(0, i).join(" ")).join(" "));
+  if (parts.length > 1) names.add(wordsOf(parts.slice(1).join(" ")).join(" "));
+  names.delete("");
+  return [...names];
+}
+/** A line that tells a day or an hour. */
+const DATED = /\b(19|20)\d\d\b|\b\d{1,2}[:.]\d{2}\b/;
+/** The box holds the story under the heading: its author or day, then its prose. */
+function isStory(box: Element, head: Element): boolean {
+  const text = all(box, "p").find(
+    (p) => wordsOf(line(p)).length >= 15 && linkDensity(p) < 0.5 && startsBefore(head, p),
+  );
+  if (!text) return false;
+  const above = (m: Element) =>
+    !!line(m) && !m.contains(head) && !m.contains(text) && startsBefore(m, text);
+  return (
+    all(box, STORY_MARK).some(above) ||
+    all(box, "div, span, p").some(
+      (m) =>
+        line(m).length <= DATE_LINE && DATED.test(line(m)) && above(m) && startsBefore(head, m),
+    )
+  );
+}
+
+/** A button that opens its picture larger, by its own words or class. */
+const ENLARGES = /enlarge|zoom|expand|full.?(size|screen|width)|viewer|lightbox|gallery/i;
+/** Narrowest picture, by its own width attribute, that is no icon. */
+const BUTTON_PICTURE = 100;
+
+/**
+ * A picture that is itself the button that opens it larger (W-1961): it stays, without the
+ * button, which the clean-up drops with all it holds. One picture, no icon, in a button that is
+ * all a figure shows, or that says it opens the picture larger (its label, class or target), and
+ * no words but a message that all the page's picture buttons repeat. A picture that the page
+ * also shows outside a button is a second copy. In a row of such buttons, each in a cell with at
+ * most a caption, each becomes a figure of a gallery, which goes after the text when the page
+ * sets it there (restoreFigures). Returns the number of pictures kept.
+ */
+export function pictureButtons(doc: Document): number {
+  const buttons = all(doc, "button").filter((b) => all(b, "img").length === 1);
+  if (!buttons.length) return 0;
+  const said = buttons.map(line);
+  const src = (im: Element) =>
+    (im.getAttribute("data-src") || im.getAttribute("src") || "").replace(/[?#].*$/, "");
+  const shown = new Set(
+    all(doc, "img")
+      .filter((im) => !im.closest("button"))
+      .map(src),
+  );
+  const cells = new Set<Element>();
+  let n = 0;
+  buttons.forEach((b, i) => {
+    const img = b.querySelector("img") as Element;
+    const at = src(img);
+    const width = Number(img.getAttribute("width")) || undefined;
+    if (!at || /\.svg$|^data:/i.test(at) || shown.has(at)) return;
+    if (width !== undefined && width < BUTTON_PICTURE) return;
+    if (b.closest("nav, header, footer, aside, form, [role='dialog']")) return;
+    const says = [...b.attributes].some((a) => ENLARGES.test(a.value));
+    const words = said[i] ?? "";
+    if (words && (!says || said.filter((t) => t === words).length < 2)) return;
+    if (!says && !b.closest("figure")) return;
+    // In a gallery of such buttons, each in a cell of its own with at most a caption.
+    const cell = b.parentElement as Element;
+    const rest = [...cell.children].filter((e) => e !== b);
+    const caption = rest.map(spacedText).join(" ").replace(/\s+/g, " ").trim();
+    const row = [...(cell.parentElement?.children ?? [])].filter((e) => kindOf(e) === kindOf(cell));
+    const gallery =
+      says &&
+      tag(cell) !== "figure" &&
+      !!cell.getAttribute("class") &&
+      row.length > 1 &&
+      row.every(
+        (e) => all(e, "img").length === 1 && (cells.has(e) || !!e.querySelector("button")),
+      ) &&
+      rest.every((e) => e.matches('[class*="caption" i]')) &&
+      caption.length <= BOX_CAPTION;
+    const pic = img.closest("picture") ?? img;
+    if (!gallery) b.replaceWith(pic);
+    else {
+      cells.add(cell);
+      const figure = doc.createElement("figure");
+      figure.setAttribute(GALLERY_MARK, "opens");
+      figure.append(pic);
+      if (caption) {
+        const fc = doc.createElement("figcaption");
+        fc.textContent = caption;
+        figure.append(fc);
+      }
+      cell.replaceChildren(figure);
+    }
+    n++;
+  });
+  return n;
+}
+
+/** Longest line under a picture that is its caption (captionedBoxes). */
+const BOX_CAPTION = 300;
+/** A caption's label: a word or two and a number ("Figure 4.", "图 2:"). */
+const BOX_LABEL = /^\p{L}{1,12}\.?\s?\d+(\.\d+)*\s?[.:：–—-]/u;
+
+/**
+ * A plain box of one picture and one line under it, among the text's paragraphs (W-1962): a
+ * figure whose page does not call it one. The line is its caption when it opens with a label
+ * and a number, or says what the picture's description says. As a figure it is kept, and goes
+ * back into the text when the reader leaves its box out. Returns the number of figures made.
+ */
+export function captionedBoxes(doc: Document): number {
+  let n = 0;
+  for (const img of all(doc, "img")) {
+    if (img.closest("figure, a[href], button, table, li, nav, header, footer, aside, form"))
+      continue;
+    let pic: Element = img;
+    while (pic.parentElement && pic.parentElement.children.length === 1 && !line(pic.parentElement))
+      pic = pic.parentElement;
+    const box = pic.parentElement;
+    const under = pic.nextElementSibling;
+    if (!box || !under || !/^(div|section)$/.test(tag(box)) || box.children.length !== 2) continue;
+    const text = line(under);
+    if (!/^(div|p|span)$/.test(tag(under)) || !text || text.length > BOX_CAPTION) continue;
+    if (
+      line(box) !== text ||
+      under.querySelector("h1, h2, h3, h4, h5, h6, ul, ol, table, div, p + p, img")
+    )
+      continue;
+    const alt = wordsOf(img.getAttribute("alt") ?? "").join(" ");
+    const said = wordsOf(text).join(" ");
+    if (!BOX_LABEL.test(text) && !(alt.length > 10 && (said.includes(alt) || alt.includes(said))))
+      continue;
+    const beside = [...(box.parentElement?.children ?? [])].filter(
+      (p) =>
+        p !== box &&
+        (tag(p) === "p" ? p : p.querySelector(":scope > p")) &&
+        wordsOf(line(p)).length >= 15,
+    );
+    if (beside.length < 2 || linkDensity(under) >= 0.5) continue;
+    const figure = doc.createElement("figure");
+    const caption = doc.createElement("figcaption");
+    caption.append(...Array.from(under.childNodes));
+    figure.append(pic, caption);
+    box.replaceWith(figure);
+    n++;
+  }
+  return n;
+}

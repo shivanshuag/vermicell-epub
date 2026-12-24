@@ -259,7 +259,10 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    (W-1871); and the unit of a time written once for the eye and once for screen readers
    (W-1873). An item whose card repeats its numbered, linked heading keeps one heading with the
    number and the link (W-1872). A second article that the page loaded under this one, by its
-   own title and address, goes, and the report names it (W-1874). Wide pictures set between
+   own title and address, goes, and the report names it (W-1874). So do the next stories of a
+   page saved after it scrolled on into them, known by structure: boxes of one kind, each with
+   its own main heading and its writer or day, of which just the first says the page's own
+   title (W-1960). Wide pictures set between
    the boxes of a body that they split move into it with the later boxes, in page order (W-1921). A short link to a heading,
    figure, table, theorem or equation is a link to that part, not to a note (W-1800).
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
@@ -453,7 +456,11 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    open in a lightbox** counts as such a gallery too: each item's one picture inside a button
    of no words that says it opens a dialog (`aria-haspopup`, or an attribute naming a modal,
    lightbox, dialog or gallery), no link in the item; a row of icon buttons stays out. The
-   gallery's list is written without list marks.
+   gallery's list is written without list marks. A
+   picture that is itself the button that enlarges it stays wherever it stands, a figure or a
+   row of cells with captions (W-1961), and a plain box of one picture and its caption, among
+   the paragraphs, is a figure (W-1962). A picture's own address is never replaced by that of a
+   blurred preview named in another attribute (W-1963).
    A **numbered list lettered or in roman numerals** by its `type` or its own
    `list-style-type` (lower-alpha, upper-roman, …) keeps those marks through a class the
    stylesheet sets, so a text that answers "A) 70–100" matches the list above it.
