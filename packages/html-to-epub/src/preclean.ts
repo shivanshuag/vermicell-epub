@@ -18,6 +18,7 @@ import {
   SMALLER_MARK,
   smallerValue,
   spacedText,
+  startsBefore,
   TREE_MARK,
   tag,
   textBeside,
@@ -2781,7 +2782,9 @@ export function flattenRepeatedItems(doc: Document): number {
  * boilerplate class, no prose, picture, heading, quote or caption between them outside them) each hold MIN_SPLIT_PROSE or more prose
  * paragraphs and together hold SPLIT_SHARE of the page's prose, the later boxes' content is
  * moved to the end of the first, in page order. Of wrappers around the same boxes, the
- * innermost is taken. Returns the number of boxes joined.
+ * innermost is taken. Returns the number of boxes joined. Boxes with the text's own wide pictures
+ * between them (widePictures) are joined with those pictures, whatever their wrappers and
+ * however little text a later box holds.
  */
 export function joinSplitBody(doc: Document): number {
   if (!doc.body) return 0;
@@ -2797,18 +2800,23 @@ export function joinSplitBody(doc: Document): number {
     g.push(el);
     groups.set(k, g);
   }
-  let best: { boxes: Element[]; prose: number } | undefined;
+  let best: { boxes: Element[]; prose: number; wide?: Element[] } | undefined;
   for (const els of groups.values()) {
     if (els.length < 2) continue;
     if (els.some((e, i) => els.some((o, j) => i !== j && o.contains(e)))) continue;
     // Boxes side by side are Readability's to join (with what stands between them).
     if (els.every((e) => e.parentElement === els[0]?.parentElement)) continue;
-    if (textBetween(els)) continue;
-    // Boxes in wrappers built alike (a stream of cards, one box in each) are scored together
-    // through their common ancestor; a body split by the page sits in wrappers built apart.
-    if (new Set(els.map((e) => wrapperPath(e, els))).size < 2) continue;
-    const counts = els.map((e) => proseOf(e).length);
-    if (counts.some((n) => n < MIN_SPLIT_PROSE)) continue;
+    // A body split by its own wide pictures: they come along, in their places (W-1921).
+    const wide = widePictures(els);
+    // (With wide pictures, a wrapper that also holds a sidebar is no better than the text's box.)
+    const counts = els.map((e) => proseOf(e).filter((p) => !wide || !p.closest("aside")).length);
+    if (!wide) {
+      if (textBetween(els)) continue;
+      // Boxes in wrappers built alike (a stream of cards, one box in each) are scored together
+      // through their common ancestor; a body split by the page sits in wrappers built apart.
+      if (new Set(els.map((e) => wrapperPath(e, els))).size < 2) continue;
+      if (counts.some((n) => n < MIN_SPLIT_PROSE)) continue;
+    }
     const sum = counts.reduce((a, b) => a + b, 0);
     if (sum < SPLIT_SHARE * total) continue;
     // The same paragraphs in wrappers around the boxes: the innermost, whose paragraphs
@@ -2818,16 +2826,61 @@ export function joinSplitBody(doc: Document): number {
       sum > best.prose ||
       (sum === best.prose && !!best.boxes[0]?.contains(els[0] ?? null))
     )
-      best = { boxes: els, prose: sum };
+      best = { boxes: els, prose: sum, wide };
   }
   if (!best) return 0;
   const [first, ...rest] = best.boxes;
   if (!first) return 0;
+  const wide = best.wide ?? [];
   for (const box of rest) {
+    while (wide[0] && startsBefore(wide[0], box)) first.append(wide.shift() as Element);
     first.append(...Array.from(box.childNodes));
     box.remove();
   }
   return rest.length;
+}
+/**
+ * The pictures set between the boxes of a split body rather than in them (a picture as wide as
+ * the page closes the column, and a new one opens after it): whole figures, or wrappers holding
+ * only figures, that are children of the boxes' common ancestor, each showing pictures that are
+ * not links. Undefined when there is none, when anything else of the text's own stands between
+ * the boxes (a sidebar's does not count), or when a box holds neither prose nor a picture, or
+ * the first no prose or the page's title.
+ */
+function widePictures(boxes: Element[]): Element[] | undefined {
+  const [first] = boxes;
+  const last = boxes[boxes.length - 1];
+  let root = first?.parentElement;
+  while (root && !root.contains(last ?? null)) root = root.parentElement;
+  if (!first || !last || !root) return undefined;
+  const wide = Array.from(root.children).filter(
+    (c) =>
+      startsBefore(first, c) &&
+      startsBefore(c, last) &&
+      !boxes.some((b) => c.contains(b)) &&
+      onlyFigures(c),
+  );
+  // (A box with the page's title is not one of the text's parts, but a wrapper of the page's.)
+  if (!wide.length || !all(first, "p").some(prose) || first.querySelector("h1")) return undefined;
+  if (boxes.some((b) => !all(b, "p").some(prose) && !b.querySelector("figure img")))
+    return undefined;
+  const kept = [...boxes, ...wide, ...all(root, "aside, nav")];
+  return textBetween(boxes, kept) ? undefined : wide;
+}
+/** A figure, or a wrapper with nothing but figures in it, whose pictures are not links. */
+function onlyFigures(el: Element): boolean {
+  if (/^(aside|nav|article|header|footer)$/.test(tag(el))) return false;
+  const figures = tag(el) === "figure" ? [el] : all(el, "figure");
+  return (
+    figures.length > 0 &&
+    figures.every(
+      (f) => all(f, "img").length > 0 && all(f, "a").every((a) => !a.querySelector("img")),
+    ) &&
+    (figures[0] === el ||
+      (!JUNK.test(el.getAttribute("class") ?? "") &&
+        textOf(el).replace(/\s+/g, "") ===
+          figures.map((f) => textOf(f).replace(/\s+/g, "")).join("")))
+  );
 }
 /** The tags and classes of a box's ancestors below the common ancestor of all the boxes. */
 function wrapperPath(box: Element, boxes: Element[]): string {
@@ -2842,21 +2895,20 @@ function wrapperPath(box: Element, boxes: Element[]): string {
  * Prose, a picture, a heading, a quote or a caption between the boxes of a split body, outside
  * them: the text's own, which joining the boxes would leave behind.
  */
-function textBetween(boxes: Element[]): boolean {
+function textBetween(boxes: Element[], known = boxes): boolean {
   const first = boxes[0];
   const last = boxes[boxes.length - 1];
   if (!first || !last) return false;
-  const after = (a: Node, b: Node) => (a.compareDocumentPosition(b) & 4) !== 0;
   return all(
     first.ownerDocument,
     "p, figure, figcaption, img, picture, h2, h3, h4, h5, h6, blockquote",
   ).some(
     (e) =>
-      after(first, e) &&
-      after(e, last) &&
-      !boxes.some((b) => b.contains(e)) &&
+      !known.some((b) => b.contains(e)) &&
       (tag(e) !== "p" || prose(e)) &&
-      (!/^(h\d|blockquote|figcaption)$/.test(tag(e)) || !!textOf(e).trim()),
+      (!/^(h\d|blockquote|figcaption)$/.test(tag(e)) || !!textOf(e).trim()) &&
+      startsBefore(first, e) &&
+      startsBefore(e, last),
   );
 }
 /** Prose paragraphs each box of a split body holds. */

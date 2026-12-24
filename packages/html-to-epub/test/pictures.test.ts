@@ -166,3 +166,106 @@ describe("pictures that fit a narrow screen", () => {
     expect(css).toContain("p.picture-first { text-indent: 0; }");
   });
 });
+
+/** The pictures of the book's text, by the last part of their addresses, in order. */
+function shown(r: { report: { images: Array<{ status: string; url: string }> } }, text: string) {
+  const kept = r.report.images.filter((i) => i.status === "kept");
+  return [...text.matchAll(/images\/img-(\d+)\./g)].map((m) =>
+    (kept[Number(m[1]) - 1]?.url ?? "").replace(/^.*\//, ""),
+  );
+}
+
+describe("wide pictures between the parts of an article (W-1921)", () => {
+  const fig = (n: string, cls = "fig") =>
+    `<figure class="${cls}"><img src="https://cdn.example/${n}.jpg" alt=""><figcaption>Caption of ${n}.</figcaption></figure>`;
+  const part = (inside: string) =>
+    `<div class="boxed"><div class="row"><div class="main">${inside}</div><aside class="side"><h2>Popular now</h2><p>Another story that the site would like the reader to open next, told in a sentence of some length.</p></aside></div></div>`;
+  const page = (flow: string) => ({
+    html: `<html><head><title>A story</title></head><body><main><div class="flow"><div class="boxed"><header><h1>A story</h1></header></div>${flow}</div></main></body></html>`,
+    url: "https://news.example/a-story",
+    now: NOW,
+  });
+  // (Each picture its own colour: a repeated picture is kept once.)
+  let shade = 0;
+  const run = async (flow: string) => {
+    const r = await convertHtml({
+      ...page(flow),
+      fetchImage: async () => picture(800 + ++shade, 500),
+    });
+    return { r, text: article(r.epub as Uint8Array) };
+  };
+
+  it("keeps them and the later parts in page order, a part with only a picture too", async () => {
+    const { r, text } = await run(
+      `${part(para(5) + fig("one"))}${fig("wide-a", "fig fig-wide")}${part(para(3) + fig("two"))}${fig("wide-b", "fig fig-wide")}${part(fig("three"))}`,
+    );
+    expect(shown(r, text)).toEqual(["one.jpg", "wide-a.jpg", "two.jpg", "wide-b.jpg", "three.jpg"]);
+    expect(text).toContain("Caption of wide-b.");
+    expect(text).not.toContain("Another story that the site");
+  });
+});
+
+describe("the picture above the headline (W-1922)", () => {
+  it("is the one the page names as its own, not the first of a strip of other stories", async () => {
+    const strip = ["x", "y", "z"]
+      .map(
+        (n) =>
+          `<div class="latest"><div class="thumb"><img src="https://cdn.example/${n}.jpg" width="150" height="150" alt=""></div><div>Story ${n}</div></div>`,
+      )
+      .join("");
+    const r = await convertHtml({
+      html: `<html><head><title>A story</title><meta property="og:image" content="https://cdn.example/hero.jpg"></head><body><div class="top">${strip}</div><section><div class="hero"><img src="https://cdn.example/hero.jpg" width="1920" height="1080" alt="A hiker"></div></section><article><header><h1>A story</h1></header><div class="text">${para(6)}</div></article></body></html>`,
+      url: "https://news.example/a-story",
+      now: NOW,
+      fetchImage: async () => picture(900, 500),
+    });
+    expect(shown(r, article(r.epub as Uint8Array))).toEqual(["hero.jpg"]);
+  });
+});
+
+describe("a page of hundreds of pictures (W-1923)", () => {
+  const body = (n: number) =>
+    Array.from(
+      { length: n },
+      (_, i) => `${para(1)}<figure><img src="https://cdn.example/${i}.png" alt=""></figure>`,
+    ).join("");
+  /** A small picture of its own for each address. */
+  const small = (u: string) => {
+    const n = Number(/(\d+)\.png/.exec(u)?.[1]);
+    const data = new Uint8Array(120 * 100 * 4).fill(255);
+    for (let i = 0; i < 120 * 100; i++) data[i * 4 + (i % 3)] = (n * 7 + i * (n % 5)) % 256;
+    data[0] = n % 256;
+    data[1] = n >> 8;
+    return encodePng({ width: 120, height: 100, data });
+  };
+  const run = async (n: number, maxImageBytes?: number, concurrency = 4) => {
+    let asked = 0;
+    const r = await convertHtml({
+      html: `<html><head><title>A story</title></head><body><article><h1>A story</h1>${body(n)}</article></body></html>`,
+      url: "https://news.example/a-story",
+      now: NOW,
+      fetchImage: async (u) => {
+        asked++;
+        // Answers out of order, as a network does.
+        for (let i = Number(/(\d+)\.png/.exec(u)?.[1]) % 4; i > 0; i--) await Promise.resolve();
+        return small(u);
+      },
+      limits: { concurrency, ...(maxImageBytes ? { maxImageBytes } : {}) },
+    });
+    const kept = r.report.images.filter((i) => i.status === "kept").length;
+    return { kept, asked, r };
+  };
+
+  it("keeps 150 pictures", async () => {
+    expect((await run(150)).kept).toBe(150);
+  });
+
+  it("fetches no more once the book is full, and keeps the same ones however they arrive", async () => {
+    const all = (await run(160)).r.report.imageBytes;
+    const room = Math.round((all * 110) / 160);
+    const [one, four] = [await run(160, room, 1), await run(160, room, 4)];
+    expect(one.asked).toBeLessThan(130);
+    expect(one.kept).toBeGreaterThan(95);
+    expect(four.r.report.images).toEqual(one.r.report.images);
+  });
+});

@@ -118,7 +118,7 @@ export { plainDate } from "./metadata.ts";
 export type * from "./types.ts";
 
 export const DEFAULT_LIMITS: Limits = {
-  maxImages: 100,
+  maxImages: 300,
   maxImageBytes: 20_000_000,
   maxImageSide: 1600,
   concurrency: 4,
@@ -1513,7 +1513,10 @@ function restoreLead(article: Element, blocks: Block[], loose: Block[], leadSrcs
       const stem = pictureStem(l);
       return bare(b.src) !== bare(l) && (!stem || pictureStem(b.src) !== stem);
     });
-  const near = hero || !h1 ? undefined : headlinePicture(h1, before, loose, first, ledes, fresh);
+  const near =
+    hero || !h1
+      ? undefined
+      : headlinePicture(h1, before, loose, first, ledes, fresh, (b) => !notLead(b));
   const headline = near && notLead(near) ? near : undefined;
   hero ??= headline;
   const summary = h1 ? leadSummary(before.filter((b) => b.i > h1.i)) : [];
@@ -1605,6 +1608,7 @@ function headlinePicture(
   first: Block,
   ledes: Block[],
   fresh: (b: Block) => boolean,
+  isLead: (b: Block) => boolean,
 ): Block | undefined {
   const ok = (b: Block) =>
     fresh(b) &&
@@ -1628,7 +1632,11 @@ function headlinePicture(
   };
   const after = pics.filter((b) => b.i > h1.i).sort((a, b) => a.i - b.i)[0];
   if (after && clear(after)) return after;
-  const above = pics.filter((b) => b.i < h1.i).sort((a, b) => b.i - a.i)[0];
+  // Pictures outside figures that follow one another share a place. The one the page names as
+  // its own wins there (a strip of other stories' thumbnails can stand before it).
+  const above = pics
+    .filter((b) => b.i < h1.i)
+    .sort((a, b) => b.i - a.i || Number(isLead(b)) - Number(isLead(a)))[0];
   return above && clear(above) ? above : undefined;
 }
 

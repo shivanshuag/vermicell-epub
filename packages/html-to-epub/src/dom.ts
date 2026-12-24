@@ -172,6 +172,29 @@ export function all(root: ParentNode, selector: string): Element[] {
   return Array.from(root.querySelectorAll(selector));
 }
 
+/**
+ * Whether `a` starts before `b` on the page (an element starts before what is in it). Not
+ * `compareDocumentPosition`: linkedom's compares how deep the two are nested, so in Node it
+ * gave another answer than a browser for the same page.
+ */
+export function startsBefore(a: Node, b: Node): boolean {
+  const path = (n: Node) => {
+    const up: Node[] = [];
+    for (let e: Node | null = n; e; e = e.parentNode) up.push(e);
+    return up.reverse();
+  };
+  const pa = path(a);
+  const pb = path(b);
+  if (a === b || pa[0] !== pb[0]) return false;
+  let i = 1;
+  while (i < pa.length && i < pb.length && pa[i] === pb[i]) i++;
+  const ca = pa[i];
+  const cb = pb[i];
+  if (!ca || !cb) return !ca;
+  for (let s = ca.nextSibling; s; s = s.nextSibling) if (s === cb) return true;
+  return false;
+}
+
 /** Collapsed, trimmed text. */
 export function textOf(n: Node | null | undefined): string {
   return (n?.textContent ?? "").replace(/\s+/g, " ").trim();

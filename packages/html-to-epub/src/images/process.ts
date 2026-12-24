@@ -273,6 +273,10 @@ function hash(b: Uint8Array): string {
   return `${(h1 >>> 0).toString(16)}-${(h2 >>> 0).toString(16)}-${b.length}`;
 }
 
+/** Pictures tried whatever room is left in the book, and the share of it that is as good as full. */
+const ALWAYS_TRIED = 100;
+const FULL_SHARE = 0.95;
+
 const EXT = {
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -428,12 +432,47 @@ export async function processImages(
   const prepared = new Array<Prepared | undefined>(todo.length);
   // The thumbnail each larger copy replaced (by index), kept in case the copy repeats a picture.
   const thumbs = new Map<number, Prepared>();
+  const own = new Set<string>();
+  // Pictures the book has no room for are let go as soon as that is known, in page order (the
+  // same count as below), so a page of hundreds holds no more than the book's own and the few
+  // being read. Past ALWAYS_TRIED pictures, a book as good as full takes no more, and the rest
+  // are not fetched. Not past a larger copy, whose place is settled at the end (W-1923).
+  const noRoom: Prepared = { ok: false, reason: "size budget" };
+  let settled = 0;
+  let sure = 0;
+  const sureOf = new Set<string>();
+  const full = () => settled >= ALWAYS_TRIED && sure > FULL_SHARE * limits.maxImageBytes;
+  const letGo = () => {
+    for (; settled < todo.length && prepared[settled]; settled++) {
+      if (full()) {
+        thumbs.delete(settled);
+        prepared[settled] = noRoom;
+        continue;
+      }
+      if (thumbs.has(settled)) return;
+      const p = prepared[settled] as Prepared;
+      if (!p.ok) continue;
+      const key = hash(p.image.bytes);
+      if (sureOf.has(key)) continue;
+      if (sure + p.image.bytes.length > limits.maxImageBytes) {
+        own.add(key);
+        prepared[settled] = noRoom;
+      } else {
+        sureOf.add(key);
+        sure += p.image.bytes.length;
+      }
+    }
+  };
   let next = 0;
   const worker = async () => {
     while (next < todo.length) {
       const i = next++;
       const r = todo[i];
       if (!r) continue;
+      if (full()) {
+        prepared[i] = noRoom;
+        continue;
+      }
       // The page's own SVG, sent as a data URL: nothing to fetch.
       const inline = svgFromDataUrl(r.url);
       if (inline !== undefined) {
@@ -443,6 +482,7 @@ export async function processImages(
           limits.maxImageSide,
           drawing,
         );
+        letGo();
         continue;
       }
       if (!fetchImage) continue;
@@ -518,6 +558,7 @@ export async function processImages(
         }
       }
       prepared[i] = p;
+      letGo();
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, limits.concurrency) }, worker));
@@ -525,7 +566,6 @@ export async function processImages(
   // A larger copy that is a picture the book has already (a gallery's thumbnail of the figure
   // above it, a recipe card's square of the lead photo) would show that picture twice: the
   // thumbnail stays instead.
-  const own = new Set<string>();
   prepared.forEach((p, i) => {
     if (p?.ok && !thumbs.has(i)) own.add(hash(p.image.bytes));
   });

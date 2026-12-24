@@ -9509,6 +9509,44 @@ below the page's, and has a title of its own is another article and goes. The re
 printed as this article's end. *How it could go wrong:* a page that states no address on its boxes
 keeps the other articles.
 
+**W-1920 Lossless WebP.** *(New in WP-GU; html-to-epub, `decodeLossless` in
+`packages/html-to-epub/src/images/webp-lossless.ts`.)* A lossless WebP picture, and the first frame
+of a lossless animation, is read by a decoder written from the format's specification (RFC 9649).
+Lossy ones are read by the package as before. A file that is cut off, breaks a rule of the format or
+states more than 40 megapixels is not decoded, and its words stand in its place; the size is checked
+before memory is set aside. *Origin:* new. *Why:* the package read about half of real lossless
+files wrongly, as coloured noise, and reported them as good. *How it could go wrong:* the format has
+no checksum, so a file whose bytes were changed but still make sense is shown with the damage, as a
+browser shows it.
+
+**W-1921 Wide pictures between the parts of an article.** *(New in WP-GU; html-to-epub,
+`joinSplitBody` and `widePictures` in `packages/html-to-epub/src/preclean.ts`.)* A picture as wide
+as the page can close the text's column, and a new column box of the same class opens after it. When
+nothing of the text but whole, unlinked figures stands between such boxes (a sidebar's own content
+does not count), the figures and the later boxes move to the end of the first, in page order, also
+when a later box holds only a picture. The first box holds prose and not the page's title, and
+together the boxes hold most of the page's prose. *Origin:* new. *Why:* such figures were lost, and
+the pictures of the later boxes changed places. *How it could go wrong:* a stream of short items of
+one class, with a figure between them and no headings, is read as one text; its order is the page's.
+
+**W-1922 The page's own picture above the headline.** *(New in WP-GU; html-to-epub,
+`headlinePicture` in `packages/html-to-epub/src/index.ts`.)* Pictures outside figures that follow
+one another above the headline share one place in the order of blocks. Among them the one that the
+page names as its own (its preview picture) wins; with no such picture the first is taken, as before.
+*Origin:* new. *Why:* the first was always taken, and a thumbnail from a strip of other stories at the
+top of the page opened the article instead of its own picture. Taking the nearest one was tried and
+left out: the nearest can be a promotion in a closed panel. *How it could go wrong:* on a page that
+names no picture, or one that is not in the page, a thumbnail can still open the article.
+
+**W-1923 A page of hundreds of pictures.** *(New in WP-GU; html-to-epub, `processImages` in
+`packages/html-to-epub/src/images/process.ts`.)* Up to 300 pictures are taken from a page instead of
+100; what limits a book is the bytes of its pictures (20 MB). A picture the book has no room for is
+let go as soon as that is known, in page order, and past the first 100 pictures a book that is as
+good as full takes no more and the rest are not fetched. *Origin:* new. *Why:* long pages lost
+pictures while there was room for them; without the second part, a page of large pictures would be
+fetched and decoded for nothing. *How it could go wrong:* a small picture after the 100th, which
+would still have fitted into the last twentieth, is left out.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

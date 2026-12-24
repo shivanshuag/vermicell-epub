@@ -15,7 +15,7 @@ console.log(r.report); // metadata (+ where each field came from), words, readin
 ```
 
 Options: `metadata` (override any field), `now` (a fixed clock for `dcterms:modified`; the
-output is otherwise deterministic), `limits` (images: 100, 20 MB in total, 1600 px longest side,
+output is otherwise deterministic), `limits` (images: 300, 20 MB in total, 1600 px longest side,
 4 fetches at a time), `pages` (the later pages of a multi-page article, `[{ html, url }]`,
 merged into one book), `renderSvg` (draws SVG pictures as PNG; see "Charts, maps and SVG").
 The second argument can swap the EPUB writer (`EpubWriter`).
@@ -259,7 +259,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    (W-1871); and the unit of a time written once for the eye and once for screen readers
    (W-1873). An item whose card repeats its numbered, linked heading keeps one heading with the
    number and the link (W-1872). A second article that the page loaded under this one, by its
-   own title and address, goes, and the report names it (W-1874). A short link to a heading,
+   own title and address, goes, and the report names it (W-1874). Wide pictures set between
+   the boxes of a body that they split move into it with the later boxes, in page order (W-1921). A short link to a heading,
    figure, table, theorem or equation is a link to that part, not to a note (W-1800).
 2. **Extraction** with Mozilla Readability. Afterwards a standfirst right under the headline
    and a hero figure above the text, which Readability leaves out, are put back (with no such
@@ -474,6 +475,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    fetch fails or the file is over the fetcher's size cap (a full-size original of several
    MB), each smaller candidate in turn, widest first, before the picture is given up.
    JPEG, PNG and GIF are kept, SVG is cleaned and drawn as PNG (see below), WebP is decoded and stored as JPEG (PNG with transparency);
+   at most 300 are taken from a page (`limits.maxImages`), as many as fit in 20 MB, and a page
+   of more large pictures than that is not fetched to its end (W-1923);
    all are downscaled to 1600 px and re-encoded when over 1 MB (a GIF over 1600 px or 1 MB
    keeps its first frame, as PNG or JPEG); a PNG over 600 KB, as saved or as made, is stored as
    JPEG when that is under half its size (a photo saved as PNG; see-through pixels go on white,
@@ -518,8 +521,9 @@ The second argument can swap the EPUB writer (`EpubWriter`).
 
 ### WebP, AVIF and SVG
 
-WebP (lossy, lossless, with alpha; an animation's first frame) is decoded with the pure
-TypeScript `@stacksjs/ts-webp` (MIT, no WebAssembly, the same in the browser and Node) and
+WebP (lossy, with alpha; an animation's first frame) is decoded with the pure
+TypeScript `@stacksjs/ts-webp` (MIT, no WebAssembly, the same in the browser and Node),
+lossless WebP with a small decoder of our own (`src/images/webp-lossless.ts`, W-1920), and
 stored as JPEG, or PNG when it has transparency, since older Kobo/Kindle readers cannot show
 WebP. AVIF has no pure TypeScript decoder: it is decoded by the `decodeImage` option, the
 browser's own decoder by default (an image bitmap drawn on an offscreen canvas) and
