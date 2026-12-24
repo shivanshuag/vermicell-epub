@@ -512,6 +512,20 @@ export function detectFurniture(
     manyHeights.set(key, known);
     return known;
   };
+  // W-1842: a title's first line repeats while its next line changes from page to page.
+  const titleStart = (line: Line, page: PageLines) =>
+    line.size > (1 + SAME_SIZE_TOL) * shape.size &&
+    page.lines.some(
+      (o) =>
+        o.baseline > line.baseline &&
+        o.baseline - line.baseline <= HEAD_WRAP_GAP * line.size &&
+        Math.abs(o.size - line.size) <= SAME_SIZE_TOL * line.size &&
+        o.runs[0]?.font === line.runs[0]?.font &&
+        o.box.x < line.box.x + line.box.width &&
+        line.box.x < o.box.x + o.box.width &&
+        wordCount(o.text) > 0 &&
+        (anywhere.get(normaliseWatermark(o.text))?.size ?? 0) < watermarkMin,
+    );
   for (const page of pages) {
     for (const line of page.lines) {
       const key = normaliseWatermark(line.text);
@@ -521,6 +535,7 @@ export function detectFurniture(
         !inTextRow(line, page.lines) &&
         !inTextFlow(line, page) &&
         !(inParagraph(line, page.lines) && atManyHeights(key)) &&
+        !titleStart(line, page) &&
         // W-22: a numbered note can have the same wrapped ending on many pages.
         !page.lines.some(
           (prev) =>

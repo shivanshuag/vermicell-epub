@@ -2120,6 +2120,13 @@ dropped. A text with a word in it is no page number when the sequence has `FOLIO
 or more and none on another page stands level with it (`FOLIO_PLACE_LINES` × its size, from the top
 or the foot). *Could go wrong:* a worded folio at a place of its own on one page stays in the text.
 
+**W-1842 A title's first line is no watermark.** *(New in WP-GL; S5, W-22.)* A set of sheets titled
+"What to do in / a flood", "What to do in / a storm" lost the first line of every title. A line
+larger than the body (`SAME_SIZE_TOL`) that runs on into the next one (its size and font, within
+`HEAD_WRAP_GAP` × size, overlapping it across) stays when that next line is not repeated as W-22
+asks. *Why:* W-19 leaves such a line alone already; W-22 took it afterwards. *Could go wrong:* a
+large stamp whose second line changes from page to page (a date) stays in the text.
+
 **W-125 Stamp tokens.** *(New in X4 round; S5.)* A line that is one token of at least 8
 letters and digits, with both, and no three letters in a row ("a1111111111"), repeated on the
 same page at the same left (rounded to 1 pt) at least 3 times, is artifact furniture. *Why:*

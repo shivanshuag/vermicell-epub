@@ -284,6 +284,21 @@ describe("S5 page furniture", () => {
     expect(r.pages.every((p) => p.lines.at(-1)?.furniture !== undefined)).toBe(true);
   });
 
+  it("keeps a title's first line whose next line changes (W-1842)", () => {
+    const titled = (second: (i: number) => string) =>
+      detectFurniture(
+        Array.from({ length: 6 }, (_, i) => {
+          const p = bookPage(i, undefined, undefined);
+          p.lines.unshift(line("What to do in", 60, 30, { size: 24, pageIndex: i }));
+          p.lines.splice(1, 0, line(second(i), 60, 58, { size: 24, pageIndex: i }));
+          return p;
+        }),
+      ).pages.map((p) => p.lines[0]?.furniture);
+    expect(titled((i) => `a ${NAMES8[i]} wind storm`)).toEqual(Array(6).fill(undefined));
+    // A mark of two lines, both the same on every page, is still one.
+    expect(titled(() => "the reading room")).not.toContain(undefined);
+  });
+
   it("judges a repeated text's heights once, however long the book (W-1760)", () => {
     // Work that grows with the pages, not with their square: twice the pages, twice the places
     // ("x,y") read back.
