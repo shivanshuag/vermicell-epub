@@ -750,6 +750,21 @@ function noteList(c: Cluster, run: Run, local: { ref: number; refSize: number })
   );
 }
 
+/** W-1860: whether `run` is a long note list raised after the end of one of the line's `runs`. */
+function raisedList(runs: Run[], run: Run): boolean {
+  if (charCount(run) < SMALL_LINE_MIN_CHARS) return false;
+  if (!NOTE_LIST.test(run.text) || !/\d/u.test(run.text)) return false;
+  return runs.some((r) => {
+    const raise = r.baseline - run.baseline;
+    return (
+      r.size > run.size &&
+      raise >= NOTE_RAISE_MIN_EM * r.size &&
+      raise <= r.size &&
+      Math.abs(run.x - (r.x + r.width)) < NOTE_TOUCH_EM * r.size
+    );
+  });
+}
+
 /** The extent and reference baseline of a cluster's runs within `reach` of `run` across. */
 function localRow(
   c: Cluster,
@@ -843,7 +858,9 @@ function makeLine(
   // row, its big brackets hanging from their tops) took the brackets' baseline, its comma
   // became a subscript and the piece a line of its own, outside the display's picture.
   const unlimited = runs.some((r) => !r.stackedLimit) ? runs.filter((r) => !r.stackedLimit) : runs;
-  const refRuns = standingRuns(unlimited);
+  // W-1860: nor does a long raised note list, in a short piece of a line cut off at a wide space
+  // ("67.8%)" and its note numbers): the words became its subscripts and the piece small type.
+  const refRuns = standingRuns(unlimited.filter((r) => !raisedList(unlimited, r)));
   let baseline = modeBy(refRuns, (r) => round(r.baseline, 0.5), charCount) ?? first.baseline;
   let onBaseline = runs.filter((r) => Math.abs(r.baseline - baseline) <= 0.5);
   let size =

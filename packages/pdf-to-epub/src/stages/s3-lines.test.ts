@@ -62,6 +62,18 @@ describe("S3 lines (W-11)", () => {
     expect(got[1]?.runs.find((r) => r.text.startsWith("7,14"))?.script).toBe("sup");
   });
 
+  it("W-1860: the note list never sets the size of a short piece before a wide space", () => {
+    const got = lines([
+      item("a full line of body text set across the whole column", 50, 100, { width: 380 }),
+      item("67.8%)", 50, 112, { width: 29 }),
+      item("7,14-16,29,30,35", 79, 108, { size: 6.7, width: 50 }),
+      item(".", 129, 112, { width: 3 }),
+      item("Among these ten samples", 162, 112, { width: 150 }),
+    ]);
+    const piece = got.find((l) => l.text.startsWith("67.8%)"));
+    expect(piece?.runs.map((r) => r.script)).toEqual([undefined, "sup", undefined]);
+  });
+
   it("W-1860: leaves rows of small digits that are not a mark after a word's end", () => {
     // a table row in small type under a line, starting at the column's edge
     const table = lines([

@@ -1588,7 +1588,9 @@ was set as a line of its own and then joined the row above it as a subscript, so
 the end of the line before, ahead of the words they follow. A small run of digits and list signs only
 (commas, dashes, brackets), raised by at least `NOTE_RAISE_MIN_EM` and at most one em of the row's
 size, that starts within `NOTE_TOUCH_EM` of the end of a larger run on the row's baseline, is taken
-as a script of that row. *Could go wrong:* a column of small figures set just after a line's end
+as a script of that row. Such a list never sets its line's baseline or size (W-12) either: where a
+wide space cuts a short piece off the line ("67.8%)" and its list), the list has the most characters,
+and the words became its subscripts and a paragraph of small type. *Could go wrong:* a column of small figures set just after a line's end
 (a table's) joins that line; it must touch a run's end and be raised over it.
 
 **W-12 Superscript and subscript marking.** The line's **reference baseline** is the baseline
