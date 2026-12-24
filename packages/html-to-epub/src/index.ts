@@ -115,6 +115,7 @@ export {
 } from "./document.ts";
 export type { EpubPackage, EpubWriter } from "./epub/writer.ts";
 export { minimalWriter } from "./epub/writer.ts";
+export { pictureFailure, retryAfterMs } from "./images/failure.ts";
 export { plainDate } from "./metadata.ts";
 export type * from "./types.ts";
 
@@ -123,6 +124,7 @@ export const DEFAULT_LIMITS: Limits = {
   maxImageBytes: 20_000_000,
   maxImageSide: 1600,
   concurrency: 4,
+  imageTimeMs: 180_000,
 };
 
 const BLOCKED =
@@ -757,6 +759,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   );
   report.warnings.push(...processed.warnings);
   report.images = processed.report;
+  if (processed.notFetched) report.imagesNotFetched = processed.notFetched;
   report.imageBytes = processed.bytes;
   const resources: Resource[] = processed.images.map((img, i) => ({
     id: `img${i + 1}`,
@@ -834,7 +837,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     } else if (!inBook) {
       const cover = await fetchCover(
         leadInfo.src ?? metadata.leadImage,
-        options.fetchImage,
+        processed.fetchMore,
         limits.maxImageSide,
       );
       if (cover) {

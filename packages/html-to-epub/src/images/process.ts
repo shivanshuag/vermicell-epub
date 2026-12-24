@@ -18,6 +18,7 @@ import type {
   FetchPage,
   ImageReport,
   Limits,
+  PicturesNotFetched,
   RenderSvg,
 } from "../types.ts";
 import {
@@ -29,6 +30,7 @@ import {
   type Rgba,
   resize,
 } from "./codec.ts";
+import { NotFetched, notFetchedWarning, PictureFetcher, Places } from "./fetching.ts";
 import { decodeGifFirstFrame } from "./gif.ts";
 import {
   LARGER_FACTOR,
@@ -62,7 +64,7 @@ export interface BookImage {
 
 export type Prepared =
   | { ok: true; image: Omit<BookImage, "href">; converted?: string }
-  | { ok: false; reason: string; width?: number; height?: number };
+  | { ok: false; reason: string; width?: number; height?: number; why?: NotFetched["why"] };
 
 const TRACKING =
   /(doubleclick\.net|google-analytics\.com|googletagmanager|facebook\.com\/tr|scorecardresearch|quantserve|chartbeat|parsely|pixel\.|\/pixel[./?]|\/beacon|\/track(ing)?[./?]|\/b\/ss\/|bat\.bing|analytics\.|stats\.wp\.com|\/1x1\.|spacer\.gif|blank\.gif|\/clear\.gif|cdn\.substack\.com\/open\?|\/ping\?|feeds\.feedburner)/i;
@@ -258,8 +260,12 @@ export interface ProcessedImages {
   images: BookImage[];
   report: ImageReport[];
   bytes: number;
-  /** Why SVG pictures stayed SVG, when some did. */
+  /** Why SVG pictures stayed SVG, when some did; how many pictures could not be fetched. */
   warnings: string[];
+  /** Pictures that could not be fetched, by why, when some could not. */
+  notFetched?: PicturesNotFetched;
+  /** Fetches one more picture (the cover) with the same manners, in the time that is left. */
+  fetchMore: FetchImage;
 }
 
 function hash(b: Uint8Array): string {
@@ -397,6 +403,8 @@ export async function processImages(
     render: renderSvg,
     kept: (why) => kept.set(why, (kept.get(why) ?? 0) + 1),
   };
+  const fetcher = new PictureFetcher(fetchImage ?? (async () => null), limits.imageTimeMs);
+  const notFetched: PicturesNotFetched = { busy: 0, timeLimit: 0, gone: 0, failed: 0 };
   const byUrl = new Map<string, BookImage | { dropped: string }>();
   const report: ImageReport[] = [];
   const images: BookImage[] = [];
@@ -440,16 +448,20 @@ export async function processImages(
   const noRoom: Prepared = { ok: false, reason: "size budget" };
   let settled = 0;
   let sure = 0;
+  // Bytes of finished pictures behind one that waits for its site.
+  let ahead = 0;
+  const sizeOf = (p: Prepared | undefined) => (p?.ok ? p.image.bytes.length : 0);
   const sureOf = new Set<string>();
   const full = () => settled >= ALWAYS_TRIED && sure > FULL_SHARE * limits.maxImageBytes;
   const letGo = () => {
     for (; settled < todo.length && prepared[settled]; settled++) {
+      if (!full() && thumbs.has(settled)) return;
+      ahead -= sizeOf(prepared[settled]);
       if (full()) {
         thumbs.delete(settled);
         prepared[settled] = noRoom;
         continue;
       }
-      if (thumbs.has(settled)) return;
       const p = prepared[settled] as Prepared;
       if (!p.ok) continue;
       const key = hash(p.image.bytes);
@@ -463,105 +475,118 @@ export async function processImages(
       }
     }
   };
-  let next = 0;
-  const worker = async () => {
-    while (next < todo.length) {
-      const i = next++;
-      const r = todo[i];
-      if (!r) continue;
-      if (full()) {
-        prepared[i] = noRoom;
-        continue;
+  const done = (i: number, p: Prepared) => {
+    prepared[i] = p;
+    ahead += sizeOf(p);
+    letGo();
+  };
+  const places = new Places(limits.concurrency, () => ahead > limits.maxImageBytes);
+  const get = (url: string) => fetcher.get(url, places);
+  // The few picture pages go to the first thumbnails on the page, not to the first that arrive.
+  const over = new Set<number>();
+  let before = 0;
+  const waiting = new Map<number, () => void>();
+  const isOver = (i: number) => {
+    over.add(i);
+    while (over.has(before)) before++;
+    for (const [at, go] of waiting)
+      if (at <= before || pagesLeft === 0) {
+        waiting.delete(at);
+        go();
       }
-      // The page's own SVG, sent as a data URL: nothing to fetch.
-      const inline = svgFromDataUrl(r.url);
-      if (inline !== undefined) {
-        prepared[i] = await prepareSvg(
-          new TextEncoder().encode(inline),
-          fetchImage,
-          limits.maxImageSide,
-          drawing,
-        );
-        letGo();
-        continue;
+  };
+  const allBefore = async (i: number) => {
+    if (i > before) await places.without(new Promise((go) => waiting.set(i, go)));
+  };
+  const prepareOne = async (r: ImageRequest, i: number): Promise<void> => {
+    if (full()) {
+      prepared[i] = noRoom;
+      return;
+    }
+    // The page's own SVG, sent as a data URL: nothing to fetch.
+    const inline = svgFromDataUrl(r.url);
+    if (inline !== undefined) {
+      const svg = new TextEncoder().encode(inline);
+      done(i, await prepareSvg(svg, fetchImage && get, limits.maxImageSide, drawing));
+      return;
+    }
+    if (!fetchImage) return;
+    const fetchOne = async (url: string): Promise<Prepared> => {
+      let bytes: Uint8Array;
+      try {
+        bytes = await get(url);
+      } catch (e) {
+        if (!(e instanceof NotFetched)) throw e;
+        return { ok: false, reason: e.message, why: e.why };
       }
-      if (!fetchImage) continue;
-      const fetchOne = async (url: string): Promise<Prepared> => {
-        // One retry for a failed fetch.
-        let bytes: Uint8Array | null = null;
-        let reason = "fetch failed";
-        for (let attempt = 0; attempt < 2 && !bytes?.length; attempt++) {
-          try {
-            bytes = await fetchImage(url);
-          } catch (e) {
-            bytes = null;
-            // Too large is final: no retry, and the reason says so.
-            if (/too large|over \d+ bytes/.test(String(e))) {
-              reason = "too large to fetch";
-              break;
-            }
-          }
-        }
-        return !bytes?.length
-          ? { ok: false, reason }
-          : sniff(bytes).type === "svg"
-            ? await prepareSvg(bytes, fetchImage, limits.maxImageSide, drawing)
-            : sniff(bytes).type === "avif"
-              ? await prepareDecoded(bytes, limits.maxImageSide, decodeImage)
-              : prepareImage(bytes, limits.maxImageSide, r.formula);
-      };
-      let p = await fetchOne(r.url);
-      // A copy that failed or was too large to fetch (a full-size original over the
-      // fetcher's cap): the page's smaller copies in turn, widest first.
-      for (const url of r.smaller ?? []) {
-        if (p.ok || !/fetch failed|too large/.test(p.reason)) break;
+      return sniff(bytes).type === "svg"
+        ? await prepareSvg(bytes, get, limits.maxImageSide, drawing)
+        : sniff(bytes).type === "avif"
+          ? await prepareDecoded(bytes, limits.maxImageSide, decodeImage)
+          : prepareImage(bytes, limits.maxImageSide, r.formula);
+    };
+    let p = await fetchOne(r.url);
+    // A copy that failed or was too large to fetch (a full-size original over the
+    // fetcher's cap): the page's smaller copies in turn, widest first.
+    for (const url of r.smaller ?? []) {
+      if (p.ok || !/fetch failed|too large/.test(p.reason)) break;
+      const q = await fetchOne(url);
+      if (q.ok)
+        p = { ...q, converted: [`smaller copy ${url}`, q.converted].filter(Boolean).join(", ") };
+    }
+    // A thumbnail: the larger copy the page offers, when it is the same picture.
+    if (
+      p.ok &&
+      p.image.width < THUMB_WIDTH &&
+      !p.image.fromSvg &&
+      p.image.mediaType !== "image/svg+xml" &&
+      (r.larger?.length || (r.picturePage && fetchPage))
+    ) {
+      const thumb = pixelsOf(p.image.bytes);
+      const tryCopy = async (url: string, via: string): Promise<Prepared | undefined> => {
+        if (!thumb) return undefined;
         const q = await fetchOne(url);
-        if (q.ok)
-          p = { ...q, converted: [`smaller copy ${url}`, q.converted].filter(Boolean).join(", ") };
+        if (!q.ok || q.image.width < thumb.width * LARGER_FACTOR) return undefined;
+        const big = pixelsOf(q.image.bytes);
+        if (!big || !samePicture(thumb, big, sameStem(r.url, url))) return undefined;
+        return { ...q, converted: [`${via} ${url}`, q.converted].filter(Boolean).join(", ") };
+      };
+      let up: Prepared | undefined;
+      for (const url of r.larger ?? []) {
+        up = await tryCopy(url, "larger copy");
+        if (up) break;
       }
-      // A thumbnail: the larger copy the page offers, when it is the same picture.
-      if (
-        p.ok &&
-        p.image.width < THUMB_WIDTH &&
-        !p.image.fromSvg &&
-        p.image.mediaType !== "image/svg+xml" &&
-        (r.larger?.length || (r.picturePage && fetchPage))
-      ) {
-        const thumb = pixelsOf(p.image.bytes);
-        const tryCopy = async (url: string, via: string): Promise<Prepared | undefined> => {
-          if (!thumb) return undefined;
-          const q = await fetchOne(url);
-          if (!q.ok || q.image.width < thumb.width * LARGER_FACTOR) return undefined;
-          const big = pixelsOf(q.image.bytes);
-          if (!big || !samePicture(thumb, big, sameStem(r.url, url))) return undefined;
-          return { ...q, converted: [`${via} ${url}`, q.converted].filter(Boolean).join(", ") };
-        };
-        let up: Prepared | undefined;
-        for (const url of r.larger ?? []) {
-          up = await tryCopy(url, "larger copy");
+      if (!up && thumb && r.picturePage && fetchPage && pagesLeft > 0) await allBefore(i);
+      if (!up && thumb && r.picturePage && fetchPage && pagesLeft > 0) {
+        pagesLeft--;
+        const html = await fetcher.page(r.picturePage, fetchPage);
+        for (const url of html ? await pagePictures(html, r.picturePage, r.url) : []) {
+          up = await tryCopy(url, `larger copy from ${r.picturePage}:`);
           if (up) break;
         }
-        if (!up && thumb && r.picturePage && fetchPage && pagesLeft > 0) {
-          pagesLeft--;
-          let html: string | null = null;
-          try {
-            html = await fetchPage(r.picturePage);
-          } catch {}
-          for (const url of html ? await pagePictures(html, r.picturePage, r.url) : []) {
-            up = await tryCopy(url, `larger copy from ${r.picturePage}:`);
-            if (up) break;
-          }
-        }
-        if (up) {
-          thumbs.set(i, p);
-          p = up;
-        }
       }
-      prepared[i] = p;
-      letGo();
+      if (up) {
+        thumbs.set(i, p);
+        p = up;
+      }
     }
+    done(i, p);
   };
-  await Promise.all(Array.from({ length: Math.max(1, limits.concurrency) }, worker));
+  const failures: unknown[] = [];
+  const running: Array<Promise<void>> = [];
+  for (const [i, r] of todo.entries()) {
+    await places.take();
+    running.push(
+      prepareOne(r, i)
+        .catch((e) => void failures.push(e))
+        .finally(() => {
+          isOver(i);
+          places.leave();
+        }),
+    );
+  }
+  await Promise.all(running);
+  if (failures.length > 0) throw failures[0];
 
   // A larger copy that is a picture the book has already (a gallery's thumbnail of the figure
   // above it, a recipe card's square of the lead photo) would show that picture twice: the
@@ -582,6 +607,7 @@ export async function processImages(
     const p = prepared[i] ?? { ok: false, reason: "fetch failed" };
     if (!p.ok) {
       byUrl.set(r.url, { dropped: p.reason });
+      if (p.why && p.why !== "tooLarge") notFetched[p.why]++;
       report.push({
         url: reportUrl(r.url),
         status: "dropped",
@@ -634,5 +660,15 @@ export async function processImages(
           `${svgKept} SVG picture${svgKept === 1 ? "" : "s"} kept as SVG: ${[...kept.keys()].join("; ")}`,
         ]
       : [];
-  return { byUrl, images, report, bytes: total, warnings };
+  const missing = notFetchedWarning(notFetched, limits.imageTimeMs);
+  if (missing) warnings.push(missing);
+  return {
+    byUrl,
+    images,
+    report,
+    bytes: total,
+    warnings,
+    notFetched: missing ? notFetched : undefined,
+    fetchMore: (url) => fetcher.get(url),
+  };
 }

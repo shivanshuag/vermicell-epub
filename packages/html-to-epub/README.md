@@ -16,7 +16,7 @@ console.log(r.report); // metadata (+ where each field came from), words, readin
 
 Options: `metadata` (override any field), `now` (a fixed clock for `dcterms:modified`; the
 output is otherwise deterministic), `limits` (images: 300, 20 MB in total, 1600 px longest side,
-4 fetches at a time), `pages` (the later pages of a multi-page article, `[{ html, url }]`,
+4 fetches at a time, 180 s for all of them), `pages` (the later pages of a multi-page article, `[{ html, url }]`,
 merged into one book), `renderSvg` (draws SVG pictures as PNG; see "Charts, maps and SVG").
 The second argument can swap the EPUB writer (`EpubWriter`).
 
@@ -480,7 +480,9 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    all are downscaled to 1600 px and re-encoded when over 1 MB (a GIF over 1600 px or 1 MB
    keeps its first frame, as PNG or JPEG); a PNG over 600 KB, as saved or as made, is stored as
    JPEG when that is under half its size (a photo saved as PNG; see-through pixels go on white,
-   as the page is); a failed fetch is tried once more;
+   as the page is); a picture with no answer or a server
+   error is tried once more after a wait, one the site does not have is not, and a site that says
+   it is busy is given time and then asked slowly (see "Fetching pictures");
    a thumbnail under 100 px is kept only inside a figure or a table cell, and only when both
    sides are at least 40 px (avatars and icons go; a portrait in a list of office holders
    stays), or inside a tree's lists when its longer side is at least 40 px; duplicates
@@ -716,11 +718,40 @@ box around both has a class naming a caption); a list of five or more product
 cards is flattened into headings, pictures and paragraphs. Pictures are at most 60% of the
 screen high (45% right after the title block, so the lead picture shares page 1 with it).
 
+## Fetching pictures
+
+`fetchImage(url, { signal })` gives a picture's bytes. What it does when there is none decides what
+comes next (W-1940 to W-1943), the same in Node and in a browser:
+
+| it | the converter |
+| --- | --- |
+| throws with `status` 429 or 503 | waits (`retryAfterMs`, up to a minute, else 2 s and growing), then asks that site slowly; other sites go on |
+| throws with no `status`, or 408, or 500 and up | tries once more after 2 s |
+| throws with any other `status` | leaves the picture out |
+| throws "too large" | tries the page's smaller copies |
+| gives null | tries once more at once: nothing is known |
+
+So a fetcher should throw, not give null. `pictureFailure(response)` makes the error from a
+`Response`:
+
+```ts
+const fetchImage = async (url, { signal } = {}) => {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw pictureFailure(res);
+  return new Uint8Array(await res.arrayBuffer());
+};
+```
+
+All pictures of a book have `limits.imageTimeMs` together (180 s). When it is up, `signal` ends what is
+still out, the pictures that came stay and the rest are links. `report.imagesNotFetched` counts them
+(`busy`, `timeLimit`, `gone`, `failed`), and `report.warnings` says it in words. A time for each single
+request is the fetcher's own business.
+
 ## Node helpers (`html-to-epub/node`)
 
 `fetchPage(url)` (10 s, 5 MB, charset detection), `nodePageFetcher()` (the `fetchPage`
 option: a page's HTML or null), `nodeImageFetcher()` (10 s and 8 MB per
-image), `cachedFetcher(dir, inner)`, `nodeSvgRenderer()` and `nodeImageDecoder()` (both on the
+image; throws a `FetchError` with the status and Retry-After), `cachedFetcher(dir, inner)`, `nodeSvgRenderer()` and `nodeImageDecoder()` (both on the
 optional @napi-rs/canvas). There is no SSRF protection: a server that fetches
 user-given URLs must check addresses itself.
 

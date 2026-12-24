@@ -61,3 +61,9 @@
   picture's own page on the article's site through the new `options.fetchPage`, with
   `nodePageFetcher()` in `./node`), when that copy is the same picture, at least 1.5 times as
   wide, and not a picture the book has already.
+- Pictures from a site that answers "too many requests" are no longer lost: the site is given time
+  (its Retry-After, or a growing wait) and then asked slowly, while other sites go on. A picture
+  that is not there is asked for once. All pictures of a book share one time limit
+  (`limits.imageTimeMs`, 180 s), and `report.imagesNotFetched` counts those that did not come. A
+  `fetchImage` that throws `pictureFailure(response)` gives the converter what it needs for this;
+  `nodeImageFetcher()` now throws a `FetchError` where it gave null.

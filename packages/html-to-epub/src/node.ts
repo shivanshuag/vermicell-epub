@@ -11,9 +11,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { DOMParser } from "linkedom";
+import { retryAfterMs } from "./images/failure.ts";
 import { flattenSvg } from "./images/flatten.ts";
 import { inFace } from "./images/rasterize.ts";
-import type { DecodeImage, FetchImage, FetchPage, RenderSvg } from "./types.ts";
+import type { DecodeImage, FetchImage, FetchPage, PictureFailure, RenderSvg } from "./types.ts";
 
 export interface FetchCaps {
   /** Per request, in milliseconds. */
@@ -40,19 +41,38 @@ export const IMAGE_CAPS: FetchCaps = {
   accept: "image/jpeg,image/png,image/gif;q=0.9,image/*;q=0.5",
 };
 
-export class FetchError extends Error {}
+export class FetchError extends Error implements PictureFailure {
+  /** The HTTP status, when the site answered with an error. */
+  readonly status?: number;
+  /** How long the site asks to wait (Retry-After), in milliseconds. */
+  readonly retryAfterMs?: number;
+  constructor(message: string, status?: number, retryAfter?: number) {
+    super(message);
+    this.status = status;
+    this.retryAfterMs = retryAfter;
+  }
+}
 
 export async function fetchCapped(
   url: string,
   caps: FetchCaps,
+  signal?: AbortSignal,
 ): Promise<{ bytes: Uint8Array; url: string; type: string }> {
   if (!/^https?:\/\//i.test(url)) throw new FetchError(`not an http(s) URL: ${url}`);
+  const timeout = AbortSignal.timeout(caps.timeoutMs);
   const res = await fetch(url, {
     headers: { "user-agent": caps.userAgent, accept: caps.accept },
     redirect: "follow",
-    signal: AbortSignal.timeout(caps.timeoutMs),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  if (!res.ok) throw new FetchError(`HTTP ${res.status} for ${url}`);
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new FetchError(
+      `HTTP ${res.status} for ${url}`,
+      res.status,
+      retryAfterMs(res.headers.get("retry-after")),
+    );
+  }
   const length = Number(res.headers.get("content-length") ?? "0");
   if (length > caps.maxBytes) throw new FetchError(`too large (${length} bytes) for ${url}`);
   const reader = res.body?.getReader();
@@ -116,33 +136,40 @@ export function decodeHtml(bytes: Uint8Array, contentType = ""): string {
   }
 }
 
-/** A `fetchImage` for the converter: caps per image, null on any failure. */
-export function nodeImageFetcher(
-  caps: FetchCaps = IMAGE_CAPS,
-): (url: string) => Promise<Uint8Array | null> {
-  return async (url) => {
-    try {
-      return (await fetchCapped(url, caps)).bytes;
-    } catch {
-      return null;
-    }
+/**
+ * A `fetchImage` for the converter, with caps per image. It throws a `FetchError` when the image
+ * does not come (its status and Retry-After, for the converter's retries); null for an address
+ * that is not http(s).
+ */
+export function nodeImageFetcher(caps: FetchCaps = IMAGE_CAPS): FetchImage {
+  return async (url, options) => {
+    if (!/^https?:\/\//i.test(url)) return null;
+    return (await fetchCapped(url, caps, options?.signal)).bytes;
   };
 }
 
 /** Wraps a fetcher with a directory cache (hits and misses), so each image is fetched once. */
 export function cachedFetcher(dir: string, inner: FetchImage): FetchImage {
   mkdirSync(dir, { recursive: true });
-  // Failures are remembered for this process only (a converter retries once), not on disk, so
-  // a transient error does not stick.
+  // Failures are remembered for this process only (a converter retries), not on disk, so a
+  // transient error does not stick. A site too busy to answer is not a failure of the image.
   const misses = new Map<string, number>();
-  return async (u) => {
+  return async (u, options) => {
     const key = createHash("sha1").update(u).digest("hex");
     const file = join(dir, `${key}.bin`);
     if (existsSync(file)) return new Uint8Array(readFileSync(file));
     if ((misses.get(u) ?? 0) >= 2) return null;
-    const bytes = await inner(u).catch(() => null);
+    const missed = () => misses.set(u, (misses.get(u) ?? 0) + 1);
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await inner(u, options);
+    } catch (e) {
+      const status = (e as PictureFailure | null)?.status;
+      if (status !== 429 && status !== 503 && !options?.signal?.aborted) missed();
+      throw e;
+    }
     if (bytes) writeFileSync(file, bytes);
-    else misses.set(u, (misses.get(u) ?? 0) + 1);
+    else missed();
     return bytes;
   };
 }

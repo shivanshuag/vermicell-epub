@@ -9556,6 +9556,46 @@ walk the tree to find out. *Origin:* new. *Why:* the DOM library used outside br
 differently in Node and in a browser. *How it could go wrong:* none known; in Chromium the answers
 are the same for every pair tried.
 
+**W-1940 A busy site is given time.** *(New in WP-GW; html-to-epub, `PictureFetcher` in
+`packages/html-to-epub/src/images/fetching.ts`.)* When a site answers a
+picture with 429 or 503, nothing more is asked of it until it has had time: as long as its
+Retry-After says, up to a minute, else 2 seconds, then 4, 8, 16 and 32. After a refusal the site is
+asked for one picture at a time, first a second apart, then twice as fast after each good answer
+until it is as before. A site that is still refusing after 90 seconds of waiting is not asked again
+for this book. *Origin:* new. *Why:* a site that allows 200 requests a minute gave the first 200
+pictures of a paper of 298; the old retry, sent at once, was refused as well, and 98 pictures were
+lost. *How it could go wrong:* a site that refuses robots with 429 for good costs a minute of
+waiting, though pictures on other sites go on meanwhile (W-1941).
+
+**W-1941 One slow site does not hold up the others.** *(New in WP-GW; html-to-epub, `Places` in
+`packages/html-to-epub/src/images/fetching.ts`.)* A picture that waits for its site gives its place to the
+next picture on another site, and a site that gives no answer keeps one place at most. When finished
+pictures behind a waiting one add up to a whole book's worth of bytes, no more are started. Pictures
+are put in the book in page order, whenever they came. *Origin:* new. *Why:* a few dead addresses
+early in a page took every place. *How it could go wrong:* none known.
+
+**W-1942 Which failures are asked for again.** *(New in WP-GW; html-to-epub, `PictureFetcher.judge` in
+`packages/html-to-epub/src/images/fetching.ts`.)* No answer (a dropped connection, a timeout) or a server
+error: once more, after 2 seconds; after four such tries in a row each further picture of that site
+is tried once only. Any other error (404, 410, 403): not again, since the answer will not change.
+Too large: not again, as before. When the caller's fetcher gives null, nothing is known, and it is
+asked once more at once, as before. *Origin:* new; the single retry is older. *Why:* the retry was
+wasted on pictures that are not there, and came too soon for the rest. *How it could go wrong:* a
+site that answers 404 for a moment loses that picture; such answers were not seen.
+
+**W-1943 One time limit for the pictures of a book.** *(New in WP-GW; html-to-epub, `limits.imageTimeMs` in
+`packages/html-to-epub/src/index.ts`.)* All the pictures of a book together get 180 seconds, waits
+included. Then requests still out are ended, what has come stays, and the rest become links, as
+pictures that fail always did. `report.imagesNotFetched` counts the pictures that did not come, by why,
+and a warning says it in words. *Origin:* new. *Why:* each picture had its own limit, so 100
+pictures on a site that never answers took 17 minutes, and 300 took 50. *How it could go wrong:* on
+a very slow line, a page of hundreds of pictures loses its last ones; the count shows it.
+
+**W-1944 Picture pages in page order.** *(New in WP-GW; html-to-epub, `processImages` in
+`packages/html-to-epub/src/images/process.ts`.)* The few picture pages asked for a book go to the first
+thumbnails on the page, not to those that arrived first. *Origin:* new. *Why:* the same page could
+give two different books, depending on which picture was quicker. *How it could go wrong:* none known.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

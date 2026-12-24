@@ -88,6 +88,8 @@ export const DOCUMENT_LIMITS: Limits = {
   maxImageBytes: 60_000_000,
   maxImageSide: 1600,
   concurrency: 1,
+  // The pictures are at hand; nothing is fetched.
+  imageTimeMs: Number.POSITIVE_INFINITY,
 };
 
 /** A data: URI picture larger than this (decoded) is left out, like any too-large picture. */

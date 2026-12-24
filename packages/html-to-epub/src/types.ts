@@ -14,8 +14,41 @@ export interface MetadataOverride {
   description?: string;
 }
 
-/** Fetches one image. Returns null (or throws) when it can't; the image is then left out. */
-export type FetchImage = (url: string) => Promise<Uint8Array | null>;
+/**
+ * Fetches one image. Returns null (or throws) when it can't; the image is then left out.
+ *
+ * What it throws tells the converter what to do next (`PictureFailure`; `pictureFailure()` makes
+ * one from a `Response`): after a 429 or 503 the site is given time and asked again slowly, after
+ * a throw with no `status` (a dropped connection, a timeout) or a server error the picture is
+ * tried once more after a wait, and any other status is final. A message that says "too large" is
+ * final too. Null says nothing about why: the picture is tried once more at once.
+ *
+ * `signal` ends the request when the time for the book's pictures is up (`limits.imageTimeMs`).
+ */
+export type FetchImage = (
+  url: string,
+  options?: { signal?: AbortSignal },
+) => Promise<Uint8Array | null>;
+
+/** What a thrown error may say about an image that did not come. */
+export interface PictureFailure extends Error {
+  /** The HTTP status, when the site answered. */
+  status?: number;
+  /** How long the site asks to wait (its Retry-After header), in milliseconds. */
+  retryAfterMs?: number;
+}
+
+/** Pictures that could not be fetched, by why. */
+export interface PicturesNotFetched {
+  /** The site kept answering that it is too busy (429, 503). */
+  busy: number;
+  /** The time for the book's pictures was up. */
+  timeLimit: number;
+  /** The site does not have them or refuses them (404, 410, 403 and the like). */
+  gone: number;
+  /** Everything else: no answer, a server error, no reason given. */
+  failed: number;
+}
 
 /**
  * Fetches a page of the article's own site (a picture's page, for its larger copy): its HTML,
@@ -94,6 +127,11 @@ export interface Limits {
   maxImageSide: number;
   /** Images fetched at the same time. */
   concurrency: number;
+  /**
+   * Time for fetching all the images of a book together, in milliseconds. When it is up, the
+   * images fetched so far stay and the rest become links, counted in `report.imagesNotFetched`.
+   */
+  imageTimeMs: number;
 }
 
 export type GiveUpCode =
@@ -151,6 +189,8 @@ export interface Report {
   footnotes: number;
   embeds: number;
   images: ImageReport[];
+  /** Set when images could not be fetched: how many, by why (a warning says it in words). */
+  imagesNotFetched?: PicturesNotFetched;
   imageBytes: number;
   cover: "lead-image" | "content-image" | "title-card" | "none";
   removed: string[];

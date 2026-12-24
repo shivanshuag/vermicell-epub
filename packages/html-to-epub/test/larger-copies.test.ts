@@ -180,6 +180,34 @@ describe("larger copies of thumbnails", () => {
     expect(kept[0]?.width).toBe(640);
   });
 
+  it("asks for the pages of the first thumbnails on the page, whichever arrives first", async () => {
+    const n = 12;
+    const items = Array.from(
+      { length: n },
+      (_, i) => `<li><img src="/t/${i}.jpg"><a href="/imagepages/${i}.htm">Organ ${i}</a></li>`,
+    ).join("");
+    for (const late of [0, 5]) {
+      const fetched: string[] = [];
+      await convertHtml({
+        html: page(`<ul>${items}</ul>`),
+        url: URL_,
+        now: NOW,
+        // One picture answers last of all.
+        fetchImage: async (u) => {
+          if (u.endsWith(`/${late}.jpg`)) await new Promise((go) => setTimeout(go, 100));
+          return jpeg(120 + Number(/(\d+)\.jpg/.exec(u)?.[1] ?? 0), 80);
+        },
+        fetchPage: async (u) => {
+          fetched.push(u);
+          return null;
+        },
+      });
+      expect(fetched).toEqual(
+        Array.from({ length: 8 }, (_, i) => `https://health.example/imagepages/${i}.htm`),
+      );
+    }
+  });
+
   it("a thumbnail beside a link to its picture page takes the page's picture", async () => {
     const { kept, fetched } = await convert(
       `<ul><li><img src="/images/tnails/1090t.jpg"><a href="/imagepages/1090.htm">Digestive system</a></li></ul>`,
