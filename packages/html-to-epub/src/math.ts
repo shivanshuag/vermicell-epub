@@ -1,7 +1,7 @@
 // Formulas as text that keeps their grouping (W-1816). A page's MathML or TeX is read into a
 // small tree and written as one line: a fraction as "a/(b + c)", a root as "√(x + 1)", scripts as
 // <sup> and <sub>, with brackets wherever the flat line would otherwise say something else. What
-// has no safe line (a matrix, cases, stacked limits, an unknown command) is refused, and the
+// has no safe line (a table, a formula set at a brace, an unknown command) is refused, and the
 // caller keeps what the page gives: its picture of the formula or its TeX.
 //
 // The rest of a formula is set in a line on the page too, so it is written as the page has it:
@@ -19,6 +19,8 @@ type Item =
   | { k: "frac"; n: Item; d: Item; choose?: boolean }
   | { k: "root"; c: Item; i?: Item }
   | { k: "script"; b: Item; sub?: Item; sup?: Item }
+  | { k: "over"; c: Item; mark: "¯" | "∧" | "~" }
+  | { k: "grid"; c: Item[][] }
   | { k: "lines"; c: Item[] };
 
 /** A formula that has no safe line of text. */
@@ -68,6 +70,7 @@ function unit(n: Item): boolean {
   if (x.k === "atom") return !x.word;
   if (x.k === "script") return x.b.k !== "op" && unit(x.b);
   if (x.k === "root") return !x.i;
+  if (x.k === "over") return true;
   return x.k === "frac" && !!x.choose;
 }
 
@@ -105,7 +108,7 @@ function product(n: Item): boolean {
 
 /** Stands beside its neighbour as a factor, or begins or ends one. */
 function factor(n: Item | undefined, side: "before" | "after"): boolean {
-  if (!n || n.k === "space" || n.k === "lines") return false;
+  if (!n || n.k === "space" || n.k === "lines" || n.k === "grid") return false;
   if (n.k === "atom") return !n.word;
   if (n.k === "script") return n.b.k === "op" ? factor(n.b, side) : true;
   if (n.k !== "op") return true;
@@ -137,6 +140,71 @@ function joined(c: Item[]): Item[] {
 }
 const words = (x: Item) => x.k === "atom" && !!x.word;
 
+/** The bracket before `at` is closed again after it. */
+function closed(c: Item[], at: number): boolean {
+  let depth = 1;
+  for (const x of c.slice(at + 1)) {
+    if (kindOf(x) === "open") depth++;
+    if (kindOf(x) === "close" && --depth === 0) return true;
+  }
+  return false;
+}
+const isOp = (x: Item | undefined, t: string) => x?.k === "op" && x.t === t;
+const holdsRow = (c: Item[]) => c.some((x) => kindOf(x) === "rel");
+/** Commas and semicolons of a cell's own would be read as those between cells. */
+const parted = (n: Item, signs: RegExp) =>
+  solid(n).some((x) => x.k === "op" && x.as === "punct" && signs.test(x.t));
+
+/**
+ * A matrix inside its brackets, row by row (W-1822): cells apart by commas, rows by semicolons,
+ * "[1, 0; 0, 1]". A row of dots only is one "…".
+ */
+function gridLine(rows: Item[][], small: boolean): string {
+  const [comma, semicolon] = small ? [",", ";"] : [", ", "; "];
+  return rows
+    .map((cells) => {
+      const line = cells.map((c) => {
+        if (!solid(c).length) refuse("an empty cell");
+        if (parted(c, /[,;]/)) refuse("a comma in a cell");
+        return write(c, small);
+      });
+      return line.every((t) => t === "…") ? "…" : line.join(comma);
+    })
+    .join(semicolon);
+}
+
+/**
+ * What an open brace holds, line by line (W-1822): the values of a function, each with its
+ * condition, or equations that hold together. "{0 if x < 1; 1 if x ≥ 1}".
+ */
+function casesLine(rows: Item[][]): string {
+  const lines = rows.map((cells) => {
+    // A cell that goes on by a relation belongs to the one before it.
+    const parts: Item[][] = [];
+    for (const cell of cells) {
+      const c = solid(cell);
+      const last = parts[parts.length - 1];
+      const end = last?.[last.length - 1];
+      if (!c[0]) continue;
+      if (last && end && (kindOf(end) === "rel" || kindOf(c[0]) === "rel"))
+        last.push(...items(cell));
+      else parts.push(items(cell));
+    }
+    const [value, when] = parts;
+    if (!value || parts.length > 2) return refuse("cases of more parts");
+    if (parts.some((c) => parted(row(c.slice(0, -1)), /;/))) refuse("a semicolon in a case");
+    const text = (c: Item[]) => write(row(c)).replace(/[\s,;.]+$/, "");
+    if (!when) return holdsRow(value) ? text(value) : refuse("a case without its condition");
+    const first = solid(row(when))[0];
+    const said = first?.k === "atom" && (first.word || JOINING.test(first.t));
+    const words = solid(row(when)).some((x) => x.k === "atom" && x.word);
+    if (!said && !words && !holdsRow(when)) refuse("a case without its condition");
+    if (!said && parted(row(value.slice(0, -1)), /,/)) refuse("a comma in a case");
+    return `${text(value)}${said ? " " : ", "}${text(when)}`;
+  });
+  return lines.join("; ");
+}
+
 /** A line of text (HTML). In a script nothing is set smaller again: "x^2" there, not a third size. */
 function write(n: Item, small = false): string {
   const all = joined(items(n));
@@ -159,19 +227,54 @@ function write(n: Item, small = false): string {
         if (out && !small) put(" ");
         break;
       case "lines":
+      case "grid": {
+        const rows = x.k === "grid" ? x.c : x.c.map((c) => [c]);
+        if (isOp(prev, "{") && !closed(all, i)) {
+          if (small) refuse("cases in a script");
+          put(`${casesLine(rows)}}`);
+          break;
+        }
+        if (x.k === "grid") {
+          const by = (n: Item | undefined, as: Kind) =>
+            n?.k === "op" && (n.as === as || n.as === "bar");
+          if (
+            !by(prev, "open") ||
+            !(
+              by(next, "close") ||
+              kindOf(next ?? row([])) === "close" ||
+              kindOf(next ?? row([])) === "bar"
+            )
+          )
+            refuse("a table without brackets");
+          put(gridLine(rows, small));
+          break;
+        }
         if (small || all.length > 1) refuse("lines inside a line");
         out += x.c.map((r) => write(r)).join("<br/>");
         break;
+      }
+      case "over": {
+        // The mark stands after the brackets it covers: "(f(x))¯", "(f ∗ g)^∧" with ∧ raised.
+        if (small && x.mark !== "¯") refuse("a wide accent in a script");
+        const inner = write(x.c, small);
+        put(
+          `${fenced(solid(x.c)) ? inner : `(${inner})`}${x.mark === "¯" ? x.mark : `<sup>${x.mark}</sup>`}`,
+        );
+        break;
+      }
       case "row":
         break;
       case "atom":
         put(
           x.word
-            ? `${out && !/^[\s,.;:)]/.test(x.t) ? " " : ""}${esc(x.t)}${next && !/\s$/.test(x.t) ? " " : ""}`
+            ? `${out && !/^[\s,.;:)]/.test(x.t) ? " " : ""}${esc(x.t)}${next && !/\s$/.test(x.t) && !(next.k === "op" && next.as === "punct") ? " " : ""}`
             : esc(x.t),
         );
         break;
       case "op":
+        // A matrix after a letter stands apart from it: it is no argument of a function.
+        if (x.as === "open" && next?.k === "grid" && prev?.k === "atom" && !/\s$/.test(out))
+          put(" ");
         put(sign(x, prev, next, small));
         break;
       case "frac": {
@@ -247,7 +350,9 @@ function script(
   const b = solid(x.b);
   const only = b.length === 1 ? b[0] : undefined;
   // What a script is set on is seen by its height too: (a/b)², (√x)².
-  const tall = b.some((y) => (y.k === "frac" && !y.choose) || y.k === "root") && !fenced(b);
+  const tall =
+    b.some((y) => (y.k === "frac" && !y.choose) || y.k === "root" || (y.k === "over" && x.sup)) &&
+    !fenced(b);
   const op = only?.k === "op" ? only : undefined;
   let base = write(x.b, small);
   if (tall) base = `(${base})`;
@@ -360,17 +465,61 @@ const ACCENTS: Record<string, string> = {
   _: "\u0332",
 };
 
+/** Marks set over several letters, as they are written after their brackets (W-1822). */
+const WIDE: Record<string, "¯" | "∧" | "~"> = { "\u0304": "¯", "\u0302": "∧", "\u0303": "~" };
+
 function accent(base: Item, mark: string): Item {
   const one = solid(base);
   const x = one[0];
   // Over a letter with an index the accent is the letter's: "x̂₁". (Not with a power or a prime:
   // the transform of f′ is not the derivative of the transform.)
   if (one.length === 1 && x?.k === "script" && !x.sup) return { ...x, b: accent(x.b, mark) };
-  if (one.length !== 1 || x?.k !== "atom" || !/^[\p{L}\p{N}]$/u.test(x.t))
-    return refuse("an accent over more than a letter");
   const c = ACCENTS[mark] ?? refuse("an unknown accent");
+  if (one.length !== 1 || x?.k !== "atom" || !/^[\p{L}\p{N}]$/u.test(x.t)) {
+    const wide = WIDE[c];
+    if (
+      !wide ||
+      !one.length ||
+      one.some((y) => y.k === "lines" || y.k === "grid" || kindOf(y) === "rel")
+    )
+      return refuse("an accent over more than a letter");
+    return { k: "over", c: base, mark: wide };
+  }
   return { k: "atom", t: `${x.t}${c}`.normalize("NFC") };
 }
+
+/**
+ * A sign with words or signs set over or under it (W-1822): a relation or an arrow carries them as
+ * its index ("X →ᵈ Y", "=ᵈᵉᶠ"), a sum or a "max" as its limits, and an arrow over a letter is
+ * that letter's accent.
+ */
+function stacked(base: Item, over: Item | undefined, under: Item | undefined): Item {
+  const x = solid(base)[0];
+  const top = over && solid(over);
+  if (limited(base) || (solid(base).length === 1 && x?.k === "op" && x.as === "rel"))
+    return {
+      k: "script",
+      b: base,
+      ...(under ? { sub: under } : {}),
+      ...(over ? { sup: over } : {}),
+    };
+  const mark = top?.length === 1 && top[0]?.k === "op" ? top[0].t : "";
+  if (!under && (mark === "→" || mark === "⇀")) return accent(base, "→");
+  return refuse("something set under or over something");
+}
+
+/** A brace over or under a part of a formula, with the words at it: "(a + b) [the sum]". */
+function braced(base: Item, label: Item | undefined): Item {
+  if (!label) return base;
+  const words = solid(label);
+  if (!words.length || !words.every((w) => w.k === "atom" && (w.word || /^\p{L}{2,}$/u.test(w.t))))
+    return refuse("a brace with a formula at it");
+  const c = solid(base);
+  const group =
+    fenced(c) || (c.length === 1 && unit(base)) ? base : row([operator("("), base, operator(")")]);
+  return row([group, { k: "atom", t: `[${write(label)}]`, word: true }]);
+}
+const BRACES = /^[\u23de\u23df\ufe37\ufe38]$/;
 
 /** Letters of a mathematical alphabet, which mean other things than plain ones (ℝ, ℱ). */
 function alphabet(t: string, style: string): string {
@@ -527,9 +676,21 @@ function mathml(el: Element): Item {
         if (t === "mover") return { k: "script", b: base, sup: at(1) };
         return { k: "script", b: base, sub: at(1), sup: at(2) };
       }
-      const over = kids[1] ? textOf(kids[1]).trim() : "";
-      if (t === "mover") return accent(base, over);
-      return refuse("something set under or over something");
+      const mark = kids[1] ? textOf(kids[1]).trim() : "";
+      // A brace, and round it the words at the brace.
+      const inner = kids[0];
+      if (t !== "munderover" && BRACES.test(mark)) return base;
+      if (
+        t !== "munderover" &&
+        inner &&
+        /^(m:|mml:)?m(und|ov)er$/.test(tag(inner)) &&
+        BRACES.test(textOf(inner.children[1]).trim())
+      )
+        return braced(base, at(1));
+      if (t === "mover" && (ACCENTS[mark] || solid(base)[0]?.k !== "op")) return accent(base, mark);
+      return t === "mover"
+        ? stacked(base, at(1), undefined)
+        : stacked(base, t === "munderover" ? at(2) : undefined, at(1));
     }
     case "mtable": {
       // Lines of an aligned display: the formula is the table, and what stands in a line's
@@ -545,9 +706,12 @@ function mathml(el: Element): Item {
         const c = cell && solid(cell)[0];
         return c?.k === "op" && (c.as === "rel" || c.as === "bin");
       };
-      if (!alone || !rows.length || rows.some((r) => tag(r) !== "mtr")) return refuse("a table");
+      if (!rows.length || rows.some((r) => tag(r) !== "mtr")) return refuse("a table");
       const cells = rows.map((r) => children(r).map(mathml));
-      if (cells.some((c) => c[1] && solid(c[1]).length && !first(c[1]))) return refuse("a table");
+      // Not alone: a matrix or cases, by the brackets round it (gridLine, casesLine).
+      const grid: Item = { k: "grid", c: cells };
+      if (!alone) return grid;
+      if (cells.some((c) => c[1] && solid(c[1]).length && !first(c[1]))) return grid;
       // More columns: the relations stand in the second, and a remark or the next formula of the
       // line after them, set apart.
       if (cells.some((c) => c.length > 2) && !cells.some((c) => first(c[1])))
@@ -617,6 +781,7 @@ const SYMBOLS: Record<string, string> = Object.fromEntries(
     "dots … ldots … cdots ⋯ dotsc … dotsb ⋯ prime ′ dagger † ddagger ‡ square □ Box □ blacksquare ■ degree ° checkmark ✓ " +
     "langle ⟨ rangle ⟩ lfloor ⌊ rfloor ⌋ lceil ⌈ rceil ⌉ lbrace { rbrace } lbrack [ rbrack ] vert | lvert | rvert | Vert ‖ lVert ‖ rVert ‖ " +
     "imath ı jmath ȷ S § P ¶ pounds £ AA Å complement ∁ surd √ sharp ♯ flat ♭ natural ♮ backslash \\ colon : " +
+    "R ℝ N ℕ Z ℤ Q ℚ C ℂ Reals ℝ reals ℝ natnums ℕ cnums ℂ Complex ℂ vdots … ddots … " +
     "{ { } } | ‖ % % & & # # $ $ _ _"
   )
     .split(" ")
@@ -690,6 +855,27 @@ const TEX_ACCENTS: Record<string, string> = {
   grave: "`",
   underline: "_",
 };
+/** Matrices, by the brackets they bring; the others stand in brackets of the formula's own. */
+const MATRICES: Record<string, string> = {
+  pmatrix: "()",
+  bmatrix: "[]",
+  Bmatrix: "{}",
+  vmatrix: "||",
+  Vmatrix: "‖‖",
+  matrix: "",
+  smallmatrix: "",
+};
+/** Arrows that stretch under what is set over them. */
+const LONG_ARROWS: Record<string, string> = {
+  xrightarrow: "→",
+  xleftarrow: "←",
+  xleftrightarrow: "↔",
+  xRightarrow: "⇒",
+  xLeftarrow: "⇐",
+  xLeftrightarrow: "⇔",
+  xmapsto: "↦",
+  xhookrightarrow: "↪",
+};
 const LINES =
   /^(align|aligned|alignat|alignedat|split|gather|gathered|eqnarray|equation|multline|displaymath|math|array)\*?$/;
 
@@ -714,8 +900,14 @@ class Tex {
     while (/^\s+$/.test(this.peek() ?? "")) this.i++;
   }
   /** Lines up to `end`: cells and lines apart by "&" and "\\". */
-  private rows(end: (t: string | undefined) => boolean, strict = false): Item {
+  private rows(
+    end: (t: string | undefined) => boolean,
+    grid: "never" | "array" | "always" = "never",
+  ): Item {
     const out: Item[] = [];
+    const table: Item[][] = [];
+    // An array is a table unless its relations have a column of their own.
+    let tabular = grid === "always";
     let cells: Item[][] = [[]];
     // "a & = & b": the relation has a column of its own.
     const three = () => {
@@ -729,7 +921,10 @@ class Tex {
       const stop = end(t);
       if (stop || t === "\\\\" || t === "\\cr") {
         // A line's second cell goes on from its first; an array of more columns is a table.
-        if (strict && cells.some((c) => c.length) && !three()) refuse("an array");
+        if (cells.some((c) => c.length)) {
+          if (grid === "array" && !three()) tabular = true;
+          table.push(cells.map(row));
+        }
         // (In an aligned display every second one begins another formula of the line.)
         const apart = (c: Item[], n: number) =>
           n >= 2 && n % 2 === 0 && !three() && solid(row(c)).length ? [APART, ...c] : c;
@@ -748,7 +943,7 @@ class Tex {
       }
       this.next(cells[cells.length - 1] as Item[]);
     }
-    return lines(out);
+    return tabular ? { k: "grid", c: table } : lines(out);
   }
   /** One argument: a braced group, a command or a sign. */
   private arg(): Item {
@@ -785,6 +980,19 @@ class Tex {
     }
     this.i++;
     return row(out);
+  }
+  /** An argument in square brackets, which may be left out. */
+  private option(): Item | undefined {
+    this.skip();
+    if (this.peek() !== "[") return undefined;
+    this.i++;
+    const n: Item[] = [];
+    while (this.peek() !== "]") {
+      if (this.peek() === undefined) refuse("an open bracket");
+      this.next(n);
+    }
+    this.i++;
+    return row(n);
   }
   /** The words of a text argument, as written. */
   private words(): string {
@@ -877,18 +1085,7 @@ class Tex {
       return;
     }
     if (c === "sqrt") {
-      this.skip();
-      let index: Item | undefined;
-      if (this.peek() === "[") {
-        this.i++;
-        const n: Item[] = [];
-        while (this.peek() !== "]") {
-          if (this.peek() === undefined) refuse("an open bracket");
-          this.next(n);
-        }
-        this.i++;
-        index = row(n);
-      }
+      const index = this.option();
       out.push({ k: "root", c: this.arg(), ...(index ? { i: index } : {}) });
       return;
     }
@@ -898,6 +1095,7 @@ class Tex {
       if (!w) {
         if (s) out.push({ k: "space" });
       } else if (/^(math|oper)/.test(c)) out.push(name(w.replace(/\s+/g, "")));
+      else if (JOINING.test(w)) out.push({ k: "atom", t: w, word: true });
       else if (/^[\p{L}\p{N}_-]+$/u.test(s)) out.push(name(w));
       else out.push({ k: "atom", t: w.replace(/\s+/g, " "), word: true });
       return;
@@ -917,6 +1115,28 @@ class Tex {
     const mark = TEX_ACCENTS[c];
     if (mark) {
       out.push(accent(this.arg(), mark));
+      return;
+    }
+    if (c === "stackrel" || c === "overset" || c === "underset") {
+      const label = this.arg();
+      const under = c === "underset";
+      out.push(stacked(this.arg(), under ? undefined : label, under ? label : undefined));
+      return;
+    }
+    const arrow = LONG_ARROWS[c];
+    if (arrow) {
+      const under = this.option();
+      const over = this.arg();
+      const some = (n: Item | undefined) => (n && solid(n).length ? n : undefined);
+      out.push(stacked(operator(arrow), some(over), some(under)));
+      return;
+    }
+    if (c === "underbrace" || c === "overbrace") {
+      const n = this.arg();
+      this.skip();
+      const label = this.peek() === (c === "underbrace" ? "_" : "^");
+      if (label) this.i++;
+      out.push(braced(n, label ? this.arg() : undefined));
       return;
     }
     if (c === "not") {
@@ -950,12 +1170,17 @@ class Tex {
     }
     if (c === "begin") {
       const env = this.words();
-      if (!LINES.test(env)) refuse(env);
+      const fences = MATRICES[env];
+      const cases = /^d?cases$/.test(env);
+      if (fences === undefined && !cases && !LINES.test(env)) refuse(env);
       if (/^(align(ed)?at|array)/.test(env)) this.words();
-      const inner = this.rows((t) => t === "\\end" || t === undefined, env === "array");
+      const grid = fences !== undefined || cases ? "always" : env === "array" ? "array" : "never";
+      const inner = this.rows((t) => t === "\\end" || t === undefined, grid);
       this.i++;
       if (this.words() !== env) refuse("an open environment");
-      out.push(inner);
+      if (cases) out.push(operator("{"), inner);
+      else if (fences) out.push(operator(fences[0] ?? ""), inner, operator(fences[1] ?? ""));
+      else out.push(inner);
       return;
     }
     refuse(`\\${c}`);
@@ -979,9 +1204,20 @@ export function bareTex(s: string): string {
   return t;
 }
 
-const line = (read: () => Item): string | undefined => {
+/** Holds a matrix, cases or a mark over several letters: a picture of it reads better. */
+const setOut = (n: Item | undefined): boolean => {
+  if (!n) return false;
+  if (n.k === "grid" || n.k === "over") return true;
+  if (n.k === "row" || n.k === "lines") return n.c.some(setOut);
+  if (n.k === "frac") return setOut(n.n) || setOut(n.d);
+  if (n.k === "root") return setOut(n.c) || setOut(n.i);
+  return n.k === "script" && [n.b, n.sub, n.sup].some(setOut);
+};
+
+const line = (read: () => Item, pictured = false): string | undefined => {
   try {
     const n = read();
+    if (pictured && setOut(n)) return undefined;
     if (!(n.k === "lines" ? n.c.length : solid(n).length)) return undefined;
     return (
       plainLetters(
@@ -997,14 +1233,17 @@ const line = (read: () => Item): string | undefined => {
   }
 };
 
-/** A formula written in TeX as a line of text (HTML), or undefined when it has no safe one. */
-export function texLine(s: string): string | undefined {
+/**
+ * A formula written in TeX as a line of text (HTML), or undefined when it has no safe one, or
+ * when the page has a picture of it (`pictured`) that reads better.
+ */
+export function texLine(s: string, pictured = false): string | undefined {
   // A formula's number stands at the end of its line, wherever the TeX has it.
   const tex = bareTex(s).replace(
     /(\\tag\*?\s*\{[^{}]*\})((?:(?!\\\\|\\end\b)[\s\S])+)/g,
     (_, n: string, rest: string) => `${rest.trimEnd()} ${n}`,
   );
-  return line(() => new Tex(tex).all());
+  return line(() => new Tex(tex).all(), pictured);
 }
 
 /** A MathML formula as a line of text (HTML), or undefined when it has no safe one. */

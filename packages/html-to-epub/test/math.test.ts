@@ -85,19 +85,46 @@ describe("a formula as a line of text", () => {
 
   it("refuses what a line would say wrongly", () => {
     for (const s of [
-      "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}",
+      "\\begin{pmatrix} f(a, b) & c \\\\ d & e \\end{pmatrix}",
+      "\\begin{pmatrix} a & \\\\ c & d \\end{pmatrix}",
       "\\begin{array}{cc} a & b \\\\ c & d \\end{array}",
-      "f(x) = \\begin{cases} 1 & x > 0 \\\\ 0 & x < 0 \\end{cases}",
-      "A \\xrightarrow{f} B",
+      "f(x) = \\begin{cases} 1 & 2 \\\\ 0 & 3 \\end{cases}",
+      "x^{\\begin{cases} 1 & x > 0 \\\\ 0 & x < 0 \\end{cases}}",
+      "\\stackrel{a}{b}",
       "\\underbrace{a+b}_{c}",
-      "\\overline{AB}",
-      "\\widehat{f'}",
+      "\\overrightarrow{AB}",
+      "e^{\\widehat{f'}}",
       "\\unknown{x}",
       "\\frac{a}",
       "{a",
       "",
     ])
       expect(tex(s), s).toBeUndefined();
+  });
+
+  it("writes a matrix, cases, labels and wide accents on the line", () => {
+    for (const [s, line] of [
+      ["\\begin{pmatrix} a & b \\\\ c & -d \\end{pmatrix}", "(a, b; c, −d)"],
+      ["J\\begin{pmatrix} x \\\\ y \\end{pmatrix}", "J (x; y)"],
+      ["\\left[\\begin{array}{cc} a & b \\\\ c & d \\end{array}\\right]", "[a, b; c, d]"],
+      [
+        "f(x) = \\begin{cases} 1, & x > 0, \\\\ 0, & \\text{otherwise.} \\end{cases}",
+        "f(x) = {1, x &gt; 0; 0 otherwise}",
+      ],
+      [
+        "\\left\\{\\begin{array}{rcl} a & = & b, \\\\ c & = & d. \\end{array}\\right.",
+        "{a = b; c = d}",
+      ],
+      ["A \\xrightarrow[n]{f} B", "A →<sub>n</sub><sup>f</sup> B"],
+      ["a \\stackrel{\\text{def}}{=} b", "a =<sup>def</sup> b"],
+      ["\\stackrel{\\rightharpoonup}{r}", "r⃗"],
+      ["\\underbrace{a+b}_{\\text{the sum}} = c", "(a + b) [the sum] = c"],
+      ["\\overline{AB}", "(AB)¯"],
+      ["\\overline{g(x)}^2", "((g(x))¯)<sup>2</sup>"],
+      ["\\widehat{f'}(x)", "(f′)<sup>∧</sup>(x)"],
+      ["x \\in \\R", "x ∈ ℝ"],
+    ] as const)
+      expect(tex(s), s).toBe(line);
   });
 
   it("reads MathML as it reads TeX", async () => {
@@ -119,7 +146,19 @@ describe("a formula as a line of text", () => {
       await mathml(
         "<mrow><mo>(</mo><mtable><mtr><mtd><mi>a</mi></mtd></mtr><mtr><mtd><mi>b</mi></mtd></mtr></mtable><mo>)</mo></mrow>",
       ),
-    ).toBeUndefined();
+    ).toBe("(a; b)");
+    const cell = (s: string) => `<mtd>${s}</mtd>`;
+    expect(
+      await mathml(
+        `<mfenced separators="" open="{" close=""><mtable><mtr>${cell("<mn>1</mn><mo>,</mo>")}${cell("<mi>x</mi><mo>≥</mo><mn>0</mn>")}</mtr><mtr>${cell("<mn>2</mn><mo>,</mo>")}${cell("<mi>x</mi><mo>&lt;</mo><mn>0</mn>")}</mtr></mtable></mfenced><mo>.</mo>`,
+      ),
+    ).toBe("{1, x ≥ 0; 2, x &lt; 0}.");
+    expect(
+      await mathml('<mover accent="true"><mi mathvariant="bold-italic">w</mi><mo>¯</mo></mover>'),
+    ).toBe("<b>w̄</b>");
+    expect(await mathml("<mi>X</mi><mover><mo>→</mo><mi>d</mi></mover><mi>Y</mi>")).toBe(
+      "X →<sup>d</sup> Y",
+    );
   });
 });
 
@@ -143,8 +182,8 @@ describe("formulas in the text of a page", () => {
 
   it("keeps the TeX of a formula with no safe line", async () => {
     const m =
-      '<math alttext="\\begin{pmatrix}a\\\\b\\end{pmatrix}"><mtable><mtr><mtd><mi>a</mi></mtd></mtr></mtable><mi>x</mi></math>';
-    expect(await body(`<p>The column ${m} is short.</p>`)).toContain("\\begin{pmatrix}");
+      '<math alttext="\\begin{matrix}a&b\\\\c&d\\end{matrix}"><mtable><mtr><mtd><mi>a</mi></mtd></mtr></mtable><mi>x</mi></math>';
+    expect(await body(`<p>The column ${m} is short.</p>`)).toContain("\\begin{matrix}");
   });
 
   it("writes TeX the page draws by a script, over line breaks too", async () => {

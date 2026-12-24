@@ -457,9 +457,10 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    title, in the page's order: under the notes' heading as subheadings, or as the headings
    themselves when one of them is that heading (W-1316). Avatars, empty sections and empty figures go.
    Formulas (MathML, TeX, pictures drawn from TeX) become a line of text that keeps its
-   grouping: `x<sup>a+b</sup>`, "(a + b)/c", "√(x + 1)". One that a line would say wrongly (a
-   matrix, cases) keeps the page's picture of it, else its TeX (W-1816, W-1817). A paragraph
-   that goes on after a display formula is not indented (W-1818), and a list of descriptions
+   grouping: `x<sup>a+b</sup>`, "(a + b)/c", "√(x + 1)", a matrix as "[1, 0; 0, 1]", cases as
+   "{0 if x < 1; 1 if x ≥ 1}" (W-1822). One that a line would say wrongly keeps the page's
+   picture of it, else its TeX (W-1816, W-1817). A
+   paragraph that goes on after a display formula is not indented (W-1818), and a list of descriptions
    with no term is an indented block (W-1819).
 5. **Images.** From a `srcset` or `<picture>`, the smallest candidate at least 1600 px wide
    (the size pictures are scaled to), else the widest, fetched through `fetchImage`; when that

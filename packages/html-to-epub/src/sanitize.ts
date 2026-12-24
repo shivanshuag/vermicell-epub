@@ -1360,7 +1360,7 @@ class Sanitiser {
     // picture itself (W-1816). An alt that is no TeX is the page's own text for it.
     const drawn = drawnFromTex(img) && !!alt;
     if (drawn) {
-      const line = texLine(alt);
+      const line = texLine(alt, true);
       if (line !== undefined) return line;
       if (img.hasAttribute("data-h2e-math") && !TEX_SOURCE.test(alt)) return escapeText(alt);
     } else if (wikiFormula(img)) return "";

@@ -9179,9 +9179,9 @@ text alternative, its annotation, a picture's alt from a service that draws TeX)
 small tree and written as text. Scripts are `<sup>` and `<sub>`; what is set smaller again inside
 one is written on its line ("a^(n+1)"). Brackets are added where height carried the meaning: a
 fraction's terms ("(a + b)/c", "a/(bc)"), the whole fraction beside a factor or under a script, a
-root over more than one sign ("√(x + 1)"). A formula with no safe line is refused: matrices, cases,
-arrays other than relations set under each other, limits stacked on arrows, braces under terms,
-accents over several letters, commands not known. It then shows the page's own picture of it, else
+root over more than one sign ("√(x + 1)"). A formula with no safe line is refused: tables
+without brackets, a formula set at a brace or over a letter, commands not known. *(Changed in
+WP-GI: matrices, cases, labelled arrows and wide accents have a line, W-1822.)* It then shows the page's own picture of it, else
 its TeX, else its signs as before. Lines aligned on their relation are lines, with a remark or a
 second formula beside one set apart. Bold and slanted mathematical letters, which few fonts have,
 are written as plain ones, bold in `<b>`; a number the TeX gives goes to the end of its line. *Origin:* new. *Why:* the signs were printed in a row, so x² read
@@ -9227,6 +9227,19 @@ links loses its boxes, so that its blocks stand beside the text's own and the ex
 take it for a menu. *Origin:* new. *Why:* an appendix with only a figure, and the list of a
 paper's supporting files with the DOI of each, were left out. *How it could go wrong:* a contents
 list whose box is named as one of its own entries and has a table in it is printed.
+
+**W-1822 Matrices, cases, labels and wide accents on the line.** *(New in WP-GI; html-to-epub,
+`gridLine`, `casesLine`, `stacked`, `braced` and `accent` in `packages/html-to-epub/src/math.ts`.)*
+A matrix is written inside its own brackets, cells apart by commas and rows by semicolons
+("[1, 0; 0, 1]"); one with a comma in a cell, an empty cell or no brackets is refused. Cases are
+written "{0 if x < 1; 1 if x ≥ 1}", where each line has a condition or is itself a relation; a comma
+stands before a condition without a joining word. A label on an arrow or a relation is its index
+("→" with a raised d). A bar over several letters follows their brackets ("(g(x))¯"); a hat or a
+tilde does so raised. An arrow over a letter set by `\stackrel` is its accent. Words at a brace
+follow the braced part in square brackets. `\R`, `\N`, `\Z`, `\Q` and `\C` are the number sets.
+Where the page has a picture of a matrix, cases or a wide accent, the picture stays. *Origin:* new.
+*Why:* such formulas were printed as raw TeX. *How it could go wrong:* a large matrix is a long
+line, which reads worse than a picture would.
 
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
