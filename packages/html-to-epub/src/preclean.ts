@@ -4011,7 +4011,7 @@ function figureGroups(doc: Document, made: Element[]): void {
         (e) => !e.querySelector("figure") && !e.closest("figure") && flat(e) === restText,
       );
       const first = figs[0] as Element;
-      if (!title || !(title.compareDocumentPosition(first) & 4)) break;
+      if (!title || !startsBefore(title, first)) break;
       const group = doc.createElement("figure");
       for (const x of figs) group.appendChild(x);
       const fc = doc.createElement("figcaption");

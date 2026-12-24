@@ -33,6 +33,15 @@ describe("closed panels", () => {
   const wrap = (inner: string) =>
     page(`<main><article><h1>A quiet harbour</h1>${paras(1, 3)}${inner}</article></main>`);
 
+  // Fails with a compareDocumentPosition that compares nesting depth (W-1924).
+  it("sets the panel's heading one level under the last one before it, however deep that is", async () => {
+    const deep = `<h2>The boats</h2>${paras(4, 2)}<div><div><div><div><h3>The small boats</h3>${paras(6, 2)}</div></div></div></div>`;
+    const { x } = await convert(
+      wrap(`${deep}${panel("Show the full transcript", talk).replace(/<\/?h5>/g, "")}`),
+    );
+    expect(x).toMatch(/<h4[^>]*>Show the full transcript<\/h4>/);
+  });
+
   it("keeps a transcript that a button opens, under the button's words", async () => {
     for (const hide of ['aria-hidden="true"', "hidden", 'style="display: none"']) {
       const { x } = await convert(wrap(panel("Show the full transcript", talk, hide)));

@@ -175,7 +175,7 @@ export function all(root: ParentNode, selector: string): Element[] {
 /**
  * Whether `a` starts before `b` on the page (an element starts before what is in it). Not
  * `compareDocumentPosition`: linkedom's compares how deep the two are nested, so in Node it
- * gave another answer than a browser for the same page.
+ * gave another answer than a browser for the same page (W-1924).
  */
 export function startsBefore(a: Node, b: Node): boolean {
   const path = (n: Node) => {

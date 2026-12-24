@@ -9547,6 +9547,13 @@ pictures while there was room for them; without the second part, a page of large
 fetched and decoded for nothing. *How it could go wrong:* a small picture after the 100th, which
 would still have fitted into the last twentieth, is left out.
 
+**W-1924 Page order without a browser.** *(New in WP-GU; html-to-epub, `startsBefore` in
+`packages/html-to-epub/src/dom.ts`.)* Rules that ask which of two elements comes first on the page
+walk the tree to find out. *Origin:* new. *Why:* the DOM library used outside browsers answers
+`compareDocumentPosition` by how deep the two are nested, so the same page could be converted
+differently in Node and in a browser. *How it could go wrong:* none known; in Chromium the answers
+are the same for every pair tried.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

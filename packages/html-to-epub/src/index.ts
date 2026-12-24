@@ -9,6 +9,7 @@ import {
   linkedLength,
   parseHtml,
   spacedText,
+  startsBefore,
   TREE_MARK,
   tag,
   textOf,
@@ -1010,8 +1011,7 @@ function reader(
   const afterProse = (node: Element) =>
     all(node.ownerDocument, "p").some(
       (p) =>
-        (p.compareDocumentPosition(node) & 4) !== 0 &&
-        textOf(p).replace(/\s+/g, " ").trim().length > TITLE_PROSE_CHARS,
+        textOf(p).replace(/\s+/g, " ").trim().length > TITLE_PROSE_CHARS && startsBefore(p, node),
     );
   const bare = (s: string) =>
     s
@@ -2213,8 +2213,7 @@ function restoreRecipes(article: Element, blocks: Block[]): void {
     // article kept it; never inside a list or table.
     const k = box.el.getAttribute("data-h2e-recipe-box");
     const follower = all(article, `[data-h2e-follows="${k}"]`)[0];
-    if (follower && (!next || follower === next || follower.compareDocumentPosition(next) & 4))
-      next = follower;
+    if (follower && (!next || follower === next || startsBefore(follower, next))) next = follower;
     if (next) next = next.parentElement?.closest("ul, ol, table, dl") ?? next;
     if (next && article.contains(next) && next !== article)
       next.parentNode?.insertBefore(node, next);

@@ -3,7 +3,17 @@
 // written once for the eye and once for the ear. And the reverse: whole articles that the page
 // loads below its own.
 
-import { all, classAndId, linkDensity, pageKey, remove, spacedText, tag, textOf } from "./dom.ts";
+import {
+  all,
+  classAndId,
+  linkDensity,
+  pageKey,
+  remove,
+  spacedText,
+  startsBefore,
+  tag,
+  textOf,
+} from "./dom.ts";
 import { BOX_PITCH, fourGrams, JUNK, JUNK_TEXT, SITE_HEADING } from "./preclean.ts";
 
 const wordsOf = (t: string) =>
@@ -184,7 +194,7 @@ function panelPitch(el: Element): boolean {
 function levelAt(body: Element, at: Element): number {
   let level = 2;
   for (const h of all(body, "h1, h2, h3, h4, h5, h6")) {
-    if (!(h.compareDocumentPosition(at) & 4)) break;
+    if (!startsBefore(h, at)) break;
     level = Number(tag(h)[1]);
   }
   return Math.min(6, Math.max(3, level + 1));
