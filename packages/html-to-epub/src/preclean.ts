@@ -761,8 +761,26 @@ function headsProse(el: Element): boolean {
   const t = textOf(el).trim();
   if (!t || t.split(/\s+/).length > HEAD_WORDS || BOX_PITCH.test(t)) return false;
   const next = el.nextElementSibling;
-  return !!next && ((tag(next) === "p" && prose(next)) || proseList(next));
+  return !!next && ((tag(next) === "p" && (prose(next) || leadsIn(el, next))) || proseList(next));
 }
+/**
+ * The first line under a heading whose id is its own words ("community" over "Community"): a
+ * short sentence outside links still shows that a section begins (W-2031). Not under the names a
+ * site gives its own boxes.
+ */
+function leadsIn(h: Element, p: Element): boolean {
+  if (slug(textOf(h)) !== slug(h.getAttribute("id") ?? "") || SITE_HEADING.test(textOf(h).trim()))
+    return false;
+  const t = textOf(p).trim();
+  return (
+    t.split(/\s+/).length >= LEAD_IN_WORDS &&
+    /[.!?:]$/.test(t) &&
+    linkDensity(p) < 0.3 &&
+    !BOX_PITCH.test(t)
+  );
+}
+/** Fewest words in the short sentence that opens a section (leadsIn). */
+const LEAD_IN_WORDS = 8;
 /**
  * A list of written items (a reference list: "Agency (2026) Title. Accessed …"): two or more
  * items, half or more of them with PROSE_ITEM_WORDS words outside links. A box of share

@@ -37,4 +37,13 @@ describe("pieces that a rule for another page took", () => {
     );
     expect(plain(x)).toContain("(89–90 metres)");
   });
+
+  it("keeps a heading named by its own word over a short sentence", async () => {
+    const x = await convert(
+      page(
+        `${paras(1, 5)}<h2 id="community">Community</h2><p>We welcome questions, ideas and help from everyone who sails here.</p><ul><li><a href="/a">Ask</a></li><li><a href="/b">Read the guide</a></li></ul>`,
+      ),
+    );
+    expect(x).toMatch(/<h2[^>]*>Community<\/h2>/);
+  });
 });

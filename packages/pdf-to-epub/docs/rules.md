@@ -10144,6 +10144,14 @@ hyphen in an element). *Origin:* corrects W-1873 and W-1871: the first wrote the
 removes, the second brought fact boxes to the top. *Why:* recipes lost their times, and years ran together
 ("8990"). *How it could go wrong:* a separator between two loose words of a byline stays.
 
+**W-2031 A short sentence opens a section.** *(New in WP-HG; html-to-epub, `leadsIn` in
+`packages/html-to-epub/src/preclean.ts`.)* A heading whose id is its own words ("community" over
+"Community") is shielded from Readability, which removes elements by such names, when a sentence of 8 words or more follows it,
+less than 30% of it links; before, only longer prose counted. Names that sites give their own boxes stay out.
+*Origin:* extends the shield of headings. *Why:* once a page was read in the first pass, a section lost its
+heading and its text ran on under the one before. *How it could go wrong:* a site's box with such a heading
+and a sentence of its own keeps its heading.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.
