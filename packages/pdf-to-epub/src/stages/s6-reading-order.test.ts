@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { corpusPath, hasCorpus, truth } from "../../test/corpus.ts";
 import { bodyText, line, page, run } from "../../test/lines.ts";
 import { extractor } from "../../test/pdf.ts";
-import type { Line, PageLines } from "../types.ts";
+import type { Line, LineRun, PageLines } from "../types.ts";
 import { cleanRuns } from "./s2-characters.ts";
 import { buildLines } from "./s3-lines.ts";
 import { detectFurniture } from "./s5-furniture.ts";
@@ -245,6 +245,83 @@ describe("S6 reading order and columns", () => {
     expect(layout.columns).toBe(2);
     const t = textOf(layout);
     expect(t.slice(0, 20).every((s) => s.startsWith("L"))).toBe(true);
+  });
+
+  it("W-2042: a column's float that ends inside the gutter parts no bands", () => {
+    const rowOf = (l: Line) => Number(l.text.slice(1).split(" ")[0]);
+    // Rows 8-13 hold no text: a figure in each column, the left one a little over its edge.
+    const lines = twoColumns(24).filter((l) => rowOf(l) < 8 || rowOf(l) >= 14);
+    const float = (id: string, x: number, width: number, kind = "figure") =>
+      ({ id, kind, box: { x, y: 194, width, height: 66 }, pageIndex: 0 }) as never;
+    const over = (width: number, kind?: string) =>
+      textOf(
+        orderPage(
+          page(0, lines, { floats: [float("f1", 50, width, kind), float("f2", 280, 200)] }),
+        ),
+      );
+    const left = over(212).slice(0, 18);
+    expect(left.every((s) => s.startsWith("L"))).toBe(true);
+    // One that covers the middle of the gutter is across the columns.
+    expect(
+      over(260)
+        .slice(8, 16)
+        .every((s) => s.startsWith("R")),
+    ).toBe(true);
+    // A displayed equation still parts them.
+    expect(
+      over(212, "equation")
+        .slice(8, 16)
+        .every((s) => s.startsWith("R")),
+    ).toBe(true);
+  });
+
+  it("W-2042: a float still parts the bands where a column does not run on past it", () => {
+    const rowOf = (l: Line) => Number(l.text.slice(1).split(" ")[0]);
+    const regions = (keep: (l: Line) => boolean) => {
+      const lines = twoColumns(24).filter((l) => (rowOf(l) < 8 || rowOf(l) >= 14) && keep(l));
+      const box = { x: 268, y: 194, width: 212, height: 66 };
+      const float = { id: "f1", kind: "figure", box, pageIndex: 0 } as never;
+      return orderPage(page(0, lines, { floats: [float] })).regions;
+    };
+    expect(regions(() => true)).toHaveLength(2);
+    // The left column ends above the figure: what stands under it is not the upper text's.
+    expect(regions((l) => l.text.startsWith("R") || rowOf(l) < 8)).toHaveLength(3);
+    // The left column starts below the figure: what stands over it is a caption.
+    expect(regions((l) => l.text.startsWith("R") || rowOf(l) >= 14)).toHaveLength(3);
+  });
+
+  it("W-2043: a quotation mark hung out into the gutter leaves its line in the column", () => {
+    const lines = twoColumns(20).map((l) =>
+      l.text.startsWith("R") ? line(l.text, 268, l.baseline, { width: 212, row: l.row }) : l,
+    );
+    const at = lines.findIndex((l) => l.text.startsWith("R7 "));
+    const [l, r] = [lines[at - 1] as Line, lines[at] as Line];
+    const build = (text: string) => {
+      const right = { ...(r.runs[0] as LineRun), text, x: 261, width: 219 };
+      const left = { ...(l.runs[0] as LineRun), width: 202 };
+      const runs = [left, { ...right, gapBefore: "space" as const }];
+      const all = lines.filter((_, i) => i !== at && i !== at - 1);
+      all.push(line("", 50, l.baseline, { runs, row: l.row }));
+      return orderPage(page(0, all)).regions;
+    };
+    expect(build("\u201eR7 so the text goes on here")).toHaveLength(2);
+    expect(build("R7 so the text goes on here").length).toBeGreaterThan(2);
+  });
+
+  it("W-2044: a line set too long, running into the next column's line, stays in its column", () => {
+    const lines = twoColumns(20);
+    const at = lines.findIndex((l) => l.text.startsWith("R7 "));
+    const [l, r] = [lines[at - 1] as Line, lines[at] as Line];
+    const build = (x: number) => {
+      const left = { ...(l.runs[0] as LineRun), width: 236 };
+      const right = { ...(r.runs[0] as LineRun), x, width: 480 - x };
+      const all = lines.filter((_, i) => i !== at && i !== at - 1);
+      all.push(line("", 50, l.baseline, { runs: [left, right], row: l.row }));
+      return orderPage(page(0, all)).regions;
+    };
+    expect(build(280)).toHaveLength(2);
+    // The next run follows it, as on a line across the page.
+    expect(build(287).length).toBeGreaterThan(2);
   });
 
   it("reads a full-width caption set close above two columns as a band (W-23, WP-C)", () => {

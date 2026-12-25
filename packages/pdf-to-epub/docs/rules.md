@@ -11734,6 +11734,44 @@ each side, wider than the space the text layer reads at a script's size, so "γ^
 written as two scripts with a space between ("γ^{−} ^{m/2}"), and "K^{− 1/2}". *How it could go
 wrong:* two scripts that a thin space truly separated, the second a fraction, are run together.
 
+**W-2042 A float that ends inside the gutter is its column's.** *(New in WP-HK; S6, `regionsFor`;
+changes W-114 and W-117.)* A float parts the columns above it from those below it only when it
+covers the middle of a gutter; one that reaches into the gutter's blank range from one side and
+stops short of its middle belongs to that column, when both columns read on past it: each has a
+line at least half as wide as the column above the float's top and below it, with no line across
+the page between (`readOnPast`). Where one column only starts or ends there, or holds only
+labels, the float parts them as before: a caption over it or a box under it stays apart from
+the text of its column. A displayed equation still parts them: the
+blank beside it is often the one before a column of equation numbers, and without the cut a
+number was read after the whole list it stands in. *Origin:* new. *Why:* the gutter is measured
+from the lines of text, and a chart drawn a point wider than its column cut both columns into
+bands: the text under the left column's charts came after the whole upper part of the right one.
+*How it could go wrong:* a float set across both columns whose box was found too small, half of
+it, no longer parts them; the column texts then run past it, each whole.
+
+**W-2043 An opening quotation mark hung into the gutter.** *(New in WP-HK; S6 `hungQuote`, in `cut`;
+beside W-211.)* A run that starts inside a gutter with an opening quotation mark before a word,
+and with nothing before it on its line that reaches into the gutter, is the right-hand column's, when the rows next to it part at the gutter (`parted`: the nearest row
+above and below has no run in it, and one of them has text that starts at the column's edge).
+*Origin:* new. *Why:* some magazines hang the mark of a paragraph that opens with speech out to
+the left of the column. The left column's line ends less than an em before it, so W-211 did not
+hold, the row was read as a line across the page ("Zuvor hat Wahlver- „Wenn es zu …"), and the
+columns were cut into bands there. *How it could go wrong:* a centred line across both columns
+that starts inside the gutter between two rows of columns is read in the right one.
+
+**W-2044 A line that runs into the next column's line.** *(New in WP-HK; S6 `overlapped`, in `cut`;
+beside W-1270.)* A run that starts left of the gutter and crosses it, with its middle still in
+the left-hand column, is that column's when another run of its row starts at the right-hand
+column's edge (within 0.25 em) more than 0.25 em before the first one ends, and the rows next to
+it part at the gutter, as in W-2043. *Origin:* new.
+*Why:* a line full of small raised and lowered signs was set longer than its column and printed
+into the next one; its row was read across the page, both columns were cut into bands there,
+and the end of the left column was joined to the middle of the right one. The runs of one line
+stand one after the other; two that overlap are two lines (but full-width punctuation set close
+overlaps too, so the rows around are asked). *How it could go wrong:* a sign printed over a line
+across the page, just at the right column's edge and between two rows of columns, cuts that line
+in two.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

@@ -94,6 +94,8 @@ const RAGGED_TOL_EM = 2.5;
  * comma ("Darwin, 12, 45–47"). An entry turned over onto a second line leaves about half.
  */
 const INDEX_COLUMN_SHARE = 0.4;
+/** W-2043: an opening quotation mark before a word. */
+const HUNG_QUOTE = /^["'“”„«»‘‚‹›]\s?[\p{L}\p{N}]/u;
 /** W-67: a line that ends in a page-number list after a comma. */
 export const INDEX_ENTRY_END = /,\s*\d+(?:\s*[–-]\s*\d+)?(?:,\s*\d+(?:\s*[–-]\s*\d+)?)*\.?$/u;
 /**
@@ -1957,15 +1959,23 @@ interface Piece {
  * with text on both sides but none inside the gutter (a gutter bridged by one drawn space, or
  * two columns' lines merged on one baseline) is cut there into one piece per column. W-117:
  * the test is by run against the gutter's blank range, so a narrow gutter splits too.
- * `ragged`: W-1270 applies (reading the columns of gutters already chosen, not testing them).
+ * `among`: the lines around it, when the columns of gutters already chosen are read, not tested:
+ * W-1270, W-2043 and W-2044 apply.
  */
-function cut(line: Line, gutters: Gutter[], em: number, ragged = false): Piece[] {
+function cut(line: Line, gutters: Gutter[], em: number, among?: Line[]): Piece[] {
   if (gutters.length === 0) return [{ line, column: 0, spanning: false }];
   if (
     gutters.some((g) =>
       line.runs.some(
         (r) =>
-          intrudes(r, g, em) && !outdented(line, r, g, em) && !(ragged && overrun(line, r, g, em)),
+          intrudes(r, g, em) &&
+          !outdented(line, r, g, em) &&
+          !(
+            among &&
+            (overrun(line, r, g, em) ||
+              ((hungQuote(line, r, g, em) || overlapped(line, r, g, em)) &&
+                parted(line, among, g, em)))
+          ),
       ),
     )
   ) {
@@ -2007,6 +2017,48 @@ export function outdented(line: Line, run: LineRun, g: Pick<Gutter, "mid">, em: 
 }
 
 /**
+ * W-2043, W-2044: whether the rows next to a line part at the gutter: none of the nearest one
+ * above and below, at the line's pitch, has a run in the gutter, and one has text that starts
+ * at the right-hand column's edge.
+ */
+function parted(line: Line, among: Line[], g: Gutter, em: number): boolean {
+  const near = (side: 1 | -1): Line[] => {
+    const steps = among
+      .map((l) => side * (l.baseline - line.baseline))
+      .filter((d) => d > 0.5 * line.size && d <= 2 * line.size);
+    const step = Math.min(...steps);
+    return among.filter((l) => Math.abs(side * (l.baseline - line.baseline) - step) <= 0.25 * em);
+  };
+  const runs = [...near(-1), ...near(1)].flatMap((l) => l.runs);
+  return (
+    !runs.some((r) => intrudes(r, g, em)) && runs.some((r) => Math.abs(r.x - g.right) <= 0.25 * em)
+  );
+}
+
+/**
+ * W-2043: a run that starts in the gutter with an opening quotation mark is the right-hand
+ * column's, its mark hung out to the left of the column's edge. The line of the left-hand column
+ * may end close before it, nearer than W-211 asks for.
+ */
+function hungQuote(line: Line, run: LineRun, g: Gutter, em: number): boolean {
+  const tol = Math.min(0.25 * em, (g.right - g.left) / 4);
+  if (run.x < g.left - tol || !HUNG_QUOTE.test(run.text)) return false;
+  return line.runs.every((o) => o === run || o.x >= run.x || o.x + o.width <= g.left + tol);
+}
+
+/**
+ * W-2044: a run that crosses the gutter, while another starts at the right-hand column's edge
+ * before this one ends, is the left-hand column's line set too long for its measure. The runs of
+ * one line stand after each other; two that overlap there are two columns' lines.
+ */
+function overlapped(line: Line, run: LineRun, g: Gutter, em: number): boolean {
+  const tol = 0.25 * em;
+  const end = run.x + run.width;
+  if (run.x >= g.left || run.x + run.width / 2 >= g.mid) return false;
+  return line.runs.some((o) => Math.abs(o.x - g.right) <= tol && end - o.x > tol);
+}
+
+/**
  * W-1270 (new in WP-CT): the mirror of W-211. A run that starts left of the gutter and ends
  * inside it, no further than its middle (within a small tolerance), with nothing after it on its
  * line within an em, is the left-hand column's, its ragged end reaching into the gutter's blank range (a side
@@ -2021,6 +2073,27 @@ export function overrun(line: Line, run: LineRun, g: Gutter, em: number): boolea
   // Text in body type or smaller: a title in large type that ends at the gutter spans it.
   if (run.size > (1 + SAME_SIZE_TOL) * em) return false;
   return line.runs.every((o) => o === run || o.x + o.width <= run.x || o.x >= end + em);
+}
+
+/**
+ * W-2042: whether the two columns at a gutter run on past a height: each has a line at least half
+ * as wide as the column both above and below it, before the next line set across the page. A
+ * column that only starts or ends there, or holds only labels, is not read in two halves by a
+ * break at that height, and what stands on one side of it may be a caption or a box of its own.
+ */
+function readOnPast(pieces: Piece[], gutter: number, y: number): boolean {
+  const across = pieces.filter((p) => p.spanning).map((p) => p.line.baseline);
+  const from = Math.max(-Infinity, ...across.filter((b) => b < y));
+  const to = Math.min(Infinity, ...across.filter((b) => b >= y));
+  return [gutter, gutter + 1].every((column) => {
+    const own = pieces.filter((p) => !p.spanning && p.column === column).map((p) => p.line);
+    const left = Math.min(...own.map((l) => l.box.x));
+    const right = Math.max(...own.map((l) => l.box.x + l.box.width));
+    const text = own.filter(
+      (l) => l.baseline > from && l.baseline < to && l.box.width >= (right - left) / 2,
+    );
+    return text.some((l) => l.baseline < y) && text.some((l) => l.baseline >= y);
+  });
 }
 
 function subLine(line: Line, runs: LineRun[]): Line {
@@ -2046,22 +2119,31 @@ function regionsFor(
   floats: FloatRegion[] = [],
 ): Region[] {
   type Item = Piece | { barrier: number };
-  const pieces: Item[] = besideSpans(
+  const placed: Piece[] = besideSpans(
     spanChains(
-      lines.flatMap((l) => cut(l, gutters, em, true)),
+      lines.flatMap((l) => cut(l, gutters, em, lines)),
       em,
     ),
     gutters,
     em,
   );
+  const pieces: Item[] = [...placed];
   // W-114/W-117: a float that crosses a gutter is a band boundary at its top, like a spanning
   // line, so the columns above it are read before the columns below it.
   const top = Math.min(...lines.map((l) => l.box.y));
   const bottom = Math.max(...lines.map((l) => l.box.y + l.box.height));
   if (gutters.length) {
     for (const f of floats) {
+      // W-2042: one that ends inside a gutter, short of its middle, is a column's own where both
+      // columns run on past it. Not a displayed equation: the blank beside it may part the text
+      // from the equations' numbers.
+      const own = (g: Gutter, i: number) =>
+        f.kind !== "equation" &&
+        (f.box.x >= g.mid || f.box.x + f.box.width <= g.mid) &&
+        readOnPast(placed, i, f.box.y);
       const crosses =
-        f.spanning || gutters.some((g) => intrudes({ x: f.box.x, width: f.box.width }, g, em));
+        f.spanning ||
+        gutters.some((g, i) => intrudes({ x: f.box.x, width: f.box.width }, g, em) && !own(g, i));
       // (Changed in WP-C) A float with column text beside it (a picture two thirds of the page
       // wide, the left column running on at a shorter measure) parts no bands: the column
       // beside it reads on past its top.
