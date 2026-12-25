@@ -2982,6 +2982,12 @@ line, and the fixed step above then exposed it (Poincaré).
 
 *(Changed in WP-AN.)* (c): no weight change where the sentence wraps, nor once the paragraph has a line in L2's weight (W-806). New soft breaks: the next bare note number (W-801) and an entry that ends on its turnover line (W-803).
 
+**W-2035 Two pieces of one row are no line step.** *(New in WP-HI; W-36 (a).)* A step under
+`SAME_ROW_EM` of the region's main size is left out of the steps the region's pitch is measured
+from. *Origin:* new. *Why:* on a page of formulas, the pieces of cut formulas and lone subscripts
+outnumbered the text's steps; the pitch came out near zero, and every line of the page's
+paragraphs stood alone.
+
 **W-37 Justified-region test.** A region is **justified** when at least half of its lines reach
 both edges within `JUSTIFY_EDGE_TOL`. We do not require equal word gaps. *Why:* a test of word
 gaps equal within 1 pt fails on rounded per-glyph spacing, which pdf.js output often has.
@@ -11137,6 +11143,7 @@ Sizes are in points unless marked "em" (× B unless marked "local", meaning the 
 | NOTE_SIZE_MIN_PAGES | 3 pages | W-1210 | new in WP-BT |
 | FIT_SLACK_EM | 0.25 | W-34 | |
 | LINE_STEP_TOL | 0.2 | W-36 | |
+| SAME_ROW_EM | 0.5 | W-2035 | em of the region's main size |
 | SIZE_CHANGE_RATIO | 0.25 | W-36 | |
 | JUSTIFY_EDGE_TOL | max(1.5 pt, 0.15 em) | W-36, W-37 | |
 | VERSE_MIN_LINES | 2 | W-38 | |

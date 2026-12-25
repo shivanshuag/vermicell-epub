@@ -45,6 +45,8 @@ import { isUnspaced, joinsWithoutSpace, UNSPACED_CHAR } from "./scripts.ts";
 const REGION_PITCH_MAX_RATIO = 1.6;
 /** W-36 (a) (WP-J): share of a region's wraps at a wide in-sentence step for it to be its pitch. */
 const WIDE_PITCH_MIN_SHARE = 0.8;
+/** W-2035: a baseline step under this (em of the region's main size) stays on the row. */
+const SAME_ROW_EM = 0.5;
 /** W-34 (round A): lines in a row ending at one right edge that make a narrower measure. */
 const WRAP_RUN_MIN = 4;
 /** W-783 (WP-AM): other lines of a segment, at L1's left, that set its own measure. */
@@ -767,6 +769,10 @@ function withRegionPitch(infos: LineInfo[], stats: BookStats, frame: Frame): Boo
     if (a.ends || !body(a.line) || !body(b.line)) continue;
     if (!/^\p{Ll}/u.test(b.line.text.trimStart())) continue;
     const d = b.line.baseline - a.line.baseline;
+    // W-2035: two pieces of one row (a formula cut in two, a subscript left on its own) are no
+    // line step. On a page of formulas they outnumbered the text's steps, the region's pitch
+    // came out near zero, and every line of its paragraphs stood alone.
+    if (d < SAME_ROW_EM * R) continue;
     steps.push(d);
     if (!hadRoom(a.line, b.line, frameAt(frame, a))) wraps.push(d);
   }

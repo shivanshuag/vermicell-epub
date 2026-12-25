@@ -305,3 +305,21 @@ describe("W-383 flush-right blocks", () => {
     expect(texts(ps)[0]).toBe("The first entry of the year ends.");
   });
 });
+
+describe("W-2035 pieces of one row are no line steps", () => {
+  it("keeps a paragraph whole on a page of cut formulas", () => {
+    // A line may start with a name's capital, so only the step says that it goes on.
+    const text = [
+      full("Under the Markov model each state follows from the last"),
+      full("Markov chain state, and the walk is as long as it was in"),
+      short("the papers before."),
+    ];
+    // Formulas whose second piece stands on the same row, a little lower.
+    const formulas = Array.from({ length: 5 }, (_, i) => [
+      { c: `X = f${i}`, s: { y: 200 + 20 * i } },
+      { c: `where y${i}`, s: { x: 120, y: 201 + 20 * i } },
+    ]).flat();
+    const ps = paras([...text, ...formulas]);
+    expect(ps[0]?.lines).toHaveLength(3);
+  });
+});
