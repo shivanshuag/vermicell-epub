@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { line, page } from "../../test/lines.ts";
 import type { Line, TableGrid } from "../types.ts";
 import { dividedTables, floatMetrics } from "./s16-floats.ts";
+import { continuedTables } from "./s16-table-continued.ts";
 import { tableGrid } from "./s16-tables.ts";
 
 type Piece = [x: number, text: string];
@@ -387,5 +388,91 @@ describe("W-2108 one rule drawn down through the tables of a page", () => {
   it("leaves the tables apart when more rules part their columns", () => {
     const rules = [down(232, 90, 310), down(290, 90, 310)];
     expect(tables(rules).regions).toHaveLength(2);
+  });
+});
+
+describe("W-2155 a table that goes on from the page before", () => {
+  const box = (y: number, height: number) => ({ x: 50, y, width: 320, height });
+  const table = (index: number, y: number, rows: Array<[string, string, string]>, bold = false) => {
+    const id = `t${index}`;
+    const lines = rows
+      .flatMap((r, i) => at(y + 14 * i, [50, r[0]], [180, r[1]], [280, r[2]]))
+      .map((l, i) => ({
+        ...l,
+        float: id,
+        furniture: "float" as const,
+        runs: l.runs.map((r) =>
+          bold && i < 3 ? { ...r, style: { ...r.style, bold: true } } : r,
+        ) as Line["runs"],
+      }));
+    const where = page(index, lines);
+    const area = box(y - 10, 14 * rows.length);
+    const grid = tableGrid(where, id, area, 10) as TableGrid;
+    return {
+      where,
+      float: { id, pageIndex: index, kind: "table" as const, box: area, text: "", grid },
+    };
+  };
+  const first: Array<[string, string, string]> = [
+    ["Place", "Kind", "Years"],
+    ["Alder", "a mill by the river", "three"],
+    ["Birch", "a farm on the hill", "eleven"],
+    ["Cedar", "a house of stone", "six"],
+  ];
+  const more: Array<[string, string, string]> = [
+    ["Damson", "a barn near the road", "two"],
+    ["Elder", "a shop in the square", "nine"],
+    ["Fir", "a school for all", "forty"],
+  ];
+  const head = (a: ReturnType<typeof table>, b: ReturnType<typeof table>) => {
+    continuedTables([a.where, b.where], [a.float, b.float]);
+    return b.float.grid.head;
+  };
+
+  it("has no headings when its first row is one more of the rows", () => {
+    const [a, b] = [table(0, 500, first), table(1, 80, more)];
+    expect(b.float.grid.head).toBe(1);
+    expect(head(a, b)).toBe(0);
+    expect(a.float.grid.head).toBe(1);
+  });
+
+  it("keeps headings that are printed again, or set apart", () => {
+    const again: typeof more = [["Place", "Kind", "Age"], ...more];
+    expect(head(table(0, 500, first), table(1, 80, again))).toBe(1);
+    expect(head(table(0, 500, first), table(1, 80, more, true))).toBe(1);
+  });
+
+  it("is another table when text stands between them, or its columns do elsewhere", () => {
+    const [a, b] = [table(0, 500, first), table(1, 80, more)];
+    a.where.lines.push(line("The next table counts the trees of each place", 50, 700));
+    expect(head(a, b)).toBe(1);
+    const other = table(1, 80, more);
+    for (const row of other.float.grid.rows)
+      for (const l of row[1]?.lines ?? []) l.box = { ...l.box, x: l.box.x + 110, width: 20 };
+    expect(head(table(0, 500, first), other)).toBe(1);
+  });
+
+  it("goes on past the footnotes of the page before", () => {
+    const [a, b] = [table(0, 500, first), table(1, 80, more)];
+    a.where.lines.push(line("4 Counted in the spring", 50, 700));
+    expect(head(a, b)).toBe(0);
+  });
+});
+
+describe("W-2156 figures right under a full row of names", () => {
+  const rows = (second: [string, string, string]) => [
+    ...at(100, [50, "Maker"], [180, "Sites"], [280, "Power"]),
+    ...at(114, [50, second[0]], [180, second[1]], [280, second[2]]),
+    ...at(134, [50, "Birch"], [180, "102"], [280, "351"]),
+    ...at(148, [50, "Cedar"], [180, "92"], [280, "2072"]),
+    ...at(162, [50, "Damson"], [180, "75"], [280, "200"]),
+  ];
+
+  it("are data, though a rule is drawn below them", () => {
+    expect(shape(rows(["Alder", "300", "288"]), [90, 124, 172])?.head).toBe(1);
+  });
+
+  it("are not when they number the columns", () => {
+    expect(shape(rows(["1", "2", "3"]), [90, 124, 172])?.head).toBe(2);
   });
 });

@@ -5043,6 +5043,22 @@ rule stands there, and next to none of the lines is running text (`DIVIDER_PROSE
 beside the rule is one table. W-2103 reads its left side and then its right side. If only a grid
 across both sides can be found, with headings, the table is drawn as a picture.
 
+**W-2155 A table that goes on from the page before.** *(New in WP-HU; `s16-table-continued.ts`, after
+every page's tables are found.)* A long table often doesn't print its headings again on the next page.
+Its first row there was read as the headings, so a row of data stood over every figure below it. When
+a page's first table has no caption and no text over it, the table before it was the last thing on
+its page (footnotes aside), and each column stands where one did there (`COLUMN_SHARED`; facing pages
+may have different margins), the table goes on. Its first row is then a row like the others, and the
+table has no headings. It keeps them when a cell of them is a name in the headings before (they are
+printed again), or when they are set apart as in W-2104: bolder, on a ground, or over a rule of their
+own.
+
+**W-2156 Figures right under a full row of names.** *(New in WP-HU; S16 `gridOf`.)* A rule drawn under
+the first row of data, not under the headings, made that row a second one of headings ("Country
+Tanzania" over the row for Nigeria). When every column has a name in the heading row above, and the
+row under it is no bolder than the rest and holds figures of the same kind as those below, it is
+data. Not when it only numbers the columns ("1", "2", "3"), or has a word over a column of figures.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

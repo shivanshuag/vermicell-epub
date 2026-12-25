@@ -1805,6 +1805,14 @@ function gridOf(
     !setApart(from, page, horizontal)
   )
     if (rowOfValues(from.map((row) => row.map(cellText)))) head--;
+  // W-2156: figures right under a full row of names are the first row of data.
+  if (
+    head > 1 &&
+    !rtl &&
+    [head - 2, head - 1].every((r) => spans[r]?.every((n) => n === 1)) &&
+    valuesUnderNames(cells.slice(head - 2))
+  )
+    head--;
   // W-1650: group labels just above a frame can cross column rules.
   // Require matching child headings and one ruled label per group.
   const groups = over.length - 1;
@@ -1903,6 +1911,24 @@ const goesOnBelow = (up: string, down: string): boolean =>
   (/\p{L}[-\u2010]$/u.test(up) && /^\p{Ll}/u.test(down)) ||
   (/[([][^)\]]*$/u.test(up) && /^[^([]*[)\]]/u.test(down));
 
+/** W-2155: the heading rows of a table already made, told from the rest as in W-2104. */
+export function firstRowsApart(grid: TableGrid, page: PageLines): boolean {
+  const atoms = grid.rows.map((row) =>
+    row.map((c) => c.lines.flatMap((line) => line.runs.map((run) => ({ run, line, box: run })))),
+  );
+  const head = Math.max(grid.head, 1);
+  const rows = [atoms.slice(0, head).flat(), ...atoms.slice(head)];
+  if (rows.length < 2) return true;
+  // With one row under them, a rule between the two says nothing.
+  if (rows.length === 2) return setApart([...rows, rows[1] as Atom[][]], page, []);
+  const rules = (page.paths ?? []).map((p) => p.box);
+  return setApart(
+    rows,
+    page,
+    rules.filter((p) => p.height <= RULE_THICK && p.width >= 2),
+  );
+}
+
 /** W-2104: a first row told from the rest by its weight, its ground, or a rule under it alone. */
 function setApart(cells: Atom[][][], page: PageLines, rules: Box[]): boolean {
   const rows = cells.slice(0, 3).map((r) => r.flat().filter((a) => !a.run.script));
@@ -1992,6 +2018,49 @@ function rowOfValues(rows: string[][]): boolean {
     !(steps.every((d) => d > 0) || steps.every((d) => d < 0)) ||
     (isStep(label) && most(0, isStep) && new Set(steps).size > 1)
   );
+}
+
+/**
+ * W-2156: `rows` start with a name for every column (the first may have none). A row under it,
+ * no bolder than the rest, that holds figures of the same kind as those below, is data: the
+ * columns have their names already. Not when it numbers the columns ("1", "2", "3").
+ */
+function valuesUnderNames(rows: Atom[][][]): boolean {
+  const text = rows.map((r) =>
+    r.map((c) =>
+      c
+        .map((a) => a.run.text)
+        .join(" ")
+        .trim(),
+    ),
+  );
+  const [names, row, ...below] = text as [string[], string[], ...string[][]];
+  if (!below.length || names.length < 3) return false;
+  if (!names.slice(1).every((t) => /\p{L}/u.test(t))) return false;
+  const bold = (as: Atom[]) => as.filter((a) => a.run.style?.bold).length / (as.length || 1);
+  if (bold((rows[1] as Atom[][]).flat()) >= bold(rows.slice(2).flat(2)) + 0.5) return false;
+  const kind = (t: string) =>
+    /^(?:19|20)\d\d$/u.test(t) ||
+    !/^[-\u2212\u2013+$\u20ac\u00a3<>\u2264\u2265]*\s?[\d.,\u201a]*\d\s?%?$/u.test(t)
+      ? undefined
+      : t.endsWith("%")
+        ? "share"
+        : "number";
+  const figures = row.flatMap((t, c) => {
+    const k = c > 0 ? kind(t) : undefined;
+    const under = below.map((r) => r[c] ?? "").filter(Boolean);
+    return k && under.length && 2 * under.filter((u) => kind(u) === k).length > under.length
+      ? [{ t, c }]
+      : [];
+  });
+  // A word over a column of figures is one more line of its name.
+  const named = row.some((t, c) => {
+    const under = below.map((r) => r[c] ?? "").filter(Boolean);
+    return (
+      c > 0 && /\p{L}/u.test(t) && under.length > 0 && 2 * under.filter(kind).length > under.length
+    );
+  });
+  return figures.length > 0 && !named && !figures.every(({ t, c }) => Number(t) === c + 1);
 }
 
 /** W-1042: level rule pieces in chains, left to right, each meeting the one before it. */
