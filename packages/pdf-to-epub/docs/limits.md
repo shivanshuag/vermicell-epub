@@ -2588,3 +2588,14 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `PANEL_LABELS` (WP-HU) | 3 | src/stages/s16-tables.ts | labels that both sides use | labels | W-2103 | fewer agree by chance |
 | `PANEL_REACH` (WP-HU) | 0.25 | src/stages/s16-tables.ts | a piece stands in a column with this much of its width | share | W-2103 | less only touches its edge |
 | `MEASURED_DIGITS` (WP-HU) | 3 | src/stages/s16-tables.ts | a figure of this many digits (zeros at the ends aside) was measured | digits | W-2104 | the steps of a scale have one or two |
+| `CELL_EM` (WP-HP) | 0.02 | src/extract/word-glyphs.ts | side of a square of the grid outlines are compared on | × em (relative) | W-2075 | a thin stroke is 2 cells wide, a stem 4 |
+| `STROKE_ROW` (WP-HP) | 11 | src/extract/word-glyphs.ts | row over the baseline where each letter of a ligature is one stroke | cells (0.22 em) | W-2075 | under the bar of "f" and "t", over the feet and the curve of "t" |
+| `STEM_ROW`, `TALL_ROW` (WP-HP) | 26, 32 | src/extract/word-glyphs.ts | rows where a tall letter has a stem and a small one has none | cells (0.52, 0.64 em) | W-2075 | over the small letters' height, under the hook of "f" |
+| `STEM_SHARE` (WP-HP) | 0.8 | src/extract/word-glyphs.ts | share of a tall letter's stem that must be there | share | W-2075 | |
+| `JOINED_MIN` (WP-HP) | 0.87 | src/extract/word-glyphs.ts | how like its letter each part of a ligature must be | share | W-2075 | true ones measured 0.88 to 0.99; capitals reach the same, so the uses must agree too |
+| `MAX_LIGATURE_CODES` (WP-HP) | 8 | src/extract/word-glyphs.ts | most codes on a page of a font of ligatures alone | codes | W-2075 | |
+| `HYPHEN_MAX_EM`, `HYPHEN_MIN_FOOT_EM` (WP-HP) | 0.45, 0.12 | src/extract/word-glyphs.ts | longest bar that is a hyphen, lowest place of its foot | × em (relative) | W-2076 | an en dash is about 0.5 em; hyphens are 0.25 to 0.35 em |
+| `SAME_SHAPES_MIN` (WP-HP) | 6 | src/extract/word-glyphs.ts | glyphs two fonts of a face must draw the same for one to read the other | glyphs | W-2078 | |
+| `BACK_MIN_EM`, `BACK_MAX_EM` (WP-HP) | 0.15, 1 | src/extract/accents.ts | how far before its letter's end an accent starts | × em (relative) | W-2077 | about 0.4 em over a small letter, 0.55 over a capital; kerning is under 0.1 |
+| `RAISED_MAX_EM`, `LOWERED_MAX_EM` (WP-HP) | 0.45, 0.1 | src/extract/accents.ts | how far an accent is raised or lowered from its letter's baseline | × em (relative) | W-2077 | raised about 0.2 em over a capital; the next line is 1 em off |
+| `WORD_GAP_EM` (WP-HP) | 0.16 | src/extract/accents.ts | gap after an accented letter that is a word space | × em (relative) | W-2077 | a word space is 0.25 em, 0.2 when set tight |

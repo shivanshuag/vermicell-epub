@@ -699,3 +699,23 @@ describe("W-2027 a link and an inline picture's mark", () => {
     expect(linked((out.blocks[0] as ParagraphBlock).content)).toEqual([]);
   });
 });
+
+describe("W-2076 a link on a number before a hyphen read from its outline", () => {
+  const place = (readHyphen: boolean) => {
+    const text = "Figure 4-3 reveals that the models fall short";
+    const l = { ...line(text, 60, 150, { pageIndex: 0 }), ...(readHyphen ? { readHyphen } : {}) };
+    // the rectangle ends with the 4
+    const box = { x: 60, y: 140, width: 42, height: 12 };
+    const out = placeLinks({
+      blocks: [{ ...para(text), lines: [l] } as Block, refs],
+      pages: [{ index: 0, lines: [l], links: [{ box, target: { pageIndex: 1 } }] }],
+    });
+    return linked((out.blocks[0] as ParagraphBlock).content);
+  };
+  it("ends at the hyphen, as at the comma that stood for it", () => {
+    expect(place(true)).toEqual(["Figure 4"]);
+  });
+  it("is left as it was where the hyphen was the file's own", () => {
+    expect(place(false)).toEqual([]);
+  });
+});

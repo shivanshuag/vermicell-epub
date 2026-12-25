@@ -185,7 +185,11 @@ export function renameByGlyphs<
   let changed = false;
   // W-1743: one letter with a mark and one without are the same item to pdf.js when it drops the
   // mark, so every item is followed through the stream.
-  const inStep = glyphs.some((g) => g.mark);
+  // W-2076: so is it where a font draws one text both rightly and wrongly named (a comma, and a
+  // hyphen the font calls a comma): a "," alone in its item says nothing of which it is.
+  const inStep =
+    glyphs.some((g) => g.mark) ||
+    glyphs.some((g) => g.named === undefined && !!misread.get(g.font)?.has(g.text));
   // Two items never take the same invisible glyph: `used` holds those already read into one.
   // pdf.js gives a white glyph after an item's last one an item of its own (" "): when the
   // item before (`at`) took that glyph's name, the space is gone and its width is that item's.

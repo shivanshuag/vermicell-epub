@@ -335,6 +335,17 @@ describe("S3 stacked scripts and accents (W-12, check round)", () => {
     expect(got[0]?.runs.map((r) => r.text).join("")).toMatch(/ρi⎛f/);
   });
 
+  it("sets an ogonek drawn before its letter under it, and none under a figure (W-2077)", () => {
+    const read = (under: string) =>
+      lines([
+        item("words ˛", 50, 653, { width: 50 }),
+        item(under, 95, 653, { width: 6 }),
+        item("more", 104, 653, { width: 20 }),
+      ])[0]?.text;
+    expect(read("a")).toBe("words ą more");
+    expect(read("3")).not.toContain("\u0328");
+  });
+
   it("puts a spacing tilde over its letter as a combining mark", () => {
     const got = lines([
       item("matrix ˜", 50, 653, { width: 100 }),

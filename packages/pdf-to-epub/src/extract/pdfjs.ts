@@ -61,6 +61,7 @@ import type {
   RawItem,
   RenderOptions,
 } from "../types.ts";
+import { accentsToLetters, type BackAccent, backAccents } from "./accents.ts";
 import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
 import { type Cover, paintedOver } from "./covered.ts";
 import {
@@ -85,6 +86,7 @@ import {
   letterSpaced,
   TRACKING_MIN_EM,
 } from "./tracked.ts";
+import { isSmall, readWordGlyphs, type WordFont, type WordGlyph } from "./word-glyphs.ts";
 
 export interface PdfjsOptions {
   /**
@@ -883,6 +885,8 @@ async function readPage(
     drawn,
   );
 
+  // W-2077: accents drawn after their letter, back over it.
+  if (drawn.accents?.length) text.items = accentsOver(text.items, drawn.accents);
   // W-119: spans whose glyphs have no Unicode of their own take the span's ActualText.
   if (actualText && (needsActualText(text.items) || (reread && needsActualText(given)))) {
     const list = actualText().page(index);
@@ -923,6 +927,7 @@ async function readPage(
   const fonts: Record<string, FontInfo> = {};
   for (const id of new Set(read.map((item) => item.font))) {
     fonts[id] = readFont(page, id, text.styles[id]);
+    if (drawn.hyphens?.has(id)) (fonts[id] as FontInfo).readHyphens = true;
   }
   for (const font of Object.values(fonts)) {
     if (/^(?:[A-Z]{6}\+)?CMEX10$/.test(font.name)) {
@@ -2013,6 +2018,14 @@ function reorderGlyphItems(drawn: PageGlyphs, items: TextEntry[]): TextEntry[] {
   return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
 }
 
+/** W-2077: `accentsToLetters` over the page's text items, whatever marks stand between them. */
+function accentsOver(items: TextEntry[], accents: readonly BackAccent[]): TextEntry[] {
+  const words = items.filter((e): e is GlyphEntry => !isMarker(e));
+  const fixed = accentsToLetters(words, accents);
+  let k = 0;
+  return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
+}
+
 // W-1711: legacy Type 1 symbol encodings. An unrelated subset can
 // reuse a slot. Require its face, fallback character and advance together.
 export function legacyMathSlot(font: string, code: number, text: string, width: number) {
@@ -2042,6 +2055,10 @@ export interface PageGlyphs {
   maths?: Map<string, MathRead[]>;
   /** W-1910, W-1911: a font that may draw Hindi at the codes of Latin letters is on the page. */
   maybeLegacy?: boolean;
+  /** W-2077: the accents drawn back over the letter before them. */
+  accents?: BackAccent[];
+  /** W-2076: the fonts with a hyphen read from its outline. */
+  hyphens?: ReadonlySet<string>;
 }
 
 /** What a glyph is by itself, wherever it is drawn: pdf.js gives a font's glyph as one object. */
@@ -2077,6 +2094,7 @@ export function pageGlyphs(
 ): PageGlyphs {
   const OPS = pdfjs.OPS;
   const glyphs: NamedGlyph[] = [];
+  const drawnAs: object[] = [];
   const names = new Map<object, string>();
   // The characters each font's other glyphs are read as, and the named glyphs' objects.
   const read = new Map<string, Set<string>>();
@@ -2105,6 +2123,7 @@ export function pageGlyphs(
   let maybeLegacy = false;
   const factsOf = new Map<string, Map<object, GlyphFacts>>();
   const pen = textPen(OPS);
+  const accents = backAccents();
   const MOVES = new Set([
     OPS.beginText,
     OPS.moveText,
@@ -2156,6 +2175,7 @@ export function pageGlyphs(
         if (!g || typeof g !== "object") continue;
         const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
         if (!unicode || unicode === OBJECT_MARK) continue; // W-2036: as in the items
+        accents.show(unicode, (g as { width?: number }).width ?? 0, pen.offset);
         let facts = known.get(g);
         if (!facts) {
           const { width } = g as { width?: number };
@@ -2223,6 +2243,7 @@ export function pageGlyphs(
             text: unicode,
           });
         }
+        drawnAs.push(g);
         if (text === undefined) glyphs.push({ text: unicode, font, ...at });
         else {
           glyphs.push({ text: unicode, font, named: text, ...at });
@@ -2239,9 +2260,19 @@ export function pageGlyphs(
     glyphs[i] = rest;
     names.delete(g);
   }
+  const hyphens = nameWordGlyphs(page, wordy, glyphs, drawnAs, names);
   const maths = readMathGlyphs(page, suspects, glyphs, names);
   readLetterGlyphs(page, suspects, letters, wordy, glyphs, names);
-  return { glyphs, names, objects: coded, ...(maths.size ? { maths } : {}), maybeLegacy };
+  accents.end();
+  return {
+    glyphs,
+    names,
+    objects: coded,
+    ...(maths.size ? { maths } : {}),
+    maybeLegacy,
+    accents: accents.found,
+    hyphens,
+  };
 }
 
 /** A text matrix moved along its line, as each glyph drawn moves it. */
@@ -2277,15 +2308,23 @@ function textPen(OPS: Pdfjs["OPS"]) {
   const advance = (x: number) => {
     tm = movedAlong(tm, x * st.th);
   };
-  const near = (from: typeof end, to: { ctm: Matrix; tm: Matrix }, before: string) => {
+  let step: { from: typeof end; to: { ctm: Matrix; tm: Matrix } } | undefined;
+  // where a glyph starts from the end of the one before it, along and across the line (em)
+  const offset = (from: typeof end, to: { ctm: Matrix; tm: Matrix }) => {
     const [a, b, c, d, e, f] = multiply(to.ctm, to.tm);
     const em = Math.hypot(a, b) * Math.abs(st.size);
     const det = a * d - b * c;
-    if (!from || !em || !det) return false;
+    if (!from || !em || !det) return undefined;
     const last = multiply(from.ctm, from.tm);
     const [x, y] = [e - last[4], f - last[5]];
     const along = (x * a + y * b) / Math.hypot(a, b) / em;
     const across = (y * a - x * b) / Math.hypot(a, b) / em;
+    return [along, across] as const;
+  };
+  const near = (from: typeof end, to: { ctm: Matrix; tm: Matrix }, before: string) => {
+    const at = offset(from, to);
+    if (!at) return false;
+    const [along, across] = at;
     const gap = /^\s*$/u.test(before) ? SPACE_GAP : PIECE_GAP;
     return Math.abs(across) <= PIECE_GAP && along >= -PIECE_GAP && along <= gap;
   };
@@ -2325,8 +2364,11 @@ function textPen(OPS: Pdfjs["OPS"]) {
       const at = { ctm: st.ctm, tm };
       advance((width / 1000) * st.size + st.tc + (isSpace ? st.tw : 0));
       end = { ctm: st.ctm, tm };
+      step = { from, to: at };
       return (before) => near(from, at, before);
     },
+    /** W-2077: how the last glyph shown stands from the end of the one before it. */
+    offset: () => (step ? offset(step.from, step.to) : undefined),
   };
 }
 
@@ -2789,6 +2831,81 @@ function readLetterGlyphs(
 }
 
 /**
+ * W-2075, W-2076: ligatures and hyphens that the font's table gives as a capital, a digit or a
+ * sign, read from their outlines (`readWordGlyphs`). Fonts that write no word on the page are
+ * left alone, but for those of a few glyphs that stand between the letters of others.
+ */
+function nameWordGlyphs(
+  page: PDFPageProxy,
+  wordy: ReadonlySet<string>,
+  glyphs: NamedGlyph[],
+  drawnAs: readonly object[],
+  names: Map<object, string>,
+): Set<string> {
+  const hyphens = new Set<string>();
+  const fonts = new Map<string, Map<number, WordGlyph>>();
+  let small = false;
+  let last: WordGlyph | undefined;
+  for (const [i, { text, named, font }] of glyphs.entries()) {
+    const { originalCharCode: code, fontChar } = drawnAs[i] as {
+      originalCharCode?: number;
+      fontChar?: string;
+    };
+    const now = isSmall(named ?? text);
+    // a small letter after a glyph no small letter stood before
+    if (now && last) last.beside++;
+    last = undefined;
+    if (code !== undefined && named === undefined) {
+      let codes = fonts.get(font);
+      if (!codes) {
+        codes = new Map();
+        fonts.set(font, codes);
+      }
+      let g = codes.get(code);
+      if (!g) {
+        const path = () => {
+          const key = `${font}_path_${fontChar ?? ""}`;
+          if (!fontChar || !page.commonObjs.has(key)) return undefined;
+          return (page.commonObjs.get(key) as { path?: ArrayLike<number> } | null)?.path;
+        };
+        g = { code, text, path, uses: 0, after: 0, beside: 0 };
+        codes.set(code, g);
+      }
+      g.uses++;
+      if (small) {
+        g.after++;
+        g.beside++;
+      } else last = g;
+    }
+    small = now;
+  }
+  const list: Array<{ id: string } & WordFont> = [];
+  for (const [id, codes] of fonts) {
+    const face = page.commonObjs.has(id)
+      ? (page.commonObjs.get(id) as {
+          isType3Font?: boolean;
+          vertical?: boolean;
+          name?: string;
+        } | null)
+      : null;
+    if (!face || face.isType3Font || face.vertical) continue;
+    list.push({ id, name: face.name ?? "", words: wordy.has(id), glyphs: [...codes.values()] });
+  }
+  const read = new Map<string, Map<number, string>>();
+  for (const [i, codes] of readWordGlyphs(list).entries())
+    if (codes.size) read.set((list[i] as { id: string }).id, codes);
+  for (const [i, g] of read.size ? glyphs.entries() : []) {
+    const glyph = drawnAs[i] as { originalCharCode?: number };
+    const text = read.get(g.font)?.get(glyph.originalCharCode ?? -1);
+    if (text === undefined || g.named !== undefined) continue;
+    glyphs[i] = { ...g, named: text };
+    names.set(glyph, text);
+    if (text === "-") hyphens.add(g.font);
+  }
+  return hyphens;
+}
+
+/**
  * W-1793, W-1794: the suspect glyphs of each font read from the font's own evidence
  * (`readFontGlyphs`): only a font with a glyph whose text says nothing, or a Latin-1 letter
  * broken maths fonts give for signs, is looked at; its outlines are what pdf.js already loaded.
@@ -2835,6 +2952,7 @@ function readMathGlyphs(
       const text = read.get(s.code);
       if (text === undefined) continue;
       const g = glyphs[s.index] as NamedGlyph;
+      if (g.named !== undefined) continue;
       glyphs[s.index] = { ...g, named: text };
       names.set(s.glyph, text);
       reads.push({ index: s.index, glyph: s.glyph });
@@ -2846,6 +2964,9 @@ function readMathGlyphs(
 // A name pdf.js's glyph list cannot read: a suffix after a dot, parts joined by "_", or a
 // "uni" name of two or more characters.
 const UNREAD_NAME = /^.+\.|_|^uni(?:[0-9A-F]{4}){2,}/u;
+/** W-2075: the glyph names of the ligatures of "f", as type 1 fonts and font makers write them. */
+const LIGATURE_NAME = /^f_?[fijlt](_?[ijlt])?$/u;
+const NO_LETTER = /^[^\p{L}\p{N}]+$/u;
 const WHITE = /\s/u;
 const PRIVATE_USE_TEXT = /^[\uE000-\uF8FF]+$/u;
 
@@ -2872,6 +2993,8 @@ export function glyphNameText(name: string, code: number, unicode: string): stri
   // code, which readers show as a box; a name we can read says the character.
   if (unicode === "\uFFFD" || (PRIVATE_USE_TEXT.test(unicode) && !PRIVATE_USE_TEXT.test(text)))
     return text;
+  // W-2075: a table that gives a ligature's glyph as a sign or a control code ("ff" as "↵").
+  if (LIGATURE_NAME.test(name) && NO_LETTER.test(unicode)) return text;
   if (unicode !== String.fromCharCode(code)) return undefined;
   if (!UNREAD_NAME.test(name) || text.toLowerCase() === unicode.toLowerCase()) return undefined;
   return text;

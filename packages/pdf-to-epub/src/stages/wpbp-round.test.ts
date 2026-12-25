@@ -15,6 +15,11 @@ describe("W-1181 the text of a misread glyph's name", () => {
   it("reads a glyph sent to U+FFFD from its name (should fire)", () => {
     expect(glyphNameText("uni0628", 66, FFFD)).toBe("ب");
     expect(glyphNameText("bar", 124, FFFD)).toBe("|");
+    // W-2075: a ligature a table gives as a sign or a control code
+    expect(glyphNameText("ff", 33, "↵")).toBe(glyphNameText("ff", 33, FFFD));
+    expect(glyphNameText("f_i", 34, "\u0000")).toBe("fi");
+    expect(glyphNameText("ff", 33, "V")).toBeUndefined();
+    expect(glyphNameText("minus", 33, "↵")).toBeUndefined();
   });
 
   it("WP-CH: reads a glyph pdf.js sent to private use from a name it could not read", () => {
@@ -55,6 +60,13 @@ describe("W-1181 items read again with their glyphs' names", () => {
     const g = glyphs("Friedl®nder", "f1", { 6: "ä" });
     const out = renameByGlyphs([item("Friedl®nder")], g);
     expect(out[0]?.str).toBe("Friedländer");
+  });
+
+  it("tells a comma from a hyphen the font calls a comma, item by item (W-2076)", () => {
+    // "a, b" and a cell that is a hyphen: the comma's item is not the cell
+    const g = glyphs("a,b,c", "f1", { 3: "-" });
+    const out = renameByGlyphs([item("a"), item(","), item("b"), item(","), item("c")], g);
+    expect(out.map((i) => i.str)).toEqual(["a", ",", "b", "-", "c"]);
   });
 
   it("reads several items in drawing order, each from its own glyphs (should fire)", () => {

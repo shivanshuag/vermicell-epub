@@ -6210,6 +6210,67 @@ it marks, and the glyph list's combining marks (gravecomb, acutecomb, tildecomb,
 dotbelowcomb) are read. *Why:* an edition's dot under a doubtful letter, set as such a glyph,
 came out as a box after the letter.
 
+**W-2075 A ligature the font's table names wrongly reads as the letters it draws.** *(New in
+WP-HP; extractor `glyphNameText` and `src/extract/word-glyphs.ts` `readJoined`; extends W-1181.)*
+Two kinds of evidence, both from the font:
+(a) The glyph is named as a ligature of "f" (`ff`, `fi`, `f_i`, `ffl`) and the table gives it a
+text with no letter or digit in it ("↵", U+0000): the name is right. A letter is not overruled by
+a name.
+(b) The glyph's outline is a ligature (ff, fi, fl, ffi, ffl, fj, ft, tt, ti, tf) of the same
+face's own f, i, l, t and j, and its text is one capital, digit or sign. The outline is laid on a
+grid of 0.02 em: as many upright strokes as the ligature has letters, and round each stroke the
+shape of its letter (at least 0.87 of the cells agree, one cell of slack); the stem of an "i"
+ends under its dot, that of a tall letter goes on. The shape alone is not enough, because "H" or
+"U" is close to two "l"s in some faces, so one of these has to hold too: the font gives the same
+text to another code, and this one stands after a small letter in more than half its uses ("-"
+for "ti" beside the true hyphen, "F" for "tt" beside the true "F"); or the font has no small
+letter on the page, every one of its codes (at most 8) is a different ligature by the letters of
+a font of the same face, whose name differs only in the subset tag and in "Expert", more than
+half of each code's uses stand beside a small letter and one of them stands after one.
+*Origin:* new. *Why:* journals keep ligatures in an "expert" font at the codes of V, W, X and Y,
+and print "purification" with no table to say so: "puriWcation". *How it could go wrong:* a
+page on which such a font draws only the "fl" of "flow" keeps its "X", as nothing on that page
+proves the font.
+
+**W-2076 A comma or a letter drawn as a short level bar is a hyphen.** *(New in WP-HP; same
+file, `isHyphen`.)* In a font that writes words on the page, a glyph whose text is an ASCII
+letter, a digit or a mark at the line's foot or end (, . ; : ! ?) and whose outline is one level bar,
+at most 0.45 em long and at least 0.12 em over the baseline, reads as "-". No such character is
+drawn that way in any upright face. Where a font draws both a true comma and such a hyphen, every
+text item is followed through the page's glyphs (as W-1743 does), so that a cell that holds one of
+them alone gets the right one. Glyphs that already read as a hyphen, a dash, a minus or an
+overline are not looked at. *Why:* an article's font gave its hyphen the comma's character:
+"Bi,LSTM", "decision,making". With the hyphen right, "Figure 4-3 reveals
+that ..." matches W-114's caption pattern ("Figure 4" and a mark). So where a line's hyphen was
+read this way (`Line.readHyphen`), a line that opens a running sentence (a hyphenated number, then
+a small letter, in plain body type, with a sentence's words) is no caption, and a link on
+"Figure 4" alone still ends at the hyphen. A file whose hyphens were its own is read as before.
+
+**W-2077 An accent drawn back over the letter before it belongs to that letter.** *(New in
+WP-HP; `src/extract/accents.ts`; before W-116 and W-12.)* An accent of its own (¨ ´ ` ˆ ˜ ˇ ˘ ˙ ˚ ¯
+˝ ¸ ˛) that starts between 0.15 and 1 em before the end of the letter drawn before it, on its
+line or raised for a capital, makes one letter with it when Unicode has that letter ("Scho" + "¨"
+is "Schö", and a dotless "ı" counts as "i"). pdf.js starts a new item at the step back and often
+takes the way on for a space; the glyph after it starts a new word only when it is a space or
+stands 0.16 em or more after the letter's end. One letter alone with its accent, as formulas set
+it, stays with W-12. An accent that starts at its letter's end, or before the letter it belongs to,
+is W-116's and W-12's as before; W-12 now also takes a cedilla or an ogonek drawn before its
+letter, and gives the precomposed letter when there is one. *Why:* "Scho¨ n", "Lo¨ ffler", and,
+where the accent was given to the letter after it, "Cramer´s" as "Crameŕs".
+
+**W-2078 A font without a table of characters is read by a sister font of its face.** *(New in
+WP-HP; `readUntabled`.)* A font whose codes come as they are, control codes among them
+("$O\0NOT" for "Do not"), is read when another font on the page has the same face name (without
+the subset tag) and a table, and at least 6 of its glyphs are drawn there point for point the
+same, none of them already with the right text. Those glyphs take the other font's text. When
+all their ASCII letters stand the same step from their codes, the step reads the other codes too:
+the space only for a glyph that draws nothing, and any other character only for one that draws
+something. A control code that draws nothing is a space in any case. A step of 32 is the order of the standard strings of the Compact Font Format, which
+goes on after "~" with "¡", so quotation marks and bullets are read as well. *Why:* the safety warnings
+of a manual were unreadable, and their numbers were lost, while the same face was read right
+elsewhere on the page. *How it could go wrong:* with no such sister on the page the font stays
+as it was.
+
 **W-281 Hidden lines cut by a hyphen go to the ledger whole.** *(New in WP-K3; extractor,
 W-150.)* Consecutive W-133 drops, the first ending in a letter and a hyphen and the next
 starting in lowercase, become one ledger entry with the word joined ("differ-" + "ence" →

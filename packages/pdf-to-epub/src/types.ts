@@ -36,6 +36,8 @@ export interface FontInfo {
   namedCapitals?: string;
   /** W-1540: CMEX10 slots drawn with text equal to the original PDF code. */
   delimiterCodes?: string;
+  /** W-2076: some of its hyphens had another character's text ("Figure 4,3" for "Figure 4-3"). */
+  readHyphens?: boolean;
   serif?: boolean;
   vertical?: boolean;
 }
@@ -469,6 +471,8 @@ export interface Line {
   dropcap?: boolean;
   /** Sits beside a drop cap, so its indent is not a paragraph cue (W-107). */
   besideDropcap?: boolean;
+  /** W-2076: a hyphen of the line was read from its outline (`FontInfo.readHyphens`). */
+  readHyphen?: boolean;
   /** Set by S5 when the line is page furniture. */
   furniture?: FurnitureKind;
   /** W-150: the rule that made the line furniture ("W-19"), for the drop ledger. */

@@ -715,3 +715,81 @@ describe("W-1761 figures that each end in a rule", () => {
     expect(tables[0]?.box.height).toBeGreaterThan(90);
   });
 });
+
+describe("W-2076 a sentence that opens with a float's number", () => {
+  const fonts = (readHyphens?: boolean) => ({
+    F1: { id: "F1", name: "Body", ...(readHyphens ? { readHyphens } : {}) },
+  });
+  const cells = (y: number) =>
+    [0, 1, 2, 3].flatMap((r) => [
+      line(`Row ${r}`, 80, y + 12 * r),
+      line(`${r}.25`, 200, y + 12 * r),
+      line(`${r}.50`, 300, y + 12 * r),
+    ]);
+  /** A heading, a line that names a float, and a ruled table under it. */
+  const under = (opening: string, readHyphens: boolean) => {
+    const p = page(
+      0,
+      [
+        ...prose(0, 0, 14, 60),
+        line("3.4.8. Model-Strong Bullish Phase", 50, 226, { font: "F1" }),
+        line(opening, 60, 242, { font: "F1" }),
+        ...cells(272),
+        ...prose(0, 20, 10, 340),
+      ],
+      {
+        fonts: fonts(readHyphens),
+        triage: { kind: "text" } as PageLines["triage"],
+        paths: [rule(70, 250, 280), rule(70, 262, 280), rule(70, 312, 280)],
+      },
+    );
+    const { floats } = detectFloats([p], { render: true });
+    const caption = floats.find((f) => f.kind === "table")?.caption?.map((l) => l.text);
+    return { caption, tables: floats.filter((f) => f.kind === "table").length };
+  };
+  const sentence = "Figure 4-3 reveals that the models fall far short in the strong phase";
+
+  it("is no caption where the hyphen was read from its outline", () => {
+    const got = under(sentence, true);
+    expect(got.tables).toBe(1);
+    expect(got.caption).toBeUndefined();
+  });
+  it("leaves the heading above it in the text, with a table over both", () => {
+    const over = (readHyphens: boolean) => {
+      const p = page(
+        0,
+        [
+          ...prose(0, 0, 8, 60),
+          ...cells(182),
+          line("3.4.8. Model-Strong Bullish Phase", 50, 238, { font: "F1" }),
+          line(sentence, 60, 256, { font: "F1" }),
+          ...prose(0, 20, 18, 268),
+        ],
+        {
+          fonts: fonts(readHyphens),
+          triage: { kind: "text" } as PageLines["triage"],
+          paths: [rule(70, 160, 280), rule(70, 172, 280), rule(70, 222, 280)],
+        },
+      );
+      const { floats } = detectFloats([p], { render: true });
+      const heading = p.lines.find((l) => l.text.startsWith("3.4.8.")) as Line;
+      return { tables: floats.map((f) => [f.kind, f.caption?.length]), heading };
+    };
+    const got = over(true);
+    expect(got.tables).toEqual([["table", undefined]]);
+    expect(got.heading.furniture).toBeUndefined();
+    // the fault: the sentence as the table's caption, the heading between them in its picture
+    expect(over(false).heading.furniture).toBe("float");
+  });
+  it("changes nothing where the hyphen was the file's own", () => {
+    expect(under(sentence, false).caption).toEqual([sentence]);
+  });
+  it("keeps a caption with a mark, a capital or few words after its number", () => {
+    for (const text of [
+      "Table 4-3. results of the models in the strong phase, all in per cent",
+      "Table 4-3 Results of the models in the strong phase, all in per cent",
+      "Table 4-3 results by phase",
+    ])
+      expect(under(text, true).caption).toEqual([text]);
+  });
+});

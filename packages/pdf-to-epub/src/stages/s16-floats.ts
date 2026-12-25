@@ -174,6 +174,28 @@ export const CAPTION_START = new RegExp(
  * ("Tab.: 8 Messmodell", "Abb. 3"), for lists of figures and tables.
  */
 export const CAPTION_OPENS = new RegExp(`^(${CAPTION_WORD})[\\s.:]*${CAPTION_NUMBER}\\b`, "iu");
+/**
+ * W-2076: a caption word and a number with a hyphen in it at the start ("Figure 4-3"), in which
+ * CAPTION_START takes the hyphen for the mark after "4".
+ */
+const HYPHEN_NUMBER = new RegExp(`^(?:${CAPTION_WORD})\\s*\\d+(?:-\\d+)+(?=\\s)`, "iu");
+/**
+ * W-2076: a line that opens a running sentence with a float's name ("Figure 4-3 reveals that the
+ * models ..."): a small letter after the number, body type, a sentence's words. Asked only where
+ * the hyphen was read from its outline: before that the line was no caption either.
+ */
+function opensSentence(l: Line, m: FloatMetrics): boolean {
+  if (!l.readHyphen) return false;
+  const text = l.text.trim();
+  const number = HYPHEN_NUMBER.exec(text)?.[0];
+  return (
+    number !== undefined &&
+    /^\s+\p{Ll}/u.test(text.slice(number.length)) &&
+    Math.abs(l.size - m.bodySize) < 0.5 &&
+    !boldLine(l) &&
+    words(text) >= FLOAT_PROSE_MIN_WORDS
+  );
+}
 /** "Figure 3", "Table 1" with nothing after the number: the label part of CAPTION_START. */
 export const CAPTION_LABEL = new RegExp(`^(${CAPTION_WORD})\\s*${CAPTION_NUMBER}$`, "iu");
 /**
@@ -643,6 +665,7 @@ function findCaptions(
     const text = l.text.trim();
     const inBand = bandCaption(l, lines, bands);
     if (!CAPTION_START.test(text) && !boldLabel(l) && !inBand) continue;
+    if (opensSentence(l, m)) continue;
     // The caption starts its row within its column: nothing just to its left on the row.
     // (Changed in WP-O2) On its baseline: a column of text beside a figure's caption, its
     // lines at their own pitch, may share the caption's S3 row without sharing its baseline.
@@ -6232,6 +6255,11 @@ export function detectFloats(
     if (marked) rules["W-862"] = marked;
   }
   for (const page of pages) {
+    // W-2076: for `opensSentence`, and for the links on such a line (S18).
+    if (Object.values(page.fonts).some((f) => f.readHyphens))
+      for (const l of page.lines)
+        if (l.runs.some((r) => r.text.includes("-") && page.fonts[r.font]?.readHyphens))
+          l.readHyphen = true;
     if (options.render && !options.skip?.has(page.index)) {
       try {
         floats.push(...detectPageFloats(page, m, new Set(options.repeated?.[page.index] ?? [])));

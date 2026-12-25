@@ -1014,7 +1014,7 @@ function wrapText(
   const near = notes.length ? [...candidates, ...notes] : candidates;
   const homes = homeLists(blocks, near, page, anchor);
   if (homes.size) {
-    const state = { already: false };
+    const state = { already: false, hyphen: anchor.line?.readHyphen };
     for (const ctx of contexts)
       if (wrapAt(blocks, near, cloned, page, ctx, target, href, homes, state)) return true;
       // An address linked twice over is one link; with less context it would go to a title
@@ -1163,7 +1163,8 @@ function wrapAt(
   /** W-1930: only these lists, each at the place nearest the one expected; or only the lists
    * whose source lines aren't known. */
   only?: Map<string, Home> | "unknown",
-  state?: { already: boolean },
+  /** `hyphen`: a hyphen of the link's line was read from its outline (W-2076). */
+  state?: { already: boolean; hyphen?: boolean },
 ): boolean {
   const web = /^https?:/i.test(href);
   for (const b of candidates) {
@@ -1223,7 +1224,13 @@ function wrapAt(
         const edge = (k: number) => {
           const c = chars[k];
           const p = chars[k - 1];
-          return !c || !p || c.space || !WORD.test(c.c || "x") || !WORD.test(p.c || "x");
+          if (!c || !p || c.space || !WORD.test(c.c || "x") || !WORD.test(p.c || "x")) return true;
+          // W-2076: a link on "Figure 4" of "Figure 4-3" ends at the hyphen, though hyphens
+          // don't count here, as it did at the comma the hyphen's text was.
+          const part = state?.hyphen && p.i === c.i ? list[c.i] : undefined;
+          return (
+            part?.kind === "text" && /^\d-\d$/.test([...part.text].slice(p.o, c.o + 1).join(""))
+          );
         };
         if (!ctx && (!edge(at) || !edge(at + target.length))) continue;
         // W-1930: nor inside a longer number after a word or less: "7" after "6" is not in "5679".

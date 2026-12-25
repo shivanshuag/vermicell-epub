@@ -1621,6 +1621,9 @@ const SPACING_ACCENT: Record<string, string> = {
   "`": "\u0300",
   "\u02C7": "\u030C",
   "\u02D8": "\u0306",
+  // W-2077: a cedilla or an ogonek drawn before its letter ("¸" under the "s" after it)
+  "\u00B8": "\u0327",
+  "\u02DB": "\u0328",
 };
 
 /**
@@ -1665,11 +1668,13 @@ function overAccents(runs: LineRun[]): void {
     if (!mark || next.gapBefore !== "none" || next.x >= run.x + run.width - 0.1) continue;
     const chars = [...next.text];
     if (chars.length === 0 || !/[\p{L}\p{N}]/u.test(chars[0] as string)) continue;
+    // W-2077: no figure takes a cedilla or an ogonek; the sign beside it is a bracket's piece
+    if (/[¸˛]/.test(accent) && !/\p{L}/u.test(chars[0] as string)) continue;
     const before = run.text.slice(0, -accent.length);
     runs[i] = { ...run, text: before };
     runs[i + 1] = {
       ...next,
-      text: (chars[0] as string) + mark + chars.slice(1).join(""),
+      text: ((chars[0] as string) + mark).normalize("NFC") + chars.slice(1).join(""),
       gapBefore:
         before.trim() === "" ? run.gapBefore : /\s$/.test(before) ? "space" : next.gapBefore,
     };

@@ -662,7 +662,7 @@ const fromAdobePiece = (ch: string) => ADOBE_PIECES[ch.codePointAt(0) ?? 0] ?? c
  * only at the very end (S3 drops it again unless the run ends its line).
  */
 /** W-116 (paper round): spacing accents and the combining marks they stand for. */
-const ACCENTS: Record<string, string> = {
+export const ACCENTS: Record<string, string> = {
   "¨": "\u0308",
   "´": "\u0301",
   "`": "\u0300",
