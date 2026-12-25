@@ -28,6 +28,27 @@ describe("W-133 text the clip hides (WP-G)", () => {
     expect(text).not.toContain("Hidden manuscript");
   });
 
+  it("W-2060: keeps a line that starts left of its clip and shows most of its width", async () => {
+    const box = { x: 140, y: 200, width: 300, height: 60 };
+    const bytes = await makePdf([
+      {
+        texts: [
+          { text: "Visible body text on the page.", x: 40, y: 80 },
+          { text: "120. An entry whose number hangs past the edge", x: 134, y: 230, clip: box },
+          { text: "Text of a cell that print cuts", x: 118, y: 215, clip: box },
+          // Only the last letters of this one reach into the window.
+          { text: "A pasted page's hidden words", x: 20, y: 250, clip: box },
+        ],
+      },
+    ]);
+    const [page] = await readPages(bytes);
+    const text = page?.items.map((i) => i.text).join(" ") ?? "";
+    expect(text).toContain("120. An entry whose number");
+    expect(text).not.toContain("hidden words");
+    expect(text).not.toContain("that print cuts");
+    expect(page?.dropped?.map((d) => d.text).join(" ")).toContain("hidden words");
+  });
+
   it("keeps everything when nothing is clipped (should not fire)", async () => {
     const bytes = await makePdf([
       {

@@ -4873,6 +4873,16 @@ to its figure) carries that page's whole text layer under the clip; it was read 
 interleaved with the article ("FOR PEER REVIEW", the manuscript's lines) and the book gave up
 on join health (W-84).
 
+**W-2060 A line that starts just outside its clip is still on the page.** *(New in WP-HN; extractor
+`dropClippedText`, `runsIntoClip`; changes W-133b.)* W-133b judged a piece of text by its start alone:
+starting more than a point left of the clip, it was dropped with all its words. A level piece that
+starts left of the clip by no more than its own size, and has at least `SHOWN_LINE_SHARE` of its
+width inside it, now stays, whole. *Why:* a browser prints a long list's numbers, or bullets that hang in the margin, a point or
+two past the edge of what it clips to; the first line of each entry was lost, and the entry began in
+the middle of a sentence. *Could go wrong:* a pasted page cut down to one part shows the ends of
+lines that begin outside it, and a narrow table cell the ends of its text; those begin further
+out, or show less than half of their width, and stay out.
+
 **W-280 A transparency group's box clips it.** *(New in WP-K3; extractor; extends W-133 and
 W-133b.)* A form XObject that is a transparency group comes from pdf.js as `beginGroup`, which
 carries the form's bounding box (and matrix), followed by a `paintFormXObjectBegin` with no box.

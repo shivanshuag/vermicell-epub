@@ -3753,6 +3753,21 @@ interface TextOrigin {
 export const outsideClip = (c: Clip, x: number, y: number, top = y) =>
   x < c.x0 - 1 || x > c.x1 + 1 || Math.max(y, top) < c.y0 - 1 || Math.min(y, top) > c.y1 + 1;
 
+/** W-2060: the share of a line's width inside its clip that makes it a line the page shows. */
+const SHOWN_LINE_SHARE = 0.5;
+
+/**
+ * W-2060: a level entry that starts left of its clip and runs into it: most of its width shows,
+ * so it is on the page (a list's marker hanging just past the edge, with its line after it).
+ */
+export const runsIntoClip = (c: Clip, x: number, y: number, top: number, width: number) =>
+  width > 0 &&
+  x < c.x0 &&
+  !outsideClip(c, c.x0, y, top) &&
+  // No more than its first letters hang out: a cell's text cut in print starts further off.
+  c.x0 - x <= y - top &&
+  Math.min(x + width, c.x1) - c.x0 >= SHOWN_LINE_SHARE * width;
+
 /**
  * W-133 (text, changed in WP-G): drops the text the clip hides. A form XObject's bounding box
  * clips what the form draws: a figure pasted from another PDF (a whole manuscript page cut down
@@ -3779,7 +3794,7 @@ function dropClippedText(
     if (list) list.push(o);
     else cells.set(k, [o]);
   }
-  const near = (x: number, y: number): boolean | undefined => {
+  const near = (x: number, y: number): TextOrigin[] | undefined => {
     const found: Array<{ o: TextOrigin; d: number }> = [];
     for (const dx of [-1, 0, 1])
       for (const dy of [-1, 0, 1])
@@ -3789,20 +3804,27 @@ function dropClippedText(
         }
     if (!found.length) return undefined;
     const best = Math.min(...found.map((f) => f.d));
-    return found.every((f) => f.d > best + SAME_POINT || f.o.out);
+    return found.filter((f) => f.d <= best + SAME_POINT).map((f) => f.o);
   };
   const keep = (e: TextContent["items"][number]): boolean => {
     if ("type" in e) return true;
-    const [, , , , x, y] = multiply(vt, e.transform as Matrix);
-    const h = near(x, y);
-    if (h !== undefined) return !h;
+    const m = multiply(vt, e.transform as Matrix);
+    const [, , , , x, y] = m;
+    // W-2060: a line that starts left of the clip but shows most of its width stays.
+    const level = m[0] > 0 && Math.abs(m[1]) + Math.abs(m[2]) < 1e-6 * m[0];
+    const width = level ? e.width * Math.abs(vt[0]) : 0;
+    const shows = (o: TextOrigin) =>
+      !o.out || (!!o.clip && runsIntoClip(o.clip, x, y, y + o.top - o.y, width));
+    const at = near(x, y);
+    if (at) return at.some(shows);
     // An entry pdf.js split off further along a run (after a wide space) belongs to the
     // nearest run starting before it on its baseline: hidden when that run is, and when it also
     // lies outside that run's clip.
     let run: TextOrigin | undefined;
     for (const o of origins)
       if (Math.abs(o.y - y) <= 1 && o.x <= x + 1 && (!run || o.x > run.x)) run = o;
-    return !(run?.clip && outsideClip(run.clip, x, y, y + run.top - run.y));
+    if (!run?.clip || !outsideClip(run.clip, x, y, y + run.top - run.y)) return true;
+    return runsIntoClip(run.clip, x, y, y + run.top - run.y, width);
   };
   text.items = text.items.filter((e) => {
     if (keep(e)) return true;

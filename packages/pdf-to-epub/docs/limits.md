@@ -2552,3 +2552,4 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `NEXT_TITLE_RATIO` (WP-HA) | 1.4 | src/stages/book-details.ts | least size of a title found after larger text was passed over | × B | W-1990 | below it stand section heads and series lists |
 | `SURE_TITLE_RATIO` (WP-HA) | 1.5 | src/stages/book-details.ts | from this size on, lines of one title may differ in weight | × B | W-1990 | nothing but a title is set so large on a first page |
 | side gap (WP-HA, inline) | 0.75 | src/stages/book-details.ts `wholeTitle` | from this gap on, two pieces of one row are two titles | × the title's size | W-1990 | a wide word space is half the size |
+| `SHOWN_LINE_SHARE` (WP-HN) | 0.5 | src/extract/pdfjs.ts | the share of a line's width inside its clip that makes it a line the page shows | share | W-2060 | more of it shows than is hidden; hanging marks show all but a hundredth |
