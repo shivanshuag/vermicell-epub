@@ -1721,6 +1721,13 @@ moves between its glyphs, not glyphs ("whenthetransmural" for the item's "when t
 and an index "0" before a whole line of prose stayed a subscript holding the line, which S9 then
 set apart from its sentence.
 
+**W-2181 A sign drawn larger than the words after it.** *(New in WP-ID, extractor
+`splitScriptHeads`, after W-1785.)* Some fonts draw "®", "™", "©" or "℠" small in their square, so a
+page sets the sign larger than its words ("®" at 13 pt before words at 7). pdf.js joins it with the
+words after it as one item at the sign's size, and the line then looked like a heading. Where the
+sign, up to three times larger, is drawn right before those words, the whole item takes the words'
+size and baseline.
+
 **W-1786 A dash belongs to what follows it.** *(New in WP-GD, extractor, after W-1785.)* A
 lone dash, hyphen or minus item, no larger than the item right after it (within `DASH_SAME`)
 and within `DASH_REACH` of that item's size from its start and its baseline, takes that item's

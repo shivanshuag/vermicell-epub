@@ -31,6 +31,17 @@ describe("W-1785 a script joined to the full-size words after it", () => {
       "(restored",
     ]);
   });
+  it("gives a sign drawn larger than its words, and them, the words' size (W-2181)", () => {
+    const sign = { font: "f1", text: "®", x: 20, y: 93, size: 13 };
+    const after = { font: "f1", text: "(name) approved", x: 27, y: 90, size: 7 };
+    const both = item("® (name) approved", 20, 93, { size: 13, width: 60 });
+    expect(splitScriptHeads([both], [[sign, after]])).toMatchObject([
+      { text: "® (name) approved", x: 20, width: 60, size: 7, baseline: 90 },
+    ]);
+    // A large initial is no such sign.
+    const initial = item("Bname) approved", 20, 93, { size: 13, width: 60 });
+    expect(splitScriptHeads([initial], [[{ ...sign, text: "B" }, after]])).toEqual([initial]);
+  });
   it("splits where the second draw's word spaces are moves, not glyphs", () => {
     const spaced = item("0 when the pressure is zero", 20, 92, { size: 7, width: 120 });
     const pair: [typeof script, typeof words] = [

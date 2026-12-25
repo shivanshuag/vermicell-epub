@@ -1430,6 +1430,11 @@ export function splitPaintedScripts(items: RawItem[], draws: ScriptPair[]): RawI
   });
 }
 
+/** W-2181: signs a font may draw small in their square, so that a page sets them larger. */
+const LARGE_SIGN = /^[®™©℠]$/u;
+/** W-2181: how much larger than its words such a sign may be drawn. */
+const LARGE_SIGN_RATIO = 3;
+
 /**
  * W-1785: pdf.js can also join a script to the full-size words drawn after it in the same font,
  * as one item at the script's size and baseline ("inc) consisting of a weak" after "k"). Where
@@ -1437,6 +1442,8 @@ export function splitPaintedScripts(items: RawItem[], draws: ScriptPair[]): RawI
  * another baseline) and the item spells the first draw followed by the second, the first draw
  * stays the script and the rest takes the second draw's size, baseline and position, up to the
  * item's own right edge.
+ * W-2181: a sign whose font draws it small ("®" over words at 7 pt, itself at 13) may be the first
+ * of the two. The whole item then takes the words' size and baseline.
  */
 export function splitScriptHeads(items: RawItem[], draws: ScriptPair[]): RawItem[] {
   const heads = new Map<string, ScriptPair[]>();
@@ -1449,7 +1456,9 @@ export function splitScriptHeads(items: RawItem[], draws: ScriptPair[]): RawItem
     if (a.x !== undefined && b.x <= a.x) continue;
     const ratio = a.size / b.size,
       shift = Math.abs(a.y - b.y) / b.size;
-    if (ratio <= 0.4 || ratio >= 0.85 || shift <= 0.08 || shift >= 0.6) continue;
+    const sign = LARGE_SIGN.test(head) && ratio > 1 && ratio <= LARGE_SIGN_RATIO;
+    if (!sign && (ratio <= 0.4 || ratio >= 0.85 || shift <= 0.08)) continue;
+    if (shift >= 0.6) continue;
     const list = heads.get(head) ?? [];
     list.push(pair);
     heads.set(head, list);
@@ -1490,6 +1499,11 @@ export function splitScriptHeads(items: RawItem[], draws: ScriptPair[]): RawItem
     const width = b.x - it.x,
       scale = b.size / it.size;
     out ??= items.slice(0, i);
+    if (a.size > b.size) {
+      const y = b.y - (it.baseline - it.y) * scale;
+      out.push({ ...it, y, baseline: b.y, size: b.size, height: it.height * scale });
+      continue;
+    }
     out.push(
       { ...it, text: head, width },
       {
