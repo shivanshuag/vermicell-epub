@@ -90,6 +90,7 @@ import {
   textGrid,
   writes,
 } from "./s16-diagrams.ts";
+import { edgeText } from "./s16-figure-edges.ts";
 import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
 import { photoTable } from "./s16-photo-tables.ts";
@@ -4929,6 +4930,24 @@ export function detectPageFloats(
           width: Math.min(right(c.box), right(u)) - x,
           height: Math.min(bottom(c.box), bottom(u)) - y,
         };
+      }
+    }
+    // W-2112: the lines at its edges that carry on a paragraph outside it are that paragraph's.
+    if (c.kind === "figure") {
+      const beside = lines.filter(
+        (l) =>
+          !l.furniture &&
+          !captionLines.has(l) &&
+          !inside.includes(l) &&
+          !cands.some((o) => o !== c && centreIn(l.box, o.box, 0)),
+      );
+      const edge = edgeText(inside, beside, page, c.box, B, c.raster);
+      if (edge) {
+        inside = inside.filter((l) => !edge.lines.includes(l));
+        for (const l of edge.lines) l.figureEdge = true;
+        if (!edge.box) continue;
+        for (const l of edge.masked) SIDE_LINES.add(l);
+        c.box = edge.box;
       }
     }
     // W-1643: aligned equation terms can look like cells. A guessed

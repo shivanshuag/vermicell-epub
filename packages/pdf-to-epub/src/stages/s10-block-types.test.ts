@@ -96,6 +96,25 @@ describe("S10 block types", () => {
     expect(pb.blocks[1]?.flow?.heading).toBeUndefined();
   });
 
+  it("lets a head keep its rank with the first line that comes back from a picture (W-2112)", () => {
+    const cues = (rows: number, freed: boolean) => {
+      const lines = stack(
+        Array.from({ length: rows }, (_, i) => ({
+          c: [{ text: words(4), bold: true }],
+          s: i < rows - 1 ? { x: 50, right: 350 } : { x: 50 },
+        })),
+      );
+      if (freed) (lines[0] as (typeof lines)[number]).figureEdge = true;
+      const r = { ...region(lines, 0), box: { x: 50, y: 90, width: 300, height: 610 } };
+      const zones = { pageIndex: 0, regions: [r], notes: [], continuesNote: false };
+      const s = stats();
+      return classifyBlocks(zones, buildParagraphs(zones, s), s, ctx()).blocks[0]?.flow?.heading;
+    };
+    expect(cues(3, false)).toBeDefined();
+    expect(cues(4, false)).toBeUndefined();
+    expect(cues(4, true)).toBeDefined();
+  });
+
   it("pairs a label with its title (W-44)", () => {
     const pb = page([
       {

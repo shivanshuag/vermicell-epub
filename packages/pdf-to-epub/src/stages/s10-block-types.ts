@@ -182,7 +182,9 @@ function headingCandidate(
   // a dozen words over four or five rows. HEADING_MAX_WORDS still holds.
   const displayTitle =
     afterLabel && p.lines.every((l) => l.size >= DISPLAY_TYPE_RATIO * stats.bodySize);
-  if (p.kind !== "prose" || (p.lines.length > HEADING_MAX_LINES && !displayTitle)) return undefined;
+  // W-2112: a head keeps its rank when its first line comes back from the picture over it.
+  const rows = p.lines.length - (p.lines[0]?.figureEdge ? 1 : 0);
+  if (p.kind !== "prose" || (rows > HEADING_MAX_LINES && !displayTitle)) return undefined;
   const text = linesText(p.lines);
   // W-846 (WP-AP): a numbered section heading in bold and a larger size (W-845) is bounded by
   // HEADING_MAX_LINES alone: Spanish and Portuguese titles of three rows run past

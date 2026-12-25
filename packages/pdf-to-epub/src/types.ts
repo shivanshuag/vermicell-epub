@@ -510,6 +510,8 @@ export interface Line {
   caption?: string;
   /** W-92: the id of the float this line follows as text (`FloatRegion.tail`). */
   floatTail?: string;
+  /** W-2112: it stood in a figure's box, and carries on the paragraph beside it. */
+  figureEdge?: true;
   /**
    * W-1000: a legend entry W-981 took into a figure. It is still counted where the book's
    * column grid (W-117) is measured, as it was before W-981 took it.

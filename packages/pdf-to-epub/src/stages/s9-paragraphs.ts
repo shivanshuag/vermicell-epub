@@ -714,7 +714,9 @@ function paragraphsOf(
           segment.map((s) => s.line),
           stats.bodySize,
         ));
-    if (!display && isVerse(segment, frame)) {
+    // W-2112: a line back from the picture beside it changes nothing of how the others are read.
+    const seen = segment.filter((s) => !s.line.figureEdge);
+    if (!display && isVerse(seen.length >= VERSE_MIN_LINES ? seen : segment, frame)) {
       out.push(paragraph(segment, "verse", "verse", region, index, frame, stats));
     } else {
       // Inside a segment only the soft signals (e)–(h) and W-38's single line split prose.

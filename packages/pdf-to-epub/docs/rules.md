@@ -6353,6 +6353,36 @@ column under it) carries nothing on: any overlap at all let it pull a table's la
 links lost its wrapped lines to the walk and was left a picture of its bullets and
 underlines, with a one-word turnover held in it.
 
+**W-2112 A paragraph's line at a figure's edge stays text.** *(New in WP-HV; S16 `edgeText` in
+`s16-figure-edges.ts`, run after W-1161.)* A line of a figure leaves it when it carries on a
+paragraph beside the figure. Nothing else of the figure stands beyond it on that side. The next
+line outside has its size, its left or right edge (or an indent of up to EDGE_INDENT_EM), and
+stands the paragraph's own step away (EDGE_PITCH, EDGE_PITCH_TOL; EDGE_PITCH_ALONE with no third
+line to compare). The lines outside hold FLOAT_PROSE_MIN_WORDS words. Nothing is drawn between
+the two or over the line, but an underline, a ground under the text, or the edge of a drawing
+that reaches a third of the line's size into it. The walk goes on through the lines it frees. A
+head over its paragraph's first line, larger or bold, goes with it (EDGE_HEAD_STEP), and so does
+a line level with a freed one, unless it carries on lines of the figure (a listing's last line). S9
+judges verse without the freed lines, so a line that comes back does not make a paragraph a poem. The picture ends before the freed lines; where a shape reaches
+past them they are masked out instead (as W-822's). When only text and the grounds, frames,
+bullets and underlines of text are left, there is no figure. *Origin:* new.
+*Why:* a figure grows over the short lines near it, which are its labels, and the first line of a
+narrow column under a wide photo is as short. The text began in the middle of a sentence, and
+the line was only pixels at the foot of a picture. A framed box cut into bands at its paragraphs
+kept a line or two in each band.
+*Could go wrong:* the head row of a table drawn as a picture can stand over text like a
+paragraph's line: a row of three pieces or more leaves only when each of them goes on outside. A
+line only half in the figure is another column's, and stays with W-821's test. Entries of a chart's
+legend stand like a paragraph's lines too: a line whose mark (key) differs in size from the mark
+of the lines outside stays. So does the cell of a table whose lower rows are the picture: the
+lines outside stand in a row of EDGE_ROW_PIECES or more. So do the titles of panels side by side,
+known by the line over both of them that was read as one. A drawing that reaches into a freed
+line stays whole and the line is masked out of it; a picture with a photo in it cannot be masked, so
+it ends before the line. A head whose first line comes back this way may have one line more than
+HEADING_MAX_LINES, so it stays a head. A label set in the page's type,
+at its left edge and its line step, right over a paragraph would leave the picture;
+it is then read as text.
+
 **W-1778 A ruled table's cell stays in its picture.** *(New in WP-GC; S16 `sideText`,
 `inRuledCell`; W-822, W-1162.)* A block of running text beside a drawing is given back to the
 text, and cut out of the picture. Not when it stands in a cell of a ruled table: thin rules run

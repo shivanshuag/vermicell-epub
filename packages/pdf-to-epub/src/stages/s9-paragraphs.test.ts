@@ -174,6 +174,28 @@ describe("S9 paragraphs", () => {
     expect(ps[0]?.lines).toHaveLength(4);
   });
 
+  it("reads a paragraph with a line back from a picture as it reads the others (W-2112)", () => {
+    const kinds = (edge: boolean) => {
+      const lines = stack(
+        ["The rain fell", "All of the day.", "The wind blew hard.", "The boats were in."].map(
+          (c) => ({
+            c,
+            s: { x: 100 },
+          }),
+        ),
+        { lp: 14 },
+      );
+      if (edge) (lines[0] as (typeof lines)[0]).figureEdge = true;
+      const r = { ...region(lines), box: { x: 50, y: 90, width: 300, height: 60 } };
+      return buildParagraphs(
+        { pageIndex: 0, regions: [r], notes: [], continuesNote: false },
+        stats(),
+      ).map((p) => p.kind);
+    };
+    expect(kinds(false)).toEqual(["verse"]);
+    expect(kinds(true)).not.toContain("verse");
+  });
+
   it("makes a monospace run a code block (W-41)", () => {
     const ps = paras([
       full(words(60)),
