@@ -2672,6 +2672,15 @@ larger than the body (`SAME_SIZE_TOL`) that runs on into the next one (its size 
 asks. *Why:* W-19 leaves such a line alone already; W-22 took it afterwards. *Could go wrong:* a
 large stamp whose second line changes from page to page (a date) stays in the text.
 
+**W-1843 A figure's label is no folio.** *(New in WP-GL; S5, W-18 and W-19.)* "Figure 2" at the top
+of page 5 and "Figure 4" on page 7 count with the pages by chance, were dropped as page numbers and
+gave the pages wrong numbers. A line of one word and a number is a label when it is printed on one
+page only and its word stands, on at least as many pages as set it with a page number, with a
+number that does not count with the pages (or counts with them below the page's place: "Table 1" on
+page 3). A label is neither a page number nor a running head.
+*Why:* a worded folio ("Page 5") counts on every page, and a chapter's running head ("Chapter 2") is
+on several. *Could go wrong:* one-page chapters under a head "Chapter 2" keep that head.
+
 **W-125 Stamp tokens.** *(New in X4 round; S5.)* A line that is one token of at least 8
 letters and digits, with both, and no three letters in a row ("a1111111111"), repeated on the
 same page at the same left (rounded to 1 pt) at least 3 times, is artifact furniture. *Why:*

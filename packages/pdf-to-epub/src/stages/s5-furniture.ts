@@ -298,6 +298,14 @@ export function detectFurniture(
     numbers.delete(line);
     fire("W-1773");
   }
+  // W-1843: a label whose word also stands with numbers that do not count with the pages
+  // ("Figure 2" on page 5, "Figure 3" on page 9) is a caption's, not a folio.
+  const labels = labelLines(pages, numbers);
+  for (const line of [...numbers.keys()]) {
+    if (!labels.has(line)) continue;
+    numbers.delete(line);
+    fire("W-1843");
+  }
   for (const [line, n] of numbers) {
     tag(line, "page-number", "W-18");
     if (!printed.has(line.pageIndex)) printed.set(line.pageIndex, n);
@@ -338,7 +346,11 @@ export function detectFurniture(
   };
   const open = candidates.filter(
     (c) =>
-      !c.line.furniture && wordCount(c.line.text) > 0 && !headingRows.has(c.line) && !refrain(c),
+      !c.line.furniture &&
+      !labels.has(c.line) &&
+      wordCount(c.line.text) > 0 &&
+      !headingRows.has(c.line) &&
+      !refrain(c),
   );
   const byText = new Map<string, number[]>();
   for (const c of open) {
@@ -1019,6 +1031,24 @@ function citedMarks(page: PageLines): Set<string> {
   return out;
 }
 
+/** The value of a number in the digits of any script. */
+function digitsValue(text: string): number {
+  let value = 0;
+  for (const c of text) {
+    let zero = c.codePointAt(0) as number;
+    let digit = 0;
+    // Every script's digits run from 0 to 9 without a gap.
+    if (zero >= 0x30 && zero <= 0x39) digit = zero - 0x30;
+    else
+      while (digit < 9 && /^\p{Nd}$/u.test(String.fromCodePoint(zero - 1))) {
+        zero--;
+        digit++;
+      }
+    value = 10 * value + digit;
+  }
+  return value;
+}
+
 /**
  * W-1360 (new in WP-DK): a footnote set at a page's foot, its number in the note's own size a tab
  * before its text ("9 ⇥ This monograph includes …"), where the page's text cites that number as a
@@ -1336,6 +1366,56 @@ function pageNumbers(
     if (ok) out.set(line, ok);
   }
   return out;
+}
+
+/** W-1843: the word of a line that is one word and a number ("Figure 2"), in lower case. */
+function labelWord(line: Line): string | undefined {
+  return /^(\p{L}{3,})\.?\s+\p{Nd}{1,4}[.:]?$/u.exec(line.text.trim())?.[1]?.toLowerCase();
+}
+
+/**
+ * W-1843: the lines that label numbers of their own: the label is printed on one page only (a
+ * chapter's running head, "Chapter 2", is on several), and on at least as many pages as set its
+ * word with a page number, the word stands with a number that is not one.
+ */
+function labelLines(pages: PageLines[], numbers: ReadonlyMap<Line, Folio>): Set<Line> {
+  const byWord = new Map<string, Line[]>();
+  const pagesOf = new Map<string, Set<number>>();
+  for (const page of pages)
+    for (const line of page.lines) {
+      const word = labelWord(line);
+      if (!word) continue;
+      const lines = byWord.get(word);
+      if (lines) lines.push(line);
+      else byWord.set(word, [line]);
+      const key = repeatedLabel(line);
+      pagesOf.set(key, (pagesOf.get(key) ?? new Set<number>()).add(page.index));
+    }
+  const out = new Set<Line>();
+  for (const lines of byWord.values()) {
+    const folios = lines.filter((l) => numbers.has(l));
+    const folio = new Set(folios.map((l) => l.pageIndex));
+    // A folio's number is its page's place or above ("Page 3" on the third page); "Table 1" there
+    // is below it, and may count on with the pages for a while.
+    const counts = new Set(folios.map(labelOffset).filter((d) => d >= 1));
+    const own = new Set(
+      lines.filter((l) => !numbers.has(l) && !counts.has(labelOffset(l))).map((l) => l.pageIndex),
+    );
+    if (folio.size === 0 || own.size < folio.size) continue;
+    for (const l of lines) if (pagesOf.get(repeatedLabel(l))?.size === 1) out.add(l);
+  }
+  return out;
+}
+
+/** W-1843: a label's number less its page's index: one distance for all of a book's folios. */
+function labelOffset(line: Line): number {
+  const digits = /\p{Nd}+(?=[.:]?$)/u.exec(line.text.trim())?.[0] ?? "";
+  return digitsValue(digits) - line.pageIndex;
+}
+
+/** W-1843: a label's text, to tell whether it is printed again. */
+function repeatedLabel(line: Line): string {
+  return line.text.trim().toLowerCase().replace(/[.:]/g, "");
 }
 
 const ROMAN = /^(?=[ivxlcdm]+$)m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/;

@@ -350,6 +350,61 @@ describe("S5 page furniture", () => {
     expect(titled(() => "the reading room")).not.toContain(undefined);
   });
 
+  it("keeps a figure's label whose number agrees with the page count by chance (W-1843)", () => {
+    // Figures 1 to 4 on pages 1 to 4, then 5 to 8 on pages 6, 8, 10 and 12.
+    const figureOn = [1, 2, 3, 4, 0, 5, 0, 6, 0, 7, 0, 8];
+    const pages = figureOn.map((n, i) => {
+      const p = bookPage(i, undefined, String(i + 101));
+      if (n) p.lines.unshift(line(`Figure ${n}`, 60, 40, { size: 8, pageIndex: i }));
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.pages.map((p) => p.lines.find((l) => /^Figure/.test(l.text))?.furniture)).toEqual(
+      Array(12).fill(undefined),
+    );
+    expect(r.pages.every((p) => p.lines.at(-1)?.furniture === "page-number")).toBe(true);
+  });
+
+  it("keeps labels that all count with the pages, below the page's place (W-1843)", () => {
+    // Tables 1 to 6 on pages 3 to 8, every other one in the middle of its page.
+    const pages = Array.from({ length: 14 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      const y = i % 2 ? 80 + 14 * 20 : 30;
+      const label = line(`Table ${i - 1}`, 60, y, { size: 7, pageIndex: i });
+      const under = Array.from({ length: 6 }, (_, k) =>
+        line(bodyText(i, 30 + k), 60, y + 14 + 14 * k),
+      );
+      if (i > 1 && i < 8)
+        p.lines.splice(i % 2 ? p.lines.length : 0, 0, label, ...(i % 2 ? under : []));
+      return p;
+    });
+    const r = detectFurniture(pages);
+    expect(r.rules["W-1843"]).toBe(3);
+    expect(r.pages.flatMap((p) => p.lines).filter((l) => l.furniture)).toEqual([]);
+  });
+
+  it("removes a chapter's running head and worded folios (W-1843, should not fire)", () => {
+    const heads = detectFurniture(
+      Array.from({ length: 12 }, (_, i) => bookPage(i, `Chapter ${1 + Math.floor(i / 3)}`, `${i}`)),
+    );
+    expect(heads.pages.every((p) => p.lines[0]?.furniture !== undefined)).toBe(true);
+    const folios = detectFurniture(
+      Array.from({ length: 12 }, (_, i) => bookPage(i, undefined, `Page ${i + 1}`)),
+    );
+    expect(folios.pages.every((p) => p.lines.at(-1)?.furniture === "page-number")).toBe(true);
+    // A folio right above the text is not seen; it is no reason to keep those that are.
+    const close = detectFurniture(
+      Array.from({ length: 5 }, (_, i) => {
+        const p = bookPage(i, undefined, undefined);
+        if (i % 2) p.lines.unshift(line("the text runs on over the whole of the line", 60, 42));
+        if (i) p.lines.unshift(line(`Page ${i + 1}`, 340, 30, { width: 25, pageIndex: i }));
+        return p;
+      }),
+    );
+    expect(close.rules["W-1843"]).toBeUndefined();
+    expect(close.pages.filter((p) => p.lines[0]?.furniture === "page-number")).toHaveLength(2);
+  });
+
   it("judges a repeated text's heights once, however long the book (W-1760)", () => {
     // Work that grows with the pages, not with their square: twice the pages, twice the places
     // ("x,y") read back.
