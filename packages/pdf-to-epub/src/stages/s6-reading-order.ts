@@ -145,7 +145,7 @@ export function orderPage(page: PageLines, options: ReadingOrderOptions = {}): P
 function orderWhole(page: PageLines, options: ReadingOrderOptions): PageLayout {
   const initial = withSideBoxes(page, options);
   const layout = options.nested ? initial : sourceColumns(page, initial);
-  if (!options.nested) footLast(layout);
+  if (!options.nested) footLast(layout, page);
   for (const r of layout.regions) r.lines = captionsWhole(r.lines, page.floats ?? []);
   if (options.nested) return layout;
   const parted = referencesBelow(layout);
@@ -217,15 +217,22 @@ const FOOT_GAP_LINES = 2;
  * W-1768: a page's foot line that was given back as text (an Artifact printed once, W-200: a
  * publisher's name level with the folio) stands under one column but belongs to none: under a
  * column that is not the last it was read between the column's last line and the next column's
- * first, inside their paragraph. It is read last on its page.
+ * first, inside their paragraph. It is read last on its page. W-2084: so is one line of small type
+ * level with the page's running foot (an article's address on its first page).
  */
-function footLast(layout: PageLayout): void {
+function footLast(layout: PageLayout, page: PageLines): void {
   if (layout.regions.length < 2) return;
   const lines = layout.regions.flatMap((r) => r.lines);
   const foot = lines.reduce((a, b) => (b.baseline > a.baseline ? b : a));
   const i = layout.regions.findIndex((r) => r.lines.includes(foot));
   const r = layout.regions[i] as Region;
-  if (!foot.artifactSentence || r.kind !== "column" || i === layout.regions.length - 1) return;
+  const small =
+    foot.size < 0.9 * medianSize(r.lines) &&
+    page.lines.some(
+      (o) => o.furniture === "running-head" && Math.abs(o.baseline - foot.baseline) <= 1,
+    );
+  if (!(foot.artifactSentence || small) || r.kind !== "column" || i === layout.regions.length - 1)
+    return;
   const top = foot.box.y - FOOT_GAP_LINES * foot.size;
   if (lines.some((l) => l !== foot && l.box.y + l.box.height > top)) return;
   foot.pageFoot = true;
@@ -2051,11 +2058,34 @@ function cut(line: Line, gutters: Gutter[], em: number, among?: Line[]): Piece[]
   if (groups.size === 1) {
     return [{ line, column: [...groups.keys()][0] as number, spanning: false }];
   }
+  if (among && wordSpaceAt(line, among, gutters, em)) return [{ line, column: 0, spanning: true }];
   return [...groups.entries()].map(([column, runs]) => ({
     line: subLine(line, runs),
     column,
     spanning: false,
   }));
+}
+
+/**
+ * W-2080: a line of a caption set across the columns, one of whose word spaces falls on a narrow
+ * gutter: what is on its two sides stands no further apart than words, and the line above or
+ * under it, of its size and left edge, runs through the gutter.
+ */
+function wordSpaceAt(line: Line, among: Line[], gutters: Gutter[], em: number): boolean {
+  const g = gutters.find((x) => line.box.x < x.left && line.box.x + line.box.width > x.right);
+  if (!g || line.size >= 0.95 * em) return false;
+  const before = line.runs.filter((r) => r.x + r.width / 2 < g.mid);
+  const after = line.runs.filter((r) => r.x + r.width / 2 >= g.mid);
+  const gap = Math.min(...after.map((r) => r.x)) - Math.max(...before.map((r) => r.x + r.width));
+  if (gap > 0.6 * line.size) return false;
+  return among.some(
+    (o) =>
+      o !== line &&
+      Math.abs(o.box.x - line.box.x) <= 1 &&
+      Math.abs(o.size - line.size) <= SAME_SIZE_TOL * line.size &&
+      Math.abs(o.baseline - line.baseline) <= 1.6 * line.size &&
+      o.runs.some((r) => r.x < g.left - em && r.x + r.width > g.right + em),
+  );
 }
 
 /** A run reaches into the gutter's blank range by more than a small tolerance. */

@@ -815,7 +815,9 @@ function shouldJoin(
   let bodyBottom = Math.min(noteBottom, below?.y ?? noteBottom);
   // W-640: a block set apart right below the paragraph, in its column, ends the column there.
   if (cross) bodyBottom = Math.min(bodyBottom, apartBelow(pl, p, cross.after) ?? bodyBottom);
-  if (bottom(pl) < bodyBottom - ORPHAN_LINES * lp) return "W-49";
+  // W-2084: columns that end level over an empty foot are both full, when the sentence goes on.
+  if (bottom(pl) < bodyBottom - ORPHAN_LINES * lp && !endsLevel(p, pl, n, nl, nSeg, lp))
+    return "W-49";
   // A heading, or an outline target at the top of the next page, is a boundary (W-49).
   if (n.className || p.className) return "W-49";
   // S10 marks contents entries, index lines, captions and the like as never joined.
@@ -882,6 +884,24 @@ function shouldJoin(
   // short where a note mark or a closing bracket hid its stop, and N starts the next item.
   if (room && NUMBERED_START.test(nText)) return undefined;
   return true;
+}
+
+/**
+ * W-2084: P stops in the middle of a sentence at the end of its column, N opens the next column of
+ * the same page in lower case, and that column ends level with P: the page is short, not P.
+ */
+function endsLevel(
+  p: ParagraphBlock,
+  pl: Line,
+  n: ParagraphBlock,
+  nl: Line,
+  nSeg: Segment,
+  lp: number,
+): boolean {
+  if (!nSeg.column || pl.pageIndex !== nl.pageIndex || !midSentence(p)) return false;
+  if (!/^\p{Ll}/u.test(inlineText(n.content).trimStart())) return false;
+  const ends = nSeg.blocks.flatMap((b) => (b.lines ?? []).map(bottom));
+  return Math.abs(Math.max(bottom(nl), ...ends) - bottom(pl)) <= lp;
 }
 
 /** W-36(b): N's first line starts at the first-line indent of an indented book. */
@@ -1023,7 +1043,7 @@ function appendVerse(p: VerseBlock, n: VerseBlock) {
 // Joining
 
 /** Appends N to P with the W-40 join, moving a page marker before a split word (W-104). */
-function appendParagraph(p: ParagraphBlock, n: ParagraphBlock) {
+export function appendParagraph(p: ParagraphBlock, n: ParagraphBlock) {
   const pText = inlineText(p.content);
   const nText = inlineText(n.content);
   const join = lineJoin(pText, nText.trimStart());

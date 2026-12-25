@@ -38,6 +38,7 @@ import {
   HEADING_SIZE_RATIO,
   INLINE_PIECE_GAP_EM,
   MATH_CHAR_PAGE_FRACTION,
+  MAX_PATHS_PER_PAGE,
   REPEAT_IMAGE_POS_TOL,
   REPEAT_RULE_EDGE_SHARE,
   REPEAT_RULE_MIN_PAGES,
@@ -85,6 +86,7 @@ import { type ColumnGrid, columnGrid, orderPage } from "./s6-reading-order.ts";
 import { computeBookStats, isSmallType, printedHeads, smallTypeCut } from "./s7-statistics.ts";
 import { allMono, buildParagraphs } from "./s9-paragraphs.ts";
 import { speechDashes } from "./s9-speech.ts";
+import { appendParagraph } from "./s12-joins.ts";
 import { buildLexicon, resolveHyphens } from "./s13-hyphenation.ts";
 import {
   boxDiagrams,
@@ -580,6 +582,8 @@ interface Caption {
   used?: boolean;
   /** W-1765: the filled band it is set in. */
   band?: Box;
+  /** W-2083: "Table I" in a cell, a pointer to another table. */
+  cell?: boolean;
 }
 
 /** W-262: a line ends a sentence (a stop, maybe a closing quote or bracket after it). */
@@ -1234,6 +1238,9 @@ function tableType(l: Line, between: Line[]): boolean {
   return paired && same > 2 && 2 * same > between.length;
 }
 
+/** W-2080: this many small fills among rules are a plot's, not a table's. */
+const PLOT_MIN_FILLS = 200;
+
 /** W-114 step 1: stacks of rules with the same extent (booktabs tables, algorithm boxes). */
 function ruleStacks(
   page: PageLines,
@@ -1295,7 +1302,7 @@ function ruleStacks(
       if (group.length >= 2) {
         const box = union(group);
         const inside = lines.filter((l) => centreIn(l.box, box, 0.5));
-        const cap = captions.find(
+        const close = captions.filter(
           (c) =>
             !c.used &&
             xOverlap(c.box, box) > 0.3 * Math.min(c.box.width, box.width) &&
@@ -1309,6 +1316,14 @@ function ruleStacks(
               Math.abs(c.box.y - bottom(box)) < CAPTION_MAX_GAP_LP * m.linePitch ||
               Math.abs(box.y - bottom(c.box)) < CAPTION_MAX_GAP_LP * m.linePitch),
         );
+        // W-2083: "Table I" in a cell of a row, with a caption that has words of its own by the
+        // table, points to another table: as this one's caption it left the real one free, and
+        // the search for that one's table took the chart in the next column.
+        const cell = (c: Caption) =>
+          words(c.lines[0]?.text ?? "") <= 2 &&
+          inside.some((l) => l !== c.lines[0] && l.row === c.lines[0]?.row);
+        const cap = close.find((c) => !cell(c)) ?? close[0];
+        if (cap && !cell(cap)) for (const c of close) if (cell(c)) c.cell = true;
         const tableLike = cellRows(inside) >= TABLE_MIN_CELL_ROWS;
         // Without a caption it takes three rules (top, head, foot) and no more than most of a
         // page: two lone rules are a text frame's top and bottom.
@@ -1316,7 +1331,13 @@ function ruleStacks(
         // W-361: uncaptioned rules with a drawn data line among them (a stroke neither level
         // nor upright, over a rule gap tall and CHART_LINE_MIN_EM wide) are a chart's
         // gridlines, not a table's: the graphics clusters take each chart, with its tick labels.
-        const chart = !cap && chartLines(page, box, group, m) > 0;
+        // W-2080: so are those over PLOT_MIN_FILLS small painted pieces (a map, a field of colours) on a page
+        // past the path cap.
+        const pieces = (p: PathBox) =>
+          p.fill && centreIn(p.box, box, 0) && Math.max(p.box.width, p.box.height) < m.bodySize;
+        const past = (page.paths?.length ?? 0) > MAX_PATHS_PER_PAGE;
+        const plot = !cap && past && (page.paths ?? []).filter(pieces).length >= PLOT_MIN_FILLS;
+        const chart = plot || (!cap && chartLines(page, box, group, m) > 0);
         // W-2039: rules round a photograph and its own caption, with no other line, are its
         // frame: as a table's they took the caption of the table under them.
         const photoFrame = captions.some(
@@ -1898,8 +1919,9 @@ function graphicClusters(
   clusters = clusters.filter(
     (c) =>
       (c.paths.length >= FLOAT_MIN_PATHS || c.images > 0) &&
-      c.box.width >= FLOAT_MIN_WIDTH_EM * m.bodySize &&
-      c.box.height >= FLOAT_MIN_HEIGHT_EM * m.bodySize,
+      ((c.box.width >= FLOAT_MIN_WIDTH_EM * m.bodySize &&
+        c.box.height >= FLOAT_MIN_HEIGHT_EM * m.bodySize) ||
+        namedParts(c, lines, captionLines, m.bodySize)),
   );
   return clusters;
 }
@@ -2334,14 +2356,19 @@ function floatsUncut(
 ): { regions: FloatRegion[]; choice?: PanelChoice } {
   const start = restorer(page);
   const given: GivenPanels = { read: true, any: false };
-  const regions = detectPageFloats(page, m, repeated, given);
+  // W-2080: the second look on a page past the path cap goes with the first, both ways.
+  const detect = (g: GivenPanels) => [
+    ...detectPageFloats(page, m, repeated, g),
+    ...earlyDrawings(page, m, repeated, g),
+  ];
+  const regions = detect(given);
   if (!given.any) return { regions };
   const laidOut = () =>
     nextLines({ ...page, lines: page.lines.filter((l) => !l.furniture && !l.caption) }, m);
   const asText = laidOut();
   const finish = restorer(page);
   start();
-  const pictures = detectPageFloats(page, m, repeated, { read: false, any: false });
+  const pictures = detect({ read: false, any: false });
   for (const { line, next } of parts(laidOut(), asText, m)) {
     // Two lines that each end a sentence cut none; one that ends one is judged by S9 where it
     // is still followed by the same line.
@@ -2732,8 +2759,30 @@ const sameBox = (a: Box, b: Box) =>
 const SOURCE_LINE =
   /^(?:sources?|notes?|fuentes?|notas?|fontes?|quellen?|anmerkungen?|anm\.|fonti|remarques?)\s*:/iu;
 
+/** W-2082: this many names of a drawing's parts, of this many characters each at most. */
+const NAMED_PARTS_MIN = 2;
+const PART_NAME_MAX_CHARS = 5;
+
 /** W-867: a tick label: a number alone ("25.0", "1,5", "−10", "40%"). */
 const TICK_LABEL = /^[-−–+]?[$€£¥]?\d[\d.,\s]*%?$/u;
+
+/** W-2081: a tick label with its unit ("£150bn", "20 km", "30€"). */
+const UNIT_TICK = /^[-−–+]?[$€£¥]?\d[\d.,\s]*(?:%|[$€£¥]|\p{L}{1,3})?$/u;
+
+/** W-2081: a word of an axis's row of years or amounts ("2015-", "2024/25", "40%"). */
+const AXIS_WORD = /^[-−–+]?[$€£¥]?\d[\d.,]*(?:[-–/]\d*|%)?$/u;
+
+/** W-2080: how far over a plot past the path cap its title can stand, in line pitches. */
+const PLOT_TITLE_REACH_LP = 3;
+
+/** W-2080: a panel's letter, then its title. */
+const PANEL_TITLE = /^\(?[a-h]\)?\s+\p{Lu}\p{L}/u;
+
+/** W-2081: a line of FLOAT_GRID_MIN_LINES such words or more: the labels under a chart's axis. */
+function axisRow(l: Line): boolean {
+  const w = l.text.trim().split(/\s+/);
+  return w.length >= FLOAT_GRID_MIN_LINES && w.every((t) => AXIS_WORD.test(t));
+}
 
 /**
  * W-867 (new in WP-AQ): a chart's value axis. A column of FLOAT_GRID_MIN_LINES or more tick
@@ -2750,7 +2799,7 @@ function axisColumn(box: Box, lines: Line[], captionLines: Set<Line>, m: FloatMe
       (l) =>
         !captionLines.has(l) &&
         !centreIn(l.box, b) &&
-        TICK_LABEL.test(l.text.trim()) &&
+        UNIT_TICK.test(l.text.trim()) &&
         (left
           ? right(l.box) <= b.x + 1 && b.x - right(l.box) <= reach
           : l.box.x >= right(b) - 1 && l.box.x - right(b) <= reach),
@@ -2822,6 +2871,7 @@ function growOverLabels(
   captionLines: Set<Line>,
   m: FloatMetrics,
   notes = false,
+  pastCap = false,
 ): Box {
   let b = notes ? box : axisColumn(box, lines, captionLines, m);
   for (let pass = 0; pass < 4; pass++) {
@@ -2835,7 +2885,13 @@ function growOverLabels(
       // set below it as text: grown into the picture, its words were pixels only.
       if (!notes && SOURCE_LINE.test(l.text)) return false;
       const label =
-        l.size < 0.95 * m.bodySize || words(l.text) <= 4 || l.box.width < 0.35 * b.width;
+        l.size < 0.95 * m.bodySize ||
+        words(l.text) <= 4 ||
+        l.box.width < 0.35 * b.width ||
+        // W-2080: a panel's letter and title ("a Change in humidity") over a plot found past the cap.
+        (pastCap && PANEL_TITLE.test(l.text) && bottom(l.box) <= b.y + 1) ||
+        // W-2081: a row of years or amounts is an axis's, in any size.
+        axisRow(l);
       if (!label || l.box.width > 1.05 * b.width) return false;
       // W-866 (new in WP-AQ): nor is the last line of a title or sentence that is no label: a
       // line of its size and face just above, outside the figure, carries on into it (a chart
@@ -2949,7 +3005,17 @@ function growOverLabels(
         )
       )
         return false;
-      const vertical = xOverlap(l.box, b) > 0.5 * l.box.width && near(l.box, b, 0, reachY);
+      // W-2080: a plot's title in the type of its labels, over its middle, stands further off when
+      // the plot is a surface seen from the side.
+      const title =
+        pastCap &&
+        l.size < 0.8 * m.bodySize &&
+        Math.abs(l.box.x + l.box.width / 2 - b.x - b.width / 2) < m.bodySize &&
+        l.box.width < b.width &&
+        near(l.box, b, 0, PLOT_TITLE_REACH_LP * m.linePitch) &&
+        bottom(l.box) <= b.y;
+      const vertical =
+        title || (xOverlap(l.box, b) > 0.5 * l.box.width && near(l.box, b, 0, reachY));
       const side =
         !notes && l.box.y < bottom(b) && bottom(l.box) > b.y && near(l.box, b, 0.8 * m.bodySize, 0);
       if (!(vertical || side)) return false;
@@ -5210,12 +5276,80 @@ export function namedRows(lines: Line[], id: string): number {
   }).length;
 }
 
+/**
+ * W-2082: a small drawing whose parts are named round its edge (a molecule's atoms, a sketch's
+ * letters): NAMED_PARTS_MIN lines or more in type under the body's, each a word of
+ * PART_NAME_MAX_CHARS characters with a letter in it, stand within half the body size of its
+ * ink, with no other text beside them, and its strokes meet. A formula's term and a form's cells
+ * are none. No ornament has such names; dropped as
+ * one, it left them as one-letter paragraphs.
+ */
+function namedParts(
+  c: { box: Box; paths: PathBox[] },
+  lines: Line[],
+  captionLines: Set<Line>,
+  B: number,
+): boolean {
+  if (c.box.width >= 10 * B || c.box.height >= 6 * B) return false;
+  const name = (l: Line) => l.size < 0.95 * B && l.text.trim().length <= PART_NAME_MAX_CHARS;
+  const names = lines.filter(
+    (l) =>
+      !captionLines.has(l) &&
+      name(l) &&
+      /^\S*\p{L}\S*$/u.test(l.text.trim()) &&
+      near(l.box, c.box, 0.5 * B) &&
+      !lines.some(
+        (o) => o !== l && !name(o) && yOverlap(o.box, l.box) > 0 && near(o.box, l.box, 0.5 * B, 0),
+      ),
+  );
+  if (names.length < NAMED_PARTS_MIN) return false;
+  // A term of a formula: the row goes on beside it with a sign, and is the formula's to draw.
+  if (lines.some((l) => yOverlap(l.box, c.box) > 0 && /^[=+−×]/u.test(l.text.trim()))) return false;
+  // Cells: level and upright rules, and fills as wide or as tall as a rule.
+  const thin = (p: PathBox) => Math.min(p.box.width, p.box.height) < 1;
+  const cell = (p: PathBox) =>
+    c.paths.some(
+      (q) =>
+        (q.box.height < 1 && Math.abs(q.box.width - p.box.width) < 1) ||
+        (q.box.width < 1 && Math.abs(q.box.height - p.box.height) < 1),
+    );
+  if (c.paths.every((p) => thin(p) || cell(p))) return false;
+  // One drawing, whose strokes meet: not a legend's keys or a form's boxes beside their words.
+  const joined = new Set(c.paths.slice(0, 1));
+  for (const p of joined) for (const q of c.paths) if (near(p.box, q.box, 1)) joined.add(q);
+  if (joined.size < Math.max(FLOAT_MIN_PATHS, 0.8 * c.paths.length)) return false;
+  const ink = union([...joined].map((p) => p.box));
+  return Math.max(ink.width, ink.height) >= 2 * B;
+}
+
+/**
+ * W-2080: on a page past the path cap, what its first paths alone still draw where nothing was
+ * found. With all its dots a map can reach across the page, which makes it the page's ground.
+ */
+export function earlyDrawings(
+  page: PageLines,
+  m: FloatMetrics,
+  repeated: ReadonlySet<string>,
+  given?: GivenPanels,
+): FloatRegion[] {
+  const all = page.paths ?? [];
+  if (all.length <= MAX_PATHS_PER_PAGE) return [];
+  const found = page.floats ?? [];
+  const free = (b: Box) => !found.some((f) => near(f.box, b, 0));
+  const paths = all.slice(0, MAX_PATHS_PER_PAGE).filter((p) => free(p.box));
+  const view = { ...page, paths, images: page.images.filter((i) => free(i.box)) };
+  const more = detectPageFloats(view, m, repeated, given, "early");
+  page.floats = [...found, ...more];
+  return more;
+}
+
 /** W-114 on one page. Marks the lines inside regions and returns the regions. */
 export function detectPageFloats(
   page: PageLines,
   m: FloatMetrics,
   repeated: ReadonlySet<string> = new Set(),
   given: GivenPanels = { read: true, any: false },
+  tag = "",
 ): FloatRegion[] {
   splitEquationNumbers(page, m.bodySize);
   splitMarks(page);
@@ -5241,6 +5375,11 @@ export function detectPageFloats(
   );
   const captionLines = new Set(captions.flatMap((c) => c.lines));
   const cands: Candidate[] = ruleStacks(page, lines, captions, m, repeated);
+  // W-2083: a table's cell that points to another table is that table's text, no caption.
+  for (const c of captions.filter((x) => x.cell)) {
+    captions.splice(captions.indexOf(c), 1);
+    for (const l of c.lines) captionLines.delete(l);
+  }
 
   // Step 2: graphics clusters (figures, and ruled grids).
   const stacks = new Set(cands);
@@ -5368,7 +5507,8 @@ export function detectPageFloats(
       inside.length === 0 &&
       !(c.side && sidePicture(c.box, m)) &&
       c.box.width < 10 * B &&
-      c.box.height < 6 * B
+      c.box.height < 6 * B &&
+      !namedParts(c, lines, captionLines, B)
     )
       continue; // a small vector ornament stays out (W-69)
     if (!cap && c.images > 0 && inside.length === 0 && c.paths.length < FLOAT_MIN_PATHS) continue; // a plain picture: S16 places the image itself (W-80)
@@ -5425,6 +5565,7 @@ export function detectPageFloats(
   // W-681 (new in WP-AH): nor the lines of a text panel beside it; those it already holds stay.
   const panelBoxes = [...panels].filter((p) => p.fill).map((p) => p.box);
   // W-1892: nor a side panel's text, which is no label of the logo in it.
+  const pastCap = (page.paths?.length ?? 0) > MAX_PATHS_PER_PAGE;
   const onPanel = (l: Line) => panelText.has(l) || panelBoxes.some((p) => centreIn(l.box, p, 0));
   for (const c of cands)
     if (c.kind === "figure") {
@@ -5433,7 +5574,7 @@ export function detectPageFloats(
         panelBoxes.length || panelText.size
           ? all.filter((l) => !onPanel(l) || centreIn(l.box, c.box))
           : all;
-      c.box = growOverLabels(c.box, from, captionLines, m);
+      c.box = growOverLabels(c.box, from, captionLines, m, false, pastCap);
       // W-981 (new in WP-AX): and the rest of a legend it holds a key of.
       if (c.drawn) {
         const keyed = legendKeys(page, c.box, from, captionLines, m);
@@ -5460,7 +5601,9 @@ export function detectPageFloats(
     }
   }
 
-  const loose = lines.filter((l) => !captionLines.has(l) && !grounds.lines.has(l));
+  // W-2080: a second look for drawings finds no table in the words the first look left: a
+  // chart's loose ticks and the caption beside them made one, and the caption was a picture.
+  const loose = tag ? [] : lines.filter((l) => !captionLines.has(l) && !grounds.lines.has(l));
   // W-139 (new in WP-T): tables found by their geometry alone.
   for (const box of geometricTables(
     loose,
@@ -5601,7 +5744,7 @@ export function detectPageFloats(
     inside: Line[],
     extra: Partial<FloatRegion> = {},
   ) => {
-    const id = `float-p${page.index + 1}-${regions.length + 1}`;
+    const id = `float-p${page.index + 1}-${tag}${regions.length + 1}`;
     for (const l of inside) {
       was.set(l, l.furniture);
       l.furniture = "float";
@@ -5951,7 +6094,8 @@ export function detectPageFloats(
   }
   looseScripts(page, m);
   panelsTogether(page, regions, B);
-  letteredPanels(page, regions, B);
+  // Not in W-2080's second look, which does not see the figure the first one left whole.
+  if (!tag) letteredPanels(page, regions, B);
   const divided = dividedTables(page, regions, m);
   const labelled = new Set<FloatRegion>();
   for (const f of [...regions]) {
@@ -8128,7 +8272,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
     }
   }
   blocks = placeLetteredPanels(blocks, input.floats, input.stats);
-  blocks = floatsAfterSentence(blocks);
+  blocks = floatsAfterSentence(joinRoundDrawings(blocks));
   // W-70 (changed in X4 round): a gap scene break next to a placed float was the float's space
   // (in this column or the one it was moved from), not a break in the story.
   const isFloat = (b: Block | undefined) => b?.kind === "figure" && b.float !== undefined;
@@ -8137,6 +8281,51 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
   );
   result.blocks = blocks;
   return result;
+}
+
+/** W-2082: P's lines run beside the drawing in `box`, and its sentence goes on under it in N. */
+export function cutByDrawing(p: Block, box: Box, n: Block): "before" | "after" | undefined {
+  if (p.kind !== "paragraph" || n.kind !== "paragraph" || p.align || n.align) return undefined;
+  if (p.className || n.className || p.flow?.noJoin || n.flow?.noJoin) return undefined;
+  const [first] = p.lines ?? [];
+  const [above, last] = p.lines?.slice(-2) ?? [];
+  const next = n.lines?.[0];
+  if (!first || !above || !last || !next) return undefined;
+  if (Math.abs(last.size - next.size) > 0.5) return undefined;
+  const text = inlineText(p.content).trim();
+  if (/[.!?…:;][”“’"'»«)\]}]*$/u.test(text) || /[\u0590-\u08ff]/u.test(text)) return undefined;
+  // The last line beside the drawing is full: the text's own measure ends there.
+  const edge = Math.max(right(above.box), ...(n.lines ?? []).map((l) => right(l.box)));
+  if (right(last.box) < edge - 4 * last.size) return undefined;
+  const pitch = last.baseline - above.baseline;
+  const step = next.baseline - last.baseline;
+  if (pitch <= 0 || step <= 0 || step > 1.3 * pitch) return undefined;
+  // The line under the drawing's foot can still keep clear of it.
+  const beside = (l: Line) =>
+    xOverlap(l.box, box) <= 0 && l.box.y < bottom(box) + pitch / 2 && bottom(l.box) > box.y;
+  if (!beside(last) || xOverlap(next.box, box) <= 0) return undefined;
+  return beside(first) ? "before" : "after";
+}
+
+/**
+ * W-2082: a drawing without a caption, set into a paragraph's side, cuts it where the lines come
+ * out under it. The sentence is whole again, and the drawing stands before the paragraph that
+ * starts beside it, else after.
+ */
+export function joinRoundDrawings(blocks: Block[]): Block[] {
+  const out = blocks.slice();
+  for (let i = 1; i < out.length - 1; i++) {
+    const [p, f, n] = out.slice(i - 1, i + 2) as [Block, Block, Block];
+    if (f.kind !== "figure" || f.float !== "figure" || f.caption || !f.box) continue;
+    if (p.kind !== "paragraph" || n.kind !== "paragraph") continue;
+    if (p.pageIndex !== f.pageIndex || n.pageIndex !== f.pageIndex) continue;
+    const place = cutByDrawing(p, f.box, n);
+    if (!place) continue;
+    const whole = { ...p, content: p.content.map((c) => ({ ...c })) };
+    appendParagraph(whole, n);
+    out.splice(i - 1, 3, ...(place === "before" ? [f, whole] : [whole, f]));
+  }
+  return out;
 }
 
 /** W-1456: the most blocks a float steps over to reach its sentence's end. */

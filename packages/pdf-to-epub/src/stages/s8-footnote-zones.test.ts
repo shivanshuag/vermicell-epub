@@ -22,10 +22,52 @@ describe("S8 note markers (W-33)", () => {
     expect(startsWithNoteMarker(line("a) Compare."))).toBe(true);
     expect(startsWithNoteMarker(line("A plain sentence."))).toBe(false);
   });
+  it("rejects an amount whose thousands stand apart (W-2084)", () => {
+    expect(startsWithNoteMarker(line("1 880 000"))).toBe(false);
+    expect(startsWithNoteMarker(line("54 000 68 000 11%"))).toBe(false);
+    // A chart's scale is no amount: with the caption under it, it stays out of the text.
+    expect(startsWithNoteMarker(line("160 180 200 220 240"))).toBe(true);
+    expect(startsWithNoteMarker(line("1 880 people were asked."))).toBe(true);
+  });
 });
 
 describe("S8 note zones", () => {
   const s = stats();
+  it("does not go on in larger type than the notes under it (W-2084)", () => {
+    const lines = [
+      ...body(),
+      ...note([{ c: "Table - Banks and their branches, 2025", s: { size: 9 } }]),
+      ...note([{ c: "10 Taking out cash", s: { size: 7 } }], 200),
+    ];
+    const open = { previousNoteOpen: true };
+    expect(findNoteZone(0, [region(lines)], s, open).notes.map((l) => l.text)).toEqual([
+      "10 Taking out cash",
+    ]);
+    // In the notes' own size it is the last page's note going on.
+    const same = [
+      ...body(),
+      ...note([{ c: "and the branches of 2025", s: { size: 7 } }]),
+      ...note([{ c: "10 Taking out cash", s: { size: 7 } }], 200),
+    ];
+    expect(findNoteZone(0, [region(same)], s, open).notes).toHaveLength(2);
+    // Also when one of the notes opens in small capitals.
+    const capitals = [...same, ...note([{ c: "11 KEYNES, A Tract", s: { size: 5 } }], 220)];
+    expect(findNoteZone(0, [region(capitals)], s, open).notes).toHaveLength(3);
+  });
+  it("takes no labels of a plan, all numbers and measures (W-2084)", () => {
+    const labels = (last: string) => [
+      ...body(),
+      ...note([{ c: "15", s: { size: 7 } }]),
+      ...note([{ c: "3.60m", s: { size: 7 } }], 200),
+      ...note([{ c: last, s: { size: 7 } }], 220),
+    ];
+    expect(findNoteZone(0, [region(labels("8 ±0.00m"))], s).notes).toEqual([]);
+    // A note whose number is set close to its first word, and notes of numbers alone, stay.
+    expect(findNoteZone(0, [region(labels("29Goldberg (2006: 42)."))], s).notes).toHaveLength(3);
+    expect(
+      findNoteZone(0, [region([...body(), ...note([{ c: "15", s: { size: 7 } }])])], s).notes,
+    ).toHaveLength(1);
+  });
   it("splits small lines after a gap that start with a marker", () => {
     const notes = note([
       {

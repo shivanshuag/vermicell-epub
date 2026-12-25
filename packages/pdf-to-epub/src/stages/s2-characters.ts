@@ -279,11 +279,15 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     widenOver(run, next);
     runs.splice(i + 1, 1);
   }
+  // W-2080: a square that gathers small paths is no shape of the page.
+  const shapes = (page.paths ?? []).filter((p) => !p.gathered);
   // W-1423: an end-of-proof square drawn as rules is the line's last character.
-  runs.push(...drawnProofMarks(page.paths ?? [], runs));
+  // W-2080: one past the page's edge, of a drawing cut there, is not seen.
+  const seen = shapes.filter((p) => p.box.x + p.box.width <= page.width);
+  runs.push(...drawnProofMarks(seen, runs));
   const overprints: Run[] = [];
   // W-1301: level rules, for fraction bars between stacked scripts (S3).
-  const bars = (page.paths ?? [])
+  const bars = shapes
     .filter((p) => !p.furniture && !p.shading && p.box.height * 3 <= p.box.width)
     .map((p) => p.box);
   return {

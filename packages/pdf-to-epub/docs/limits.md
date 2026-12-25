@@ -319,7 +319,12 @@ Inline line numbers can be off by a few lines; the function name is the stable k
 | SCRIPT_RATIO | 0.7 | extract/pdfjs.ts | trailing script size / item size (extractor) | ratio of doc measures | round | W-127 | review | X4 round; a second script detector |  | 1: x4-round(synth) | F4,F20 |
 | SCRIPT_DROP | 0.15 | extract/pdfjs.ts | trailing script drop, × size (extractor) | × local size | 2 digits | W-127 | review | X4 round |  | 1: x4-round(synth) | F20 |
 | MARK_SHIFT | 0.3 | extract/pdfjs.ts | cluster-copy baseline shift, × size | × local size | round | *not in §3* | X4 | X4 round |  | none | F1 |
-| MAX_PATHS_PER_PAGE | 6000 | extract/pdfjs.ts | vector paths read per page | count | 2+ digits | *not in §3* | initial | resource cap |  | none |  |
+| MAX_PATHS_PER_PAGE | 6000 | extract/pdfjs.ts | vector paths read one by one per page; twice as many in all (MAX_PATHS_GATHERED) | count | 2+ digits | W-2080 | initial, WP-HQ | resource cap |  | 1: lost-drawings(synth) |  |
+| GATHER_SQUARE_PT | 8 | extract/pdfjs.ts | side of the squares that small paths past the cap are gathered in | pt | round | W-2080 | WP-HQ | under the gap of a figure's cluster in any body size |  | 1: lost-drawings(synth) |  |
+| PLOT_MIN_FILLS | 200 | stages/s16-floats.ts | small fills among uncaptioned rules on a page past the path cap that make them a plot's frame | count | round | W-2080 | WP-HQ | no table has so many in its cells |  | 1: lost-drawings(synth) |  |
+| PLOT_TITLE_REACH_LP | 3 | stages/s16-floats.ts | how far over a plot past the path cap its title can stand | line pitches | round | W-2080 | WP-HQ | a surface seen from the side leaves blank over it |  | 1: lost-drawings(synth) |  |
+| NAMED_PARTS_MIN | 2 | stages/s16-floats.ts | names round a small drawing that make it a figure | count | round | W-2082 | WP-HQ |  |  | 1: lost-drawings(synth) |  |
+| PART_NAME_MAX_CHARS | 5 | stages/s16-floats.ts | longest such name | characters | round | W-2082 | WP-HQ |  |  | 1: lost-drawings(synth) |  |
 | YIELD_EVERY_PAGES | 4 | index.ts | pages between event-loop yields | count | round | *not in §3* | initial | scheduling only (no outcome) |  | none |  |
 | OCR_TEXT_SPAN | 0.5 | stages/s1-page-triage.ts | text span share of the page for an OCR layer | share of box/page | round | *not in §3* | initial |  |  | none |  |
 | VISIBLE_TEXT_MIN_FRACTION | 0.5 | stages/s1-page-triage.ts | share of glyphs painted: not a scan | share of doc counts | round | *not in §3* | round A | round A; 'six born-digital files' (slides, a government report, magazines) **(doc tie)** |  | none |  |

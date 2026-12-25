@@ -427,6 +427,23 @@ export function detectFurniture(
     );
     if (near) tag(c.line, "running-head", "W-19");
   }
+  // W-2084: the sign between two parts of a running head ("Journal 12 • Spring 2025") goes with
+  // them: left alone, it was a break in the scene, inside a sentence that goes on overleaf.
+  for (const c of candidates) {
+    const l = c.line;
+    if (l.furniture || l.text.trim().length > 1 || /[\p{L}\p{N}]/u.test(l.text)) continue;
+    const beside = (o: Line, gap: number) =>
+      o.furniture === "running-head" &&
+      Math.abs(o.baseline - l.baseline) <= SLOT_BASELINE_TOL &&
+      gap >= 0 &&
+      gap <= 2 * l.size;
+    const row = pages[c.page]?.lines ?? [];
+    if (
+      row.some((o) => beside(o, l.box.x - o.box.x - o.box.width)) &&
+      row.some((o) => beside(o, o.box.x - l.box.x - l.box.width))
+    )
+      tag(l, "running-head", "W-2084");
+  }
   // W-2087 (new in WP-HR): a line at the top edge that says the heading under it in smaller type
   // ("2.6 Operators" at 10 pt over "2.6 Operators" at 14) is that section's running head, though
   // the section fills one page only and the head prints once.

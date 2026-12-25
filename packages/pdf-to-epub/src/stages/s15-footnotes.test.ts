@@ -346,6 +346,25 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(after("They would not re-")).toEqual(["p1", "p2", "fnz", "p3"]);
   });
 
+  it("keeps the lines of a quotation set into a note together (W-2084)", () => {
+    const long = "a line of the quotation that is as long as the measure";
+    const lines = [
+      noteLine(0, 480, "1", " A first note, which goes on in a second line, at the"),
+      ...[485, 488, 491, 494].map((y) => noteLine(0, y, undefined, "left edge of the notes,")),
+      noteLine(0, 500, "2", " See there."),
+      noteLine(0, 510, undefined, long, 100),
+      noteLine(0, 520, undefined, long, 100),
+      noteLine(0, 530, undefined, "and its end.", 100),
+      noteLine(0, 540, undefined, "Another paragraph.", 100),
+    ];
+    const { blocks } = linkFootnotes({
+      blocks: [para("p1", 0, "Text", "^1", " goes on", "^2", " here.")],
+      zones: [{ pageIndex: 0, lines }],
+    });
+    const note = notes(blocks)[1] as NoteBlock;
+    expect(note.more).toHaveLength(2);
+  });
+
   it("puts each part of an unlinked note on its own page, and runs it on again (W-1846)", () => {
     const blocks = [para("p1", 0, "One."), para("p2", 1, "Two."), para("p3", 2, "Three.")];
     const zones = [

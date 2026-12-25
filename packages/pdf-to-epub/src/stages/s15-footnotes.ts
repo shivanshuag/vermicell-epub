@@ -230,6 +230,7 @@ function splitZones(zones: NoteZone[]): RawNote[] {
       lines.some((l, i) => i > 0 && !lineMarker(l) && Math.abs(startOf(l) - borrowed) <= tol)
         ? borrowed
         : undefined);
+    const edge = Math.max(...lines.map((l) => l.box.x + l.box.width));
     let current: RawNote | undefined;
     const continuesFrom = open && open.pageIndex === zone.pageIndex - 1 ? open : undefined;
     // W-1846: a note that reached the page before from an earlier one runs on from there.
@@ -282,7 +283,15 @@ function splitZones(zones: NoteZone[]): RawNote[] {
       }
       // An indented line without a marker starts a new paragraph of the same note. W-668
       // (WP-AG): in notes set with a hanging indent, a line at the hanging edge runs on.
-      if (indented && (hang === undefined || startOf(line) > hang + tol))
+      // W-2084: nor does a line of a quotation set in from the note: the line before it starts
+      // there too, and is full.
+      const before = i > 0 ? (lines[i - 1] as Line) : undefined;
+      const quoted =
+        !!before &&
+        current.paragraphs.at(-1)?.at(-1) === before &&
+        Math.abs(startOf(before) - startOf(line)) <= tol &&
+        edge - (before.box.x + before.box.width) <= 3 * em;
+      if (indented && !quoted && (hang === undefined || startOf(line) > hang + tol))
         current.paragraphs.push([line]);
       else (current.paragraphs.at(-1) as Line[]).push(line);
     });

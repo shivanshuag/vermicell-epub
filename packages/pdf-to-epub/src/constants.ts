@@ -316,3 +316,6 @@ export const EQUATION_MATH_FRACTION = 0.3; // W-92: of a display line's characte
 export const EQUATION_MIN_INSET_EM = 1.5; // × B from the column's left
 export const EQUATION_JOIN_LP = 1.15; // rows of one display closer than this
 export const REFERENCE_MIN_ENTRIES = 3;
+
+/** Most painted paths kept one by one per page (W-114); past it, small ones are gathered. */
+export const MAX_PATHS_PER_PAGE = 6000;

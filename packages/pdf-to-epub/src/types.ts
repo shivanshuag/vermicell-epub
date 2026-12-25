@@ -214,6 +214,8 @@ export interface PathBox {
   furniture?: boolean;
   /** W-860: painted by a shading (`sh`) over its clip, not filled as a shape. */
   shading?: boolean;
+  /** W-2080: the box round small paths past the page's limit: no shape, never read as a sign. */
+  gathered?: boolean;
   /** W-2164: the width of the stroke, in page points; the box is that of the line's middle. */
   strokeWidth?: number;
 }

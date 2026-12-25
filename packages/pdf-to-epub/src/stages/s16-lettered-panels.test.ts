@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { line, page } from "../../test/lines.ts";
 import type { Block, FloatRegion, Line, ListBlock } from "../types.ts";
-import { detectPageFloats, floatMetrics } from "./s16-floats.ts";
+import { detectPageFloats, earlyDrawings, floatMetrics } from "./s16-floats.ts";
 import { letteredPanels, placeLetteredPanels } from "./s16-lettered-panels.ts";
 
 const names = ["first bench", "second bench", "third bench", "fourth bench"];
@@ -135,4 +135,28 @@ it("finds the panels when a page's figures are found (W-2115)", () => {
   );
   const found = detectPageFloats(p, floatMetrics([p]));
   expect(labelsOf(found)).toEqual(labels.map((l) => l.text));
+});
+
+it("cuts no figure again in the second look, which does not see that it was left whole", () => {
+  // Past the path cap (W-2080); the panels' axis numbers stand over their labels.
+  const paths = Array.from({ length: 6001 }, (_, k) => ({
+    box: { x: 50 + (k % 100), y: 110 + (k % 60), width: 1, height: 1 },
+    fill: true,
+    stroke: false,
+  }));
+  const ticks = names.flatMap((_, i) =>
+    Array.from({ length: 6 }, (_, j) =>
+      line(`${j}0`, i % 2 ? 225 : 45, (i < 2 ? 102 : 262) + 16 * j, { size: 6 }),
+    ),
+  );
+  const wide = names.map((_, i) =>
+    line("0 20 40 60 80 100", i % 2 ? 230 : 50, i < 2 ? 196 : 356, { size: 6, width: 140 }),
+  );
+  const { p } = grid({ images: [], paths }, [...ticks, ...wide]);
+  const m = floatMetrics([p]);
+  const whole = [region(1, 40, 95, 340, 285)];
+  p.floats = whole;
+  for (const l of p.lines) l.float = "float-p1-1";
+  expect(earlyDrawings(p, m, new Set())).toEqual([]);
+  expect(p.floats).toEqual(whole);
 });

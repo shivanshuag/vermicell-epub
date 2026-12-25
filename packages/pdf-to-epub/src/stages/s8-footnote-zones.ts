@@ -155,6 +155,9 @@ export function startsWithNoteMarker(line: Line): boolean {
   // length; its being raised, not its digit count, sets it apart from a year or an amount).
   if (first.script === "sup" && /^(\p{Nd}+|[*†‡§¶‖]+|[a-zA-Z])$/u.test(first.text.trim()))
     return true;
+  // W-2084: "1 880 000" at the foot of a table is an amount, no note 1.
+  if (/^\p{Nd}{1,3}(?:\s\p{Nd}{3})+(?:\s[\p{Nd}.,%–-]+)*$/u.test(t.trimEnd()) && !evenSteps(t))
+    return false;
   // A symbol, a number followed by ".", ")" or a space, or a letter followed by "." or ")".
   // Our reading: a plain letter followed only by a space is not a marker ("A note…").
   return /^([*†‡§¶‖]+|\p{Nd}{1,3}[.)\s]|\p{Nd}{1,3}$|[a-zA-Z][.)]\s)/u.test(t);
@@ -279,6 +282,22 @@ function rightToLeftFeet(regions: Region[], stats: BookStats): Region[] {
   }));
 }
 
+/** W-2084: three numbers or more in even steps ("160 180 200"): the scale of a chart, no amount. */
+function evenSteps(text: string): boolean {
+  const n = text.trim().split(/\s+/).map(Number);
+  const step = (n[1] as number) - (n[0] as number);
+  return n.length > 2 && n.every((v, i) => i === 0 || v - (n[i - 1] as number) === step);
+}
+
+/** W-2084: only numbers and measures, one with its unit at least ("15", "±0.00m"): a plan's labels. */
+function measures(lines: Line[]): boolean {
+  const words = lines.flatMap((l) => l.text.trim().split(/\s+/));
+  return (
+    words.every((w) => /^[±+−–-]?\p{Nd}[\p{Nd}.,]*\p{Ll}{0,2}$/u.test(w)) &&
+    words.some((w) => /\p{Nd}\p{Ll}{1,2}$/u.test(w))
+  );
+}
+
 /** S8 for one page. Regions are in reading order (S6); stats come from S7. */
 export function findNoteZone(
   pageIndex: number,
@@ -322,7 +341,8 @@ export function findNoteZone(
     cut.clear();
     for (const [ri, at] of split.cut) cut.set(ri, at);
   }
-  if (notes.length === 0) return { pageIndex, regions, notes: [], continuesNote: false };
+  if (notes.length === 0 || measures(notes))
+    return { pageIndex, regions, notes: [], continuesNote: false };
   return {
     pageIndex,
     regions: regions.flatMap((r, i) => {
@@ -447,6 +467,11 @@ function zoneIn(
       k = restart - 1;
       continue;
     }
+    // W-2084: nor in larger type than every note under it: that is a table's title or source line.
+    const sizes = continues
+      ? lines.filter((l, i) => i > k && startsWithNoteMarker(l)).map(textSize)
+      : [];
+    if (sizes.length > 0 && Math.max(...sizes) < textSize(line) * (1 - SAME_SIZE_TOL)) continue;
     return { at: k, notes: lines.slice(k), continues };
   }
   return undefined;

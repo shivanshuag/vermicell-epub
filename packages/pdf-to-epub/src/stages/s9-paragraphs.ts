@@ -2179,6 +2179,16 @@ function isVerse(seg: LineInfo[], frame: Frame): boolean {
     seg.some((s) => PROSE_WORD.test(s.line.text))
   )
     return false;
+  // W-2081: nor are the notes and the source printed under a chart, whose first line fills the
+  // measure and goes on in the next.
+  const first = seg[0] as LineInfo;
+  if (
+    CHART_NOTE.test(first.line.text) &&
+    !first.ends &&
+    wordsOf(first.line.text) >= 2 * WRAP_MIN_WORDS &&
+    seg.every((s) => s.right <= first.right)
+  )
+    return false;
   // W-461 (WP-W2): a word broken over a line end ("strik-" / "ing") is text wrapped to a
   // measure; verse sets its lines whole.
   if (seg.some((s, k) => k + 1 < seg.length && brokenWord(s.line, (seg[k + 1] as LineInfo).line)))
@@ -2372,6 +2382,8 @@ function wrappedToOwnMeasure(seg: LineInfo[], frame: Frame, own: number): boolea
   if (clause >= 2 && clause > lower) return false;
   return lower + clause >= 1;
 }
+/** W-2081: what opens the notes under a chart or a table. */
+const CHART_NOTE = /^(?:notes?|sources?)\s*:/iu;
 /** W-1103 (WP-BI): a line that ends a clause: a comma, semicolon or colon. */
 const CLAUSE_END = /[,;:]$/u;
 /**

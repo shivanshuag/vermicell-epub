@@ -205,6 +205,23 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(r.blocks).toHaveLength(2);
   });
 
+  it.each([
+    [240, "gases that", 1], // the columns end level over an empty foot: both are full
+    [240, "Gases that", 0], // no sentence is seen to go on
+    [360, "gases that", 0], // the next column runs on further: the first one is short
+  ] as const)("joins columns ending at 240 and %i before %s: %i (W-2084)", (end, first, joins) => {
+    const column = (x: number, to: number, change: Record<number, string>) => {
+      const lines: Line[] = [];
+      for (let y = 60; y <= to; y += 12)
+        lines.push(line(change[y] ?? "words in a column", x, y, { width: 140 }));
+      return para(lines);
+    };
+    const r = run([
+      [column(50, 240, { 240: "the start of the" }), column(210, end, { 60: first })],
+    ]);
+    expect(r.blocks).toHaveLength(2 - joins);
+  });
+
   it("joins the last column to the next column within a page", () => {
     const col = (x: number, from: number, to: number) => {
       const lines: Line[] = [];

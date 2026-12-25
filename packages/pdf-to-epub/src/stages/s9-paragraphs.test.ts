@@ -33,6 +33,20 @@ const paras = (items: Parameters<typeof stack>[0], opts?: Parameters<typeof stac
   buildParagraphs(zonesOf(stack(items, opts)), stats());
 const texts = (ps: ReturnType<typeof paras>) => ps.map((p) => p.lines.map((l) => l.text).join(" "));
 
+describe("S9 notes under a chart", () => {
+  const under = (opening: string) =>
+    paras([
+      full(`${opening} ${words(50)}`),
+      short("Deflator of the year."),
+      short("Source: The office, Outlook."),
+    ]);
+  it("go on in their second line, and are no verse (W-2081)", () => {
+    const got = under("Notes:");
+    expect(got.map((p) => p.kind)).not.toContain("verse");
+    expect(got[0]?.lines).toHaveLength(2);
+  });
+});
+
 describe("S9 helpers", () => {
   it("W-34: room is the next line's first word plus slack", () => {
     const s = stats();

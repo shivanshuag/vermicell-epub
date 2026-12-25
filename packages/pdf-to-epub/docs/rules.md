@@ -2548,7 +2548,6 @@ kept no chapter headings before.
 (2026-05-11)") keeps its digits in its key: folded, every changelog version heading at the top
 of its page was the same key and repeated by its count of numbers. One number alone ("1.0"
 before a head's title) still folds. A Sphinx manual's changelog lost its 80 version headings.
-
 *(Changed in WP-FQ.)* On a landscape page a repeated sentence may be a story refrain.
 Keep a top candidate ending in sentence punctuation if it is the only line of letters
 apart from furniture, beside a picture at least a third of the page in each dimension,
@@ -3217,6 +3216,21 @@ to. Only a number counts: a symbol comes again before each of a paper's dates. T
 scan's text vary from line to line, so one smaller line is no proof. *Could go wrong:*
 notes whose own text holds a list in still smaller type, numbered alike, lose their first part to
 the body.
+
+**W-2084 What opens no note.** *(New in WP-HQ.)* An amount whose thousands stand apart ("1 880 000",
+the foot of a table's column) is no note 1; numbers in even steps ("160 180 200") are a chart's
+scale, which stays where it was. The last page's note does not go on in larger type than
+any note under it: such a line is a table's title or source line. A foot of nothing but numbers and
+measures, one with its unit ("15", "3.60m"), is a plan's labels. With those lines out of the notes,
+what stood by them came to light. The sign between two parts of a running foot ("Journal 12 •
+Spring 2025") is furniture with them (S5). One line of small type level with that foot (an
+article's address on its first page) is read after the page's columns (S6 `footLast`, W-1768). In a
+note, a line that starts where the full line before it starts goes on from it, though both are set
+in from the note (S15): a quotation there was a paragraph a line. Two columns of a page
+that end level are both full, however empty the foot under them: a sentence that goes on in lower case
+from one to the next is joined (S12 `endsLevel`), where W-49 took the first for a short page. *Why:* three columns of a table,
+and the title and source of another, went to the notes. *Could go wrong:* a note that holds nothing
+but a page number of three digits ("3 145") stays in the text.
 
 *(Changed in WP-BT, W-1210.)* Where these tests find no zone, a foot set close under the text in
 the book's note size, opening with a marker the page raises as a reference, is still a zone.
@@ -5596,6 +5610,53 @@ pitch and type sizes, and only those (S16 finds the page's pictures both ways to
 margin note's narrow lines moved the page's right edge, and lines that had been full ended their
 paragraphs. Leaving out panels that are text either way moved the edge half a point the other
 way, and a full line had room for the next word. A whole sentence is worth more than the panel's text.
+
+**W-2080 Past the path cap, small paths are gathered.** *(New in WP-HQ; extractor `readPaths`,
+W-114.)* A page's paths were read up to MAX_PATHS_PER_PAGE. A page of dense plots passes that
+inside its first plot; the plots after it had no paths, so they were no pictures and their labels
+stood as loose text. Past the cap a path that fits in a square of GATHER_SQUARE_PT widens the box
+of its square of the page (one box a square for fills, one for strokes); a larger one is kept, up
+to twice the cap. Such a box is `gathered`: it tells where ink is, not its shape, so no drawn
+end-of-proof square, fraction bar or strike-through is read from it. Nor is an end-of-proof square
+read past the page's edge, where the rest of a drawing cut there may lie. What the first paths alone still draw on such a page, where nothing was found with
+all of them (`earlyDrawings`), stays a drawing: with all its dots a map can reach across the page,
+which makes it the page's ground. This second look finds drawings only: from the words the first
+one left it made a table of a chart's ticks and of the caption beside them, which was then a
+picture. On such a page PLOT_MIN_FILLS
+small fills among uncaptioned rules make them a plot's frame, not a table, and a line over a plot with its panel's letter
+("a Change in humidity") is a label of it; so is a title in type under 0.8 of the body's, centred
+over a plot at most PLOT_TITLE_REACH_LP line pitches above it. A line of a caption set across the
+columns, one of whose word spaces falls on a narrow gutter, is not cut there when the line above or
+under it runs through the gutter (S6 `wordSpaceAt`). *Why:* where a drawing stands is all S16 needs of its dots. *Could go wrong:* a
+page past the cap with small signs drawn between two figures may join them.
+
+**W-2081 Axis labels with a unit, and in large type.** *(New in WP-HQ; S16 `axisColumn`,
+`growOverLabels`; W-867, W-865.)* A slide's labels are larger than its body type (its notes), so
+each was display type, and a chart with nothing but display type is a backdrop that W-114 drops.
+A column of tick labels counts with a unit of up to three letters or a currency sign after the
+number ("£150bn", "20 km"), and the chart keeps it. A row of FLOAT_GRID_MIN_LINES years or amounts
+under it ("2015- 2016- …") is its axis's in any size and length. Under such a chart the notes ("Notes: …", "Source: …"), whose
+first line fills the measure and goes on in the next, are no verse (S9). *Could go wrong:* a column of
+amounts set evenly beside a drawing goes into its picture.
+
+**W-2082 A small drawing whose parts are named.** *(New in WP-HQ; S16 `namedParts`, step 2; W-69.)*
+A cluster too small for a figure, or with no text on it, is an ornament. Not when NAMED_PARTS_MIN
+lines in type smaller than the body's, each one word of at most PART_NAME_MAX_CHARS characters with
+a letter in it, stand within half a body size of its ink and clear of other text: they are the
+names of its parts, as the atoms of a molecule. Its strokes meet, and reach over two body sizes: a
+legend's keys beside their words do not. A form's cells (rules, and fills as wide or as tall as one) and a term
+of a formula (a line on its rows opens with "=", "+", "−" or "×") are left to their own rules. The cluster is under 10 by 6 body
+sizes, W-69's ornament. A paragraph whose lines run beside a drawing without a caption and go on
+under it mid-sentence (`cutByDrawing`: one line pitch and size, the last line beside it full, not
+right to left) is one paragraph, and the drawing stands before it, or after it when its first line
+is above the drawing. *Why:* molecules drawn beside their data were gone
+and "OH", "CF" and "3" stood as paragraphs. *Could go wrong:* a logo with two such words by it
+becomes a picture.
+
+**W-2083 A cell that points to another table.** *(New in WP-HQ; S16 `ruleStacks`, W-114 step 1.)*
+"Table I" alone in a cell of a row is no caption when the table has another by it. It was taken
+first; the real caption then looked for a table of its own, and found the tick labels of the chart
+in the next column, which was lost with it.
 
 **W-1764 A bold head over plain cells.** *(New in WP-GC; S16 `gridOf`, W-130.)* A second row that
 opens in lower case is taken for the header's wrapped second line. Not when every cell of the

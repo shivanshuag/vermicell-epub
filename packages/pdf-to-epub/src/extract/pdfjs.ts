@@ -12,7 +12,7 @@ import type {
   PDFDocumentProxy,
   PDFPageProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { ROTATION_TOL } from "../constants.ts";
+import { MAX_PATHS_PER_PAGE, ROTATION_TOL } from "../constants.ts";
 import { encodePng } from "../epub/png.ts";
 import {
   type NamedGlyph,
@@ -4834,8 +4834,10 @@ const PAGE_EDGE_TOL = 1;
 /** W-860: the colour a pattern or shading paints with (never taken for white). */
 const PATTERN_COLOUR = "pattern";
 
-/** Most painted paths kept per page (W-114); a dense plot needs only its outline. */
-const MAX_PATHS_PER_PAGE = 6000;
+/** W-2080: small paths past the cap are gathered in squares of this side, pt. */
+const GATHER_SQUARE_PT = 8;
+/** W-2080: most paths a page may hold, the gathered squares and the large paths included. */
+const MAX_PATHS_GATHERED = 2 * MAX_PATHS_PER_PAGE;
 
 /**
  * W-114: the bounding box of every painted vector path. Clipping-only paths (endPath) are
@@ -4959,7 +4961,39 @@ export function readPaths(
       shading: true,
     };
   };
-  for (let i = 0; i < ops.fnArray.length && paths.length < MAX_PATHS_PER_PAGE; i++) {
+  // W-2080: a page of dense plots passes the cap inside its first plot, and the plots after it
+  // were never seen: their labels stood as loose text and the drawings were lost. Past the cap
+  // a small path widens the box of its square of the page; a larger one is still kept alone.
+  const squares = new Map<string, PathBox>();
+  const keep = (p: PathBox) => {
+    const { x, y, width, height } = p.box;
+    if (
+      paths.length < MAX_PATHS_PER_PAGE ||
+      p.shading ||
+      Math.max(width, height) > GATHER_SQUARE_PT
+    ) {
+      paths.push(p);
+      return;
+    }
+    const at = (v: number) => Math.floor(v / GATHER_SQUARE_PT);
+    const key = `${at(x + width / 2)} ${at(y + height / 2)} ${p.fill} ${p.stroke}`;
+    const held = squares.get(key);
+    if (!held) {
+      const box = { x, y, width, height };
+      const square = { ...p, box, gathered: true };
+      squares.set(key, square);
+      paths.push(square);
+      return;
+    }
+    const b = held.box;
+    const right = Math.max(b.x + b.width, x + width);
+    const bottom = Math.max(b.y + b.height, y + height);
+    b.x = Math.min(b.x, x);
+    b.y = Math.min(b.y, y);
+    b.width = right - b.x;
+    b.height = bottom - b.y;
+  };
+  for (let i = 0; i < ops.fnArray.length && paths.length < MAX_PATHS_GATHERED; i++) {
     const fn = ops.fnArray[i];
     const args = ops.argsArray[i] as unknown[] | null;
     switch (fn) {
@@ -5024,7 +5058,7 @@ export function readPaths(
         // to their shapes and filled with one gradient). With no clip it paints the page,
         // which is no drawing of its own.
         const box = shadedBox();
-        if (box) paths.push(box);
+        if (box) keep(box);
         else if (!clip) ground?.push(page());
         break;
       }
@@ -5038,7 +5072,7 @@ export function readPaths(
           const path = pathClip(args, multiply(vt, ctm));
           if (path) clipBy(path);
         }
-        if (box) paths.push(box);
+        if (box) keep(box);
         // W-1784: a stroke paints half its width on each side of its path: a white word on
         // a wide dark line is on ground.
         if (box?.stroke && ground) {
@@ -5058,7 +5092,7 @@ export function readPaths(
       }
     }
   }
-  if (paths.length >= MAX_PATHS_PER_PAGE) ground?.push(page());
+  if (paths.length >= MAX_PATHS_GATHERED) ground?.push(page());
   return paths;
 }
 

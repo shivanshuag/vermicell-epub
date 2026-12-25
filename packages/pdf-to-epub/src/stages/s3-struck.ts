@@ -138,7 +138,7 @@ function struckParts(line: Line, rule: Rule): Array<[number, number] | undefined
 export function markStruck(lines: Line[], paths: PathBox[]): number {
   if (!paths.length || !lines.length) return 0;
   let count = 0;
-  const seen = shown(paths);
+  const seen = shown(paths.filter((p) => !p.gathered));
   const bySize = new Map<number, Rule[]>();
   for (const line of lines) {
     const { size } = line;
