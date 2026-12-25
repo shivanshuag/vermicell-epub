@@ -512,6 +512,7 @@ export function regionParagraphs(
     frame,
     wrapRights(lines, frame, obstacles),
     before,
+    obstacles,
   );
 }
 
@@ -638,6 +639,15 @@ function mirroredFrame(lines: Line[], stats: BookStats): Frame {
   return { left, indent, right, justified, edgeTol, bodySize: B };
 }
 
+/** W-2067: the box stands between two lines, one under the other, in their column. */
+function between(o: Box, a: Line | undefined, b: Line | undefined): boolean {
+  if (!a || !b || a.pageIndex !== b.pageIndex) return false;
+  const middle = (l: Line) => l.box.y + l.box.height / 2;
+  const x = Math.min(a.box.x, b.box.x);
+  const end = Math.max(lineRight(a), lineRight(b));
+  return o.y >= middle(a) && o.y + o.height <= middle(b) && o.x < end && o.x + o.width > x;
+}
+
 function paragraphsOf(
   region: Region,
   index: number,
@@ -646,6 +656,7 @@ function paragraphsOf(
   frame: Frame,
   wrap: Array<number | undefined> = [],
   before?: Line,
+  obstacles: Box[] = [],
 ): Paragraph[] {
   const bodyMono = fontStyle({ id: "", name: stats.bodyFont }).mono;
   const infos = describe(lines, frame, before);
@@ -661,12 +672,19 @@ function paragraphsOf(
   const st = withRegionPitch(infos, stats, frame);
 
   const out: Paragraph[] = [];
+  // W-2067: a table or a picture between two lines of a listing parts it, and is read there; a
+  // part of one line is still code.
+  const parted = (k: number) =>
+    k >= 0 &&
+    !!infos[k]?.mono &&
+    !!infos[k + 1]?.mono &&
+    obstacles.some((o) => between(o, infos[k]?.line, infos[k + 1]?.line));
   let i = 0;
   while (i < infos.length) {
     // W-41: two or more mono lines in a book whose body is not mono are a code block.
-    if (!bodyMono && infos[i]?.mono && infos[i + 1]?.mono) {
-      let j = i + 1;
-      while (j + 1 < infos.length && infos[j + 1]?.mono) j++;
+    if (!bodyMono && infos[i]?.mono && (infos[i + 1]?.mono || parted(i - 1))) {
+      let j = i;
+      while (infos[j + 1]?.mono && !parted(j)) j++;
       out.push(paragraph(infos.slice(i, j + 1), "code", "code", region, index, frame, stats));
       i = j + 1;
       continue;

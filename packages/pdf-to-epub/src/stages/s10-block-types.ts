@@ -49,6 +49,7 @@ import type {
   RawImage,
   Region,
 } from "../types.ts";
+import { CODE_ALIGNED_MAX_CHARS, CODE_COLUMN_GAP } from "./s6-listings.ts";
 import { INDEX_TURNOVER_END } from "./s6-reading-order.ts";
 import {
   allBold,
@@ -772,6 +773,55 @@ function codePitch(lines: Line[]) {
   if (ordinary.length >= 2) return ordinary.reduce((sum, n) => sum + n, 0) / ordinary.length;
 }
 
+/**
+ * W-2068: a listing's rows with their columns in line, where a gap too wide to keep stands
+ * before a column (another row starts a piece at the same place). The blank space
+ * that runs down the whole listing there is narrowed; undefined when there is no such column, or
+ * when the rows don't fit a small screen even so.
+ */
+function columnRows(lines: Line[], indents: number[], width: number) {
+  const wide: [number, number][] = [];
+  const starts = new Map<number, number>();
+  const rows: string[] = [];
+  for (const [i, l] of lines.entries()) {
+    if (l.dir !== "ltr" || !(width > 0) || !l.runs.length) return;
+    let row = " ".repeat(indents[i] as number);
+    for (const [k, r] of l.runs.entries()) {
+      const prev = l.runs[k - 1];
+      if (prev && r.gapBefore !== "none") {
+        const cells = (r.x - prev.x - prev.width) / width;
+        const n = Math.round(cells);
+        const fits = Math.abs(cells - n) <= CODE_GAP_TOL_CELLS;
+        if (n > CODE_GAP_MAX_CELLS) {
+          if (!fits) return;
+          wide.push([row.length, row.length + n]);
+        }
+        if (fits && n > 1) starts.set(row.length + n, (starts.get(row.length + n) ?? 0) + 1);
+        row += " ".repeat(fits ? Math.max(1, n) : 1);
+      }
+      row += r.text;
+    }
+    if (row.trim().replace(/\s+/gu, " ") !== l.text) return;
+    rows.push(row.trimEnd());
+  }
+  if (!wide.some(([, at]) => (starts.get(at) as number) >= 2)) return;
+  const longest = Math.max(...rows.map((row) => row.length));
+  const blank = (at: number) => rows.every((row) => (row[at] ?? " ") === " ");
+  const keep: number[] = [];
+  let run = 0;
+  for (let at = 0; at < longest; at++) {
+    run = blank(at) && wide.some(([a, b]) => at >= a && at < b) ? run + 1 : 0;
+    if (run <= CODE_COLUMN_GAP) keep.push(at);
+  }
+  if (keep.length > CODE_ALIGNED_MAX_CHARS) return;
+  return rows.map((row) =>
+    keep
+      .map((at) => row[at] ?? "")
+      .join("")
+      .trimEnd(),
+  );
+}
+
 /** W-41: each line keeps its leading spaces, from its left over the mono character width. */
 function codeText(lines: Line[]): string {
   const left = Math.min(...lines.map((l) => l.box.x));
@@ -782,6 +832,10 @@ function codeText(lines: Line[]): string {
       lines.flatMap((l) => l.runs).reduce((c, r) => c + [...r.text].length, 0),
     );
   const pitch = codePitch(lines);
+  const indents = lines.map((l) => Math.max(0, Math.round((l.box.x - left) / (charWidth || 1))));
+  const rows =
+    columnRows(lines, indents, charWidth) ??
+    lines.map((l, i) => " ".repeat(indents[i] as number) + codeRow(l, charWidth));
   return lines
     .map((l, i) => {
       const previous = lines[i - 1];
@@ -789,8 +843,7 @@ function codeText(lines: Line[]): string {
         previous &&
         pitch &&
         Math.abs(l.baseline - previous.baseline - 2 * pitch) <= CODE_PITCH_TOL_PT;
-      const indent = Math.max(0, Math.round((l.box.x - left) / (charWidth || 1)));
-      return (blank ? "\n" : "") + " ".repeat(indent) + codeRow(l, charWidth);
+      return (blank ? "\n" : "") + rows[i];
     })
     .join("\n");
 }

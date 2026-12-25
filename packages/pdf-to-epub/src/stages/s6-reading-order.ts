@@ -23,6 +23,7 @@ import type { Box, FloatRegion, Line, LineRun, PageLayout, PageLines, Region } f
 import { lineText } from "./s2-characters.ts";
 import { outsideBoxes, pieceMetrics, pullQuotes, sideBoxes } from "./s6-boxes.ts";
 import { runsOn } from "./s6-flow.ts";
+import { wholeListings } from "./s6-listings.ts";
 
 /** Blank space between rows, in line pitches, that starts a new block (our W-23 extension). */
 const STRIP_GAP_LP = 1.5;
@@ -131,6 +132,13 @@ export interface ColumnGrid {
 
 /** W-23…W-26: one page's body lines (furniture skipped) as regions in reading order. */
 export function orderPage(page: PageLines, options: ReadingOrderOptions = {}): PageLayout {
+  // W-2066: a listing's rows are not parted at the blank space inside it.
+  const listing = options.nested ? undefined : wholeListings(page);
+  if (listing && listing.page !== page) return listing.restore(orderWhole(listing.page, options));
+  return orderWhole(page, options);
+}
+
+function orderWhole(page: PageLines, options: ReadingOrderOptions): PageLayout {
   const initial = withSideBoxes(page, options);
   const layout = options.nested ? initial : sourceColumns(page, initial);
   if (!options.nested) footLast(layout);

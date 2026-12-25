@@ -2874,6 +2874,22 @@ few characters outside them, and two stray scripts there make that page maths-he
 with a long appendix of displays (a fifth of its pages) gave up while 98% of its text read as
 prose.
 
+**W-2066 A listing's rows are not parted into columns.** *(New in WP-HO; S6 `orderPage`, before
+W-23, `s6-listings.ts`.)* Rows one under the other, all in typewriter type, with blank space down
+the page inside them, are read row by row when the page's other rows run through that space more
+often than they stop on both sides of it, and when each piece after a gap starts on the character
+grid of its row (a whole number of characters from the row's start). For the search for columns
+such a row counts as one line that covers the blank space, and is no longer than that: a row made
+longer could close the gutter to a note beside the listing. A second column that is no comment (a
+comment starts with a comment sign) must have one left edge and fit beside the first in
+`CODE_ALIGNED_MAX_CHARS` characters; else the listing is left to the search for columns, because
+on a small screen its rows would wrap into the first column. *Origin:* new. *Why:* comments set out
+to the right of the code, and short lists side by side, were read as two columns, first all the
+left halves and then all the right ones; and an indented
+block made a column of its own, so that a function's lines changed places. *Could go wrong:* two
+short listings side by side under prose of the page's width, with no indents in the second, are
+shown side by side as printed, and so read across. Wide columns are still read one after the other.
+
 ### S7 Book statistics (whole book)
 
 **W-28 Body size and font.** B is the font size carrying the most characters. The **body font**
@@ -3197,6 +3213,19 @@ similar baseline steps of 1 to 2 em to estimate line pitch. A gap of twice
 that pitch restores a blank line. Allow 1.5 points of rounding error.
 
 ### S10 Block types (per page)
+
+**W-2067 A table or a picture parts the listing it stands in.** *(New in WP-HO; S9, with W-41.)*
+A run of code lines ends where a float or a picture of the page stands between two of them, so that S16 puts the float there; a part of one line is still code. *Origin:* new. *Why:* a program's printed table between its commands
+was read after the last command, away from the command that printed it. *Could go wrong:* each part
+is set from its own left edge, so a part whose lines are all set in loses that indent.
+
+**W-2068 A listing's columns stay in line across a wide gap.** *(New in WP-HO; S10 `codeText`,
+with W-41.)* A gap of more than `CODE_GAP_MAX_CELLS` characters in a code line becomes one space.
+Where another row of the block starts a piece at the same place, that is a column: the rows keep their places, and the blank space that runs down the whole block there is
+narrowed to `CODE_COLUMN_GAP` characters. A block keeps the single spaces when a row would still
+be longer than `CODE_ALIGNED_MAX_CHARS`. *Origin:* new. *Why:* two sorted lists side by side read "a120 a2", with nothing to
+show which list a name is in. *Could go wrong:* the columns of a wide listing still close up,
+because in line they would wrap in the middle on a small screen.
 
 **W-2065 Lines all in typewriter type are no equation.** *(New in WP-HO; S16 `detectPageFloats`,
 with W-92.)* In a book whose body type is no typewriter face, a display whose every line is in
