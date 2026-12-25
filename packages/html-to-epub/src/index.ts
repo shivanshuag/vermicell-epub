@@ -37,6 +37,7 @@ import {
   plainDate,
   resolveMetadata,
 } from "./metadata.ts";
+import { dropOtherParts, isWiki, markOtherStories, markSignUps } from "./other-stories.ts";
 import {
   BOX_PITCH,
   captionBox,
@@ -82,6 +83,7 @@ import {
   type Heading,
   type ImageRef,
   markPictureParagraphs,
+  oncePerFigure,
   sanitise,
   withoutEmoji,
 } from "./sanitize.ts";
@@ -402,6 +404,9 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   // the hero and its caption).
   const leadInfo = leadImageInfo(doc, candidates.leadImage[0]?.[0]);
   const { notes, heading: notesHeading } = findFootnotes(doc);
+  const wiki = isWiki(doc);
+  markOtherStories(doc, pageUrl);
+  markSignUps(doc);
   factBoxes(doc, titles);
   report.embeds = replaceEmbeds(doc, pageUrl);
   listTypes(doc);
@@ -731,6 +736,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
 
   // The headline again as the body's first line (after the length check, which counts it, as
   // the sanitiser's own title heading drop always did).
+  if (!thread && !wiki) dropOtherParts(article, pageUrl, report.removed);
   if (!thread) dropTitleEcho(article, metadata.title, report.removed);
   dropViewerWords(article);
   const s = sanitise(article, {
@@ -828,7 +834,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     /<figure( class="lead")?>\s*(<figcaption>[^<]*<\/figcaption>)?\s*<\/figure>\n?/g,
     "",
   );
-  body = dropRepeatedCaptionLines(body, report.removed);
+  body = dropRepeatedCaptionLines(oncePerFigure(body, report.removed), report.removed);
   lap("images");
   // A multi-page article whose next page was not given: say so at the end, with its address.
   if (nextPage) {

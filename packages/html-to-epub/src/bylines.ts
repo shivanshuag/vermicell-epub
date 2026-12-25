@@ -27,20 +27,46 @@ const ONLY_DATE = new RegExp(
   "iu",
 );
 
+/** The language in which each of these words, also first names, says "by". */
+const BY_OF: Record<string, RegExp> = { von: /^de/i, par: /^fr/i, por: /^(es|pt|gl|ca)/i };
+
+/**
+ * A byline without its "by". Data that names an author gives the name alone, and "Von", "Por"
+ * or "By" in it is a name ("Von Miller"): there the word goes only before a colon, or before a
+ * whole name on a page in its language (W-2003).
+ */
+function withoutBy(t: string, stated?: { language?: string }): string {
+  const word = BY.exec(t)?.[0];
+  if (!word) return t.replace(BY_SMALL, "");
+  const rest = t.slice(word.length);
+  if (stated && !/[:：]/.test(word)) {
+    const of = BY_OF[word.trim().toLowerCase()];
+    const whole = /^\p{Lu}\S*\s+\S/u.test(rest.trim());
+    if ((of || /^by\s*$/i.test(word)) && !(whole && (of ?? /./).test(stated.language ?? "-")))
+      return t;
+  }
+  return rest;
+}
+
 /**
  * The names in a byline read whole from its box (W-1985): a label before the name ("By:",
  * "Autorin:", "โดย"), a date before or after it, and what follows it on lines of its own (a role, a
  * date, a department) are not the name. Lines that carry no digit, label or separator stay,
- * since they may be more names. "" when nothing but labels and dates is left.
+ * since they may be more names. "" when nothing but labels and dates is left. A name
+ * after "By" can start with such a word itself ("By Von Miller"). `stated` is for a name
+ * from the page's data (JSON-LD, a meta tag) rather than a printed line (withoutBy).
  */
-export function bareByline(line: string): string {
+export function bareByline(line: string, stated?: { language?: string }): string {
   const kept: string[] = [];
+  let said = stated;
   for (const raw of line.split(/\n+/)) {
     let t = raw.replace(/\s+/g, " ").trim();
     if (!t) continue;
     for (let before = ""; before !== t; ) {
       before = t;
-      t = t.replace(BY, "").replace(BY_SMALL, "").replace(DATE_BEFORE, "");
+      t = withoutBy(t, said);
+      if (before !== t) said ??= {};
+      t = t.replace(DATE_BEFORE, "");
       if (!kept.length) t = t.replace(LABEL, "");
     }
     // Before a name, a line of labels and dates is passed over; after it, one ends the names.

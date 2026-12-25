@@ -197,10 +197,9 @@ function metaAll(doc: Document, key: string): string[] {
     .filter((x): x is string => !!x);
 }
 
-/** Splits "A, B and C" into names; drops "By". */
-export function splitByline(s: string): Author[] {
-  const t = s
-    .replace(/^\s*(by|written by|von|par|por)\s+/i, "")
+/** Splits "A, B and C" into names; drops "By" from a printed line (`stated`: from a meta tag). */
+export function splitByline(s: string, stated = false): Author[] {
+  const t = (stated ? s : s.replace(/^\s*(by|written by|von|par|por)\s+/i, ""))
     .replace(/\s*\|.*$/, "")
     .trim();
   if (!t || t.length > 200) return [];
@@ -320,7 +319,7 @@ export function collectCandidates(doc: Document, url: string): Candidates {
   push(
     "authors",
     [...new Set(metaAuthors)].flatMap((a) =>
-      metaAuthors.length === 1 ? splitByline(a) : [{ name: a }],
+      metaAuthors.length === 1 ? splitByline(a, true) : [{ name: a }],
     ),
     "meta",
   );
@@ -676,8 +675,11 @@ export function resolveMetadata(
   }
   // Organisation-only "authors" equal to the site carry no information.
   // as do generic bylines ("Contributors to Wikimedia projects", "Staff").
-  if (sources.authors !== "override")
-    authors = authors.map((a) => ({ ...a, name: bareByline(a.name) }));
+  if (sources.authors !== "override") {
+    // (Readability's byline has lost its "By" already, in splitByline.)
+    const stated = sources.authors === "page" ? undefined : { language: c.language[0]?.[0] };
+    authors = authors.map((a) => ({ ...a, name: bareByline(a.name, stated) }));
+  }
   authors = dedupeAuthors(authors).filter(
     (a) => norm(a.name) !== norm(site) && !GENERIC_AUTHOR.test(a.name.trim()),
   );

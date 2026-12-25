@@ -9963,9 +9963,47 @@ separator (a role, a department, a date). When only labels and dates are left th
 in a name written as one word stay (forum names). It works on each author found, not on the choice between
 the page's own list of authors and its visible byline: cleaned earlier, a byline cut to its first name won
 over a paper's full list. *Origin:* extends the older removal of "By". *Why:*
-title pages and libraries showed "By By: ..." and dates as authors. *How it could go wrong:* an author whose
-whole name opens with a listed word ("Von ...") loses that word; "di", "af" and the like go only when
-written small.
+title pages and libraries showed "By By: ..." and dates as authors. *How it could go wrong:* "di", "af" and the like go only when
+written small; for "Von", "Por" and "By" as a name see W-2003.
+
+**W-2000 Cards of other stories.** *(New in WP-HB; html-to-epub, `markOtherStories` in
+`packages/html-to-epub/src/other-stories.ts`.)* Before the article extractor runs, the box of the text is
+found: the smallest that holds 70% of the page's prose, or 1.5 times the next one's, then widened to
+what its paragraphs, headings and lists stand in. A run of cards is a box of two or more parts, each about one
+other page of the same site with a title for its link and 60 words or fewer, and no more than 8 words besides. After
+the text's box it is marked when every part has a picture or a linked heading, or the box is named as related
+stories. Inside the text's box it is marked only when 85% of it is links that hold pictures or
+blocks, or it is so named, or it is a box below the prose with a linked heading in every part; and there it goes only
+if nothing of the article follows it. The marked parts leave the article once it is known that there
+is one, when 100 words stay, and are listed in `report.removed`. Chapters of the page itself, files, and pages of a
+wiki never count. *Origin:* new. *Why:* books ended in dozens of headlines and job offers. *How it could go
+wrong:* a round-up whose items are only linked headings, set in a box below its introduction.
+
+**W-2001 Sign-up boxes.** *(New in WP-HB; html-to-epub, `markSignUps` in the same file.)* The largest box round an
+e-mail field with 70 words or fewer, and no title, table, code, quote or note in it, is a pitch wherever it
+stands. *Origin:* new. *Why:* the older rules read class names and set phrases; these had neither. *How it
+could go wrong:* a short text that explains the field it stands beside.
+
+**W-2002 A picture twice in its figure.** *(New in WP-HB; html-to-epub, `oncePerFigure` in
+`packages/html-to-epub/src/sanitize.ts`.)* A figure whose pictures are all the same file (a small copy
+and the one a press enlarges, a copy in its caption) shows it once, with the longest description.
+*Origin:* new. *How it could go wrong:* a figure that repeats a picture on purpose.
+
+**W-2003 "Von", "Por" and "By" as names.** *(New in WP-HB; html-to-epub, `withoutBy` in
+`packages/html-to-epub/src/bylines.ts`.)* Refines W-1985. A name from the page's data (JSON-LD, meta tags)
+keeps such a word, unless a colon follows it or the page is in its language and a whole name follows
+("Von Ada Lovelace" on a German page; "By" with a whole name in any language). A printed byline loses it as
+before, but only the first: "By Von Miller" is Von Miller. *Origin:* new. *How it could go wrong:* a German page
+whose data gives "Von" as a first name with two more names.
+
+**W-2004 Links and controls that close the page.** *(New in WP-HB; html-to-epub, `dropOtherParts` and
+`dropEndRun` in `packages/html-to-epub/src/other-stories.ts`.)* The article's last lines go when they are two or more paragraphs that are
+each only a link to another page of the site, or any lines of such links under a label that names
+them as related stories (the label goes too, and up to two lines may follow, the author's). Links under other words of the
+author ("The best guides:") stay. So do lists without such a label. Then a last line that only names a control goes ("Loading", "Show more", "62
+likes"). Pages of a wiki are left alone: their closing lists are matter. *Origin:* new.
+*How it could go wrong:* an article that ends in links to its own site as its
+matter, without a word before them.
 
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In

@@ -420,6 +420,32 @@ const CAPTION_ONLY_FIGURE =
   /^<figure(?: class="[^"]*")?><figcaption>((?:(?!<\/?figcaption)[\s\S])*)<\/figcaption><\/figure>$/;
 
 /**
+ * A figure that shows one picture two or more times (a small copy and the one a press enlarges,
+ * a copy in its caption) shows it once, with the longest description (W-2002). A figure with a
+ * table or with other pictures stays as it is.
+ */
+export function oncePerFigure(body: string, removed: string[]): string {
+  return body.replace(/<figure\b(?:(?!<\/?figure\b)[\s\S])*<\/figure>/g, (figure) => {
+    const pictures = figure.match(/<img [^>]*>/g) ?? [];
+    const at = (img: string) => / src="([^"]*)"/.exec(img)?.[1];
+    if (pictures.length < 2 || new Set(pictures.map(at)).size > 1 || /<table\b/.test(figure))
+      return figure;
+    const alt = (img: string) => / alt="([^"]*)"/.exec(img)?.[1] ?? "";
+    const best = pictures.reduce((a, b) => (alt(b).length > alt(a).length ? b : a));
+    let shown = false;
+    removed.push(`the same picture again in its figure "${alt(best).slice(0, 60)}"`);
+    return figure
+      .replace(/<img [^>]*>/g, () => {
+        if (shown) return "";
+        shown = true;
+        return best;
+      })
+      .replace(/<a [^>]*>\s*<\/a>/g, "")
+      .replace(/<figcaption>\s+/g, "<figcaption>");
+  });
+}
+
+/**
  * A caption line read twice in a row (W-1320): a picture's caption, then the same words again
  * on the next line (the page's caption beside the copy taken for the lead picture, a video's
  * credit written once for its figure and once from its caption box, two copies of a credit).

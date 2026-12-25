@@ -390,7 +390,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
      not the page's creation date.
    - **authors**: the site's own name and generic bylines ("Contributors to Wikimedia
      projects", "Staff", "admin") are dropped; so are a label before the name ("Author:"), dates
-     and hours, and a role or department on a later line (W-1985).
+     and hours, and a role or department on a later line (W-1985). A name that starts with "Von",
+     "Por" or "By" keeps the word when the page's data gives it (W-2003).
    - **title**, when no source has one (W-1302): a short line, bold as a whole, that is the
      page's first text on its own (2 to 12 words, at most 90 characters, one sentence; not a
      byline, a date, a label ending in a colon, an advertisement or a cookie notice); else the
@@ -466,6 +467,7 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    A **box that is the text** stays whatever its name or form: the column that holds 60% of the
    page's prose though named "sidebar", a wiki portal's framed notes (W-1980), a quote written as
    `<aside><blockquote>` (W-1981), and a form round the whole page (W-1982).
+   A figure that shows one picture twice shows it once (W-2002).
    A **numbered list lettered or in roman numerals** by its `type` or its own
    `list-style-type` (lower-alpha, upper-roman, …) keeps those marks through a class the
    stylesheet sets, so a text that answers "A) 70–100" matches the list above it.
@@ -731,7 +733,10 @@ reply box). An article with a comment section stays an article, and its comments
 Beyond Readability, the clean-up removes: ad labels and "story continues below" lines (English,
 Hindi, Arabic, Chinese and European languages), link menus, inline "Related:" and all-caps
 links, live-blog key-event menus and "23h ago" stamps, the author's bio at the end, a byline
-and date list repeated above the first paragraph, and a closing "Why trust us?" box. A picture
+and date list repeated above the first paragraph, and a closing "Why trust us?" box. It also
+removes what stands round the text by its structure: boxes of cards about other pages of the site (W-2000), short
+boxes round an e-mail field (W-2001), and links to other stories or words of controls that
+close the page (W-2004). Each is listed in `report.removed`. A picture
 whose caption sits outside a `<figure>` is made into one (with the caption, also when the
 box around both has a class naming a caption); a list of five or more product
 cards is flattened into headings, pictures and paragraphs. Pictures are at most 60% of the

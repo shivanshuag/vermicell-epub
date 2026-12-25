@@ -83,3 +83,7 @@
   wiki portal's notes, and an article inside a form round the whole page.
 - Pictures that link to their own full file, with its name and size printed, stay.
 - An author's name no longer comes with its label, a date or a role.
+- Cards of other stories after the text, sign-up boxes, and links or words of controls that close a page no
+  longer stand in the book; each piece removed is listed in the report.
+- A figure that shows the same picture twice shows it once.
+- An author named "Von Miller" or "By Hallman" in the page's data keeps the whole name.
