@@ -401,6 +401,21 @@ describe("S5 page furniture", () => {
     }
   });
 
+  it("finds a page number of five digits set larger than the address beside it (W-18, W-805)", () => {
+    const pages = Array.from({ length: 8 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      p.lines.push(
+        line(`${35620 + i}`, 340, 388, { size: 10 }),
+        line(`www.lamps.example/article-${i}`, 60, 388, { size: 8 }),
+        line("Lamp Studies 2026", 60, 395, { size: 8 }),
+      );
+      return page(i, p.lines);
+    });
+    const r = detectFurniture(pages);
+    for (const [i, p] of r.pages.entries())
+      expect(p.lines.find((l) => l.text === `${35620 + i}`)?.furniture).toBe("page-number");
+  });
+
   it("keeps footnotes set solid at the foot, their boxes overlapping, in the text (W-805, WP-AN)", () => {
     // Numbered notes 10.5 pt apart whose 11 pt boxes overlap: each is a line of its own.
     const pages = Array.from({ length: 8 }, (_, i) => {

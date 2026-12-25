@@ -131,6 +131,33 @@ describe("W-806 a bold lead-in over a narrow column's sentence", () => {
   });
 });
 
+describe("W-2110 a year in a bold sentence's middle is no new weight", () => {
+  const col = (first: string, right: number): Row[] => [
+    [[{ text: first, bold: true }], { right }],
+    [
+      [
+        { text: "1983.", bold: true },
+        { text: " You must sign the form or the rate that the law sets will be kept", bold: false },
+      ],
+      { right: 350 },
+    ],
+    ["back by the bank from each payment.", { right: 220 }],
+  ];
+
+  it("keeps the bold lead and its sentence in one paragraph (should fire)", () => {
+    const lead = "2. Interest, dividend and barter accounts that a person opened after";
+    expect(paras(rows(col(lead, 348)))).toHaveLength(1);
+  });
+
+  it("still breaks after a line drawn with signs (should not fire)", () => {
+    expect(paras(rows(col("_".repeat(60), 348)))).toHaveLength(2);
+  });
+
+  it("still breaks where the bold line had room (should not fire)", () => {
+    expect(paras(rows(col("Accounts opened after", 150)))).toHaveLength(2);
+  });
+});
+
 describe("W-808 a hyphen or dash that opens a region mid-sentence", () => {
   const left = rows([
     ["The answer to the shortage was sought and found", { right: 350 }],

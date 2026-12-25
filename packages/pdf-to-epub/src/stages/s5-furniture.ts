@@ -448,7 +448,7 @@ export function detectFurniture(
     if (row.length < 2 || row.some((c) => c.line.furniture === "artifact")) continue;
     const pieces = row.map((c) => c.line).sort((a, b) => a.box.x - b.box.x);
     const ends = [pieces[0] as Line, pieces.at(-1) as Line];
-    const folio = ends.find((l) => /^(\d{1,4}|[ivxlc]{1,6})$/i.test(l.text.trim()));
+    const folio = ends.find((l) => /^(\d{1,5}|[ivxlc]{1,6})$/i.test(l.text.trim()));
     if (!folio) continue;
     const rest = pieces.filter((l) => l !== folio);
     const size = Math.max(...pieces.map((l) => l.size));
@@ -1038,7 +1038,7 @@ function noteRow(row: Row, cited: Set<string>): boolean {
 
 /**
  * W-1101 (WP-BD): a folio set in the side margin, level with the text (a magazine's page number
- * half way down the outer edge): a bare number of at most four digits, no larger than the body,
+ * half way down the outer edge): a bare number of at most five digits, no larger than the body,
  * with every line of prose on its page (SIDE_FOLIO_MIN_LINES or more, of three words or more)
  * wholly on one side of it, a body em clear. It is a W-18 candidate like a row at the top or
  * bottom edge, and W-18's constant offset across pages still decides. Left in, it cut the
@@ -1055,7 +1055,7 @@ function sideFolios(pages: PageLines[], bodySize: number): Candidate[] {
     const side = page.lines.filter(
       (line) =>
         !line.furniture &&
-        /^\d{1,4}$/.test(line.text.trim()) &&
+        /^\d{1,5}$/.test(line.text.trim()) &&
         line.size <= (1 + SAME_SIZE_TOL) * bodySize &&
         (line.box.x >= right + bodySize || line.box.x + line.box.width <= left - bodySize),
     );
@@ -1169,9 +1169,12 @@ const SAME_BASELINE_EM = 0.1;
  * the second row from the edge shares the edge row's slot when their heights overlap and their
  * baselines are SAME_BASELINE_EM to SHARED_SLOT_EM of the smaller size apart (a running head with
  * its date or number drawn a point off its baseline is one line of furniture, not two). Only the
- * edge row's slot is shared, rows on one baseline are pieces of one line and share nothing, and the
+ * edge row's slot is shared; rows on one baseline are pieces of one line and share nothing, and the
  * row that sharing brings into the scan is looked at only when it is a bare folio: a body line,
  * a repeated table head or a listing's line numbers further in stay out of the scan as before.
+ * (Changed with W-18's five digits) A bare folio in a larger size than the row it stands beside (a
+ * web address) shares that row's slot, on its baseline too: it is a row of its own, and in a foot of
+ * two lines it was the third. The small line numbers beside a listing are not looked at.
  */
 function edgeRows(rows: Row[], edge: "top" | "bottom"): number {
   const at = (k: number) => rows[edge === "top" ? k : rows.length - 1 - k] as Row;
@@ -1184,11 +1187,10 @@ function edgeRows(rows: Row[], edge: "top" | "bottom"): number {
     const em = prev ? Math.min(row.size, prev.size) : 0;
     const shared =
       prev !== undefined &&
-      k === 1 &&
       row.top < prev.bottom &&
       prev.top < row.bottom &&
-      apart >= SAME_BASELINE_EM * em &&
-      apart < SHARED_SLOT_EM * em;
+      apart < SHARED_SLOT_EM * em &&
+      ((k === 1 && apart >= SAME_BASELINE_EM * em) || (row.size > prev.size && bareFolio(row)));
     if (!shared) slots++;
     if (slots > FURNITURE_SCAN_LINES) break;
     if (k >= FURNITURE_SCAN_LINES && !bareFolio(row)) break;
@@ -1202,7 +1204,7 @@ function bareFolio(row: Row): boolean {
     .map((l) => l.text)
     .join(" ")
     .trim();
-  return /^\d{1,4}$/u.test(text) || isRoman(text);
+  return /^\d{1,5}$/u.test(text) || isRoman(text);
 }
 
 /**
@@ -1309,7 +1311,7 @@ function pageNumbers(
       if (label && token === label) {
         folios.push({ text: token, roman: isRoman(token), value: 0, key: "label" });
       }
-      if (/^\d{1,4}$/.test(token)) {
+      if (/^\d{1,5}$/.test(token)) {
         const value = Number(token);
         folios.push({ text: token, roman: false, value, key: `arabic:${value - c.page}` });
       } else if (isRoman(token)) {

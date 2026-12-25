@@ -1579,6 +1579,33 @@ function titleContinues(a: HeadingBlock, b: HeadingBlock, stats: HeadingsInput["
   return step > 0 && step <= 2 * Math.max(stats.paraPitch, stats.linePitch, al.size);
 }
 
+/**
+ * W-2111: a list of terms, each bold with its description in regular type under it ("**Url: Uniform
+ * Resource Locator**" / "stringa che inseriamo nella barra …"), twice or more on one page. The
+ * description opens in lower case like a title's second half (W-766), but a title does not lose its
+ * weight half way time after time: it is a paragraph, and no part of its term.
+ */
+function describedTerms(blocks: Block[], stats: HeadingsInput["stats"], fire: Fire) {
+  const byPage = new Map<number, number[]>();
+  for (let i = 0; i < blocks.length - 1; i++) {
+    const a = blocks[i] as Block;
+    const b = blocks[i + 1] as Block;
+    if (a.kind !== "heading" || b.kind !== "heading" || a.label || b.label) continue;
+    if (!a.lines?.length || !a.lines.every(allBold) || !b.lines?.length) continue;
+    if (b.lines.some((l) => l.runs.some((r) => /\S/u.test(r.text) && (r.style.bold || r.fakeBold))))
+      continue;
+    if (!/^\p{Ll}/u.test(inlinesText(b.content).trim()) || !titleContinues(a, b, stats)) continue;
+    byPage.set(a.pageIndex, [...(byPage.get(a.pageIndex) ?? []), i + 1]);
+  }
+  for (const at of byPage.values()) {
+    if (at.length < 2) continue;
+    for (const i of at) {
+      blocks[i] = demote(blocks[i] as HeadingBlock, undefined);
+      fire("W-2111");
+    }
+  }
+}
+
 function mergeLabels(
   blocks: Block[],
   stats: HeadingsInput["stats"],
@@ -1586,6 +1613,7 @@ function mergeLabels(
   merged: (label: string, title: string) => void,
   pieces = new Map<string, number>(),
 ) {
+  describedTerms(blocks, stats, fire);
   for (let i = 0; i < blocks.length - 1; i++) {
     const a = blocks[i] as Block;
     const b = blocks[i + 1] as Block;
@@ -4047,6 +4075,28 @@ function repeatedHeads(blocks: Block[], keys: Map<string, string>, fire: Fire): 
   }
 }
 
+/**
+ * W-2141: block I stands at the left, not on the first page, with a heading that stays before it and
+ * running text above it on its own page.
+ */
+function underText(blocks: Block[], i: number, keep: Set<string>): boolean {
+  const b = blocks[i] as HeadingBlock;
+  const page = b.pageIndex;
+  const before = blocks.slice(0, i);
+  const set = b.align === "center" || b.align === "right";
+  return (
+    page > 0 &&
+    !set &&
+    before.some((x) => x.kind === "heading" && keep.has(x.id)) &&
+    before.some(
+      (x) =>
+        x.kind === "paragraph" &&
+        x.pageIndex === page &&
+        inlinesText(x.content).trim().split(/\s+/).length > 2 * HEADING_MAX_WORDS,
+    )
+  );
+}
+
 const styleRatio = (k: string) => Number.parseFloat(k) || 0;
 
 function rankStyles(
@@ -4238,10 +4288,13 @@ function rankStyles(
       blocks[i] = demote(b, front.has(b.id) ? "title-page" : undefined);
       fire(front.has(b.id) ? "W-56.front" : "W-56.lettering");
     } else if (r === undefined) {
-      // 6. One-off display text on the first pages is title-page text.
-      const titlePage = b.pageIndex < FRONT_MATTER_PAGES;
-      blocks[i] = demote(b, titlePage ? "title-page" : "heading-like");
-      fire(titlePage ? "W-56.6" : "W-56.2");
+      // 6. One-off display text on the first pages is title-page text, but (W-2141) not under a
+      // heading that stays and body text on its own page.
+      const early = b.pageIndex < FRONT_MATTER_PAGES;
+      const inside = early && underText(blocks, i, keep);
+      if (inside) fire("W-2141");
+      blocks[i] = demote(b, early && !inside ? "title-page" : "heading-like");
+      fire(early && !inside ? "W-56.6" : "W-56.2");
     } else if (r < MAX_HEADING_LEVELS) {
       // 4. h1, h2, … by rank.
       blocks[i] = { ...b, level: r + 1, source: b.source === "pattern" ? "pattern" : "style" };

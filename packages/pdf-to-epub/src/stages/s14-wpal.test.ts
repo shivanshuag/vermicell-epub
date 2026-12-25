@@ -172,6 +172,23 @@ describe("W-766 a title set in two heading blocks", () => {
     expect(out.nav[0]?.label).toBe("Un trilemma nel teatro 0: deridere, punire o mortificare?");
   });
 
+  it("keeps a description out of the bold term over it, where a page lists terms (W-2111)", () => {
+    const term = (t: string, d: string, y: number) => [
+      head(t, 0, y, 12, true),
+      head(d, 0, y + 14, 12),
+    ];
+    const list = [
+      ...term("Url: Uniform Resource Locator", "the text that is typed to reach a page", 100),
+      ...term("Ftp: File Transfer Protocol", "a way to send files", 140),
+    ];
+    const out = run([...list, long(0, 200), long(1)]);
+    expect(out.rules["W-2111"]).toBe(2);
+    expect(headings(out.blocks).map(text)).not.toContain("a way to send files");
+    expect(out.blocks.filter((b) => b.kind === "paragraph")).toHaveLength(4);
+    // One title in two weights is a title.
+    expect(run([...list.slice(0, 2), long(0, 200), long(1)]).rules["W-2111"]).toBeUndefined();
+  });
+
   it("leaves two headings that each stand alone", () => {
     const blocks = [0, 1].flatMap((p) => [
       head(`Results ${p}`, p, 100, 16),
@@ -206,6 +223,34 @@ describe("W-766 a title set in two heading blocks", () => {
       long(p, 200),
     ]);
     expect(run(blocks).rules["W-766"]).toBeUndefined();
+  });
+});
+
+describe("W-2141 a lone bold line in the text of an early page", () => {
+  const lone = (above: Block[], over: Partial<HeadingBlock> = {}) => {
+    const out = run([
+      ...chapters(1),
+      ...above,
+      {
+        ...head("Payments are held back if:", 4, 380, 10, true),
+        align: undefined,
+        ...over,
+      } as Block,
+      para([line("1. You give no number;", 50, 400, { page: 4 })]),
+    ]);
+    return out.blocks.at(-2);
+  };
+
+  it("keeps its weight and its place under a heading and body text", () => {
+    expect(lone([long(4)])).toMatchObject({ kind: "paragraph", className: "heading-like" });
+  });
+
+  it("is still title-page text where no body text stands above it", () => {
+    expect(lone([])).toMatchObject({ kind: "paragraph", className: "title-page" });
+  });
+
+  it("is still title-page text where it is centred", () => {
+    expect(lone([long(4)], { align: "center" })).toMatchObject({ className: "title-page" });
   });
 });
 

@@ -1063,16 +1063,26 @@ function headingStyled(info: LineInfo, stats: BookStats): boolean {
  * regular text, is not "entirely bold" on every line, yet reads on in the same weight. The
  * bold change does not break when L1 ends no sentence, L2 starts in lower case, and the last
  * word of L1 and the first of L2 are set in the same weight.
+ * W-2110: nor when L1 had no room and ends in a word, and L2 opens with a number of four digits
+ * or more in L1's weight ("opened after" / "**1983.** You must"): a year or an amount in the
+ * sentence, which no list counts up to.
  */
-function sameWeightAtJoin(a: LineInfo, b: LineInfo): boolean {
+function sameWeightAtJoin(a: LineInfo, b: LineInfo, noRoom: boolean): boolean {
+  const runsOn =
+    /\p{L}\s*$/u.test(a.line.text) && /^\d{4,}(?!\p{L})/u.test(b.line.text.trimStart());
+  if (!a.ends && noRoom && runsOn) {
+    const [end, start] = [visible(a.line).at(-1), visible(b.line)[0]];
+    if (end && start && boldRun(end) === boldRun(start)) return true;
+  }
   if (a.ends || !/^\p{Ll}/u.test(b.line.text.trimStart())) return false;
   const lettered = (l: Line) => l.runs.filter((r) => /\p{L}/u.test(r.text));
   const end = lettered(a.line).at(-1);
   const start = lettered(b.line)[0];
   if (!end || !start) return false;
-  const bold = (r: Line["runs"][number]) => r.style.bold || !!r.fakeBold;
-  return bold(end) === bold(start);
+  return boldRun(end) === boldRun(start);
 }
+
+const boldRun = (r: Line["runs"][number]) => r.style.bold || !!r.fakeBold;
 
 /** W-1335: most words in a run-in head ("Proposition 4.2 (Bounds)." is four). */
 const RUN_IN_WORDS = 4;
@@ -1137,7 +1147,7 @@ function boundarySignal(
   if (
     sizeChange(first.line.size, b.line.size) ||
     (first.bold !== b.bold &&
-      !sameWeightAtJoin(a, b) &&
+      !sameWeightAtJoin(a, b, noRoom) &&
       // W-806 (WP-AN): nor where the sentence wraps (L1 had no room, ends no sentence, L2 goes
       // on in lower case, one size): an emphasis in bold that starts a line ("… réside
       // plutôt dans" / "**les retards du système …**") is no new paragraph.

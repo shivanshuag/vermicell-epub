@@ -1313,6 +1313,9 @@ is shared; rows on one baseline (a listing's line numbers beside its code) are p
 and share nothing; and the row that the sharing brings into the scan is looked at only when it is
 a bare folio (digits or a roman numeral alone). A body line drawn as several rows, a table head
 repeated at the top of each page of the table, and lines set solid stay out of the scan as before.
+*(Changed in WP-HI.)* A bare folio set larger than the row it stands beside shares that row's slot,
+on its baseline too: a page number larger than the web address next to it is a row of its own, the
+third in a foot of two lines, and it was never looked at. Small numbers beside a row are a listing's.
 *Origin:* new.
 *Why:* a running head with a section number or date drawn a point off its baseline is two rows;
 those two used up the scan, and the folio above them was never looked at. It stayed in the text
@@ -2423,6 +2426,9 @@ or an exact match with pdf.js page labels (`getPageLabels`). The candidate line 
 Requiring a constant offset means a
 numbered paragraph is never mistaken for a page number.
 
+*(Changed in WP-HI.)* An Arabic number may have five digits: a journal that counts its pages through
+the year prints "35627".
+
 *(Changed in WP-H round.)* A first token printed as a number with a full stop ("1.", up to three
 digits) with words after it is a section number, never a folio; only the line's last token may
 then be one. *Why:* a report that starts each numbered section on a new page ("1. Introduction"
@@ -3218,6 +3224,14 @@ only stayed in by luck, when a wrong paragraph break just above it made it the s
 line, and the fixed step above then exposed it (Poincaré).
 
 *(Changed in WP-AN.)* (c): no weight change where the sentence wraps, nor once the paragraph has a line in L2's weight (W-806). New soft breaks: the next bare note number (W-801) and an entry that ends on its turnover line (W-803).
+
+**W-2110 A year does not change a bold sentence's weight.** *(New in WP-HI; S9 `sameWeightAtJoin`;
+W-36 (c).)* A bold line that had no room and ends in a word, but no sentence, runs on into a line
+that opens with a number of four digits or more in the same weight ("**… accounts opened after**" /
+"**1983.** You must …"), though the rest of that line is regular. No list counts that far, so it is no item's
+number. *Origin:* new. *Why:* the bold lead of a numbered item was cut there and became a heading.
+*How it could go wrong:* a bold heading that fills its line over a paragraph that opens with a bold
+year.
 
 **W-2035 Two pieces of one row are no line step.** *(New in WP-HI; W-36 (a).)* A step under
 `SAME_ROW_EM` of the region's main size is left out of the steps the region's pitch is measured
@@ -7968,6 +7982,20 @@ its contents entry.
 not run on from the title over it.
 
 *(Changed in WP-AP.)* W-849: headings stacked in display capitals continue each other whatever their sizes.
+
+**W-2141 A lone bold line in the text is no title page.** *(New in WP-HI; S14 `underText`, W-56
+step 6.)* A one-off heading style on the first pages is `heading-like`, not `title-page`, when a
+heading that stays comes before it and its own page has body text above it (a paragraph longer than
+two headings). The first page, and a line centred or set at the right, stay title-page
+text. W-55 has the same exception with an outline. *Origin:* new. *Why:* a bold sentence over a list on a form's second page was centred, without its bold. *How it could go wrong:* the name
+of a press under a long blurb on a title page is bold at the left, not centred.
+
+**W-2111 A term and its description are no title.** *(New in WP-HI; S14 `describedTerms`, before
+W-766.)* Where W-766 would join a heading that is bold throughout with one that has no bold and opens
+in lower case, and the page holds two such pairs or more, the second of each is a paragraph. *Origin:*
+new. *Why:* a box of terms ("**Url: Uniform Resource Locator**" / "stringa che inseriamo …") came out
+as headings of a term with its whole description. *How it could go wrong:* two titles on one page,
+each with a regular subtitle in lower case in the title's own size, give their subtitles as text.
 
 **W-767 Bylines are not headings.** *(New in WP-AL; S14 `isByline`, `bylineHeads`.)* A byline is
 one to a few person names (words with a capital and lower case or initials, name particles such
