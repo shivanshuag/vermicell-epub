@@ -182,6 +182,40 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(out.usedLinks.has(link)).toBe(true);
   });
 
+  it("takes only the link on a note's number as its way back (W-2090)", () => {
+    const zone = noteLine(0, 500, "1", "See Appendix Table 15.");
+    const text = zone.runs[1] as Line["runs"][number];
+    const w = text.width / text.text.length;
+    const box = (x: number, width: number) => ({ x, y: text.y, width, height: text.height });
+    const target = { pageIndex: 0, y: 92 };
+    const back = { box: box(61, 5), target };
+    const table = { box: box(text.x + 19 * w, 2 * w), target: { pageIndex: 7, y: 80 } };
+    const out = linkFootnotes({
+      blocks: [para("p1", 0, "A claim", "^1", " here.")],
+      zones: [{ pageIndex: 0, lines: [zone] }],
+      pages: [{ index: 0, links: [back, table], lines: [] }],
+    });
+    expect(out.linked).toBe(1);
+    expect(out.usedLinks.has(back)).toBe(true);
+    expect(out.usedLinks.has(table)).toBe(false);
+  });
+
+  it("finds the way back at the right of a right-to-left note (W-2090)", () => {
+    const zone = { ...noteLine(0, 500, "1", "ראו לוח בנספח"), dir: "rtl" as const };
+    const right = zone.box.x + zone.box.width;
+    const box = (x: number) => ({ x, y: zone.box.y, width: 5, height: zone.box.height });
+    const target = { pageIndex: 0, y: 92 };
+    const back = { box: box(right - 5), target };
+    const table = { box: box(zone.box.x + 12), target: { pageIndex: 7, y: 80 } };
+    const out = linkFootnotes({
+      blocks: [para("p1", 0, "טענה", "^1", " כאן.")],
+      zones: [{ pageIndex: 0, lines: [zone] }],
+      pages: [{ index: 0, links: [back, table], lines: [] }],
+    });
+    expect(out.usedLinks.has(back)).toBe(true);
+    expect(out.usedLinks.has(table)).toBe(false);
+  });
+
   it("reads the text under a link rectangle by character position (W-103)", () => {
     const l = line("Hello world", 0, 10);
     expect(textInBox([l], { x: 30, y: 0, width: 25, height: 12 })).toBe("world");

@@ -8385,6 +8385,17 @@ footnote lost its link, or gave it to the same words in the text above. A link t
 a note was read from now goes on the words of that note, and on no other note. *Could go
 wrong:* nothing known; a note whose lines are not known takes no link, as before.
 
+**W-2090 A note keeps the links in its text.** *(New in WP-HS; S15 `isBackLink`; changes W-72.)*
+Every link inside the document that lay in a page's notes was taken for the way back from the note
+to its reference, and dropped, because the note's own number does that job. So "See Appendix Table
+15" in a note was plain text, as were its citations and section numbers; only web links stayed. A
+link in the notes is now the way back only when it starts at a note's start and takes in its
+number (at the right in a right-to-left note), or when it lies on no letter or number (an arrow, a
+small picture). Every other one is an
+ordinary link and is placed as in the text (W-103, W-1935). *Why:* the table a note names can be
+thirty pages on, and the reader had to look for it. *Could go wrong:* a way back set on words at the
+note's end ("back to text") becomes a link on those words, to the place it names.
+
 **W-1661 Multiple links in a pictured panel.** On a single-page handout
 require distinct vertical rows and at least two different destinations.
 After at most one introductory line, the linked labels must occupy a

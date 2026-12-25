@@ -378,6 +378,40 @@ function overlaps(a: Box, b: Box) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
+/**
+ * W-2090: is a link in a note zone the way back to the note's reference? It is when it takes in
+ * the number at a note's start, or lies on no letter or number (an arrow, a small picture).
+ */
+function isBackLink(notes: RawNote[], pageIndex: number, link: PdfLink): boolean {
+  const here = notes.filter((n) => n.pageIndex === pageIndex);
+  const heads = here.flatMap((n) => {
+    const top = n.paragraphs[0]?.[0];
+    return n.marker && top ? [{ marker: n.marker, top }] : [];
+  });
+  const end = (b: Box) => b.x + b.width;
+  if (
+    heads.some(({ marker, top }) => {
+      if (!overlaps(top.box, link.box)) return false;
+      // A right-to-left note has its number at the right.
+      if (top.dir === "rtl")
+        return (
+          end(link.box) >= end(top.box) - top.size / 2 &&
+          link.box.width <= (marker.length + 1) * top.size
+        );
+      return (
+        link.box.x <= top.box.x + top.size / 2 &&
+        textInBox([top], link.box)
+          .replace(/^[\s([]+/, "")
+          .startsWith(marker)
+      );
+    })
+  )
+    return true;
+  // A note that runs over a page has its lines there too.
+  const lines = notes.flatMap((n) => n.paragraphs.flat()).filter((l) => l.pageIndex === pageIndex);
+  return !/[\p{L}\p{N}]/u.test(textInBox(lines, link.box));
+}
+
 export function linkFootnotes(input: FootnoteInput): FootnoteResult {
   const warnings: string[] = [];
   const usedLinks = new Set<PdfLink>();
@@ -403,8 +437,9 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
         );
       });
       if (fromZone) {
-        // A back link from the note to its marker: the note's own markup replaces it.
-        if (notes.some((n) => n.pageIndex === page.index)) usedLinks.add(link);
+        // A back link from the note to its marker: the note's own markup replaces it. Any other
+        // link in a note ("See Table 15") is an ordinary one, left to S18 (W-2090).
+        if (isBackLink(notes, page.index, link)) usedLinks.add(link);
         continue;
       }
       if (!note) continue;
