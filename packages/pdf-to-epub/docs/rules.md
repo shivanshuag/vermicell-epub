@@ -3901,6 +3901,25 @@ most `GAP_MAX_NUMBERS` numbers may be missing in a row. The line is whole, ends 
 the next head does, is the only one between the two with that number, and text, a list or a heading
 follows it that does not open with the next number (a list or a transcript does).
 
+**W-2129 Chapter titles told by their numbers alone.** *(New in WP-HX; S14, `chapterSeries` in
+`s14-chapter-series.ts`; with W-42, W-56, W-768.)* In a book set in one type a title in the size and
+face of the text ("II. The Machine", "XXXII The Treasure-hunt") has no mark but its number. A chain
+of `CHAIN_MIN` titles or more, printed in one form and each one number up (`CHAIN_GAP` may be
+missing or misprinted), with `APART_MIN_CHARS` between any two and `CHAPTER_MIN_CHARS` in the middle
+one of its chapters, is the chapters of the book. A title is a roman number and words that begin with a
+capital, or a chapter word and its number, on a line with room for the next word and no stop at its
+end; a chapter word with its title under it in centred lines counts too, which S9 reads as verse.
+A line closed by dots or dashes and a page number is a contents list's; of two chains with the same
+titles, one is a summary, and the longer one, or the one over more text, is the chapters.
+They become headings of the level of those of the chain that are headings already, else of the first
+level, or the second under parts. A title run into its chapter's first paragraph is cut off it; a block
+whose text no longer opens with its first line stays whole. "Chapter 1" on a line of its own takes
+the short title under it as the heading, and is its label. A title takes the line under it along when
+both are set in capitals, or when the title had no room for that line's first word. Not
+in a tagged document; an outline that names only the parts gets the chapters under them. *Why:* the
+chapters were in no contents list, and "II. The Machine" was the first words of the text. *Could go
+wrong:* long numbered articles of a law or a questionnaire become chapters, which they are.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

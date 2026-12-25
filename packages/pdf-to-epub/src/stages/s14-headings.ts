@@ -34,6 +34,7 @@ import type {
   VerseBlock,
 } from "../types.ts";
 import { allBold } from "./s9-paragraphs.ts";
+import { chapterSeries } from "./s14-chapter-series.ts";
 import { isContentsTitle } from "./s16-contents.ts";
 import { CAPTION_START } from "./s16-floats.ts";
 import { isAllCaps, isScriptChapter, isScriptLabel, wordCount } from "./scripts.ts";
@@ -128,7 +129,10 @@ const CHAPTER_RE = new RegExp(
 /** W-841: a chapter word alone. */
 const BARE_CHAPTER = new RegExp(`^(?:${CHAPTER_WORDS})$`, "iu");
 // W-667: a chapter word and its number opening a heading, the title after it or not.
-const CHAPTER_START = new RegExp(`^(?:${CHAPTER_WORDS})\\s+${NUMBER}(?![\\p{L}\\p{N}])`, "iu");
+export const CHAPTER_START = new RegExp(
+  `^(?:${CHAPTER_WORDS})\\s+${NUMBER}(?![\\p{L}\\p{N}])`,
+  "iu",
+);
 /** W-667: share of a style key's headings that open with a chapter label for it to rank first. */
 const CHAPTER_KEY_SHARE = 0.5;
 /** W-667: a chapter peer's title: one to three words, letters only ("Notes", "About the Author"). */
@@ -141,7 +145,7 @@ const PEER_TITLE = /^\p{L}[\p{L}'’-]*(?: \p{L}[\p{L}'’-]*){0,2}$/u;
 const PART_WORDS = "part|partie|parte|teil|deel|część";
 const ORDINALS =
   "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|primera|segunda|tercera|cuarta|quinta|sexta|séptima|septima|octava|novena|décima|decima|primeira|terceira|quarta|prima|seconda|terza|quinta|sesta|settima|ottava|nona|decima|première|premiere|deuxième|deuxieme|seconde|troisième|troisieme|quatrième|quatrieme|cinquième|cinquieme|erster|erste|zweiter|zweite|dritter|dritte|vierter|vierte|fünfter|fünfte";
-const PART_START = new RegExp(
+export const PART_START = new RegExp(
   `^(?:(?:${PART_WORDS})\\s+(?:${NUMBER}|${ORDINALS})|(?:${ORDINALS})\\s+(?:${PART_WORDS}))(?![\\p{L}\\p{N}])`,
   "iu",
 );
@@ -462,6 +466,22 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     );
     navFlat = outlineBylines(blocks, navFlat, fire, stats.bodySize);
     twice = titlesTwice(blocks, navFlat, fire);
+    const chapters = chapterSeries(blocks, true);
+    if (chapters.length) {
+      fire("W-2129", chapters.length);
+      const at = new Map(blocks.map((b, i) => [b.id, i]));
+      const pos = (e: FlatNav) => at.get(e.target) ?? 0;
+      const order = navFlat.length;
+      navFlat = [
+        ...navFlat,
+        ...chapters.map((h, i) => ({
+          label: h.navLabel,
+          target: h.id,
+          depth: h.level,
+          order: order + i,
+        })),
+      ].sort((x, y) => pos(x) - pos(y) || x.order - y.order);
+    }
   } else {
     source = "style";
     // W-1671, W-1672: a centred panel caption or a title following a figure label
@@ -486,6 +506,8 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     numberedWholeHeads(blocks, stats, fire);
     styledRunIns(blocks, fire);
     sectionLevels(blocks, stats.bodySize, fire);
+    const chapters = chapterSeries(blocks, false).length;
+    if (chapters) fire("W-2129", chapters);
     navFlat = headingNav(blocks);
   }
 
@@ -684,7 +706,7 @@ function abstractUnquoted(blocks: Block[], fire: Fire): void {
 const FLUSH_TITLE_SHARE = 0.5;
 
 /** The next line's first word would have fitted after this one, within the widest line. */
-function hasRoomFor(l: Line, next: Line | undefined, right: number): boolean {
+export function hasRoomFor(l: Line, next: Line | undefined, right: number): boolean {
   const word = next?.text.trim().split(/\s+/u)[0];
   if (!next || !word) return false;
   const share = (next.box.width * (word.length + 1)) / next.text.trim().length;
@@ -2979,7 +3001,7 @@ function leadingTitle(text: string, title: string, lines?: Line[]): [number, num
 }
 
 /** Splits inlines at a character offset of their text. */
-function splitInlines(list: Inline[], offset: number): [Inline[], Inline[]] {
+export function splitInlines(list: Inline[], offset: number): [Inline[], Inline[]] {
   const a: Inline[] = [];
   const b: Inline[] = [];
   let pos = 0;

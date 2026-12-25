@@ -2624,3 +2624,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `LETTER_GAP_MAX_EM` (WP-HX) | 0.5 | src/extract/letter-gaps.ts | the widest letter gap of tracked text | em | W-2125 | a letter's own width: letters further apart stand in columns (days of a calendar, chords) |
 | `WORD_GAP_EM` (WP-HX) | 0.18 | src/extract/letter-gaps.ts | from here a gap between single letters may be a word space | em | W-2125 | word spaces are 0.2 to 0.35 |
 | `SCRIPT_SIZE` (WP-HX) | 0.85 | src/extract/letter-gaps.ts | an index or exponent is smaller than this share of the letter before it | ratio | W-2125 | scripts are set at about 0.7; small capitals at 0.8 stand on the baseline, which the rule asks first |
+| `CHAIN_MIN` (WP-HX) | 4 | src/stages/s14-chapter-series.ts | titles in a row before their numbers tell the chapters | titles | W-2129 | three numbered lines are found in many texts |
+| `CHAIN_GAP` (WP-HX) | 2 | src/stages/s14-chapter-series.ts | numbers in a row that such a chain may lack | numbers | W-2129 | a misprint, a title that was not read |
+| `APART_MIN_CHARS` (WP-HX) | 200 | src/stages/s14-chapter-series.ts | text between two such titles at least | characters | W-2129 | a contents list has none |
+| `CHAPTER_MIN_CHARS` (WP-HX) | 1500 | src/stages/s14-chapter-series.ts | text of the middle one of the chapters | characters | W-2129 | most of a page; items of a list are shorter |
