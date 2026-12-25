@@ -253,6 +253,7 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     };
     if (item.artifact) run.artifact = true;
     if (item.mcid) run.mcid = item.mcid;
+    if (item.setApart) run.setApart = true;
 
     // W-04: text off horizontal, or in vertical writing, never joins body lines.
     if (item.dir === "ttb" || Math.abs(normaliseAngle(item.angle)) > ROTATION_TOL) {

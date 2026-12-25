@@ -66,6 +66,7 @@ import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actu
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
 import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
+import { closeLetterGaps, letterGapsWanted } from "./letter-gaps.ts";
 import {
   fontLayout,
   layoutSign,
@@ -892,6 +893,8 @@ async function readPage(
   text.items = trackedItems(pdfjs, ops, text.items, drawn.names);
   // W-2145: code set on a grid wider than its glyphs has a space only where a column is empty.
   if (withText) text.items = codeCells(pdfjs, page, ops, text.items, drawn.names);
+  // W-2125: letters of a title drawn one by one lose the spaces that are only letter spacing.
+  text.items = letterGapItems(pdfjs, page, ops, vt, text.items, drawn.names);
   // W-924 (WP-AU): items after an invisible format mark that advances the pen go back in place.
   if (withText) text.items = formMarkLag(pdfjs, ops, text.items, drawn.names);
   // W-881 (WP-AR): letters that start left of the page but show on it go back on their item.
@@ -1489,6 +1492,13 @@ const SCRIPT_RATIO = 0.7;
 const SCRIPT_DROP = 0.15;
 
 /**
+ * W-127: letters of a word, not a variable and its index: the first letter and a later one both
+ * carry an accent ("alimenta", "çã", "o", where a font of its own draws the accented letters).
+ * One accent is not enough: a variable can have one ("ân"), and so can an index ("vẋ").
+ */
+const isWordPiece = (text: string) => /^\p{L}\p{M}.*\p{L}\p{M}/u.test(text.normalize("NFD"));
+
+/**
  * W-127: an item whose last glyphs were drawn smaller and lowered (or raised) as a script,
  * while the item reports one size for all of them ("In" for I with subscript n). The sign: the
  * next item is a space already in the script's size and baseline, starting inside the item's
@@ -1506,6 +1516,7 @@ export function splitTrailingScripts(items: RawItem[]): RawItem[] {
     const split =
       sp !== undefined &&
       sp.text.trim() === "" &&
+      !it.setApart &&
       chars.length <= 8 &&
       /^\p{L}$/u.test(chars[0] as string) &&
       /^[\p{L}\p{N}]+$/u.test(it.text) &&
@@ -1553,6 +1564,8 @@ export function splitTrailingScripts(items: RawItem[]): RawItem[] {
     const tucked =
       !parts &&
       nx !== undefined &&
+      !it.setApart &&
+      !isWordPiece(it.text) &&
       chars.length <= 5 &&
       /^\p{L}[\p{L}\p{N}]+$/u.test(it.text) &&
       it.dir === "ltr" &&
@@ -1636,7 +1649,7 @@ function sameVariables(items: RawItem[], splits: Map<string, RawItem[]>): RawIte
   const out: RawItem[] = [];
   for (const it of items) {
     const like = splits.get(`${it.font}\u0000${it.text}`);
-    if (!like) {
+    if (!like || it.setApart) {
       out.push(it);
       continue;
     }
@@ -1700,6 +1713,7 @@ function readItems(text: TextContent, vt: Matrix): RawItem[] {
       dir: vertical ? "ttb" : entry.dir === "rtl" ? "rtl" : "ltr",
       artifact: stack.some((m) => m.artifact) || undefined,
       mcid,
+      ...((entry as { setApart?: boolean }).setApart ? { setApart: true } : {}),
     });
   }
   return items;
@@ -3080,6 +3094,35 @@ function codeCells(
   if (closed === words) return items;
   let k = 0;
   return items.map((e) => (isMarker(e) ? e : (closed[k++] as GlyphEntry)));
+}
+
+/** W-2125: the page's items without the spaces that are only letter spacing (`letter-gaps.ts`). */
+function letterGapItems(
+  pdfjs: Pdfjs,
+  page: PDFPageProxy,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  vt: Matrix,
+  items: TextEntry[],
+  names?: Map<object, string>,
+): TextEntry[] {
+  const words = items.filter((e): e is GlyphEntry => !isMarker(e));
+  if (!letterGapsWanted(words)) return items;
+  const spaces = new Set<number>();
+  const glyphs = mathGlyphs(pdfjs.OPS, ops, vt, (id) => mathFont(page, id), names, spaces);
+  const fixed = closeLetterGaps(words, glyphs, spaces, vt);
+  if (fixed === words) return items;
+  // Items that are left out are spaces of their own; the rest keep their order.
+  let k = 0;
+  const out: TextEntry[] = [];
+  for (const e of items) {
+    const now = fixed[k];
+    if (isMarker(e)) out.push(e);
+    else if (now?.transform === e.transform) {
+      out.push(now);
+      k++;
+    }
+  }
+  return out;
 }
 
 /**

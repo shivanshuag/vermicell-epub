@@ -328,6 +328,27 @@ describe("X4 round, third pass", () => {
     expect(tucked.map((i) => i.text)).toEqual(["v", "f", "="]);
     expect(tucked[1]?.size).toBeCloseTo(7);
     expect(tucked[1]?.baseline).toBeGreaterThan(200);
+    // The middle of a word is no variable: accented letters from a font of their own.
+    const rm = { font: "rm" };
+    const word = [mk("inflama", 60, 40, rm), mk("çã", 100, 11), mk("o", 109.5, 6, rm)];
+    expect(splitTrailingScripts(word)).toBe(word);
+    // Nor are letters set apart.
+    const apart = [mk("vf", 100, 11, { setApart: true }), mk("o", 109.5, 6, rm)];
+    expect(splitTrailingScripts(apart)).toBe(apart);
+    // A variable with an accent, an accented index and an ordinal's raised letter split as before.
+    for (const [text, after] of [
+      ["ân", "="],
+      ["vẋ", "="],
+      ["vẋ", "is"],
+      ["nº", "is"],
+    ] as const) {
+      const got = splitTrailingScripts([
+        mk("where ", 60, 36, rm),
+        mk(text, 100, 11),
+        mk(after, 109.5, 6, rm),
+      ]);
+      expect(got.map((i) => i.text)).toEqual(["where ", ...text, after]);
+    }
     // A plain word in another font, not overlapping, is left alone.
     const plain = [mk("is", 100, 8), mk("x", 110, 5, { font: "rm" })];
     expect(splitTrailingScripts(plain)).toBe(plain);

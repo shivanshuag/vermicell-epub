@@ -66,6 +66,8 @@ export interface RawItem {
   artifact?: boolean;
   /** The struct-tree content id this item belongs to (W-05). */
   mcid?: string;
+  /** W-2125: its letters are set apart, and the spaces read between them are closed. */
+  setApart?: boolean;
   /** Glyphs the extractor could not map to Unicode, when it can tell (W-02). */
   unmapped?: number;
 }
@@ -383,6 +385,8 @@ export interface Run {
   dir: "ltr" | "rtl";
   /** Position in the extractor's drawing order, for stable tie-breaks (W-96). */
   order: number;
+  /** W-2125: its letters are set apart, and the spaces read between them are closed. */
+  setApart?: boolean;
   /** Drawn twice on top of itself (W-06). */
   fakeBold?: boolean;
   /** W-270: a limit stacked over or under a big operator (S3); never its line's reference. */

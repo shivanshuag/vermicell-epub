@@ -1657,6 +1657,10 @@ Either way the base must be 0.2–1.2 em wide and the script 0.1–0.8 em per ch
 is split. Elsewhere on the page the same variable (same font and text, e.g. at a line's end
 where nothing shows the change) is split in the same proportions. S3 then sees a subscript
 (W-12), and the word space after the variable is kept.
+*(Changed in WP-HX:)* the tucked case leaves letters of a word alone: the first letter and a later one both
+carry an accent ("alimenta", "çã", "o", where a font of its own draws the accented letters). One accent is
+not enough, as a variable or its index can have one. An item whose letters W-2125 found set apart is never
+split: its last letter gap reaches into the next item, and its blanks kept it out before.
 *Origin:* new. *Why:* in a journal paper "<i>In</i>is the effective current" lost both the
 subscript and the space; "I1", "vpcc", "vf", "Li", "Cf" and "Idc" likewise.
 
@@ -5990,6 +5994,15 @@ last letter or ligature is drawn as its own run ("EDITORI" + "A" + "L", "ORTE DE
 "Wassersto" + "ff" + "aus Abfall"); held as drop-cap candidates and then let go, each became a line
 and a paragraph of its own, and the title lost its end.
 
+**W-2126 A short word of a title set apart is no drop cap.** *(New in WP-HX; S3, `titleWord`; with
+W-10, W-107, W-2125.)* Two letters are not held back as a drop-cap candidate when another run that
+starts with two letters or more stands on their baseline, in their size (both within
+`DROPCAP_REST_BASELINE_EM`), less than a tab gap away, and W-2125 closed letter spacing in one of the
+two (`setApart`). The text beside an initial is smaller than the initial. Titles that kerning breaks
+into pieces are left as they were: their lines are found from the pieces held back, and taking them
+all in wove the lines of a magazine's columns together. *Why:* in "The Art of War", set with wide
+word spaces, "of" was taken out of the row, and the gap it left split the title in three lines.
+
 **W-1101 A folio half way down the side margin is a page number.** *(New in WP-BD; S5,
 `sideFolios`; with W-18.)* On a page with five or more lines of prose (three words or more), a bare
 number of at most four digits, no larger than the body size (within SAME_SIZE_TOL), lying wholly
@@ -7745,6 +7758,30 @@ more wider than that, and the operator is tracked when its letter gap is `TRACKI
 more. *Why:* a producer set body text with a character spacing of 0.43 em and pulled each pair of
 letters back with a TJ kern of +380, so only the word gaps were wide; the first form took the
 spacing alone, called the line tracked, and closed its word spaces ("themostcommonmethodof").
+
+**W-2125 Letters set apart, each drawn alone.** *(New in WP-HX; extraction, `letter-gaps.ts`
+`closeLetterGaps`, called from `pdfjs.ts` `letterGapItems` after W-760.)* W-760 judges the spaces
+inside one text-showing operator. A browser prints a title set with letter-spacing one glyph per
+operator, and typesetters break a tracked heading at every kerned pair, so the gaps lie between
+operators. Here every glyph has its own box. The gaps between letters that follow each other on one
+baseline, in one font and size, are compared: the line's letter gap is their lower quartile, from
+the line's own gaps if it has `MIN_GAPS`, else from all the page's in that font and size. When it is
+`TRACKING_MIN_EM` or more and at most `LETTER_GAP_MAX_EM`, a gap is only letter spacing if it exceeds the letter gap by less than
+`SPACE_MIN_EM` on a line that draws space glyphs, and by less than `PLAIN_LINE_SLACK_EM` on one that
+draws none. A gap with a space glyph in it always stays, and so do gaps beside digits. A sign after a
+letter (full stop, comma, colon, apostrophe, hyphen, dash) is judged like a letter. Code
+and maths stay as they were. A listing sets its letters on a grid, so a line with a sign of code
+(`CODE_SIGN`), with a semicolon at its end or a full stop inside a
+name ("page.lines"), is left alone. Variables stand beside each other with
+a gap of their own, which the reach of a root or a product needs ("√(M T)"), so these are left too:
+a line with a maths sign, letters in a maths italic font (`MATH_FONT`) or of the maths alphabets, and
+letters in an index or exponent (smaller than a letter that stands before them, `SCRIPT_SIZE`, and off its
+baseline). Only spaces go, never letters. The walk runs only on pages with items made of one- and two-letter pieces
+(`letterGapsWanted`). A letter gap of `WORD_GAP_EM` or more may be a word space, so it counts only
+where the page's text in that font and size is mostly set apart: a list of single letters ("f ʃ h z")
+stays one. A larger capital before the small capitals of its word is judged by their line's letter
+gap. *Why:* titles read "The Art o f Wa r", and all section headings of a journal
+"a s horT h i s To ry": they were no headings, and no search found them.
 
 **W-1550 A single wide gap in a pair of glyphs.** *(Changed in WP-EJ, W-760.)*
 A compositor can position text in pairs. One pair spans a word break and uses

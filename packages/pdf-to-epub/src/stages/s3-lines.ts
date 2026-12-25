@@ -16,6 +16,7 @@ import {
   SUP_RAISE_EM,
   SUPSUB_MIN_SHIFT_EM,
   SUPSUB_SIZE_RATIO,
+  TAB_GAP_EM,
 } from "../constants.ts";
 import type { EqGlyph, EqRule } from "../math/equation-layout.ts";
 import { barRules, checkFormula, type FormulaVerdict } from "../math/inline-formulas.ts";
@@ -66,7 +67,10 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   // Drop-cap candidates are held back: their baseline usually sits on the line they reach
   // down to, and they would otherwise join it (W-10).
   const dropcaps = runs.filter(
-    (r) => DROPCAP_TEXT.test(r.text.trim()) && r.size >= DROPCAP_MIN_RATIO * pageSize,
+    (r) =>
+      DROPCAP_TEXT.test(r.text.trim()) &&
+      r.size >= DROPCAP_MIN_RATIO * pageSize &&
+      !titleWord(r, runs),
   );
   const held = new Set(dropcaps);
   // W-11: cluster the full-size runs by baseline, then attach the small ones (super and
@@ -1840,6 +1844,24 @@ const DROPCAP_TEXT = new RegExp(`^[\\p{Pi}\\p{Ps}"']?\\p{L}{1,${DROPCAP_MAX_LETT
 const MATH_LETTER = /[\u{1D400}-\u{1D7FF}\u2100-\u214F]/u;
 /** W-481: how far, in the letter's size, the line's first run may sit off its baseline. */
 const DROPCAP_REST_BASELINE_EM = 0.1;
+
+/**
+ * W-2126: a word of two letters in a title whose letters are set apart (W-2125), no initial: each
+ * word of "The Art of War" is a run of its own there. A run in its size stands on its baseline
+ * within a tab gap of it. Text beside an initial is smaller.
+ */
+function titleWord(cap: Run, runs: Run[]): boolean {
+  if (!/^\p{L}{2}$/u.test(cap.text.trim())) return false;
+  return runs.some(
+    (r) =>
+      r !== cap &&
+      (cap.setApart || r.setApart) &&
+      /^\p{L}{2}/u.test(r.text) &&
+      Math.abs(r.baseline - cap.baseline) <= DROPCAP_REST_BASELINE_EM * cap.size &&
+      Math.abs(r.size - cap.size) <= DROPCAP_REST_BASELINE_EM * cap.size &&
+      horizontalGap(r, cap) < TAB_GAP_EM * cap.size,
+  );
+}
 
 /**
  * W-107: a large initial beside 2–5 lines (its right edge within 1 em of their left edge), or

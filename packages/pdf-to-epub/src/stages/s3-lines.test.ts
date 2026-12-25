@@ -649,3 +649,39 @@ describe("W-2136 a vector arrow goes on the symbol under it", () => {
     );
   });
 });
+
+describe("W-2126 a title's words of two letters are no drop caps", () => {
+  const body = [120, 134, 148, 162].map((y) =>
+    item("The body text of the page, set in its own size.", 50, y),
+  );
+  it("keeps such a word between its neighbours (should fire)", () => {
+    const got = lines([
+      item("Art", 50, 60, { size: 40, width: 80 }),
+      item("of", 145, 60, { size: 40, width: 40, setApart: true }),
+      item("War", 200, 60, { size: 40, width: 80 }),
+      ...body,
+    ]);
+    expect(got[0]?.text).toBe("Art of War");
+  });
+
+  it("changes nothing where no letters were set apart (should not fire)", () => {
+    const got = lines([
+      item("Art", 50, 60, { size: 40, width: 80 }),
+      item("of", 145, 60, { size: 40, width: 40 }),
+      item("War", 200, 60, { size: 40, width: 80 }),
+      ...body,
+    ]);
+    expect(got[0]?.text).not.toBe("Art of War");
+  });
+
+  it("still glues an initial to the smaller text beside it (should not fire)", () => {
+    const got = lines([
+      item("It", 50, 134, { size: 40, width: 30 }),
+      item("was the best of times, it was the worst of", 84, 108),
+      item("times, it was the age of wisdom, it was the", 84, 121),
+      item("age of foolishness, it was the epoch of", 84, 134),
+      ...[150, 164, 178].map((y) => item("The body text of the page, in its own size.", 50, y)),
+    ]);
+    expect(got[0]?.text).toMatch(/^It ?was the best/);
+  });
+});

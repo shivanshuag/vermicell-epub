@@ -35,7 +35,7 @@ export interface EquationLayout {
 }
 
 /** W-1730: W-03's maths signs (operators, arrows, maths letters) and the radical sign. */
-const MATH_SIGN = /[√∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}]/u;
+export const MATH_SIGN = /[√∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}]/u;
 
 /**
  * W-1730: whether a page's glyphs are walked for their own boxes. Each reason is a cheap test
@@ -150,6 +150,7 @@ const toMatrix = (a: ArrayLike<number>): Matrix => [
  * The page's glyphs as `EqGlyph`s, in page points (y down, by the viewport transform `vt`).
  * Spaces are left out. A glyph not drawn upright, or in a font whose glyphs can't be placed,
  * is kept with no text and no name, so an equation holding it declines (it can't be written).
+ * `spaces`, when given, takes the index of each glyph that a space glyph is drawn before (W-2125).
  */
 export function mathGlyphs(
   OPS: MathOps,
@@ -157,6 +158,7 @@ export function mathGlyphs(
   vt: Matrix,
   fontOf: (id: string) => MathFont,
   names?: Map<object, string>,
+  spaces?: Set<number>,
 ): EqGlyph[] {
   type State = {
     ctm: Matrix;
@@ -229,7 +231,7 @@ export function mathGlyphs(
             out.push({ ...at, text: c, x0: at.x0 + k * step, x1: at.x0 + (k + 1) * step });
           });
         } else out.push({ ...at, text: unicode });
-      }
+      } else if (w > 0) spaces?.add(out.length);
       const advance = w + st.tc + (glyph.isSpace ? st.tw : 0);
       tm = multiply(tm, [1, 0, 0, 1, advance * st.th, 0]);
     }
