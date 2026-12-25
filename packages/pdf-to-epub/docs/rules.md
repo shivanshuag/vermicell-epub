@@ -6124,6 +6124,23 @@ opens with a label ("2.", "[7]") only a line with a label starts the next: a jou
 margin ("Surgery Rep. 2019; …") reads like an author. *Why:* in flush or tight lists, S9 has no
 indent to break on, and several entries ran on as one paragraph.
 
+**W-2182 Entries run together, by author and year.** *(New in WP-ID; S16 `entryStarts`; with
+W-1061.)* W-1061 knows an entry by a surname with initials or by a label. In a list with indents, a
+line also starts an entry where it opens with authors with full first names, or a body, and their
+year follows within four lines ("Hill, Anna, and Bea Lake. 2008.", "Agency (2023)."), or with a
+long dash for the authors above and a year ("———. 2018."). The indents may be the other way round,
+first lines set in and the others at the margin: a line set in as far as the first one, after a
+line at the margin that ends an entry, or after an entry of one line, starts the next. A paragraph
+whose first line alone is set in, and opens an entry, is one entry whatever its other lines open
+with ("Sleep Med. 1 (1). 2015."). In a list with numbers only a number opens an entry. Entries
+that open with the same authors are parted too: the search for an entry's first words used to find
+the entry before it. What else a page prints below or beside the list (a licence, the authors'
+addresses, a running foot) is not joined to an entry: none of its lines has a size of the entry's
+(within 5%; the entry's one link may have its own), it stands word for word outside the lists too (a
+running title; not an entry printed again there, or the line after one), or it follows a blank in a list with numbers and has none. In a list with numbers,
+W-1334 does not take the next number for a page or an issue. Rows read as verse (W-1062) are small
+type where the list's other entries are.
+
 **W-1062 Entry rows read as verse go back to entries.** *(New in WP-BB; S16, `verseRows`; with
 W-115, W-1060.)* Inside a reference list, a verse block that is not centred and has one row per
 line becomes one paragraph per row, then W-115's joins and W-1061's cuts apply. *Why:* a list with

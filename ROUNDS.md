@@ -324,3 +324,4 @@ out.
 | WP-HI (references) | 2026-12-25 | PDF, reference lists. A numbered reference is no longer cut in two where a line opens with the journal's name (W-1061). |
 | WP-ID | 2026-12-25 | PDF, reference lists. The line "References" over a list of references is a heading and stands in the contents, also where it is the only line in its style, stands on a first page, is missing from the PDF's outline or was read with the first entry as verse (W-2180). |
 | WP-ID, second part | 2026-12-25 | PDF, large signs. A line that opens with a sign drawn larger than its words ("®" at 13 pt before words at 7) keeps the size of its words, so an entry of a reference list is no longer read as a heading (W-2181). |
+| WP-ID, third part | 2026-12-25 | PDF, reference lists. Entries that ran together are parted where the authors have full first names or the author is a body, where a long dash stands for the authors above, and where first lines are the indented ones (W-2182). |

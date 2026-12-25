@@ -310,3 +310,215 @@ describe("W-2014 a reference list goes on through its parts (new in WP-HD)", () 
     expect(ids(blocks)).toEqual(["a1", "a2", "a3"]);
   });
 });
+
+describe("W-2182 entries run together, by their indents", () => {
+  const at = (rows: Array<[number, string]>): ParagraphBlock => ({
+    ...para("r1", rows.map(([, t]) => t).join(" ")),
+    lines: rows.map(
+      ([x, text], i) =>
+        ({
+          pageIndex: 5,
+          text,
+          size: 8,
+          baseline: 100 + 10 * i,
+          box: { x, y: 92 + 10 * i, width: 200, height: 8 },
+          runs: [],
+        }) as unknown as Line,
+    ),
+  });
+  const cut = (rows: Array<[number, string]>) =>
+    markReferences([heading("References"), at(rows)], 10)
+      .blocks.slice(1)
+      .map(text);
+
+  it("cuts at first lines that are the indented ones", () => {
+    expect(
+      cut([
+        [56, "Hill, B., Lake, P., Marsh, O., and Field, J. (2020). A study of"],
+        [50, "things. J. Things 130, 1330–1335. doi:10.1000/129697"],
+        [56, "Stone, P. J. (2001). Another study. Things 2, 64–65."],
+        [50, "doi:10.1000/rr39"],
+        [56, "Water Agency (2023). A report on"],
+        [50, "rivers."],
+      ]).map((t) => t.slice(0, 9)),
+    ).toEqual(["Hill, B.,", "Stone, P.", "Water Age"]);
+  });
+
+  it("cuts between entries of the same authors, and after an entry of one line", () => {
+    expect(
+      cut([
+        [56, "Hill, B. (2023). A study. Things 15, 2254."],
+        [56, "Stone, P. J., and Lake, B. (2021b). Which study of"],
+        [50, "things. Things 12, 10. doi:10.1000/12010010"],
+        [56, "Stone, P. J., and Marsh, O. (2021a). Another"],
+        [50, "study. Things 9, 1684."],
+      ]).map((t) => t.slice(0, 32)),
+    ).toEqual([
+      "Hill, B. (2023). A study. Things",
+      "Stone, P. J., and Lake, B. (2021",
+      "Stone, P. J., and Marsh, O. (202",
+    ]);
+  });
+
+  it("cuts a hanging list at full first names, bodies and dashes for the same author", () => {
+    expect(
+      cut([
+        [54, "Hill, Anna, and Bea Lake. 2015. “A Study of What We Know"],
+        [66, "About Things.” Annals of Things 657(1): 27–36."],
+        [54, "———. 2018. “Another Study.” Things 115(38):"],
+        [66, "9527–32."],
+        [54, "National Things Council (NTC). 2005. Things."],
+        [66, "Springfield: Press."],
+      ]).map((t) => t.slice(0, 8)),
+    ).toEqual(["Hill, An", "———. 201", "National"]);
+  });
+
+  it("joins an entry's link and lines set in sizes of their own", () => {
+    const entry = at([
+      [54, "Hill, A. (2001). A Study of Things, and"],
+      [66, "of Others, pp. 1-9."],
+    ]);
+    const sized = (id: string, words: string, sizes: number[]) => {
+      const p = at(sizes.map((_, i) => [66, `${words}${i}`]));
+      return { ...p, id, lines: p.lines?.map((l, i) => ({ ...l, size: sizes[i] as number })) };
+    };
+    const own = entry.lines?.[0]?.size as number;
+    const link = sized("r2", "http://example.org/", [own * 0.8]);
+    const mixed = sized("r3", "and more of it ", [own * 1.07, own * 1.07, own]);
+    expect(markReferences([heading("References"), entry, link, mixed], 10).blocks).toHaveLength(2);
+  });
+
+  it("does not join a running title that opens with a number to an entry", () => {
+    const list = (id: string, markers: string[], words: string): Block => ({
+      kind: "list",
+      id,
+      pageIndex: 5,
+      ordered: true,
+      items: markers.map((m) => ({
+        marker: m,
+        content: [{ kind: "text", text: `Hill A. ${words} ${m} 2001.` }],
+      })),
+    });
+    const title = "2-Year Study of Things";
+    const out = markReferences(
+      [
+        para("p1", title),
+        heading("References"),
+        list("l", ["1.", "2."], "Hills."),
+        para("p2", title),
+      ],
+      10,
+    ).blocks;
+    expect(out.map(text)).toContain(title);
+    expect(text(out.at(-1) as Block)).toBe(title);
+  });
+
+  it("keeps the next number of a numbered list as its own entry", () => {
+    const item = (m: string) => ({
+      marker: m,
+      content: [{ kind: "text" as const, text: "Hill A. Hills. 2001." }],
+    });
+    const list = (id: string, ms: string[]): Block => ({
+      kind: "list",
+      id,
+      pageIndex: 5,
+      ordered: true,
+      items: ms.map(item),
+    });
+    const out = markReferences(
+      [
+        heading("References"),
+        list("l", ["73.", "74."]),
+        para("t", "Lakes Nirvana, Spring Publications, Lakeside, 2010."),
+        list("m", ["75."]),
+      ],
+      10,
+    ).blocks;
+    expect(out).toHaveLength(4);
+  });
+
+  it("cuts a hanging list whose first line here is a turnover", () => {
+    expect(
+      cut([
+        [66, "Sandwiched Hills. Journal of Things, 25(3), pp. 252-267."],
+        [54, "Marsh, L. A., & Field, P. (1999). A Study of"],
+        [66, "Things: Hidden Costs. Things, 77(5), pp. 1004-1010."],
+      ]).map((t) => t.slice(0, 8)),
+    ).toEqual(["Sandwich", "Marsh, L"]);
+  });
+
+  it("keeps a publisher and the year on an entry's last line", () => {
+    expect(
+      cut([
+        [54, "Hill, A. A Study of Things: Methods and Problems found"],
+        [54, "in Schools of the Interior. Lakeside ."],
+        [54, "Harbour Press, 2007"],
+      ]),
+    ).toHaveLength(1);
+  });
+
+  it("does not join a page's other matter, set in another size, to the last entry", () => {
+    const entry = at([
+      [54, "Hill, A. (2001). A Study of Things, and"],
+      [66, "of Others. http://example.org/"],
+    ]);
+    const small = at([[54, "1Institute of Things, Springfield; 2Lake University."]]);
+    const foot = { ...small, id: "r2", lines: small.lines?.map((l) => ({ ...l, size: 6 })) };
+    const out = markReferences([heading("References"), entry, foot], 10).blocks;
+    expect(out).toHaveLength(3);
+    expect((out[2] as { className?: string }).className).toBeUndefined();
+  });
+
+  it("leaves an entry whose first line alone is set in whole", () => {
+    expect(
+      cut([
+        [60, "Hill, A., Lake, B., Marsh, C., and Field, D., et al."],
+        [54, "(2002). A study of things in adults."],
+        [54, "Things Evid. 1 (1), 2003. doi:10.1000/1"],
+      ]),
+    ).toHaveLength(1);
+  });
+
+  it("does not take a journal and the year for an entry in a list with numbers", () => {
+    expect(
+      cut([
+        [54, "23. Hill A, Lake B, Marsh C. A study of the quality of things."],
+        [54, "Things Health. (2025) 25(1):2245. doi:10.1000/"],
+        [66, "s12889-1"],
+      ]),
+    ).toHaveLength(1);
+  });
+
+  it("joins the rest of an entry that is printed again elsewhere", () => {
+    const rest = "the Interior. Journal of Things, 22(1), 183-204.";
+    const link = "https://example.org/things";
+    const entry = (id: string) =>
+      para(id, "Hill, A., & Lake, B. (2018). A framework in schools of");
+    const out = markReferences(
+      [entry("p1"), para("p2", rest), heading("References"), entry("r1"), para("r2", rest)],
+      10,
+    ).blocks;
+    expect(out).toHaveLength(4);
+    const line = (t: string, y: number): Line =>
+      ({ ...(at([[66, t]]).lines?.[0] as Line), box: { x: 66, y, width: 300, height: 9 } }) as Line;
+    const head = "Hill, A., & Lake, B. (2018). A framework in schools of the";
+    const first = { ...para("r1", head), lines: [line(head, 100)] };
+    const second = { ...para("r2", link), lines: [line(link, 112)] };
+    const again = markReferences(
+      [para("q1", "See also:"), para("q2", link), heading("References"), first, second],
+      10,
+    ).blocks;
+    expect(again).toHaveLength(4);
+    expect(text(again.at(-1) as Block)).toContain(link);
+  });
+
+  it("leaves a turnover that opens with a name whole", () => {
+    expect(
+      cut([
+        [54, "Hill, Anna. 2015. “A Study.” Annals of Things 657."],
+        [66, "Springfield, and at Lake University. Paper presented in"],
+        [66, "Marsh, Ohio."],
+      ]),
+    ).toHaveLength(1);
+  });
+});

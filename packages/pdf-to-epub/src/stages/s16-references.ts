@@ -5,7 +5,7 @@
 // W-1061 (WP-BB): an entry run into the one above it at a hanging indent's margin is its own.
 // W-1062 (WP-BB): a hanging-indent list S10 took for verse is read line by line.
 
-import { REFERENCE_MIN_ENTRIES } from "../constants.ts";
+import { REFERENCE_MIN_ENTRIES, SAME_SIZE_TOL } from "../constants.ts";
 import type { Block, Inline, Line, ListBlock, ParagraphBlock } from "../types.ts";
 import { urlContinues } from "./s11-inline-styles.ts";
 import { blockText, inlineText } from "./s18-inlines.ts";
@@ -45,6 +45,16 @@ const ENTRY_YEAR = /(?:^|\D)(?:1[5-9]|20)\d\d[a-z]?(?!\d)|\b(?:n\.d|s\.d|o\.J)\.
 /** W-2014: an entry's surname and a comma, whatever the style of the first name after it. */
 const SURNAME_START =
   /^(?:(?:van|von|de|der|del|da|di|le|la)\s+)*(?:[dl]['’])?\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)?,\s+\p{Lu}/u;
+/**
+ * W-2182: an entry's authors or body and its year: "Hill, Anna, and Bea Lake. 2008.", "Agency
+ * (2023).", "National Agency (NA). 2005."; a long dash stands for the authors above.
+ */
+const DATED_START =
+  /^(?:\p{Lu}[^()]*(?:\(\p{Lu}[^()\d]{0,20}\)[^()]*)?[\p{L}.)]|[—–]{2,3}[.,]?)\s(?:\((?:1[5-9]|20)\d\d[a-z]?[^()]{0,12}\)|(?:1[5-9]|20)\d\d[a-z]?\.\s)/u;
+/** W-2182: a long dash for the authors above, and the year. */
+const SAME_AUTHORS = /^[—–]{2,3}[.,]?\s\(?(?:1[5-9]|20)\d\d/u;
+/** W-2182: how many lines of an entry its authors and year may take. */
+const DATED_LINES = 4;
 /** W-1061: how far into a line, in characters, a flush list's entry gives its year. */
 const ENTRY_HEAD = 80;
 /** W-1061: the text before an entry's end: a stop, a closing bracket, a page or a URL. */
@@ -300,7 +310,7 @@ function continues(prev: Para, next: Para, bodySize: number): boolean {
   }
   // A hanging indent: the entry's first line sticks out; its other lines are indented.
   if (hang) return true;
-  if (sameLeft && AUTHOR_START.test(text)) return false;
+  if (sameLeft && (AUTHOR_START.test(text) || SAME_AUTHORS.test(text))) return false;
   // W-115 (changed in WP-BI): on one page, a part at the entry's own left that opens with a
   // number ("9’71 Vormundschaftsprotokolle …", a shelf mark, a year in a chronology) after an
   // entry that closed (a stop, a bracket or a number) is the next entry: a turnover at that
@@ -397,26 +407,63 @@ const sameColumn = (a: Line, b: Line) =>
  * its start (`ENTRY_HEAD` characters): "… Suhrkamp." then "Buber, Martin (1995): …".
  * After an entry with a label ("2. Smith J, …") only a line with a label starts one: a journal's
  * name at the margin ("Surgery Rep. 2019; …") reads like an author.
+ * W-2182: the first lines may be the indented ones, and the others stand at the margin: then a
+ * line set in as the paragraph's first line, which opens an entry too, right after one at the
+ * margin or an entry of one line, is such a start. With either indent, a start may also be authors with full first names,
+ * or a body, before their year.
  */
 function entryStarts(p: Para, bodySize: number): number[] {
   const lines = p.lines ?? [];
   const tol = 0.4 * bodySize;
   const out: number[] = [];
   const marked = ENTRY_MARKER.test(lines[0]?.text.trim() ?? "");
+  const leftOf = (l: Line) =>
+    Math.min(...lines.filter((m) => sameColumn(m, l)).map((m) => m.box.x));
+  const first = lines[0];
+  const next = lines[1];
+  const inset = first ? first.box.x - leftOf(first) : 0;
+  const opens = (k: number) => {
+    const text = (lines[k] as Line).text.trim();
+    if (ENTRY_MARKER.test(text)) return true;
+    if (marked) return false;
+    if (AUTHOR_START.test(text)) return true;
+    const more = lines.slice(k, k + DATED_LINES).map((m) => m.text.trim());
+    return DATED_START.test(more.join(" "));
+  };
+  // An entry that fits on its first line has no line at the margin.
+  const whole = (k: number) => opens(k) && ENTRY_YEAR.test((lines[k] as Line).text);
+  // Most lines set in open an entry there, more than lines at the margin do ("J. Things 12, 1–9."
+  // may seem to); in a list that hangs, the first may be a turnover.
+  const starts = (k: number) => opens(k) && ENTRY_END.test((lines[k - 1] as Line).text.trim());
+  const setIn = lines.flatMap((l, k) => (k && l.box.x > leftOf(l) + tol ? [k] : []));
+  const indented =
+    inset > tol &&
+    !!next &&
+    opens(0) &&
+    (next.box.x <= leftOf(next) + tol || whole(0)) &&
+    setIn.filter(starts).length > setIn.length / 2 &&
+    setIn.filter(starts).length >=
+      lines.filter((_, k) => k > 0 && !setIn.includes(k) && starts(k)).length;
+  // A paragraph whose first line alone is set in, and opens an entry, is that one entry: its
+  // other lines stand at the margin, whatever they open with ("Sleep Med. 1 (1). … 2015.").
+  if (inset > tol && !setIn.length && opens(0)) return out;
   for (let k = 1; k < lines.length; k++) {
     const l = lines[k] as Line;
     const prev = lines[k - 1] as Line;
     if (!sameColumn(prev, l)) continue;
-    const col = lines.filter((m) => sameColumn(m, l));
-    const left = Math.min(...col.map((m) => m.box.x));
-    const hung = col.some((m) => m.box.x > left + tol);
-    if (l.box.x > left + tol) continue;
+    const left = leftOf(l);
+    const hung = lines.some((m) => sameColumn(m, l) && m.box.x > left + tol);
+    if (indented) {
+      if (Math.abs(l.box.x - left - inset) > tol / 2) continue;
+      if (prev.box.x > left + tol && !whole(k - 1)) continue;
+    } else if (l.box.x > left + tol) continue;
     const text = l.text.trim();
     const before = prev.text.trim();
-    if (!(AUTHOR_START.test(text) || ENTRY_MARKER.test(text))) continue;
-    if (marked && !ENTRY_MARKER.test(text)) continue;
+    if (!opens(k) || !(hung || AUTHOR_START.test(text) || ENTRY_MARKER.test(text))) continue;
     if (!ENTRY_END.test(before) || /[-‐,]\s*$/u.test(before)) continue;
     if (!hung && !(/[.)]$/u.test(before) && ENTRY_YEAR.test(text.slice(0, ENTRY_HEAD)))) continue;
+    // An entry's last line, a publisher and the year: "Harbour Press, 2007".
+    if (!hung && k === lines.length - 1 && /^[^\d]*(?:1[5-9]|20)\d\d[.)]*$/u.test(text)) continue;
     out.push(k);
   }
   return out;
@@ -430,7 +477,8 @@ function splitEntries(p: Para, bodySize: number): Para[] | undefined {
   const text = inlineText(p.content);
   const squash = (s: string) => s.replace(/\s+/g, " ").trim();
   const offsets: number[] = [];
-  let cursor = 0;
+  // W-2182: past the first entry's own start, which the next one may repeat (the same authors).
+  let cursor = 1;
   for (const k of starts) {
     // The line's first words, found after the previous cut.
     const head = squash((lines[k] as Line).text)
@@ -438,7 +486,7 @@ function splitEntries(p: Para, bodySize: number): Para[] | undefined {
       .slice(0, 3)
       .join(" ");
     const at = text.indexOf(head, cursor);
-    if (head.length < 6 || at <= cursor) return undefined;
+    if (head.length < 6 || at < cursor) return undefined;
     offsets.push(at);
     cursor = at + head.length;
   }
@@ -472,6 +520,21 @@ export function markReferences(blocks: Block[], bodySize: number): ReferencesRes
   });
   if (!ranges.length) return result;
   const own = referenceRange(blocks);
+  // An entry printed again outside the lists, and the rest of it below, is no page matter.
+  const cites = (b: Block | undefined) => {
+    const text = isPara(b) ? inlineText(b.content).trim() : "";
+    return AUTHOR_START.test(text) && ENTRY_YEAR.test(text);
+  };
+  const outside = new Set(
+    blocks.flatMap((b, i) =>
+      (b.kind === "paragraph" || b.kind === "heading") &&
+      !ranges.some(([s, e]) => i >= s && i < e) &&
+      !cites(b) &&
+      !cites(blocks[i - 1])
+        ? [inlineText(b.content).trim()]
+        : [],
+    ),
+  );
   const out: Block[] = [];
   // Where each list starts and ends in `out`; W-115's own list runs on to the book's end, as
   // it always did, for the joining of lists below.
@@ -481,7 +544,7 @@ export function markReferences(blocks: Block[], bodySize: number): ReferencesRes
     out.push(...blocks.slice(from, start));
     const before = result.entries;
     const listStart = out.length;
-    markRange(blocks.slice(start, end), out, result, bodySize);
+    markRange(blocks.slice(start, end), out, result, bodySize, outside);
     const isOwn = own !== undefined && own[0] === start;
     spans.push([listStart, isOwn ? undefined : out.length]);
     if (!isOwn) result.rules["W-1060"] = (result.rules["W-1060"] ?? 0) + result.entries - before;
@@ -533,11 +596,48 @@ function verseRows(b: Block): Para[] | undefined {
   });
 }
 
-function markRange(range: Block[], out: Block[], result: ReferencesResult, bodySize: number) {
+/** W-2182: type sizes further apart than this share are not one entry's. */
+const ENTRY_SIZE_SHARE = 0.05;
+const LINK = /https?:|\bdoi:/i;
+
+/**
+ * W-2182: a part that opens no entry and has no line in a size of the entry before it, or
+ * stands word for word outside the lists too (a running title).
+ */
+function otherMatter(entry: Line[], part: Para, outside: Set<string>): boolean {
+  const text = inlineText(part.content).trim();
+  const lines = part.lines ?? [];
+  const sized = lines.some((l) =>
+    entry.some((m) => Math.abs(l.size - m.size) <= ENTRY_SIZE_SHARE * Math.max(l.size, m.size)),
+  );
+  const only = text.search(LINK) === 0 && !entry.some((l) => LINK.test(l.text));
+  if (outside.has(text) && !(only && sized)) return true;
+  // An entry's one link may have a size of its own; so may some lines of an entry.
+  if (!entry.length || !lines.length || only) return false;
+  if (AUTHOR_START.test(text) || ENTRY_MARKER.test(text) || DATED_START.test(text)) return false;
+  return !sized;
+}
+
+function markRange(
+  range: Block[],
+  out: Block[],
+  result: ReferencesResult,
+  bodySize: number,
+  outside: Set<string>,
+) {
   let entry: Para | undefined;
+  let numbered = false;
+  let apart = false;
+  let other: Block | undefined;
+  const counted = range.some((b) => b.kind === "list" && b.ordered && b.items.length > 1);
+  const sizes = range.flatMap((b) => (isPara(b) && b.small ? (b.lines ?? []).slice(0, 1) : []));
   for (let i = 0; i < range.length; i++) {
     const b = range[i] as Block;
     const rows = verseRows(b);
+    // W-1062 (changed in WP-ID): a row in the size of the list's small entries is small too.
+    for (const row of rows ?? [])
+      if (sizes.some((l) => Math.abs(l.size - (row.lines?.[0]?.size ?? 0)) <= SAME_SIZE_TOL))
+        row.small = true;
     if (rows) result.rules["W-1062"] = (result.rules["W-1062"] ?? 0) + 1;
     if (rows || (isPara(b) && b.className !== "heading-like")) {
       // W-1061 (WP-BB): entries run together at the hanging indent's margin come apart first.
@@ -545,6 +645,23 @@ function markRange(range: Block[], out: Block[], result: ReferencesResult, bodyS
       if (!rows && parts.length > 1)
         result.rules["W-1061"] = (result.rules["W-1061"] ?? 0) + parts.length - 1;
       for (const part of parts) {
+        // W-2182: a page's other matter below or beside a list (a licence, the authors' addresses,
+        // a running foot) is no entry and no part of one: it is set in another size, or it
+        // follows a blank in a list whose entries are numbered and has no number.
+        const marked = ENTRY_MARKER.test(inlineText(part.content).trim());
+        if (marked) numbered = true;
+        apart = numbered && !marked && (apart || range[i - 1]?.kind === "scene-gap");
+        const link = inlineText(part.content).trim().search(LINK) === 0;
+        if (
+          apart ||
+          (link && other !== undefined && out.at(-1) === other) ||
+          (entry && otherMatter(entry.lines ?? [], part, outside))
+        ) {
+          other = part;
+          out.push(part);
+          if (apart) entry = undefined;
+          continue;
+        }
         if (entry && continues(entry, part, bodySize)) {
           entry.content = glue(entry.content, part.content);
           entry.lines = [...(entry.lines ?? []), ...(part.lines ?? [])];
@@ -570,6 +687,7 @@ function markRange(range: Block[], out: Block[], result: ReferencesResult, bodyS
       b.kind === "list" &&
       b.ordered &&
       !only.children &&
+      !counted &&
       /^\d{1,5}[.)]?$/.test(only.marker.trim()) &&
       AUTHOR_START.test(inlineText(entry.content).trim()) &&
       !ENTRY_MARKER.test(inlineText(entry.content).trim())
@@ -592,6 +710,7 @@ function markRange(range: Block[], out: Block[], result: ReferencesResult, bodyS
       if (
         last &&
         isPara(next) &&
+        !otherMatter(b.lines ?? [], next, outside) &&
         !ENTRY_MARKER.test(inlineText(next.content).trim()) &&
         /^[\p{Ll}\d(]/u.test(inlineText(next.content).trim())
       ) {
