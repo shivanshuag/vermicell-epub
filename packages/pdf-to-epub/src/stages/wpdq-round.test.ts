@@ -500,6 +500,20 @@ describe("W-1338 a list item runs on at the top of the next page", () => {
     const r = run2([[spara([sline("Intro text here.", 50, 480)]), before], [turn]]);
     expect(r.blocks.filter((b) => b.kind === "paragraph")).toHaveLength(2);
   });
+
+  it("leaves the next title after a number that falls back, and joins one that climbs", () => {
+    const lists = (marks: string[]) => {
+      const before = list(
+        marks.map((m, k) => item(m, "Greet the new nurse.", 70, 480 + 12 * k, 0)),
+        60,
+        0,
+      );
+      const more = list([item("10.", "Procedures", 70, 60, 1)], 60, 1);
+      return run2([[before], [more]]).blocks.filter((b) => b.kind === "list").length;
+    };
+    expect(lists(["25.", "26.", "9."])).toBe(2);
+    expect(lists(["8.", "9."])).toBe(1);
+  });
 });
 
 describe("W-1339 alignment from lines that show it", () => {

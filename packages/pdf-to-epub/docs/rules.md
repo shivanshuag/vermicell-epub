@@ -3442,7 +3442,30 @@ opens with a person's initials, two or more with a space or hyphen between them,
 the authors under an abstract's title stood as a list of one entry, and a reference was cut where a
 line of its authors, or its publisher ("London: / I. B. Tauris"), began with initials. After a full
 stop the name may open an entry of a list of works: its lines hang, and it stays an item like the
-entries around it, which open with one initial. One initial ("J. Petta") cannot be told from an item.
+entries around it, which open with one initial. One initial ("J. Petta") cannot be told from an item. Inside
+a list of authors it can (W-2187).
+
+**W-2185 The items of a list share one hanging indent.** *(New in WP-HR; S9 `markTurnovers`; changes
+W-63.)* Where the second lines of the numbered items at one left stand, most of two or more of them, is
+the hanging indent of them all. A line there goes on with the item when the line above had no room for its
+first word, or in an entry (W-2186), and then the item is no verse. After a short line it is another thing: the
+paragraph under a numbered title, an example's gloss, a book's authors. So is a line that opens with a dot of its own ("·Kim, Lee, eds."). *Why:* the place of the text after a marker is worked out from the
+marker's letters and can miss the indent. A second line in lower case went on all the same (W-740); one
+that opens with a capital ("[17] … L. Laurson, and" / "M. J. Alava, …") was cut from its item.
+
+**W-2186 An entry of a list of references is whole.** *(New in WP-HR; S9 `entryRunsOn`; changes W-36,
+W-38.)* Three or more numbered items at one left, most of which give a year and a page range, a web
+address, a DOI, an issue or an "et al.", and have a comma or a stop on their first line, are such a list. In its entries no line at the hanging indent
+starts a paragraph because the line above stops short at a full stop, or because the weight changes, and
+no entry is verse. A gap still does. *Why:* names, title and journal are often set on lines of their own
+or in ragged lines ("Koch A et al." / "Electroanatomic reconstruction …" / "Heart Rhythm 2006;…"), and each
+stood apart from its entry.
+
+**W-2187 A list of authors runs on.** *(New in WP-HR; S9 `namesRunOn`; changes W-36, W-38, W-62.)* A line
+with two names with initials or more (one after an item's number) that stops at a comma or an "and" goes on
+in a line that opens with initials and a name, followed by a comma, an "and" or the line's end. The
+initials are no marker, not even one ("M. Pauper,"), and the room left on the line above says nothing: a
+name isn't parted from its initials. Lines that mostly run on so are no verse. Names set one to a line have one each and stay apart.
 
 ### S10 Block types (per page)
 
@@ -10751,6 +10774,12 @@ S."). *Origin:* changes W-115. *Why:* the entry opened in lower case, so it was 
 turnover of the entry above and merged with it. *How it could go wrong:* a turnover line that
 opens with such a word and a comma at the entries' own left.
 
+**W-2188 The rest of a numbered entry after a column or page turn.** *(New in WP-HR; S16 `restOfEntry`.)*
+A paragraph with no number of its own, in the entry's type size, between entry N and entry N + 1 is the
+rest of N when it brings what N lacks: N has no year and the paragraph has one, or N stops mid-phrase and
+the paragraph holds a year or a page range. *Why:* only a paragraph that opened in lower case or with a
+digit was joined to a list's last item. A running title between two entries brings no year, and what W-2182 sets apart is passed over.
+
 **W-1334 A numbered turnover in an author-year list.** *(New in WP-DQ; S16 `markRange`.)* A
 one-item numbered list right after an entry that opens with an author and has no number of its own
 is that entry's turnover: its marker and text join the entry. *Origin:* changes W-115. *Why:* a
@@ -10799,6 +10828,8 @@ from its own column's left, is the rest of that item; a list of the same marks r
 opening the next column at the list's indent, goes on with the list. (Changed with W-2086) Where the
 items are set as paragraphs, their marks set in and every later line at the margin, the rest of the
 item has all its lines at the margin; after a full line it may open with a capital or a number.
+(Changed with W-2185) A list whose last number falls back ("26." then "9.") does not go on: the "9." is
+a title set after the list, and the next page's "10." is the next title, after the tables between them.
 *Origin:* adds to W-47, which
 joined paragraphs only. *Why:* "…As a con-" ended an outline's item at the foot of a column and
 "sequence (Corollary 4.3), …" became a block quote outside the list; a contributions list that

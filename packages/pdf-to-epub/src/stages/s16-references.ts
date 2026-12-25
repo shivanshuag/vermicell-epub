@@ -6,7 +6,7 @@
 // W-1062 (WP-BB): a hanging-indent list S10 took for verse is read line by line.
 
 import { REFERENCE_MIN_ENTRIES, SAME_SIZE_TOL } from "../constants.ts";
-import type { Block, Inline, Line, ListBlock, ParagraphBlock } from "../types.ts";
+import type { Block, Inline, Line, ListBlock, ListItem, ParagraphBlock } from "../types.ts";
 import { urlContinues } from "./s11-inline-styles.ts";
 import { blockText, inlineText } from "./s18-inlines.ts";
 
@@ -596,6 +596,49 @@ function verseRows(b: Block): Para[] | undefined {
   });
 }
 
+/** The number a label prints: "[12]", "12.", "(12)", "12". */
+function markerNumber(marker: string | undefined): number | undefined {
+  const m = /^[[(]?(\d{1,4})[.)\]]?$/u.exec(marker?.trim() ?? "");
+  return m ? Number(m[1]) : undefined;
+}
+
+/**
+ * W-2188 (new in WP-HR): the block at `at` is the rest of the numbered entry above it, cut off at a
+ * column or page turn: it has no number, the next numbered entry carries the number after `number`,
+ * and it brings what the entry above lacks. That entry has no year yet and the block has one, or
+ * it stops mid-phrase and the block holds a year or a page range. A running title or a licence
+ * between two entries brings neither, or stands in type of another size.
+ */
+function restOfEntry(
+  entry: string,
+  number: number | undefined,
+  lines: Line[] | undefined,
+  range: Block[],
+  at: number,
+): boolean {
+  const b = range[at];
+  if (number === undefined || !isPara(b) || b.className === "heading-like") return false;
+  const text = inlineText(b.content).trim();
+  if (ENTRY_MARKER.test(text) || text.length > REST_MAX || b.lines?.some((l) => l.caption))
+    return false;
+  const [one, two] = [lines?.at(-1)?.size, b.lines?.[0]?.size];
+  if (one && two && Math.abs(one - two) > 0.05 * one) return false;
+  const dated = ENTRY_YEAR.test(text);
+  const open = !/[.)\]\d”"]\s*$/u.test(entry);
+  if (!(dated && !ENTRY_YEAR.test(entry)) && !(open && (dated || /\d[-–]\d/u.test(text))))
+    return false;
+  for (let j = at + 1; j < range.length && j <= at + 2; j++) {
+    const n = range[j] as Block;
+    if (n.kind === "list") return markerNumber(n.items[0]?.marker) === number + 1;
+    if (!isPara(n)) return false;
+    const marker = ENTRY_MARKER.exec(inlineText(n.content).trim())?.[0];
+    if (marker) return markerNumber(marker) === number + 1;
+  }
+  return false;
+}
+/** W-2188: the rest of an entry, in characters: a few lines. */
+const REST_MAX = 500;
+
 /** W-2182: type sizes further apart than this share are not one entry's. */
 const ENTRY_SIZE_SHARE = 0.05;
 const LINK = /https?:|\bdoi:/i;
@@ -662,7 +705,14 @@ function markRange(
           if (apart) entry = undefined;
           continue;
         }
-        if (entry && continues(entry, part, bodySize)) {
+        const number =
+          entry && markerNumber(ENTRY_MARKER.exec(inlineText(entry.content).trim())?.[0]);
+        const rest =
+          entry &&
+          parts.length === 1 &&
+          restOfEntry(inlineText(entry.content), number, entry.lines, range, i);
+        if (rest) result.rules["W-2188"] = (result.rules["W-2188"] ?? 0) + 1;
+        if (entry && (rest || continues(entry, part, bodySize))) {
           entry.content = glue(entry.content, part.content);
           entry.lines = [...(entry.lines ?? []), ...(part.lines ?? [])];
           if (part.pageMarkers)
@@ -705,18 +755,31 @@ function markRange(
       result.entries += b.items.length;
       out.push(b);
       entry = undefined;
-      const next = range[i + 1];
       const last = b.items[b.items.length - 1];
+      const matter = (k: number) => {
+        const n = range[k];
+        return isPara(n) && otherMatter(b.lines ?? [], n, outside);
+      };
+      const rest = (item: ListItem, k: number) => {
+        const number = markerNumber(item.marker);
+        if (!restOfEntry(inlineText(item.content), number, item.lines, range, k)) return false;
+        result.rules["W-2188"] = (result.rules["W-2188"] ?? 0) + 1;
+        return true;
+      };
+      // W-2188: a page's other matter (W-2182) may stand between an entry and its rest.
+      const at = matter(i + 1) && !matter(i + 2) ? i + 2 : i + 1;
+      const next = range[at];
       if (
         last &&
         isPara(next) &&
-        !otherMatter(b.lines ?? [], next, outside) &&
+        !matter(at) &&
         !ENTRY_MARKER.test(inlineText(next.content).trim()) &&
-        /^[\p{Ll}\d(]/u.test(inlineText(next.content).trim())
+        ((at === i + 1 && /^[\p{Ll}\d(]/u.test(inlineText(next.content).trim())) || rest(last, at))
       ) {
         last.content = glue(last.content, next.content);
         result.merged++;
-        i++;
+        out.push(...range.slice(i + 1, at));
+        i = at;
       }
       continue;
     }

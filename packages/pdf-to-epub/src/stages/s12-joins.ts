@@ -396,6 +396,11 @@ function listRunsOn(list: ListBlock, listSeg: Segment, n: ListBlock, seg: Segmen
   const a = blocksLeft(listSeg);
   const b = blocksLeft(seg);
   if (a === undefined || b === undefined || !list.box || !n.box) return false;
+  // (Changed in WP-HR) A number that falls back ("26." then "9.") is a title's, set after the list,
+  // and the next page's "10." is the next title.
+  const numbers = list.items.map((i) => Number(/^\d+(?=\.?$)/.exec(i.marker.trim())?.[0] ?? NaN));
+  const last = numbers.at(-1) as number;
+  if (last > 1 && last < (numbers.at(-2) ?? 0)) return false;
   return Math.abs(list.box.x - a - (n.box.x - b)) <= SAME_LEFT_TOL;
 }
 

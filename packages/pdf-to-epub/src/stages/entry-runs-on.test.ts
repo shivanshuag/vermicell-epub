@@ -1,0 +1,171 @@
+// Entries of a list of references that stay whole: the hanging indent the items share (W-2185), a
+// short line ending in a stop inside an entry (W-2186), and a long list of authors (W-2187).
+
+import { describe, expect, it } from "vitest";
+import { type Item, region, stack, stats, words } from "../../test/synthetic-lines.ts";
+import type { Block, ParagraphBlock } from "../types.ts";
+import { buildParagraphs } from "./s9-paragraphs.ts";
+import { markReferences } from "./s16-references.ts";
+
+const paras = (items: Item[]) =>
+  buildParagraphs(
+    { pageIndex: 0, regions: [region(stack(items))], notes: [], continuesNote: false },
+    stats({}),
+  ).map((p) => p.lines.map((l) => l.text.slice(0, 12)));
+const at = (c: string, x = 50, right?: number): Item => ({ c, s: { x, right } }) as Item;
+/** An entry whose second line stands at `hang`, its marker stretched so that it says less. */
+const entry = (n: number, second: string, hang = 78, end = `(200${n}).`): Item[] => [
+  at(`[${n}] A. Name and ${words(44)} or`, 50, 350),
+  at(second, hang, 350),
+  at(`rest of it ${end}`, hang),
+];
+
+describe("W-2185 the items of a list share their hanging indent", () => {
+  it("goes on with a capital at the others' second lines (should fire)", () => {
+    const got = paras([
+      ...entry(1, `the ${words(50)}`),
+      ...entry(2, `the ${words(50)}`),
+      ...entry(3, `Alava, ${words(48)}`),
+    ]);
+    expect(got.map((p) => p.length)).toEqual([3, 3, 3]);
+  });
+  it("leaves a line that opens with a dot, even in an entry (should not fire)", () => {
+    const book = (n: number): Item[] => [
+      at(`[${n}] A. Name, ${words(46)}`, 50, 350),
+      at(`·Kim, Lee, eds., 201${n}, pp. 3-4`, 78),
+    ];
+    const got = paras([wide, wide, ...book(1), ...book(2), ...book(3)]);
+    expect(got.slice(-6).map((p) => p.length)).toEqual([1, 1, 1, 1, 1, 1]);
+  });
+  it("leaves the paragraph under a short numbered title (should not fire)", () => {
+    const part = (n: number): Item[] => [
+      at(`[${n}] Financially healthy`, 50),
+      at(`While ${words(48)} pp. 3-4`, 78, 350),
+      at(`rest of it in 197${n}.`, 78),
+    ];
+    const got = paras([wide, wide, ...part(1), ...part(2), ...part(3)]);
+    expect(got.slice(-6).map((p) => p.length)).toEqual([1, 2, 1, 2, 1, 2]);
+  });
+});
+
+/** A full line, which gives the region its measure. */
+const wide = at(`${words(58)}.`, 50, 350);
+
+describe("W-2186 a short line inside an entry", () => {
+  const short = (n: number, year: string): Item[] => [
+    at(`[${n}] A. Name and ${words(44)} or`, 50, 350),
+    at(`the ${words(50)}`, 70, 350),
+    at("Prevalence of the state.", 70),
+    at(`Clinical ${words(44)} it`, 70, 350),
+    at(`J Clin Med ${year}.`, 70),
+  ];
+  it("ends no entry of a list of references (should fire)", () => {
+    const got = paras([
+      wide,
+      wide,
+      ...short(1, "2009;4:11-8"),
+      ...short(2, "2010;5:21-9"),
+      ...short(3, "2011;6:31-7"),
+    ]);
+    expect(got.slice(-3).map((p) => p.length)).toEqual([5, 5, 5]);
+  });
+  it("ends a paragraph in a list with no years (should not fire)", () => {
+    const got = paras([wide, wide, ...short(1, "one"), ...short(2, "two"), ...short(3, "three")]);
+    expect(got.length).toBeGreaterThan(4);
+  });
+});
+
+describe("W-2187 a list of authors runs on", () => {
+  const authors = "T. L. Dowling, P. Lesica, R. D. Miller,";
+  it("goes on with the next name's initials (should fire)", () => {
+    expect(
+      paras([at(authors), at("R. K. Shriver, E. Ashe, M. Pauper,"), at("K. Obi, A. Title.")]),
+    ).toEqual([["T. L. Dowlin", "R. K. Shrive", "K. Obi, A. T"]]);
+    expect(paras([at(authors), at("M. Pauper, E. Ashe, A. Title.")]).length).toBe(1);
+  });
+  it("is no verse at the top of a page, set ragged (should fire)", () => {
+    const lines = [
+      "R. K. Shriver, E. Ashe, M. Pauper,",
+      "K. Obi, L. Ito,",
+      authors,
+      "M. Pauper, E. Ashe,",
+    ];
+    const got = buildParagraphs(
+      {
+        pageIndex: 0,
+        regions: [region(stack([wide, ...lines.map((c) => at(c, 78))]))],
+        notes: [],
+        continuesNote: false,
+      },
+      stats({}),
+    );
+    expect(got.some((p) => p.kind === "verse")).toBe(false);
+    expect(got.at(-1)?.lines.length).toBe(4);
+  });
+  it("leaves names one to a line and lettered items (should not fire)", () => {
+    expect(paras([at("T. Dowling,"), at("M. Pauper,"), at("K. Obi")]).length).toBe(3);
+    expect(paras([at(authors), at("B. Second part of the list")]).length).toBe(2);
+  });
+});
+
+describe("W-2188 the rest of a numbered entry after a column or page turn", () => {
+  const para = (text: string): ParagraphBlock => ({
+    kind: "paragraph",
+    id: text.slice(0, 5),
+    pageIndex: 1,
+    content: [{ kind: "text", text }],
+  });
+  const list = (n: number, text: string): Block => ({
+    kind: "list",
+    id: `l${n}`,
+    pageIndex: 1,
+    ordered: true,
+    items: [{ marker: `${n}.`, content: [{ kind: "text", text }] }],
+  });
+  const head: Block = {
+    kind: "heading",
+    id: "h",
+    pageIndex: 1,
+    level: 1,
+    navLabel: "References",
+    source: "style",
+    chapterStart: false,
+    content: [{ kind: "text", text: "References" }],
+  };
+  const items = (...blocks: Block[]) =>
+    markReferences([para("Body."), head, ...blocks], 10).blocks.flatMap((b) =>
+      b.kind === "list" ? b.items.map((i) => i.content.length) : [],
+    );
+  const first = () => list(1, "Roe A. A study of it. J Clin Med 2009;4:1-9.");
+  const cut = () => list(2, "Dowling T, Lesica P, Miller R, et al.");
+  const last = () => list(3, "Shriver R. More of it. J Clin Med 2011;6:3-9.");
+
+  it("joins what brings the year (should fire)", () => {
+    expect(items(first(), cut(), para("Prevalence of it. J Clin Med 2010;5:2-8."), last())).toEqual(
+      [1, 3, 1],
+    );
+  });
+  it("finds it behind a running title that also stands outside the list (should fire)", () => {
+    const title = "A Study of Many Things";
+    const got = markReferences(
+      [
+        para(title),
+        head,
+        first(),
+        cut(),
+        para(title),
+        para("Prevalence of it. J Clin Med 2010;5:2-8."),
+        last(),
+      ],
+      10,
+    ).blocks;
+    expect(
+      got.flatMap((b) => (b.kind === "list" ? b.items.map((i) => i.content.length) : [])),
+    ).toEqual([1, 3, 1]);
+    expect(got.filter((b) => b.kind === "paragraph").length).toBe(2);
+  });
+  it("leaves a running title, and a paragraph after a whole entry (should not fire)", () => {
+    expect(items(first(), cut(), para("A Study of Many Things"), last())).toEqual([1, 1, 1]);
+    expect(items(cut(), first(), para("Received 2 May 2010."), last())).toEqual([1, 1, 1]);
+  });
+});

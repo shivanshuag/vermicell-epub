@@ -483,6 +483,10 @@ interface LineInfo {
   ends: boolean;
   /** W-34 (round A): the right edge of the narrower measure beside a float or picture. */
   wrapRight?: number;
+  /** W-2185: where the second lines of the numbered items at this line's left stand. */
+  turnover?: number;
+  /** W-2186: this numbered item is an entry of a list of references. */
+  entry?: boolean;
 }
 
 /**
@@ -673,6 +677,7 @@ function paragraphsOf(
   const bodyMono = fontStyle({ id: "", name: stats.bodyFont }).mono;
   const infos = describe(lines, frame, before);
   if (stats.speech) markSpeech(infos, frame);
+  markTurnovers(infos, stats.bodySize);
   // W-848 (WP-AP): a line in display type (DISPLAY_TYPE_RATIO times the body size or more) is
   // no code line: a title in big capitals of a few letters each ("TEORIA" / "DOS ATOS" / "DE
   // FALA") passes W-59's fixed-pitch test, and W-41 set it as a code block. Code is set near
@@ -730,6 +735,9 @@ function paragraphsOf(
       !display &&
       // W-2118: a numbered note and the short lines after it are no verse.
       !segment[0]?.line.entry &&
+      !segment[0]?.entry &&
+      !(segment.length > 1 && atTurnover(segment, 0, 1, frame)) &&
+      !authorLines(segment) &&
       (poem.has(i) || isVerse(seen.length >= VERSE_MIN_LINES ? seen : segment, frame))
     ) {
       out.push(paragraph(segment, "verse", "verse", region, index, frame, stats));
@@ -933,6 +941,8 @@ function describe(lines: Line[], frame: Frame, before?: Line): LineInfo[] {
   for (let k = 0; k < infos.length; k++) {
     const a = above(k);
     const b = infos[k] as LineInfo;
+    // W-2187: the next name of a list of authors.
+    if (k > 0 && b.item && namesRunOn(a as LineInfo, b)) b.item = undefined;
     // W-2089: a person's initials.
     if (a && b.item && !endsSentence(a.line) && INITIALS.test(b.line.text)) b.item = undefined;
     if (!a || !b.item || !/^[-–—]$/u.test(b.item.marker) || a.item) continue;
@@ -968,6 +978,89 @@ function markSpeech(infos: LineInfo[], frame: Frame) {
   });
 }
 const DASH_MARKER = /^[-–—]$/u;
+
+/**
+ * W-2185: the numbered items at one left share a hanging indent, measured where the second lines of
+ * two of them or more stand. The place of the text after one marker is worked out from the
+ * marker's letters and can miss it, and then a second line that opens with a capital ("[17] T.
+ * Mäkinen, … and" / "M. J. Alava, …") was cut from its item.
+ * W-2186: the items are entries of a list of references when there are three or more of them and
+ * most hold a year and a page range, a web address, a DOI, a volume or an "et al.", and
+ * have a comma or a stop on their first line, which a title above numbered paragraphs lacks.
+ */
+function markTurnovers(infos: LineInfo[], bodySize: number) {
+  const items = infos.flatMap((b, k) => (b.item?.family === "digit" ? [k] : []));
+  if (items.length < 2) return;
+  const done = new Set<number>();
+  for (const k of items) {
+    if (done.has(k)) continue;
+    const at = (infos[k] as LineInfo).left;
+    const list = items.filter((j) => near((infos[j] as LineInfo).left, at));
+    for (const j of list) done.add(j);
+    const seconds = list.flatMap((j) => {
+      const next = infos[j + 1];
+      const dx = next && !next.item ? next.left - at : 0;
+      return next && dx > SAME_LEFT_TOL && dx <= TURNOVER_MAX_EM * bodySize ? [next.left] : [];
+    });
+    const turnover = seconds.find(
+      (x) => seconds.filter((y) => near(x, y)).length * 2 > seconds.length,
+    );
+    if (turnover === undefined || seconds.length < 2) continue;
+    const dated = list.filter((j) => {
+      let text = "";
+      for (let m = j; m < infos.length && (m === j || !list.includes(m)); m++)
+        text += ` ${(infos[m] as LineInfo).line.text}`;
+      const opening = (infos[j] as LineInfo).line.text.trim().replace(/^\S+\s/u, "");
+      return YEAR.test(text) && SOURCE.test(text) && /[,.:;]/u.test(opening);
+    });
+    const entry = list.length >= 3 && dated.length * 2 > list.length;
+    for (const j of list) Object.assign(infos[j] as LineInfo, { turnover, entry });
+  }
+}
+/**
+ * W-2185: line k stands at the hanging indent of the item at `start` and goes on with it: the line
+ * above had no room for its first word, or the item is an entry (W-2186). After a short line a line
+ * there is another thing: the paragraph under a title, an example's gloss, a book's authors.
+ */
+function atTurnover(infos: LineInfo[], start: number, k: number, frame: Frame): boolean {
+  const first = infos[start] as LineInfo;
+  const a = infos[k - 1] as LineInfo;
+  const b = infos[k] as LineInfo;
+  if (first.turnover === undefined || b.item || DOTTED.test(b.line.text)) return false;
+  if (!near(b.left, first.turnover)) return false;
+  return first.entry === true || !hadRoom(a.line, b.line, frameAt(frame, a));
+}
+/** W-2185: a line that opens with a dot of its own ("·Kim, Lee, eds."), under a book's title. */
+const DOTTED = /^\s*[·・‧•]/u;
+/** W-2185: how far in from its number an item's second line may stand, × the body size. */
+const TURNOVER_MAX_EM = 4;
+/** W-2186: what a source has besides its year: numbered paragraphs of a report have years too. */
+const SOURCE = /\d[-–]\d|https?:|\bdoi\b|\bet al\b|\bpp?\.\s?\d|\d\s?\(\d+\)|\bvol\./iu;
+/** W-2186: a year, as an entry gives it. */
+const YEAR = /(?<!\p{N})(?:1[5-9]|20)\d\d(?!\p{N})/u;
+
+/**
+ * W-2187: L1 is a line of a list of authors (two names with initials or more, or one after an
+ * item's number) that stops at a comma or an "and", and L2 opens with the initials and the name
+ * of the next: "… T. L. Dowling," / "R. K. Shriver, …". The initials are no list marker, and the
+ * room left on L1 says nothing: a name is not parted from its initials. Names set one to a line
+ * have one on L1.
+ */
+export function namesRunOn(a: LineInfo, b: LineInfo): boolean {
+  if (sizeChange(a.line.size, b.line.size)) return false;
+  const text = a.line.text.trimEnd();
+  if (!/(?:,|[,\s](?:and|&))$/u.test(text) || !NAME_AT_START.test(b.line.text.trimStart()))
+    return false;
+  return (text.match(NAMES)?.length ?? 0) >= (a.item?.family === "digit" ? 1 : 2);
+}
+/** W-2187: most lines of the segment run on so: a long list of authors, not a poem. */
+function authorLines(segment: LineInfo[]): boolean {
+  const on = segment.filter((b, k) => k > 0 && namesRunOn(segment[k - 1] as LineInfo, b)).length;
+  return on * 2 > segment.length - 1;
+}
+const NAME = "(?:\\p{Lu}\\p{Ll}?\\.[\\s-]?)+(?:\\p{Ll}{1,3}\\s){0,2}\\p{Lu}[\\p{L}\\p{M}’'-]+";
+const NAMES = new RegExp(`(?<!\\p{L})${NAME}`, "gu");
+const NAME_AT_START = new RegExp(`^${NAME}(?=,|\\s(?:and|&)\\s|\\s*$)`, "u");
 
 const near = (a: number, b: number | undefined, tol = SAME_LEFT_TOL) =>
   b !== undefined && Math.abs(a - b) <= tol;
@@ -1162,9 +1255,12 @@ function boundarySignal(
   // W-81 (changed in paper round): a float's caption (W-114) is a paragraph of its own.
   if (a.line.caption !== b.line.caption) return "a";
   // (c) size, bold or mono change against the paragraph.
+  // W-2186: an entry of a list of references may set its journal, or its authors, in another weight.
+  const inEntry = segStart !== undefined && entryRunsOn(infos, k, segStart);
   if (
     sizeChange(first.line.size, b.line.size) ||
     (first.bold !== b.bold &&
+      !inEntry &&
       !sameWeightAtJoin(a, b, noRoom) &&
       // W-806 (WP-AN): nor where the sentence wraps (L1 had no room, ends no sentence, L2 goes
       // on in lower case, one size): an emphasis in bold that starts a line ("… réside
@@ -1179,7 +1275,7 @@ function boundarySignal(
   // W-1335 (WP-DQ): a bold run-in head ("Lemma C.2.", "Definition 3:", "Remark.") opening a
   // line after one that ended a sentence starts a paragraph, though the line before was full
   // (its last word set it out to the margin) and the text after the head is regular.
-  if (a.ends && !b.bold && !first.bold && runInHead(b.line)) return "c";
+  if (a.ends && !b.bold && !first.bold && !inEntry && runInHead(b.line)) return "c";
   // W-36(c) (changed in X4 round): a paragraph in heading-sized type (a numbered section title
   // only a little larger than the body) ends where body-sized type starts, even when the change
   // is below SIZE_CHANGE_RATIO and the title ran too close to the edge to have had room.
@@ -1215,6 +1311,7 @@ function boundarySignal(
     !(near(a.left, frame.indent) && !a.ends) &&
     !near(b.left, hanging?.hangingIndent, hangTol(b.line)) &&
     !(first.line.entry && near(b.left, first.line.runs[1]?.x, hangTol(b.line))) &&
+    !(hanging && atTurnover(infos, segStart ?? k - 1, k, frame)) &&
     !hangingIndent(infos, k, frame)
   )
     return "b";
@@ -1410,6 +1507,10 @@ function segmentEnd(
     if (boundarySignal(infos, k, frame, stats, i)) break;
     const tol = item ? hangTol(b.line) : SAME_LEFT_TOL;
     if (lefts.some((x) => near(b.left, x, tol))) continue;
+    if (item && atTurnover(infos, i, k, frame)) {
+      lefts.push(b.left);
+      continue;
+    }
     if (underRow(a, b, stats)) continue;
     // W-1383 (new in WP-DS): a line set a hair in from a left of the segment (TeX puts a null
     // delimiter's space, 1.2 pt, before a fraction opening the line) after a line that ran
@@ -1422,7 +1523,7 @@ function segmentEnd(
     )
       continue;
     // W-740 (WP-AK): a sentence that wraps onto a new left goes on.
-    if (wrapsOnto(a, b)) {
+    if (wrapsOnto(a, b) || namesRunOn(a, b)) {
       lefts.push(b.left);
       continue;
     }
@@ -1527,12 +1628,29 @@ function underRow(a: LineInfo, b: LineInfo, stats: BookStats): boolean {
   );
 }
 
+/**
+ * W-2186: inside an entry of a list of references a line at the hanging indent goes on, though the
+ * line above stops short at a full stop ("Matthews KA, Xu W, et al." / "Prevalence of …", ".. in
+ * women." / "J Clin Epidemiol 2009; …"): an entry is one paragraph, its lines set ragged.
+ */
+function entryRunsOn(seg: LineInfo[], k: number, start = 0): boolean {
+  const first = seg[start] as LineInfo;
+  const b = seg[k] as LineInfo;
+  if (!first.entry || b.item || DOTTED.test(b.line.text)) return false;
+  if (sizeChange((seg[k - 1] as LineInfo).line.size, b.line.size)) return false;
+  for (let j = start + 1; j <= k; j++)
+    if (!near((seg[j] as LineInfo).left, first.turnover)) return false;
+  return true;
+}
+
 /** The soft signals inside a segment: (e) sentence end with room, (f), (g), W-38 single line. */
 function softBreak(seg: LineInfo[], k: number, region: Frame): string | undefined {
   const a = seg[k - 1] as LineInfo;
   const b = seg[k] as LineInfo;
   const frame = frameAt(region, a);
   const room = hadRoom(a.line, b.line, frame);
+  // W-2186, W-2187: inside an entry of a list of references, or a list of authors.
+  if (entryRunsOn(seg, k) || namesRunOn(a, b)) return undefined;
   if (a.ends && room) return "e";
   // (f) a justified region's line that stops short of the right edge.
   // W-36 (f) (changed in WP-J): not when L1 ends no sentence and had no room for L2's first
