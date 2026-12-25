@@ -11500,6 +11500,20 @@ rest of N when it brings what N lacks: N has no year and the paragraph has one, 
 the paragraph holds a year or a page range. *Why:* only a paragraph that opened in lower case or with a
 digit was joined to a list's last item. A running title between two entries brings no year, and what W-2182 sets apart is passed over.
 
+**W-2260 A list of references at a page's foot is no zone of notes.** *(New in WP-HR; S8
+`isReferenceList`.)* A zone (W-33, W-1210) that opens with a number stays in the text when most of its
+numbered entries name a year and a source (a page range, a volume and page, an address), the page's
+text raises fewer than half of their numbers, and the list shows outside the zone: the entry with the
+number before stands, in the same size, in the text above or on the page before; or the list opens with 1 right under its
+heading or with the heading above on its page; or it opens with 1, has three entries or more, and the
+text after the zone goes on with the next. A list under the text of one column that goes on under the
+text of the next is read after the text of both. *Why:* a list set small that goes on at the top of a column or a page, or
+that starts under the last lines of the text, has all the signs of a zone of notes. Its entries became
+loose small paragraphs without the list, or "notes" linked from numbers that meant something else.
+*Not:* a note under a list of references has its mark in the text, or a number that does not count on
+from the list. Notes that name no sources stay notes. The number of a section ("2.2.3 A village") is
+no entry: it is larger than the notes.
+
 **W-2263 Two of the book's gutters in one gap of a page.** *(New in WP-HR; S6 `fitGrid` and
 `regionsFor`, S16 `continues`.)* Odd and even pages with mirrored margins give the book two gutters
 (W-117). On a last page both can come to stand for the same gap, one of them moved there (W-384);

@@ -8,7 +8,7 @@ import { leftToRightRuns } from "./s3-lines.ts";
 import { isSmallType } from "./s7-statistics.ts";
 import { endsSentence } from "./s9-paragraphs.ts";
 import { digitValue } from "./s15-footnotes.ts";
-import { REFERENCE_HEADING } from "./s16-references.ts";
+import { REFERENCE_HEADING, REFERENCE_HEADING_ANY } from "./s16-references.ts";
 
 /**
  * W-1210: the book's note size counts only when this many pages show it: a run at a page's foot,
@@ -29,6 +29,8 @@ export interface NoteZoneContext {
   captions?: ReadonlySet<Line>;
   /** The page's images, for a thin rule above the zone (W-33, W-79). */
   images?: RawImage[];
+  /** W-2260: the text of the page before, without its notes. */
+  previousText?: Line[];
 }
 
 /**
@@ -206,6 +208,62 @@ function entryNumber(line: Line): number | undefined {
   return number ? Number(number) : undefined;
 }
 
+/** W-2260: the lines of an entry that are read for its year. */
+const ENTRY_LINES = 6;
+/** W-2260: a year, and what a source has besides: a page range, an address, a volume. */
+const YEAR = /(?<!\p{Nd})(?:1[5-9]|20)\d\d(?!\p{Nd})/u;
+const SOURCE =
+  /\d\s?[-–]\s?\d|https?:|\bdoi\b|\bet al\b|\bpp?\.\s?\d|\d\s?\(\d+\)|\bvol\.|\d\s?:\s?e?\d/iu;
+
+/**
+ * W-2260: the numbered entries of these lines, when they count up and most name a year and a
+ * source: the number of the first and of the last. A line that opens with another number goes
+ * on with the entry above it.
+ */
+function sourcedEntries(lines: Line[]): { first: number; last: number } | undefined {
+  const texts: string[] = [];
+  let first: number | undefined;
+  for (const l of lines) {
+    const n = noteNumber(l);
+    if (n !== undefined && (first === undefined || n === first + texts.length)) {
+      first ??= n;
+      texts.push(l.text);
+    } else if (texts.length) texts.push(`${texts.pop()} ${l.text}`);
+  }
+  const sourced = texts.filter((t) => YEAR.test(t) && SOURCE.test(t)).length;
+  if (first === undefined || sourced * 2 <= texts.length) return undefined;
+  return { first, last: first + texts.length - 1 };
+}
+
+/**
+ * W-2260: a zone's lines are part of a list of references, not notes: they are numbered entries,
+ * the page's text raises few of their numbers, and the list shows outside the zone. Its number
+ * before stands in the text read before (this page's or the last one's); or it starts at 1 under
+ * the list's heading, or with three entries or more that the text after the zone counts on from.
+ */
+function isReferenceList(notes: Line[], before: Line[], after: Line[], page: Line[]): boolean {
+  const top = notes[0] as Line;
+  if (noteNumber(top) === undefined) return false;
+  const entries = sourcedEntries(notes);
+  if (!entries) return false;
+  const { first, last } = entries;
+  const heading = (l?: Line) => l !== undefined && REFERENCE_HEADING_ANY.test(l.text.trim());
+  if (first === 1 && (heading(top) || heading(before.at(-1)))) return true;
+  const refs = raisedReferences(page);
+  let raised = 0;
+  for (let n = first; n <= last; n++) if (refs.has(String(n))) raised++;
+  if (raised * 2 >= last - first + 1) return false;
+  // One entry may be a book, with a year and no pages. A list has one size: "2.2.3 Title" is no entry.
+  const size = textSize(top);
+  const goesOn = (lines: Line[], n: number) => {
+    const at = lines.findLastIndex((l) => noteNumber(l) === n && sameSize(textSize(l), size));
+    return at >= 0 && lines.slice(at, at + ENTRY_LINES).some((l) => YEAR.test(l.text));
+  };
+  if (first > 1) return goesOn(before, first - 1);
+  if (before.some(heading)) return true;
+  return last >= 3 && goesOn(after, last + 1);
+}
+
 /** The number a note line opens with, or undefined for another mark or none. */
 function noteNumber(line: Line): number | undefined {
   const m = markerText(line);
@@ -327,6 +385,24 @@ function measures(lines: Line[]): boolean {
 }
 
 /**
+ * W-2260: a list under one column's text goes on under the text of the next one: the line there it
+ * goes on at, when that region opens in larger type. Read in place, it would stand inside the text.
+ */
+function goesOnUnderText(list: Line[], next: Region | undefined): number | undefined {
+  const last = sourcedEntries(list)?.last;
+  const top = next?.lines[0];
+  if (last === undefined || !next || !top) return undefined;
+  if (textSize(list[0] as Line) >= textSize(top) * (1 - SAME_SIZE_TOL)) return undefined;
+  const at = next.lines.findLastIndex((l) => noteNumber(l) === last + 1);
+  if (at <= 0) return undefined;
+  // The end of the list's last entry stands above the next one, in the list's type.
+  const size = textSize(list[0] as Line);
+  let rest = at;
+  while (rest > 0 && sameSize(textSize(next.lines[rest - 1] as Line), size)) rest--;
+  return rest > 0 && /^\p{Ll}/u.test(next.lines[rest]?.text.trim() ?? "") ? rest : at;
+}
+
+/**
  * S8 for one page. Regions are in reading order (S6); stats come from S7. The page's foot line
  * (W-1768) is no note, though a folio ("18 > 19") opens as one does and stands apart in small
  * type: with no stop at its end, the next page's captions ran on in it. The notes are looked for
@@ -359,6 +435,9 @@ function noteZone(
   const cut = new Map<number, number>();
   let entry = 0;
   let noteTop = Number.NEGATIVE_INFINITY;
+  let references = false;
+  const under = new Map<number, { from: number; at: number }>();
+  let listTop: number | undefined;
   for (const ri of footRegions(regions)) {
     // W-33 (changed with W-2130): a note goes on in a column beside it or below it, never in text
     // that ends above the note's own first line (the labels of a chart over its source line).
@@ -369,9 +448,25 @@ function noteZone(
       closeZone(regions, ri, ctx, notes.length === 0 && ctx.previousHadNotes === true);
     if (!zone) continue;
     const first = entryNumber(zone.notes[0] as Line);
-    const above = regions[ri]?.lines[zone.at - 1];
-    if (first === entry + 1 && (entry > 0 || REFERENCE_HEADING.test(above?.text.trim() ?? ""))) {
+    const lineAbove = regions[ri]?.lines[zone.at - 1];
+    if (
+      first === entry + 1 &&
+      (entry > 0 || REFERENCE_HEADING.test(lineAbove?.text.trim() ?? ""))
+    ) {
       for (const l of zone.notes) if (entryNumber(l) === entry + 1) entry++;
+      continue;
+    }
+    const own = regions[ri]?.lines ?? [];
+    // (without the notes already found)
+    const above = regions.slice(0, ri).flatMap((r, i) => r.lines.slice(0, cut.get(i)));
+    const before = [...above, ...own.slice(0, zone.at)];
+    const after = regions.slice(ri + 1).flatMap((r) => r.lines);
+    const page = [...before, ...after];
+    if (isReferenceList(zone.notes, [...(ctx.previousText ?? []), ...before], after, page)) {
+      references = true;
+      const at = goesOnUnderText(zone.notes, regions[ri + 1]);
+      if (at !== undefined) under.set(ri, { from: zone.at, at });
+      listTop = Math.min(listTop ?? Number.POSITIVE_INFINITY, (zone.notes[0] as Line).box.y);
       continue;
     }
     if (notes.length === 0) continuesNote = zone.continues;
@@ -381,24 +476,38 @@ function noteZone(
     noteTop = (zone.notes[0] as Line).box.y;
   }
   // W-1840: a foot cut into bands is read whole, or as before.
-  const split = entry ? undefined : splitFoot(regions, stats, ctx);
+  const split = entry || references ? undefined : splitFoot(regions, stats, ctx);
   if (split) {
     notes.splice(0, notes.length, ...split.notes);
     continuesNote = split.continues;
     cut.clear();
     for (const [ri, at] of split.cut) cut.set(ri, at);
   }
-  if (notes.length === 0 || measures(notes))
-    return { pageIndex, regions, notes: [], continuesNote: false };
+  if (notes.length === 0 || measures(notes)) {
+    if (!under.size) return { pageIndex, regions, notes: [], continuesNote: false, listTop };
+    notes.length = 0;
+    continuesNote = false;
+    cut.clear();
+  }
   return {
     pageIndex,
     regions: regions.flatMap((r, i) => {
-      const at = cut.get(i);
-      if (at === undefined) return [r];
-      return at > 0 ? [{ ...r, lines: r.lines.slice(0, at) }] : [];
+      const at = cut.get(i) ?? under.get(i)?.from ?? r.lines.length;
+      const list = under.get(i - 1);
+      const part = (of: Region, from: number, to?: number) => ({
+        ...of,
+        lines: of.lines.slice(from, to),
+      });
+      if (!list) return at === r.lines.length ? [r] : at > 0 ? [part(r, 0, at)] : [];
+      return [
+        part(r, 0, Math.min(list.at, at)),
+        part(regions[i - 1] as Region, list.from),
+        part(r, list.at, at),
+      ].filter((p) => p.lines.length > 0);
     }),
     notes,
     continuesNote,
+    listTop,
   };
 }
 

@@ -407,3 +407,62 @@ describe.skipIf(!hasCorpus("hume"))("S8 on hume", () => {
     expect(zones[1]?.continuesNote).toBe(true);
   });
 });
+
+describe("S8 reference lists that look like notes (W-2260)", () => {
+  const s = stats();
+  const small = (texts: string[], y?: number) =>
+    note(
+      texts.map((c) => ({ c, s: { size: 8 } })),
+      y,
+    );
+  const entries = (from: number, to: number, mark = " ") =>
+    Array.from(
+      { length: to - from + 1 },
+      (_, i) => `${from + i}${mark}Smith A, Jones B (2012) A study. J Test 24: 424–428.`,
+    );
+  const count = (page: Line[][], previousText?: Line[]) =>
+    findNoteZone(
+      0,
+      page.map((l) => region(l)),
+      s,
+      { previousText },
+    ).notes.length;
+
+  it("keeps entries that go on from the page before", () => {
+    const page = [[...body(), ...small(entries(8, 11))]];
+    expect(count(page, small(entries(1, 7)))).toBe(0);
+    expect(count(page)).toBe(4);
+    expect(count(page, small(entries(1, 5)))).toBe(4);
+    // A section's number, with a year in the text under it, is no entry of the list.
+    const section = [line("7.2.3 The third village"), line("The map was drawn in June 2022.")];
+    expect(count(page, section)).toBe(4);
+  });
+  it("keeps a list that opens under its heading, or that the text after it goes on with", () => {
+    expect(count([[...body(), ...small(["References", ...entries(1, 4)], 140)]])).toBe(0);
+    expect(count([[...body(), ...small(["Referências:", ...entries(1, 4)], 140)]])).toBe(0);
+    const right = region([...body(), ...small(entries(4, 6))], 1);
+    const left = region([...body(), ...small(entries(1, 3))]);
+    const z = findNoteZone(0, [left, right], s);
+    expect(z.notes).toHaveLength(0);
+    expect(z.listTop).toBeDefined();
+    // The text of both columns first, then the list.
+    expect(z.regions.map((r) => r.lines.length)).toEqual([body().length, body().length, 3, 3]);
+    expect(z.regions[2]?.lines[0]?.text).toMatch(/^1 /);
+    // The end of entry 3 goes with the list.
+    const over = region([...body(), ...small(["test/online.pdf", ...entries(4, 6)])], 1);
+    const y = findNoteZone(0, [left, over], s);
+    expect(y.regions[3]?.lines[0]?.text).toBe("test/online.pdf");
+    expect(findNoteZone(0, [left], s).notes).toHaveLength(3);
+  });
+  it("leaves notes the text raises, and notes without sources", () => {
+    const raised = line([
+      { text: "As was shown" },
+      { text: "8", script: "sup", gap: "none" },
+      { text: "and" },
+      { text: "9", script: "sup", gap: "none" },
+    ]);
+    const before = small(entries(1, 7));
+    expect(count([[raised, ...body(), ...small(entries(8, 9))]], before)).toBe(2);
+    expect(count([[...body(), ...small(["8 See the letter above.", "9 Ibid."])]], before)).toBe(2);
+  });
+});

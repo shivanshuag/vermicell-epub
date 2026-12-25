@@ -199,6 +199,11 @@ export function emptyReport(extractor: string): Report {
 
 const nonSpace = (text: string) => text.replace(/\s/g, "").length;
 const linesChars = (lines: Line[]) => lines.reduce((n, l) => n + nonSpace(l.text), 0);
+/** The top of a page's notes, or of a list of references that looked like notes: its text ends there. */
+const textEnd = (notes: Line[], listTop = Number.POSITIVE_INFINITY): number | undefined =>
+  notes.length || Number.isFinite(listTop)
+    ? Math.min(listTop, ...notes.map((l) => l.box.y))
+    : undefined;
 
 /**
  * S10 marks a heading candidate as a paragraph with `flow.heading`; the book passes (S12, S14)
@@ -881,6 +886,8 @@ async function convertOnce(
     // W-1210: the book's note size, and whether the page before had notes.
     const noteSize = timed("s8", () => bookNoteSize(layouts));
     let notesPage = -2;
+    let previousText: Line[] = [];
+    const listTops = new Map<number, number>();
     for (const page of pages) {
       if (page.index % 16 === 0) await yieldToEventLoop();
       signal?.throwIfAborted();
@@ -894,8 +901,11 @@ async function convertOnce(
           noteSize,
           captions: new Set(page.floats?.flatMap((f) => f.caption ?? [])),
           images: page.images,
+          previousText,
         }),
       );
+      previousText = zones.regions.flatMap((r) => r.lines);
+      if (zones.listTop !== undefined) listTops.set(page.index, zones.listTop);
       const reference = referencePages.get(page.index);
       if (reference) {
         pageBlocks.push(reference);
@@ -979,7 +989,7 @@ async function convertOnce(
           index: pb.pageIndex,
           label: pageLabel(pb.pageIndex),
           blocks: pb.blocks,
-          noteTop: pb.notes.length ? Math.min(...pb.notes.map((l) => l.box.y)) : undefined,
+          noteTop: textEnd(pb.notes, listTops.get(pb.pageIndex)),
           equations: pageAt
             .get(pb.pageIndex)
             ?.floats?.filter((f) => f.kind === "equation")
