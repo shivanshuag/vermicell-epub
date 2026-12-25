@@ -3,6 +3,7 @@
 // evidence is the glyph's own outline beside the outlines of the letters it is made of, never
 // the words it would give.
 
+import { RTL_LETTER } from "../script/number-order.ts";
 import { contours, outlineSign } from "./math-fonts.ts";
 
 /** A glyph's outline in em, as pdf.js draws it. */
@@ -148,18 +149,21 @@ function likeness(
   letter: { ink: Ink; fat: Uint8Array },
   at: number,
   [from, to]: [number, number],
+  slant: number,
 ): number {
   const part = letter.ink;
   let on = 0;
   let all = 0;
   // the first and the last letter count whole, also where they reach past the glyph
-  const first = from === 0 ? Math.min(0, at) : from;
-  const end = to === ink.columns ? Math.max(to, at + part.columns) : to;
+  const first = Math.min(0, at);
+  const end = Math.max(ink.columns, at + part.columns);
   for (let c = first; c < end; c++) {
     const k = c - at;
     const inside = k >= 0 && k < part.columns;
     const here = c >= 0 && c < ink.columns;
     for (let r = 0; r < ROWS; r++) {
+      const lean = Math.round(slant * (r - STROKE_ROW));
+      if ((from && c < from + lean) || (to < ink.columns && c >= to + lean)) continue;
       if (here && ink.cells[c * ROWS + r]) {
         all++;
         if (inside && letter.fat[k * ROWS + r]) on++;
@@ -215,8 +219,13 @@ function stemFits(
 /**
  * W-2075: the ligature a glyph draws, by the outlines of the letters `f`, `i`, `l`, `t`, `j` of the
  * same face: as many upright strokes as letters, and round each stroke the shape of its letter.
+ * With `slant` (columns a row) the letters' parts are cut along the face's slant (W-2201).
  */
-export function readJoined(ink: Ink, letters: ReadonlyMap<string, Ink>): JoinedRead | undefined {
+export function readJoined(
+  ink: Ink,
+  letters: ReadonlyMap<string, Ink>,
+  slant = 0,
+): JoinedRead | undefined {
   const at = strokes(ink);
   if (at.length < 2 || at.length > 3) return undefined;
   const fat = fatter(ink);
@@ -248,7 +257,9 @@ export function readJoined(ink: Ink, letters: ReadonlyMap<string, Ink>): JoinedR
       if (ref) {
         const to = Math.round(middle(at[k] as [number, number]) - middle(ref.stroke));
         if (stemFits(ink, fat, ref, to))
-          share = Math.max(...[-1, 0, 1].map((d) => likeness(ink, fat, ref, to + d, window(k))));
+          share = Math.max(
+            ...[-1, 0, 1].map((d) => likeness(ink, fat, ref, to + d, window(k), slant)),
+          );
       }
       memo.set(key, share);
     }
@@ -289,6 +300,8 @@ export interface WordGlyph {
 
 /** One font of a page that writes words. */
 export interface WordFont {
+  /** The font's id in the document, for what `WordMemory` keeps of it. */
+  id?: string;
   name: string;
   /** Whether it draws words itself (a font of ligatures alone draws none). */
   words: boolean;
@@ -315,6 +328,17 @@ function lettersOf(font: WordFont): Map<string, Ink> {
   return out;
 }
 
+/** W-2075: the ligature a glyph's outline is, by the letters of its face. */
+function joinedText(
+  g: WordGlyph,
+  letters: ReadonlyMap<string, Ink>,
+  slant = 0,
+): string | undefined {
+  const ink = inkOf(g.path());
+  const read = ink && readJoined(ink, letters, slant);
+  return read && read.score >= JOINED_MIN ? read.text : undefined;
+}
+
 /**
  * W-2075: a page's glyphs whose text is a capital, a digit or a sign and whose outline is a
  * ligature of the same face's own letters. The outline alone is not enough: "H" and "U" are near
@@ -327,11 +351,6 @@ function readLigatures(font: WordFont, fonts: readonly WordFont[]): Map<number, 
   const out = new Map<number, string>();
   const texts = new Map<string, number>();
   for (const g of font.glyphs) texts.set(g.text, (texts.get(g.text) ?? 0) + 1);
-  const joined = (g: WordGlyph, letters: ReadonlyMap<string, Ink>) => {
-    const ink = inkOf(g.path());
-    const read = ink && readJoined(ink, letters);
-    return read && read.score >= JOINED_MIN ? read.text : undefined;
-  };
   const twice = font.glyphs.filter(
     (g) => (texts.get(g.text) as number) > 1 && NOT_SMALL.test(g.text) && 2 * g.after > g.uses,
   );
@@ -339,7 +358,7 @@ function readLigatures(font: WordFont, fonts: readonly WordFont[]): Map<number, 
     const letters = lettersOf(font);
     if (letters.size > 1)
       for (const g of twice) {
-        const text = joined(g, letters);
+        const text = joinedText(g, letters);
         if (text) out.set(g.code, text);
       }
     if (out.size) return out;
@@ -355,7 +374,7 @@ function readLigatures(font: WordFont, fonts: readonly WordFont[]): Map<number, 
     if (sister === font || !face || faceOf(sister.name) !== face) continue;
     const letters = lettersOf(sister);
     if (!letters.has("f")) continue;
-    const reads = font.glyphs.map((g) => joined(g, letters));
+    const reads = font.glyphs.map((g) => joinedText(g, letters));
     if (reads.every((t) => t) && new Set(reads).size === reads.length) {
       for (const [i, g] of font.glyphs.entries()) out.set(g.code, reads[i] as string);
       break;
@@ -391,44 +410,188 @@ function shapeOf(path: Path | undefined): string | undefined {
   return path?.length ? Array.from(path, (v) => Math.round(v * 1000)).join() : undefined;
 }
 
+/** W-2201: what the pages looked at tell of the fonts without a table and of their sister fonts. */
+export interface WordMemory {
+  /** For each face, the text of each outline that its fonts with a table draw. */
+  shapes: Map<string, Map<string, string>>;
+  /** For each face, the outlines of the letters its ligatures are made of. */
+  letters: Map<string, Map<string, Ink>>;
+  /** The text of the codes read in each font without a table, and how many of them by outline. */
+  read: Map<string, { face: string; codes: Map<number, string>; same: number }>;
+  /** Each font without a table, with the codes that draw something and are not read yet. */
+  unread: Map<string, Set<number>>;
+  /** Those of them that draw a space: they write words, as a font of large brackets does not. */
+  spaced: Set<string>;
+  /** The sister fonts' glyphs already looked at. */
+  seen: Set<string>;
+}
+export const wordMemory = (): WordMemory => ({
+  shapes: new Map(),
+  letters: new Map(),
+  read: new Map(),
+  unread: new Map(),
+  spaced: new Set(),
+  seen: new Set(),
+});
+
+/** W-2078: a font whose codes pdf.js gives as they are, control codes among them. */
+const isUntabled = (font: WordFont) =>
+  font.glyphs.some((g) => CONTROL.test(g.text)) &&
+  font.glyphs.every((g) => g.text === String.fromCodePoint(g.code));
+
+/** W-2201: a sign's outline turned half round: "?" is "¿" turned, in the faces that have both. */
+const TURNED: Readonly<Record<string, string>> = { "¿": "?", "?": "¿", "¡": "!", "!": "¡" };
+const TURNED_MIN = 0.9;
+
+function turned(ink: Ink): Ink {
+  const { columns, low, high } = ink;
+  const cells = new Uint8Array(ink.cells.length);
+  for (let c = 0; c < columns; c++)
+    for (let r = low; r <= high; r++)
+      if (ink.cells[c * ROWS + r]) cells[(columns - 1 - c) * ROWS + low + high - r] = 1;
+  return { ...ink, cells };
+}
+
+/** W-2201: how far a face's letters lean (columns a row), by the stem of its "l". */
+function slantOf(letters: ReadonlyMap<string, Ink>): number {
+  const l = letters.get("l");
+  if (!l) return 0;
+  const [low, second] = strokes(l);
+  const [high, other] = strokes(l, STEM_ROW);
+  if (!low || !high || second || other) return 0;
+  return (high[0] + high[1] - low[0] - low[1]) / 2 / (STEM_ROW - STROKE_ROW);
+}
+
+/** W-2201: how much of two outlines' ink is the other's too, each laid on the other's box. */
+function alike(a: Ink, b: Ink): number {
+  if (Math.abs(a.columns - b.columns) > 1 || Math.abs(a.high - a.low - b.high + b.low) > 1)
+    return 0;
+  const lift = b.low - a.low;
+  const share = (x: Ink, y: Ink, dy: number) => {
+    const fat = fatter(y);
+    let on = 0;
+    for (let c = 0; c < Math.min(x.columns, y.columns); c++)
+      for (let r = x.low; r <= x.high; r++)
+        if (x.cells[c * ROWS + r] && fat[c * ROWS + r + dy]) on++;
+    return on / x.count;
+  };
+  return Math.min(share(a, b, lift), share(b, a, -lift));
+}
+
+/** W-2201: a face's family: its name up to the style ("Text-Italic" is of "Text"). */
+const familyOf = (face: string) =>
+  face.replace(/(?:regular|roman|italic|oblique|bold|medium)+$/, "");
+
+/** W-2201: how many codes two styles must have alike, and in what share, for one to read the other. */
+const SAME_NUMBERS_MIN = 12;
+const SAME_NUMBERS_SHARE = 0.9;
+
 /**
- * W-2078: a font with no table of characters, whose codes pdf.js gives as they are ("$O\0NOT"
- * for "Do not"), read by a sister font of the same face on the page that has one. The glyphs
- * drawn in both, point for point, give their text; when their ASCII letters all stand one step
- * from their codes, the step reads the font's other codes in that range. A glyph that neither
- * reads keeps its text.
+ * W-2201: a code's text by a font without a table of another style of the family. The styles of a
+ * family may number their glyphs alike in long stretches: where the two agree in nearly all the
+ * codes that both have read, and in the nearest ones before and after this code, the code between
+ * them is the same too. A subset with numbers of its own differs in most.
  */
-function readUntabled(font: WordFont, fonts: readonly WordFont[]): Map<number, string> {
-  const out = new Map<number, string>();
-  if (
-    !font.glyphs.some((g) => CONTROL.test(g.text)) ||
-    !font.glyphs.every((g) => g.text === String.fromCodePoint(g.code))
-  )
-    return out;
-  const face = faceOf(font.name);
-  const shapes = new Map<string, string>();
+function byNumber(
+  code: number,
+  own: ReadonlyMap<number, string>,
+  other: ReadonlyMap<number, string>,
+) {
+  const text = other.get(code);
+  if (!text?.trim()) return undefined;
+  let shared = 0;
+  let same = 0;
+  let before = -1;
+  let after = Number.POSITIVE_INFINITY;
+  for (const [at, its] of own) {
+    const there = other.get(at);
+    if (there === undefined || !its.trim()) continue;
+    shared++;
+    if (there === its) same++;
+    if (at < code) before = Math.max(before, at);
+    else after = Math.min(after, at);
+  }
+  const alike = (at: number) => own.has(at) && own.get(at) === other.get(at);
+  return same >= SAME_NUMBERS_MIN &&
+    same >= shared * SAME_NUMBERS_SHARE &&
+    alike(before) &&
+    alike(after)
+    ? text
+    : undefined;
+}
+
+/** W-2078, W-2201: keeps the outlines that a page's sister fonts of `face` draw, with their text. */
+function learnFace(face: string, fonts: readonly WordFont[], memory: WordMemory) {
+  const shapes = memory.shapes.get(face) ?? new Map<string, string>();
+  const letters = memory.letters.get(face) ?? new Map<string, Ink>();
+  memory.shapes.set(face, shapes);
+  memory.letters.set(face, letters);
   for (const sister of fonts) {
-    if (sister === font || !face || faceOf(sister.name) !== face) continue;
+    if (faceOf(sister.name) !== face || memory.unread.has(sister.id ?? "")) continue;
     if (sister.glyphs.some((g) => CONTROL.test(g.text))) continue;
     for (const g of sister.glyphs) {
+      const key = `${sister.id}:${g.code}`;
+      if (sister.id !== undefined && memory.seen.has(key)) continue;
       const shape = shapeOf(g.path());
-      if (shape && g.text.trim() && !shapes.has(shape)) shapes.set(shape, g.text);
+      if (!shape) continue;
+      memory.seen.add(key);
+      if (g.text.trim() && !shapes.has(shape)) shapes.set(shape, g.text);
     }
+    for (const [ch, ink] of lettersOf(sister)) if (!letters.has(ch)) letters.set(ch, ink);
   }
+  return { shapes, letters };
+}
+
+/**
+ * W-2078: a font with no table of characters, whose codes pdf.js gives as they are ("$O\0NOT"
+ * for "Do not"), read by a sister font of the same face that has one. The glyphs drawn in both,
+ * point for point, give their text; when their ASCII letters all stand one step from their codes,
+ * the step reads the font's other codes in that range. What is left is read by its own outline
+ * (W-2201). A glyph that nothing reads keeps its text. Without `whole` only the page's own sister
+ * fonts read it, as they do for a face of right-to-left letters.
+ */
+function readUntabled(
+  font: WordFont,
+  fonts: readonly WordFont[],
+  memory: WordMemory,
+  whole = true,
+): Map<number, string> {
+  const face = faceOf(font.name);
+  // W-2201: a page that uses few codes may have no control code among them
+  const before = font.id === undefined ? undefined : memory.read.get(font.id);
+  const out = new Map(before?.codes);
+  const known = before !== undefined || memory.unread.has(font.id ?? "");
+  if (!face || (!known && !isUntabled(font))) return out;
+  const unread = memory.unread.get(font.id ?? "") ?? new Set<number>();
+  if (font.id !== undefined) memory.unread.set(font.id, unread);
+  const { shapes, letters } = learnFace(face, fonts, memory);
+  // such lines still come out with their figures and words in the wrong order
+  if (whole && [...shapes.values()].some((t) => RTL_LETTER.test(t))) {
+    unread.clear();
+    memory.read.delete(font.id ?? "");
+    return readUntabled(font, fonts, wordMemory(), false);
+  }
+  for (const g of font.glyphs)
+    if (!g.path()?.length) memory.spaced.add(font.id ?? "");
+    else if (!out.has(g.code)) unread.add(g.code);
   if (!shapes.size) return out;
-  const steps = new Set<number>();
-  let same = 0;
+  let same = before?.same ?? 0;
   let right = 0;
   for (const g of font.glyphs) {
-    const text = shapes.get(shapeOf(g.path()) ?? "");
+    const text = out.has(g.code) ? undefined : shapes.get(shapeOf(g.path()) ?? "");
     if (text === undefined) continue;
     same++;
     if (text === g.text) right++;
     out.set(g.code, text);
-    if (/^[A-Za-z]$/.test(text)) steps.add((text.codePointAt(0) as number) - g.code);
   }
-  if (same < SAME_SHAPES_MIN || right) return new Map();
-  for (const g of font.glyphs) if (CONTROL.test(g.text) && !g.path()?.length) out.set(g.code, " ");
+  if (same < SAME_SHAPES_MIN || (right && !before)) return new Map();
+  // a code that draws nothing is a space
+  for (const g of font.glyphs)
+    if (!out.has(g.code) && !g.path()?.length && (whole || CONTROL.test(g.text)))
+      out.set(g.code, " ");
+  const steps = new Set<number>();
+  for (const [code, text] of out)
+    if (/^[A-Za-z]$/.test(text)) steps.add((text.codePointAt(0) as number) - code);
   const [step] = steps;
   if (steps.size === 1 && step)
     for (const g of font.glyphs) {
@@ -436,7 +599,57 @@ function readUntabled(font: WordFont, fonts: readonly WordFont[]): Map<number, s
       // the space draws nothing, and every other character something
       if (text && (text === " ") === !g.path()?.length) out.set(g.code, text);
     }
+  if (whole) readRest(font, out, letters, memory);
+  for (const code of out.keys()) unread.delete(code);
+  if (font.id !== undefined) memory.read.set(font.id, { face, codes: out, same });
   return out;
+}
+
+/** W-2201: the glyphs that no sister font draws, read by the letters and signs read already. */
+function readRest(
+  font: WordFont,
+  out: Map<number, string>,
+  sisters: ReadonlyMap<string, Ink>,
+  memory: WordMemory,
+) {
+  const rest = () => font.glyphs.filter((g) => !out.has(g.code));
+  if (!rest().length) return;
+  const had = new Set(out.values());
+  const read = (g: WordGlyph, text: string | undefined) => {
+    if (!text || had.has(text)) return;
+    had.add(text);
+    out.set(g.code, text);
+  };
+  const texts = font.glyphs.map((g) => ({ ...g, text: out.get(g.code) ?? "" }));
+  const letters = new Map([...sisters, ...lettersOf({ ...font, glyphs: texts })]);
+  if (letters.has("f")) for (const g of rest()) read(g, joinedText(g, letters, slantOf(letters)));
+  for (const { text, path } of texts) {
+    const other = TURNED[text];
+    const ink = other && !had.has(other) ? inkOf(path()) : undefined;
+    if (!other || !ink) continue;
+    const half = turned(ink);
+    for (const g of rest()) {
+      const its = inkOf(g.path());
+      if (its && alike(half, its) >= TURNED_MIN) read(g, other);
+    }
+  }
+  const face = faceOf(font.name);
+  for (const [id, other] of memory.read) {
+    // another subset of the same face would have shown the glyph's own outline
+    if (id === font.id || other.face === face || familyOf(other.face) !== familyOf(face)) continue;
+    for (const g of rest()) read(g, byNumber(g.code, out, other.codes));
+  }
+}
+
+/**
+ * W-2201: takes in fonts before their page's turn. Whether the pages to come may read more: a
+ * font without a table that writes words has a code unread.
+ */
+export function learnWordFonts(fonts: readonly WordFont[], memory: WordMemory): boolean {
+  for (const font of fonts) readUntabled(font, fonts, memory);
+  for (const face of new Set([...memory.read.values()].map((r) => r.face)))
+    learnFace(face, fonts, memory);
+  return [...memory.unread].some(([id, codes]) => codes.size > 0 && memory.spaced.has(id));
 }
 
 /** W-2076: whether an outline is a hyphen: one short level bar at the middle of small letters. */
@@ -449,9 +662,12 @@ function isHyphen(path: Path | undefined): boolean {
 /**
  * W-2075, W-2076, W-2078: the codes of each font of a page whose text its outlines prove false, with the text they draw.
  */
-export function readWordGlyphs(fonts: readonly WordFont[]): Map<number, string>[] {
+export function readWordGlyphs(
+  fonts: readonly WordFont[],
+  memory: WordMemory = wordMemory(),
+): Map<number, string>[] {
   return fonts.map((font) => {
-    const untabled = readUntabled(font, fonts);
+    const untabled = readUntabled(font, fonts, memory);
     if (untabled.size) return untabled;
     const out = readLigatures(font, fonts);
     if (!font.words) return out;

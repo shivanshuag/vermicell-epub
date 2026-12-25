@@ -11,7 +11,7 @@ interface Ordered {
 }
 
 // A letter, never a digit: the digits Persian and Urdu use belong to the Arabic script too.
-const RTL_LETTER =
+export const RTL_LETTER =
   /(?=\p{L})[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}ـ]/u;
 const ARABIC_LETTER = /(?=\p{L})[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}ـ]/u;
 const LETTER = /\p{L}/u;

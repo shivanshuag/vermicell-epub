@@ -97,7 +97,15 @@ import {
   letterSpaced,
   TRACKING_MIN_EM,
 } from "./tracked.ts";
-import { isSmall, readWordGlyphs, type WordFont, type WordGlyph } from "./word-glyphs.ts";
+import {
+  isSmall,
+  learnWordFonts,
+  readWordGlyphs,
+  type WordFont,
+  type WordGlyph,
+  type WordMemory,
+  wordMemory,
+} from "./word-glyphs.ts";
 
 export interface PdfjsOptions {
   /**
@@ -311,11 +319,44 @@ async function openSession(
   const imageIds = new Map<number, string[]>();
   const images: ImageCache = {};
   async function* readPages(signal?: AbortSignal, ownText?: boolean) {
+    // W-2201: what the pages before show of the fonts without a table
+    const words = wordMemory();
+    let ahead = 0;
+    // reads on from page `i` while a font without a table has codes no page so far explains
+    const lookAhead = async (i: number, page: PDFPageProxy, ops: DrawnOps) => {
+      ahead = Math.max(ahead, i + 1);
+      const onward = () =>
+        ahead < Math.min(doc.numPages, words.read.size ? MAX_AHEAD : FIRST_AHEAD);
+      if (!onward() || !drawsControls(pdfjs, ops)) return;
+      const here = wordFonts(pdfjs, page, ops);
+      let more = learnWordFonts(here, words);
+      while (more && onward()) {
+        signal?.throwIfAborted();
+        const next = await doc.getPage(++ahead);
+        try {
+          const its = wordFonts(pdfjs, next, await next.getOperatorList());
+          more = learnWordFonts([...here, ...its], words);
+        } finally {
+          next.cleanup();
+        }
+      }
+    };
     for (let i = 0; i < doc.numPages; i++) {
       signal?.throwIfAborted();
       const page = await doc.getPage(i + 1);
       try {
-        const read = await readPage(pdfjs, page, i, resolve, withText, actualText, turns, ownText);
+        const read = await readPage(
+          pdfjs,
+          page,
+          i,
+          resolve,
+          withText,
+          actualText,
+          turns,
+          ownText,
+          words,
+          lookAhead,
+        );
         imageIds.set(
           i,
           read.images.map((image) => image.id),
@@ -853,6 +894,8 @@ async function readPage(
   actualText?: () => ActualTextReader,
   turns?: Map<number, number>,
   ownText = false,
+  words?: WordMemory,
+  lookAhead?: (index: number, page: PDFPageProxy, ops: DrawnOps) => Promise<void>,
 ): Promise<ItemsPage> {
   const text: TextContent = withText
     ? await page.getTextContent({ includeMarkedContent: true })
@@ -873,7 +916,8 @@ async function readPage(
   // W-142 (WP-L2): right-to-left items with multi-letter glyphs, reordered glyph by glyph.
   // W-1181 (WP-BP): glyphs pdf.js misread, read from their names.
   // W-1740: and glyphs their fonts' own tables read as other than their ToUnicode maps say.
-  const drawn = pageGlyphs(pdfjs, page, ops, text.items);
+  if (withText) await lookAhead?.(index, page, ops);
+  const drawn = pageGlyphs(pdfjs, page, ops, text.items, words);
   // The spans' own text (W-119) is asked for by the items pdf.js gave, whatever the tables read.
   const given = text.items;
   const reread =
@@ -2206,6 +2250,7 @@ export function pageGlyphs(
   page: PDFPageProxy,
   ops: { fnArray: number[]; argsArray: unknown[] },
   items: readonly TextEntry[] = [],
+  words?: WordMemory,
 ): PageGlyphs {
   const OPS = pdfjs.OPS;
   const glyphs: NamedGlyph[] = [];
@@ -2384,7 +2429,7 @@ export function pageGlyphs(
     glyphs[i] = rest;
     names.delete(g);
   }
-  const hyphens = nameWordGlyphs(page, wordy, glyphs, drawnAs, names);
+  const hyphens = nameWordGlyphs(page, wordy, glyphs, drawnAs, names, words);
   const maths = readMathGlyphs(page, suspects, glyphs, names);
   readLetterGlyphs(page, suspects, letters, wordy, glyphs, names);
   accents.end();
@@ -2979,6 +3024,72 @@ function readLetterGlyphs(
   }
 }
 
+/** A glyph as pdf.js gives it to its painter. */
+interface DrawnGlyph {
+  unicode?: string;
+  originalCharCode?: number;
+  fontChar?: string;
+  isInFont?: boolean;
+}
+interface DrawnOps {
+  fnArray: number[];
+  argsArray: unknown[];
+}
+
+/** W-2201: pages looked at before their turn, where a font without a table is read in part. */
+const MAX_AHEAD = 400;
+/** W-2201: and where none is read yet: few such fonts have a sister font at all. */
+const FIRST_AHEAD = 40;
+
+/** W-2201: whether the page draws a glyph whose text is a control code. */
+function drawsControls(pdfjs: Pdfjs, ops: DrawnOps): boolean {
+  return ops.fnArray.some((fn, i) => {
+    const run = fn === pdfjs.OPS.showText ? (ops.argsArray[i] as unknown[] | null)?.[0] : undefined;
+    return (
+      Array.isArray(run) &&
+      run.some((g: DrawnGlyph | number | null) => {
+        const text = typeof g === "object" ? g?.unicode : undefined;
+        return text !== undefined && text.charCodeAt(0) < 0x20;
+      })
+    );
+  });
+}
+
+/** W-2201: the fonts a page draws with, for `learnWordFonts`: their codes, texts and outlines. */
+function wordFonts(pdfjs: Pdfjs, page: PDFPageProxy, ops: DrawnOps): WordFont[] {
+  const { OPS } = pdfjs;
+  const fonts = new Map<string, Map<number, WordGlyph>>();
+  const stack: string[] = [];
+  let font = "";
+  for (const [i, fn] of ops.fnArray.entries()) {
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    if (fn === OPS.save) stack.push(font);
+    else if (fn === OPS.restore) font = stack.pop() ?? font;
+    else if (fn === OPS.setFont) font = String(args[0]);
+    else if (fn === OPS.showText && Array.isArray(args[0])) {
+      const codes = fonts.get(font) ?? new Map<number, WordGlyph>();
+      fonts.set(font, codes);
+      const id = font;
+      for (const g of args[0] as Array<DrawnGlyph | number | null>) {
+        if (!g || typeof g !== "object" || !g.unicode || g.originalCharCode === undefined) continue;
+        const { originalCharCode: code, unicode: text, fontChar } = g;
+        if (codes.has(code)) continue;
+        const path = () => (g.isInFont === false ? undefined : glyphPath(page, id, fontChar));
+        codes.set(code, { code, text, path, uses: 0, after: 0, beside: 0 });
+      }
+    }
+  }
+  const out: WordFont[] = [];
+  for (const [id, codes] of fonts) {
+    const face = page.commonObjs.has(id)
+      ? (page.commonObjs.get(id) as { isType3Font?: boolean; vertical?: boolean; name?: string })
+      : undefined;
+    if (face && !face.isType3Font && !face.vertical)
+      out.push({ id, name: face.name ?? "", words: false, glyphs: [...codes.values()] });
+  }
+  return out;
+}
+
 /**
  * W-2075, W-2076: ligatures and hyphens that the font's table gives as a capital, a digit or a
  * sign, read from their outlines (`readWordGlyphs`). Fonts that write no word on the page are
@@ -2990,16 +3101,15 @@ function nameWordGlyphs(
   glyphs: NamedGlyph[],
   drawnAs: readonly object[],
   names: Map<object, string>,
+  memory?: WordMemory,
 ): Set<string> {
   const hyphens = new Set<string>();
   const fonts = new Map<string, Map<number, WordGlyph>>();
   let small = false;
   let last: WordGlyph | undefined;
   for (const [i, { text, named, font }] of glyphs.entries()) {
-    const { originalCharCode: code, fontChar } = drawnAs[i] as {
-      originalCharCode?: number;
-      fontChar?: string;
-    };
+    const glyph = drawnAs[i] as DrawnGlyph;
+    const code = glyph.originalCharCode;
     const now = isSmall(named ?? text);
     // a small letter after a glyph no small letter stood before
     if (now && last) last.beside++;
@@ -3012,11 +3122,9 @@ function nameWordGlyphs(
       }
       let g = codes.get(code);
       if (!g) {
-        const path = () => {
-          const key = `${font}_path_${fontChar ?? ""}`;
-          if (!fontChar || !page.commonObjs.has(key)) return undefined;
-          return (page.commonObjs.get(key) as { path?: ArrayLike<number> } | null)?.path;
-        };
+        // pdf.js draws nothing for a code whose glyph is not in the font
+        const path = () =>
+          glyph.isInFont === false ? undefined : glyphPath(page, font, glyph.fontChar);
         g = { code, text, path, uses: 0, after: 0, beside: 0 };
         codes.set(code, g);
       }
@@ -3041,7 +3149,7 @@ function nameWordGlyphs(
     list.push({ id, name: face.name ?? "", words: wordy.has(id), glyphs: [...codes.values()] });
   }
   const read = new Map<string, Map<number, string>>();
-  for (const [i, codes] of readWordGlyphs(list).entries())
+  for (const [i, codes] of readWordGlyphs(list, memory).entries())
     if (codes.size) read.set((list[i] as { id: string }).id, codes);
   for (const [i, g] of read.size ? glyphs.entries() : []) {
     const glyph = drawnAs[i] as { originalCharCode?: number };

@@ -6907,6 +6907,24 @@ of a manual were unreadable, and their numbers were lost, while the same face wa
 elsewhere on the page. *How it could go wrong:* with no such sister on the page the font stays
 as it was.
 
+**W-2201 A font without a table of characters is read whole, on every page of the book.** *(New in
+WP-IE; `WordMemory`, `learnWordFonts`.)* W-2078 looked at one page at a time, so a page without the
+sister font, or with too few of the shared glyphs, stayed unread ("signiĽcó" for "significó", other
+letters for every figure of a year). The outlines of the sister fonts and the codes read are kept
+from page to page, and while such a font draws a code that nothing explains, the pages after it are
+looked at before their turn (40 pages, and 400 once such a font is read in part; not for a font
+without a space, as one of large brackets). What no sister font draws is read by what
+is known of the font: a ligature by the face's letters (W-2075), cut along their slant; "?" as "¿" turned half round, and
+"!" as "¡"; a code that draws nothing is a space; and a code is what another style of the family has
+there, where at least twelve codes are the same in both, nine in ten of those both have read, and
+the nearest ones before and after it (never another subset of the same face: subsets number their
+glyphs from one, and a "4" was read "3"). A face with right-to-left letters is read by its page
+alone, as before: with every letter read, the years and note numbers of such lines still came out in
+the wrong order, and a wrong figure is worse than no book. *Why:* a book with fifty
+questions in such a font had a stray letter for every "?" and for the first of its "¿", "fi" and
+"fl". *How it could go wrong:* a glyph that none of these reads keeps the character of its code,
+which is no text; an accented capital that no sister font draws is one.
+
 **W-2200 A letter wider than its font says keeps its word whole.** *(New in WP-IE;
 `src/extract/narrow-letters.ts`; after W-2077, before W-12.)* Some files keep their accented letters
 in fonts of their own whose advance widths are too small (278 thousandths for an "á" drawn 440 wide),
