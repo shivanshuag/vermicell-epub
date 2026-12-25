@@ -549,10 +549,25 @@ export const TX_SYMBOLS_C: readonly string[] = [
   "⇗", "⇘", "⇖", "⇙", "⫪", "⫫", "", "⤳", U, U, "⟦", "⟧",
 ];
 
+/**
+ * W-2136: the newtx maths symbol font (`txsys`, the font of newtxmath's `ntxsy`) follows OMS up
+ * to 127 and adds accents above it. Facts from two published sources that agree: the accent
+ * declarations of `newtxmath.sty` (`\vec` at 174, `\dot` at 164, `\ddot` at 165) and the glyph
+ * names in the font's metrics (`vec`, `dotacc`, `ddotacc`). The dots read as their spacing accents
+ * and the arrow as its combining mark, which S3 sets on the letter they are drawn over (W-12):
+ * "x⃗", "ẋ". Every other code above 127 reads as `UNREAD_GLYPH`.
+ */
+const TX_SYMBOLS: readonly string[] = Object.assign(
+  [...OMS, ...Array.from({ length: 128 }, () => UNREAD_GLYPH)],
+  { 164: "˙", 165: "¨", 174: "\u20d7" },
+);
+
 /** W-2117: the TeX symbol fonts whose layout is published, by family name (subset prefix and
  * all): the TX and PX symbol fonts follow OMS (`txfonts.sty`: `\DeclareSymbolFont{symbols}
- * {OMS}{txsy}`), their third symbol fonts `TX_SYMBOLS_C`. */
+ * {OMS}{txsy}`), their third symbol fonts `TX_SYMBOLS_C`; newtx's `txsys` adds `TX_SYMBOLS`'s
+ * accents above 127 (W-2136). */
 const LAYOUT_FONTS: ReadonlyArray<[RegExp, readonly string[]]> = [
+  [/(?:^|\+)txsys$/u, TX_SYMBOLS],
   [/(?:^|\+)[tp]xsys?$/u, OMS],
   [/(?:^|\+)[tp]xsyc$/u, TX_SYMBOLS_C],
 ];
@@ -573,7 +588,7 @@ export function layoutSign(
   text: string,
 ): string | undefined {
   if (text !== String.fromCharCode(code)) return undefined;
-  const sign = code <= 127 ? layout[code] : UNREAD_GLYPH;
+  const sign = code < layout.length ? layout[code] : UNREAD_GLYPH;
   if (!sign || /^\p{L}$/u.test(sign)) return undefined;
   return sign;
 }

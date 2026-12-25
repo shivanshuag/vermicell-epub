@@ -246,3 +246,22 @@ describe("W-1861 a picture stops at the lines over and under it", () => {
     for (const m of p?.mask ?? []) expect(m.height).toBeLessThan(15);
   });
 });
+
+describe("W-2136 an accent is no sign of its own to the display test", () => {
+  const fonts = { m: { id: "m", name: "ABCDEF+CMMI10" } };
+  const row = (words: string, v: string) =>
+    lines([
+      ...(words ? [item(words, 50, 100, { width: 50 })] : []),
+      item(v, 100, 100, { width: 6, font: "m" }),
+    ])[0] as Line;
+
+  it("counts the letter under a vector arrow once beside prose words, and the arrow not at all", () => {
+    const arrow = row("here we write ", "x\u20d7");
+    expect(arrow.text).toBe("here we write x\u20d7");
+    expect(mathChars(arrow, fonts)).toBe(mathChars(row("here we write ", "x"), fonts));
+  });
+
+  it("still counts an accent on a row of maths alone", () => {
+    expect(mathChars(row("", "x\u20d7"), fonts)).toBe(2);
+  });
+});

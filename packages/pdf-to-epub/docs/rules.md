@@ -7832,6 +7832,21 @@ is judged after the levels are given, so no other head moves. *Why:* bold captio
 real heads; with a level free they entered the contents and left their tables. *Could go wrong:* a
 section titled "Table 3 ..." that S16 took for a caption is not in the contents.
 
+**W-2136 A vector arrow is an accent on the symbol under it.** *(New in WP-HC; extractor
+`math-fonts.ts`, S3 `vectorArrows`, S16 `mathChars`.)* In newtx's maths symbol font (txsys,
+256 codes) code 174 is the vector arrow and codes 164 and 165 are the dot and double dot over a
+letter (newtxmath.sty declares \vec, \dot and \ddot there; the font's own metrics name the
+three codes vec, dotacc and ddotacc). They are read as U+20D7 and the spacing dot and double
+dot (which W-12 already puts on their letter); every other code past 127 stays unread, as since
+W-2117. TeX draws the arrow just before its letter, so it lands at the end of the word, the
+comma or the bracket before it. S3 moves such an arrow onto the first letter after it, in its run
+or at the start of the next run when that starts within an em of the run's end; an arrow right
+after a single letter stays on it, and one with no letter near after it stays where it is. On a
+line with two or more prose words, the display test counts no accent as a sign of its own. *Why:* with the arrow unread, a
+sentence with x⃗ in it became a display picture ("We write (x⃗, y⃗) as a shorthand for…"),
+and an arrow read as a sign counted twice for its letter. *Could go wrong:* an arrow over a
+symbol that is not a letter (a bracket, a digit) moves onto the next letter.
+
 **W-769 An outline that nests the chapters under the first is lifted.** *(New in WP-AL; S14
 `seriesLift`.)* A child entry whose leading number continues its parent's series (the same
 numerals, roman or arabic, and the same stop, one more: "II." under "I.") is the parent's next

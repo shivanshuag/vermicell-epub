@@ -620,3 +620,32 @@ describe("W-1301 fractions set in a line (new in WP-DN)", () => {
     expect(withBar()[0]).not.toContain("1/N");
   });
 });
+
+describe("W-2136 a vector arrow goes on the symbol under it", () => {
+  const text = (items: RawItem[]) => buildLines(cleanRuns(itemsPage(items)), 0)[0]?.text;
+  it("moves an arrow drawn before its letter onto it, from a word or a comma", () => {
+    expect(
+      text([item("We write\u20d7", 100, 200, { width: 40 }), item("x", 142, 200, { width: 5 })]),
+    ).toBe("We write x\u20d7");
+    expect(
+      text([
+        item("(x\u20d7,\u20d7", 100, 200, { width: 12 }),
+        item("y", 114, 200, { width: 5 }),
+        item(")", 119, 200, { width: 3 }),
+      ]),
+    ).toBe("(x\u20d7, y\u20d7)");
+  });
+
+  it("keeps an arrow on the single letter before it, and one with no letter after it", () => {
+    expect(
+      text([
+        item("is", 100, 200, { width: 10 }),
+        item("x\u20d7", 114, 200, { width: 5 }),
+        item("here", 123, 200, { width: 20 }),
+      ]),
+    ).toBe("is x\u20d7 here");
+    expect(text([item("end\u20d7", 100, 200, { width: 20 }), item("12", 124, 200)])).toBe(
+      "end\u20d7 12",
+    );
+  });
+});

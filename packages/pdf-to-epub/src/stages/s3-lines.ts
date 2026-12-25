@@ -940,6 +940,7 @@ function makeLine(
     );
   stackScripts(runs, rtl, spaces);
   overAccents(runs);
+  vectorArrows(runs);
   notSigns(runs);
   return {
     pageIndex,
@@ -1624,6 +1625,8 @@ const SPACING_ACCENT: Record<string, string> = {
   // W-2077: a cedilla or an ogonek drawn before its letter ("¸" under the "s" after it)
   "\u00B8": "\u0327",
   "\u02DB": "\u0328",
+  // W-2136: the vector arrow has no spacing form: a symbol font's arrow reads as its mark
+  "\u20D7": "\u20D7",
 };
 
 /**
@@ -1683,6 +1686,71 @@ function overAccents(runs: LineRun[]): void {
       i--;
     } else if (/\s$/.test(before)) runs[i] = { ...run, text: before.trimEnd() };
   }
+}
+
+const VEC = "\u20D7";
+const ONE_LETTER = /^\p{L}$/u;
+/** W-2136: how far (em) past a run's end the letter under its last arrow may start. */
+const ARROW_REACH_EM = 1;
+
+/**
+ * W-2136 (new in WP-HC): TeX draws a vector arrow before the symbol it stands over, and runs
+ * keep it where it was drawn: "We write⃗ x", ",⃗y". An arrow goes on a symbol of its own: one
+ * that follows a single letter stays on it ("x⃗"); any other (after a word's last letter, a
+ * comma, a bracket or a space) moves onto the first letter after it, in its run or at the start
+ * of the next one, when that starts within `ARROW_REACH_EM` of its run's end. An arrow with no
+ * letter after it stays where it is.
+ */
+function vectorArrows(runs: LineRun[]): void {
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i] as LineRun;
+    if (!run.text.includes(VEC)) continue;
+    const chars = [...run.text];
+    let carry = false;
+    const out: string[] = [];
+    for (let k = 0; k < chars.length; k++) {
+      const c = chars[k] as string;
+      if (c === VEC) {
+        const prev = out.at(-1) ?? "";
+        const single = ONE_LETTER.test(prev) && !ONE_LETTER.test(out.at(-2) ?? "");
+        const rest = chars.slice(k + 1).join("");
+        if (single || (!/^\s*\p{L}/u.test(rest) && !nextLetter(runs, i, rest))) out.push(c);
+        else carry = true;
+        continue;
+      }
+      out.push(c);
+      if (carry && ONE_LETTER.test(c)) {
+        out.push(VEC);
+        carry = false;
+      }
+    }
+    // the arrow drawn just before a run's end goes on the next run's first letter
+    const text = out.join("").replace(/\s+$/u, (sp) => (carry ? "" : sp));
+    if (carry) {
+      const next = runs[i + 1] as LineRun;
+      const [first = "", ...more] = [...next.text];
+      runs[i + 1] = { ...next, text: first + VEC + more.join("") };
+      if (text === "") {
+        runs[i + 1] = { ...(runs[i + 1] as LineRun), gapBefore: run.gapBefore };
+        runs.splice(i, 1);
+        i--;
+        continue;
+      }
+    }
+    if (text !== run.text) runs[i] = { ...run, text };
+  }
+}
+
+/** W-2136: the next run starts with a letter within reach of this run's end. */
+function nextLetter(runs: LineRun[], i: number, rest: string): boolean {
+  if (rest.trim() !== "") return false;
+  const run = runs[i] as LineRun;
+  const next = runs[i + 1];
+  return (
+    next !== undefined &&
+    /^\p{L}/u.test(next.text) &&
+    next.x - (run.x + run.width) <= ARROW_REACH_EM * run.size
+  );
 }
 
 /** W-12 (changed in WP-M): a sign and its negation, drawn as the sign with a slash over it. */

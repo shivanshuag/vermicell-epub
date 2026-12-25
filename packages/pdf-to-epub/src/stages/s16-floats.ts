@@ -448,10 +448,10 @@ export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false)
   // sign, whatever its alt text says: the formula is drawn in the sentence, and its alt must
   // not make the sentence a display. A row of pictures and signs alone keeps their alt.
   const pictures = line.text.includes("\uFFF9");
-  const prose =
-    pictures &&
+  const words =
     (line.text.replace(PICTURE_MARK, " ").match(/(?<!\p{L})\p{Ll}{3,}(?!\p{L})/gu) ?? []).length >=
-      2;
+    2;
+  const prose = pictures && words;
   for (const r of line.runs) {
     const m = isMathRun(r, fonts);
     let text = r.text;
@@ -461,6 +461,10 @@ export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false)
     }
     for (const ch of text) {
       if (/\s/.test(ch)) continue;
+      // W-2136: on a line with prose words, an accent over a symbol is that symbol's, not a sign
+      // of its own: a sentence with vector arrows on its letters ("we write x⃗ = (x1, …, xn)")
+      // counted its maths twice. A row of maths alone still counts its accents.
+      if (words && /\p{M}/u.test(ch)) continue;
       if (m || (strict ? MATH_BLOCK.test(ch) : MATH_SYMBOL.test(ch) || GREEK.test(ch))) n++;
     }
   }

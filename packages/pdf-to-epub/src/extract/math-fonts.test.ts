@@ -756,6 +756,39 @@ describe("W-2117: a TeX symbol font read by its published layout", () => {
   });
 });
 
+describe("W-2136: newtx's maths symbol font above 127", () => {
+  const { OPS } = pdfjs;
+  const draw = (fontName: string, ...shown: Array<[string, number]>) => {
+    const page = {
+      commonObjs: {
+        has: (id: string) => id === "f1",
+        get: () => ({ name: fontName, composite: false, type: "Type1", differences: new Map() }),
+      },
+    } as unknown as PDFPageProxy;
+    return pageGlyphs(pdfjs, page, {
+      fnArray: [OPS.beginText, OPS.setFont, OPS.showText],
+      argsArray: [
+        null,
+        ["f1", 10],
+        [shown.map(([unicode, originalCharCode]) => ({ unicode, originalCharCode, width: 600 }))],
+      ],
+    }).glyphs.map((g) => g.named ?? g.text);
+  };
+
+  it("reads the vector arrow and the dots as accents, and other codes past 127 as unread", () => {
+    expect(draw("ABCDEF+txsys", ["®", 174], ["¤", 164], ["¥", 165], ["¯", 175])).toEqual([
+      "\u20d7",
+      "˙",
+      "¨",
+      UNREAD_GLYPH,
+    ]);
+    // the file's own reading is kept, and txfonts' OMS font has nothing past 127
+    expect(draw("ABCDEF+txsys", ["(", 185])).toEqual(["("]);
+    expect(draw("ABCDEF+txsy", ["®", 174])).toEqual([UNREAD_GLYPH]);
+    expect(draw("ABCDEF+txsys", ["2", 50])).toEqual(["∈"]);
+  });
+});
+
 describe("W-2119 a summation sign at a letter's code", () => {
   // one closed outline through the given corners
   const poly = (...pts: Array<[number, number]>) =>
