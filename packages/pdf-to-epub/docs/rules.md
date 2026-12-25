@@ -11780,6 +11780,13 @@ a page that cites no such number is untouched. Top rows are never asked: notes g
 and a paper's running head ("2 ⇥ A. AUTHOR AND B. AUTHOR") on a page whose mathematics has an
 exponent 2 would pass as a note. A kept note is placed as S8 and S15 find it: where
 S8 does not take it into the page's note zone, it stays as small text in place.
+**W-1845 A number wrapped alone onto a line is its note's end.** *(New in WP-GL; S15
+`wrappedNumber`; changes W-71.)* "… London, 2019, p." / "157." read as a note 157 with no text,
+which stood in the page as a paragraph. A number alone on its row under a numbered note goes on
+from that note when the line above had no room for it, a marker or the zone's end follows, and it
+is not the number that comes next. *Origin:* new. *Could go wrong:* a note whose number stands
+alone, out of turn, under a full line and with no text of its own.
+
 
 **W-1410 A limit moved for reading order is masked and kept where it is drawn.** *(New in WP-DU;
 S3 `stackedLimit`, S16 `tightBox`; changes W-270.)* When W-270 moves a limit stacked under or

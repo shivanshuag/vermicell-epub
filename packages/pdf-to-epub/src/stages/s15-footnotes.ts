@@ -148,6 +148,35 @@ function lineStarts(lines: Line[]): (l: Line) => number {
   };
 }
 
+/**
+ * W-1845: line `i` of a zone is a number alone on its row that wrapped from the note above
+ * ("… London, 2019, p." / "157."), not a marker: the line above had no room for it, a new note or
+ * the zone's end follows it, and it is not the number that comes after the note's own.
+ */
+function wrappedNumber(
+  lines: Line[],
+  i: number,
+  note: RawNote,
+  startOf: (l: Line) => number,
+): boolean {
+  const line = lines[i] as Line;
+  const above = lines[i - 1];
+  const next = lines[i + 1];
+  const m = /^\s*(\p{Nd}{1,3})\s?[.)]?\s*$/u.exec(line.text);
+  if (!m?.[1] || !above || line.runs[0]?.script === "sup") return false;
+  if (!/^\p{Nd}+$/u.test(note.marker) || digitValue(m[1]) === digitValue(note.marker) + 1)
+    return false;
+  if (lines.some((l) => l !== line && l.row === line.row) || (next && !lineMarker(next)))
+    return false;
+  // The column's measure, from the zone's lines that lie over this one.
+  const right = (l: Line) => l.box.x + l.box.width;
+  const end = (l: Line) => startOf(l) + l.box.width;
+  const edge = Math.max(
+    ...lines.filter((l) => l.box.x <= right(line) && right(l) > line.box.x).map(end),
+  );
+  return line.box.y > above.box.y && end(above) + line.box.width > edge - line.size;
+}
+
 /** W-71 and W-74: split every zone into notes, carrying unfinished notes over the page break. */
 function splitZones(zones: NoteZone[]): RawNote[] {
   const notes: RawNote[] = [];
@@ -191,7 +220,8 @@ function splitZones(zones: NoteZone[]): RawNote[] {
     let current: RawNote | undefined;
     const continuesFrom = open && open.pageIndex === zone.pageIndex - 1 ? open : undefined;
     lines.forEach((line, i) => {
-      const marker = lineMarker(line);
+      const marker =
+        current && wrappedNumber(lines, i, current, startOf) ? undefined : lineMarker(line);
       const atStart =
         Math.abs(startOf(line) - left) <= tol || Math.abs(startOf(line) - indent) <= tol;
       if (marker && atStart && startOf(line) <= left + 3 * em) {

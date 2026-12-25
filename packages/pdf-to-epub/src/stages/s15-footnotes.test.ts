@@ -196,6 +196,46 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(noteText(n as NoteBlock)).toContain("runs on to the next page, where it ends.");
   });
 
+  it("keeps a page number that wrapped alone onto a line in its note (W-1845)", () => {
+    const long = "A. Author, The ironic title of a rather long book, London, 2019, p.";
+    // A right-to-left page is the same, mirrored.
+    const mirrored = (l: Line): Line => ({
+      ...l,
+      dir: "rtl",
+      box: { ...l.box, x: 600 - l.box.x - l.box.width },
+    });
+    const link = (
+      number: string,
+      first = long,
+      last = noteLine(0, 520, "19", "Ibid."),
+      place = (l: Line) => l,
+    ) =>
+      linkFootnotes({
+        blocks: [para("p1", 0, "A claim", "^18", " and another", "^19", ".")],
+        zones: [
+          {
+            pageIndex: 0,
+            lines: [
+              noteLine(0, 490, "17", `${long} 1`),
+              noteLine(0, 500, "18", first),
+              noteLine(0, 510, undefined, number),
+              last,
+            ].map(place),
+          },
+        ],
+      });
+    const out = link("157.");
+    expect(out.found).toBe(3);
+    expect(noteText(notes(out.blocks)[0] as NoteBlock)).toContain("2019, p. 157.");
+    // The number that comes next is a marker, whatever stands after it.
+    expect(link("19.").found).toBe(4);
+    // So is a number under a line that had room for it, or with its text on the next line.
+    expect(link("157.", "Ibid.").found).toBe(4);
+    expect(link("157.", long, noteLine(0, 520, undefined, "Another source.")).found).toBe(3);
+    expect(link("157.", long, undefined, mirrored).found).toBe(3);
+    expect(link("157.", "Ibid.", undefined, mirrored).found).toBe(4);
+  });
+
   it("continues a note S8 found running on, though it seemed to end a sentence (W-1210)", () => {
     const blocks = [para("p1", 0, "Body", "^1", " text."), para("p2", 1, "More", "^2", " text.")];
     const zones = [
