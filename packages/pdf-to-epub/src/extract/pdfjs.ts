@@ -80,6 +80,13 @@ import {
 } from "./math-fonts.ts";
 import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
+import {
+  bodyPastWidth,
+  closeNarrowLetters,
+  isAccented,
+  type NarrowLetter,
+  narrowLetters,
+} from "./narrow-letters.ts";
 import { composeNegations, dropSizeVariants } from "./negation.ts";
 import { evenScanLayer } from "./scan-layer.ts";
 import {
@@ -884,6 +891,8 @@ async function readPage(
 
   // W-2077: accents drawn after their letter, back over it.
   if (drawn.accents?.length) text.items = accentsOver(text.items, drawn.accents);
+  // W-2200: accented letters wider than their font says, with a space read after them.
+  if (drawn.narrow?.length) text.items = narrowClosed(text.items, drawn.narrow);
   // W-119: spans whose glyphs have no Unicode of their own take the span's ActualText.
   const spans = needsActualText(text.items) || (reread && needsActualText(given));
   // W-2132: where only non-joiners may be missing, the other spans stay as they are drawn.
@@ -2120,6 +2129,14 @@ function accentsOver(items: TextEntry[], accents: readonly BackAccent[]): TextEn
   return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
 }
 
+/** W-2200: `closeNarrowLetters` over the page's text items, whatever marks stand between them. */
+function narrowClosed(items: TextEntry[], narrow: readonly NarrowLetter[]): TextEntry[] {
+  const words = items.filter((e): e is GlyphEntry => !isMarker(e));
+  const fixed = closeNarrowLetters(words, narrow);
+  let k = 0;
+  return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
+}
+
 // W-1711: legacy Type 1 symbol encodings. An unrelated subset can
 // reuse a slot. Require its face, fallback character and advance together.
 export function legacyMathSlot(font: string, code: number, text: string, width: number) {
@@ -2151,6 +2168,8 @@ export interface PageGlyphs {
   maybeLegacy?: boolean;
   /** W-2077: the accents drawn back over the letter before them. */
   accents?: BackAccent[];
+  /** W-2200: the accented letters whose font gives them too small a width. */
+  narrow?: NarrowLetter[];
   /** W-2076: the fonts with a hyphen read from its outline. */
   hyphens?: ReadonlySet<string>;
 }
@@ -2162,6 +2181,8 @@ interface GlyphFacts {
   text?: string;
   /** Its code is kept with it. */
   coded: boolean;
+  /** W-2200: where an accented letter drawn wider than its advance ends (em). */
+  bodyEnd?: number;
   /** W-1793, W-1861: its text may stand for a sign, or is one letter or digit. */
   list?: "suspects" | "letters";
 }
@@ -2218,6 +2239,7 @@ export function pageGlyphs(
   const factsOf = new Map<string, Map<object, GlyphFacts>>();
   const pen = textPen(OPS);
   const accents = backAccents();
+  const narrow = narrowLetters();
   const MOVES = new Set([
     OPS.beginText,
     OPS.moveText,
@@ -2307,9 +2329,17 @@ export function pageGlyphs(
                   ? "letters"
                   : undefined,
           };
+          // W-2200: only the page's accented letters have their outlines looked at
+          if (width !== undefined && facts.letter && isAccented(unicode))
+            facts.bodyEnd = bodyPastWidth(
+              glyphPath(page, font, (g as { fontChar?: string }).fontChar),
+              width,
+              /^\p{Lu}/u.test(unicode),
+            );
           known.set(g, facts);
           if (width !== undefined && width <= NO_WIDTH) maybeLegacy = true;
         }
+        narrow.show(font, unicode, pen.hidden() ? undefined : facts.bodyEnd, pen.step);
         const { text } = facts;
         run = facts.letter ? run + 1 : 0;
         if (run >= WORD_MIN_LETTERS) wordy.add(font);
@@ -2365,8 +2395,20 @@ export function pageGlyphs(
     ...(maths.size ? { maths } : {}),
     maybeLegacy,
     accents: accents.found,
+    narrow: narrow.found,
     hyphens,
   };
+}
+
+/** The outline pdf.js loaded for a font's glyph, or undefined. */
+function glyphPath(
+  page: PDFPageProxy,
+  font: string,
+  fontChar: string | undefined,
+): ArrayLike<number> | undefined {
+  const key = `${font}_path_${fontChar ?? ""}`;
+  if (!fontChar || !page.commonObjs.has(key)) return undefined;
+  return (page.commonObjs.get(key) as { path?: ArrayLike<number> } | null)?.path;
 }
 
 /** A text matrix moved along its line, as each glyph drawn moves it. */
@@ -2388,9 +2430,9 @@ const SPACE_GAP = 1;
  * last one ended, or a word space after a white one.
  */
 function textPen(OPS: Pdfjs["OPS"]) {
-  type State = { ctm: Matrix; size: number; tc: number; tw: number; th: number };
+  type State = { ctm: Matrix; size: number; tc: number; tw: number; th: number; mode: number };
   const start: Matrix = [1, 0, 0, 1, 0, 0];
-  let st: State = { ctm: start, size: 0, tc: 0, tw: 0, th: 1 };
+  let st: State = { ctm: start, size: 0, tc: 0, tw: 0, th: 1, mode: 0 };
   const stack: State[] = [];
   let tm = start;
   let line = start;
@@ -2403,6 +2445,9 @@ function textPen(OPS: Pdfjs["OPS"]) {
     tm = movedAlong(tm, x * st.th);
   };
   let step: { from: typeof end; to: { ctm: Matrix; tm: Matrix } } | undefined;
+  // the origins of the last two glyphs
+  let origin: typeof end;
+  let before: typeof end;
   // where a glyph starts from the end of the one before it, along and across the line (em)
   const offset = (from: typeof end, to: { ctm: Matrix; tm: Matrix }) => {
     const [a, b, c, d, e, f] = multiply(to.ctm, to.tm);
@@ -2449,6 +2494,7 @@ function textPen(OPS: Pdfjs["OPS"]) {
       else if (fn === OPS.setCharSpacing) st.tc = n(0);
       else if (fn === OPS.setWordSpacing) st.tw = n(0);
       else if (fn === OPS.setHScale) st.th = (n(0) || 100) / 100;
+      else if (fn === OPS.setTextRenderingMode) st.mode = n(0);
     },
     show(piece: unknown): (before: string) => boolean {
       if (typeof piece === "number") advance((-piece / 1000) * st.size);
@@ -2459,10 +2505,19 @@ function textPen(OPS: Pdfjs["OPS"]) {
       advance((width / 1000) * st.size + st.tc + (isSpace ? st.tw : 0));
       end = { ctm: st.ctm, tm };
       step = { from, to: at };
+      before = origin;
+      origin = at;
       return (before) => near(from, at, before);
     },
     /** W-2077: how the last glyph shown stands from the end of the one before it. */
     offset: () => (step ? offset(step.from, step.to) : undefined),
+    /** Whether text is drawn unseen, as the text under a scan is. */
+    hidden: () => st.mode === 3 || st.mode === 7,
+    /** W-2200: where the last glyph's origin lies from that of the one before it. */
+    step: () => {
+      const at = origin && offset(before, origin);
+      return at && ([at[0] / (st.th || 1), at[1]] as const);
+    },
   };
 }
 

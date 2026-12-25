@@ -26,6 +26,15 @@ export interface Ink {
   count: number;
 }
 
+/** Where the ink ends on the right (em) in the rows from `low` to `high` (em), or undefined. */
+export function inkEnd(ink: Ink, low: number, high: number): number | undefined {
+  const [from, to] = [low, high].map((y) => Math.round(y / CELL_EM) - FOOT) as [number, number];
+  for (let c = ink.columns - 1; c >= 0; c--)
+    for (let r = from; r < to; r++)
+      if (ink.cells[c * ROWS + r]) return (ink.left + c + 1) * CELL_EM;
+  return undefined;
+}
+
 /** W-2075: the cells whose middle the outline's fill covers (non-zero winding). */
 export function inkOf(path: Path | undefined): Ink | undefined {
   const cs = contours(path);

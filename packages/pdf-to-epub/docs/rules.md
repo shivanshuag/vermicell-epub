@@ -6757,6 +6757,20 @@ of a manual were unreadable, and their numbers were lost, while the same face wa
 elsewhere on the page. *How it could go wrong:* with no such sister on the page the font stays
 as it was.
 
+**W-2200 A letter wider than its font says keeps its word whole.** *(New in WP-IE;
+`src/extract/narrow-letters.ts`; after W-2077, before W-12.)* Some files keep their accented letters
+in fonts of their own whose advance widths are too small (278 thousandths for an "á" drawn 440 wide),
+and set the next letter where the drawn one ends, by a move or by character spacing. pdf.js reads
+that way as a space, between two items or inside one. For each accented letter, and each Latin letter
+beyond the plain alphabet ("ß", "ø", "ł"), the outline is read once per font and page: the letter is
+narrow when its body, from the baseline to under the accents, ends 0.05 em or more past its advance.
+The glyph drawn after a narrow letter goes on in its word when it isn't a space, stands on the same
+baseline, and starts within 0.1 em of the drawn end (of the serifs too, for a capital); then the spaces
+read between the two are dropped, and the letter's item is widened to the next. An accent or a
+stroke that leans over the next letter, as in italics, doesn't count, nor does unseen text, as under a scan, whose outlines mean nothing. A font whose
+letters stand in the items in another order than drawn is left as it is. *Why:* "espé cies", "á gua", "aç ão", thousands of times in a book.
+*How it could go wrong:* a word space that is only a move, not a glyph, and under 0.1 em wide would close.
+
 **W-281 Hidden lines cut by a hyphen go to the ledger whole.** *(New in WP-K3; extractor,
 W-150.)* Consecutive W-133 drops, the first ending in a letter and a hyphen and the next
 starting in lowercase, become one ledger entry with the word joined ("differ-" + "ence" →

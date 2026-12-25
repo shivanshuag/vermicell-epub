@@ -2678,3 +2678,8 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `STRIKE_LENGTH_RATIO` (WP-IB) | 1.6 | src/stages/s3-struck.ts | a strike's length to its words' | ratio | W-2164 | word widths are reckoned from the run's mean letter |
 | `SCRIPT_LOW_EM`, `SCRIPT_HIGH_EM` (WP-IB) | -0.35, 0.7 | src/stages/s3-struck.ts | a strike over the baseline of a raised or lowered letter in the word | × its type size (relative) | W-2164 | a term under a fraction's bar is 0.8 and more under it |
 | `HIDING_HEIGHT` (WP-IB) | 30 pt | src/stages/s3-struck.ts | the least height of a ground that hides a rule | points | W-2164 | taller than two lines of text, so a highlight laid over a strike does not count |
+| `REACH_MIN_EM` (WP-IE) | 0.05 | src/extract/narrow-letters.ts | how far a letter's body is drawn past its advance width, at least | × em (relative) | W-2200 | sound fonts reach 0.04 at most, in italics; broken ones 0.1 to 0.3 |
+| `BODY_LOW_EM`, `BODY_HIGH_EM` (WP-IE) | 0, 0.42 | src/extract/narrow-letters.ts | the rows judged as a letter's body | × em (relative) | W-2200 | the small letters' height, without accents |
+| `CAPITAL_HIGH_EM` (WP-IE) | 0.68 | src/extract/narrow-letters.ts | the same for where a capital ends | × em (relative) | W-2200 | the top serifs are a capital's widest part |
+| `NEXT_MAX_EM`, `NEXT_BACK_EM` (WP-IE) | 0.1, 0.1 | src/extract/narrow-letters.ts | how far from the drawn end the word's next letter starts | × em (relative) | W-2200 | a word space is 0.2 em or more |
+| `LEVEL_EM` (WP-IE) | 0.05 | src/extract/narrow-letters.ts | how far the next letter's baseline may differ | × em (relative) | W-2200 | |
