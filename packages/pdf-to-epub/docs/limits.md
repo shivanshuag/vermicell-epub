@@ -2631,6 +2631,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `CHAIN_GAP` (WP-HX) | 2 | src/stages/s14-chapter-series.ts | numbers in a row that such a chain may lack | numbers | W-2129 | a misprint, a title that was not read |
 | `APART_MIN_CHARS` (WP-HX) | 200 | src/stages/s14-chapter-series.ts | text between two such titles at least | characters | W-2129 | a contents list has none |
 | `CHAPTER_MIN_CHARS` (WP-HX) | 1500 | src/stages/s14-chapter-series.ts | text of the middle one of the chapters | characters | W-2129 | most of a page; items of a list are shorter |
+| `INNER_MIN` (WP-HX) | 2 | src/stages/s14-series-levels.ts | titles in a row inside one chapter before they are its sections | titles | W-2191 | one numbered title may be a name's initial |
 | `EDGE_PITCH` (WP-HV) | 1.7 | src/stages/s16-figure-edges.ts | a paragraph's lines are at most this far apart, baseline to baseline | × size | W-2112 | FLOW_PITCH (W-1161) and a tenth, for text set with wide leading |
 | `EDGE_PITCH_TOL` (WP-HV) | 0.12 | src/stages/s16-figure-edges.ts | how much wider the step into the figure may be than the paragraph's own | × size | W-2112 | rounding and a superscript move a baseline by less; a paragraph gap is more |
 | `EDGE_PITCH_ALONE` (WP-HV) | 1.4 | src/stages/s16-figure-edges.ts | the step allowed when no third line shows the paragraph's own | × size | W-2112 | text is set with 1.1 to 1.4 × its size |

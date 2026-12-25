@@ -21,9 +21,9 @@ import {
 import { isAllCaps } from "./scripts.ts";
 
 /** W-2129: chapters in a row before their numbers tell them. */
-const CHAIN_MIN = 4;
+export const CHAIN_MIN = 4;
 /** W-2129: numbers in a row that a chain may lack. */
-const CHAIN_GAP = 2;
+export const CHAIN_GAP = 2;
 /** W-2129: characters between two titles at least, and in the middle one of the chain's chapters. */
 const APART_MIN_CHARS = 200;
 const CHAPTER_MIN_CHARS = 1500;
@@ -42,6 +42,12 @@ export function romanValue(text: string): number | undefined {
   return d.reduce((n, x, i) => n + (x < (d[i + 1] ?? 0) ? -x : x), 0);
 }
 
+/** A number in figures, in Roman figures or in a word up to twenty. */
+export function numberValue(text: string): number | undefined {
+  const word = NUMBER_WORDS.indexOf(text.toLowerCase()) + 1;
+  return romanValue(text.toUpperCase()) ?? (word || Number(text) || undefined);
+}
+
 /** A line of a contents list: dots or a rule and a page number close it. */
 const CONTENTS_LINE = /(?:[.…·_–—-]\s?){3,}\s*[\p{L}\d]{0,4}(?:[-–.]\d+)?$/u;
 
@@ -53,13 +59,10 @@ function numberOf(line: string): { n: number; form: string } | undefined {
   const chapter = CHAPTER_START.exec(text)?.[0].split(" ");
   if (chapter) {
     const [word, number] = chapter as [string, string];
-    const n =
-      romanValue(number.toUpperCase()) ??
-      (NUMBER_WORDS.indexOf(number.toLowerCase()) + 1 || Number(number));
+    const n = numberValue(number);
     // "Section 3 of the Act …": words that go on in small letters are a sentence.
     const rest = text.slice(chapter.join(" ").length);
-    if (!Number.isInteger(n) || !/^(?:[.:—–-]*\s*(?:["“”'‘’«¿¡(]*[\p{Lu}\d].*)?)$/u.test(rest))
-      return undefined;
+    if (!n || !/^(?:[.:—–-]*\s*(?:["“”'‘’«¿¡(]*[\p{Lu}\d].*)?)$/u.test(rest)) return undefined;
     return { n, form: word.toLowerCase() };
   }
   const m = ROMAN_TITLE.exec(text);

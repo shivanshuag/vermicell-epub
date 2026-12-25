@@ -4085,6 +4085,28 @@ in a tagged document; an outline that names only the parts gets the chapters und
 chapters were in no contents list, and "II. The Machine" was the first words of the text. *Could go
 wrong:* long numbered articles of a law or a questionnaire become chapters, which they are.
 
+**W-2190 One level for the titles of one series.** *(New in WP-HX; S14, `evenSeries` in
+`s14-series-levels.ts`; with W-56, W-2129.)* W-56 ranks titles by their looks, and "Chapter Two" may
+look otherwise than "Chapter One": the number on a line of its own, a long title set smaller. The
+numbers say what belongs together. `CHAIN_MIN` titles or more in one form ("Chapter 3", "IV. …"),
+each one number up (`CHAIN_GAP` may be missing), get one level, and the titles under them move along.
+It is the highest level one of them has, or, where parts of the book stand over them, the one that most
+have. A chapter in parts may name itself again. The forms go from the outside in: words
+("Book", "Chapter"; the one that starts over more often lies inside), Roman numbers, letters, a
+number alone. A number alone that fills a gap ("II." between "I. Success" and "III. Rouge et Noir") is one of
+the series. No series runs on past a title of the one that holds it. Letters and lone numbers are not evened by
+themselves. Only where W-56 gave the levels: tags and an outline are the author's own. *Why:* half
+the chapters of a book stood among the sections of the other half. *Could go wrong:* two series in one form
+and with numbers that go on from each other are taken for one.
+
+**W-2191 A series inside a chapter of another one.** *(New in WP-HX; S14, `evenSeries`.)* A series
+that stands whole between two titles in a row of an outer one ("A.", "B." between "II." and "III.") is
+what the first of them holds: it goes one level below, if it is not below yet. One such series has
+`INNER_MIN` titles or more; then a lone "A." in another chapter goes with it. Not after another title on
+the chapter's level ("References"), nor after the last chapter, whose end no number tells. No title
+goes below `NAV_MAX_DEPTH`, so the contents list loses none. *Why:* sections "II." and "III." stood
+beside "Chapter 1". *Could go wrong:* a series that follows a chapter without belonging to it goes under it.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

@@ -35,6 +35,7 @@ import type {
 } from "../types.ts";
 import { allBold } from "./s9-paragraphs.ts";
 import { chapterSeries } from "./s14-chapter-series.ts";
+import { evenSeries } from "./s14-series-levels.ts";
 import { isContentsTitle } from "./s16-contents.ts";
 import { CAPTION_OPENS, CAPTION_START } from "./s16-floats.ts";
 import { opensReferences, referenceTitle } from "./s16-references.ts";
@@ -510,6 +511,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     sectionLevels(blocks, stats.bodySize, fire);
     const chapters = chapterSeries(blocks, false).length;
     if (chapters) fire("W-2129", chapters);
+    evenSeries(blocks, fire);
     navFlat = headingNav(blocks);
   }
 
