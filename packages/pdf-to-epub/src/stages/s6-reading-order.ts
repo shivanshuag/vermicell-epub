@@ -25,6 +25,7 @@ import { afterTitles, besideTitles } from "./s6-beside-title.ts";
 import { outsideBoxes, pieceMetrics, pullQuotes, sideBoxes } from "./s6-boxes.ts";
 import { runsOn } from "./s6-flow.ts";
 import { wholeListings } from "./s6-listings.ts";
+import { referenceTitle } from "./s16-references.ts";
 
 /** Blank space between rows, in line pitches, that starts a new block (our W-23 extension). */
 const STRIP_GAP_LP = 1.5;
@@ -146,7 +147,66 @@ function orderWhole(page: PageLines, options: ReadingOrderOptions): PageLayout {
   const layout = options.nested ? initial : sourceColumns(page, initial);
   if (!options.nested) footLast(layout);
   for (const r of layout.regions) r.lines = captionsWhole(r.lines, page.floats ?? []);
-  if (!options.nested && page.index < FRONT_MATTER_PAGES) return sideBySideHeads(layout);
+  if (options.nested) return layout;
+  const parted = referencesBelow(layout);
+  return page.index < FRONT_MATTER_PAGES ? sideBySideHeads(parted) : parted;
+}
+
+/** W-2183: a reference list is set in type at most this share of the size of the text above it. */
+const REFERENCE_TYPE = 0.9;
+/** W-2183: how far apart, in lines of the list, its first lines in two columns may stand. */
+const REFERENCE_ROW = 0.5;
+
+/**
+ * W-2183: a reference list set across the foot of a page in columns of its own, under text that
+ * ends in columns too. Its title stands over the first column alone, so the page read as two whole
+ * columns: the first ran from the text into the list, and the text at the top of the second (who
+ * wrote what, who paid) came out in the middle of the list. The page is parted at the title
+ * where, in every other column, larger type ends above it and the list's type starts on the row
+ * of its first line and goes on to the column's end.
+ */
+export function referencesBelow(layout: PageLayout): PageLayout {
+  const { regions } = layout;
+  for (const [at, r] of regions.entries()) {
+    const k = r.kind === "column" ? r.lines.findIndex((l) => referenceTitle(l.text)) : -1;
+    const title = r.lines[k];
+    const first = r.lines[k + 1];
+    if (!title || !first || k < 1) continue;
+    const cols = regions.filter((q) => q.kind === "column" && q.band === r.band);
+    if (cols.length < 2 || cols[0] !== r) continue;
+    const listed = medianSize(r.lines.slice(k + 1));
+    const cuts = cols.map((q) =>
+      q === r ? k : q.lines.findIndex((l) => l.box.y + l.box.height > title.box.y),
+    );
+    const parts = cols.every((q, i) => {
+      const cut = cuts[i] as number;
+      const head = q === r ? first : q.lines[cut];
+      return (
+        cut > 0 &&
+        !!head &&
+        Math.abs(head.baseline - first.baseline) <= REFERENCE_ROW * listed &&
+        listed <= REFERENCE_TYPE * medianSize(q.lines.slice(0, cut)) &&
+        medianSize(q.lines.slice(q === r ? cut + 1 : cut)) <= listed + SAME_SIZE_TOL
+      );
+    });
+    if (!parts) continue;
+    const half = (upper: boolean) =>
+      cols.map((q, i) => {
+        const cut = cuts[i] as number;
+        const lines = upper ? q.lines.slice(0, cut) : q.lines.slice(cut);
+        return region(q.pageIndex, q.kind, upper ? q.band : q.band + 1, q.column, lines);
+      });
+    const rest = regions.slice(at).filter((q) => !cols.includes(q));
+    return {
+      ...layout,
+      regions: [
+        ...regions.slice(0, at),
+        ...half(true),
+        ...half(false),
+        ...rest.map((q) => (q.band > r.band ? { ...q, band: q.band + 1 } : q)),
+      ],
+    };
+  }
   return layout;
 }
 

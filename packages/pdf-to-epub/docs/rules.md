@@ -2871,6 +2871,15 @@ is another label (a name and a place stacked over a picture). A frame with nothi
 anywhere on the page (an article's abstract under its "Abstract" tab) is read where it stands. *Could go wrong:* a header band as
 wide as its frame is a table's first row and is no tab.
 
+**W-2183 A reference list in columns of its own under the text's columns.** *(New in WP-ID; S6
+`referencesBelow`.)* At a paper's end the text can stop halfway down the page in both columns, with
+the list set under it, again in two columns, in smaller type. The title stands over the first
+column only, so the page read as two whole columns, and the text at the top of the second (who
+wrote what, who paid) came out in the middle of the list, which ended there. The page is parted at
+the title where in every column larger type stands above it, the list's lines start on one row and
+the list's type goes on to the column's end. A list that runs on at the top of the next column, or
+has text beside it, keeps the order it had.
+
 **W-1768 A page's foot line is read last.** *(New in WP-GC; S6 `footLast`, S12, W-200.)* An
 Artifact line printed once is given back as text (W-200). When it is the lowest line of a page of
 several columns, stands in a column that is not the last, and nothing else is within
