@@ -39,6 +39,7 @@ import type {
   HeadingCandidate,
   Inline,
   Line,
+  LineRun,
   ListBlock,
   ListItem,
   PageBlocks,
@@ -736,10 +737,45 @@ const CODE_PITCH_TOL_PT = 1.5;
 const CODE_GAP_TOL_CELLS = 0.2;
 const CODE_GAP_MAX_CELLS = 16;
 
+/** W-2146: a column wider than its characters by this share is one of a grid. */
+const CODE_GRID_MIN_SHARE = 0.02;
+const CODE_GRID_MIN_GAPS = 3;
+/** The most of a column that is blank on one side of a word. */
+const CODE_GRID_SIDE = 0.15;
+
+/**
+ * W-2146: the width of a column where the characters are spread over a grid of wider columns.
+ * Each word stands in the middle of its columns, so the middles of two words with one space
+ * between them are half of each word's columns and one more apart.
+ */
+function gridColumn(lines: Line[], width: number): number | undefined {
+  const found: number[] = [];
+  for (const l of lines)
+    for (const [i, r] of l.runs.entries()) {
+      const prev = l.runs[i - 1];
+      if (!prev || r.gapBefore === "none") continue;
+      const gap = r.x - prev.x - prev.width;
+      if (gap < 0.5 * width || gap > 1.5 * width) continue;
+      const columns = ([...prev.text].length + [...r.text].length) / 2 + 1;
+      found.push((r.x + r.width / 2 - prev.x - prev.width / 2) / columns);
+    }
+  if (found.length < CODE_GRID_MIN_GAPS) return undefined;
+  const column = found.sort((a, b) => a - b)[found.length >> 1] as number;
+  return column >= (1 + CODE_GRID_MIN_SHARE) * width ? column : undefined;
+}
+
+/** W-2146: a run with the blank sides of its first and last column, or the run without a grid. */
+const onGrid = (r: LineRun, column: number | undefined): LineRun => {
+  if (!column) return r;
+  const spare = ([...r.text].length * column - r.width) / 2;
+  const side = Math.min(Math.max(0, spare), CODE_GRID_SIDE * column);
+  return { ...r, x: r.x - side, width: r.width + 2 * side };
+};
+
 /** W-41: lineText normalises gaps to one space. In code a gap spanning
  * whole character cells keeps columns aligned. Only restore spaces, never
  * overwrite text that a later stage changed. */
-function codeRow(line: Line, width: number): string {
+function codeRow(line: Line, width: number, tol: number): string {
   if (line.dir !== "ltr" || !(width > 0) || !line.runs.length) return line.text;
   let row = "";
   for (const [i, r] of line.runs.entries()) {
@@ -749,9 +785,7 @@ function codeRow(line: Line, width: number): string {
       const n = Math.round(cells);
       // Two standard tab stops cover ordinary alignment. A much wider
       // gap may separate columns on the page.
-      row += " ".repeat(
-        n >= 2 && n <= CODE_GAP_MAX_CELLS && Math.abs(cells - n) <= CODE_GAP_TOL_CELLS ? n : 1,
-      );
+      row += " ".repeat(n >= 2 && n <= CODE_GAP_MAX_CELLS && Math.abs(cells - n) <= tol ? n : 1);
     }
     row += r.text;
   }
@@ -779,7 +813,7 @@ function codePitch(lines: Line[]) {
  * that runs down the whole listing there is narrowed; undefined when there is no such column, or
  * when the rows don't fit a small screen even so.
  */
-function columnRows(lines: Line[], indents: number[], width: number) {
+function columnRows(lines: Line[], indents: number[], width: number, tol: number) {
   const wide: [number, number][] = [];
   const starts = new Map<number, number>();
   const rows: string[] = [];
@@ -791,7 +825,7 @@ function columnRows(lines: Line[], indents: number[], width: number) {
       if (prev && r.gapBefore !== "none") {
         const cells = (r.x - prev.x - prev.width) / width;
         const n = Math.round(cells);
-        const fits = Math.abs(cells - n) <= CODE_GAP_TOL_CELLS;
+        const fits = Math.abs(cells - n) <= tol;
         if (n > CODE_GAP_MAX_CELLS) {
           if (!fits) return;
           wide.push([row.length, row.length + n]);
@@ -824,7 +858,6 @@ function columnRows(lines: Line[], indents: number[], width: number) {
 
 /** W-41: each line keeps its leading spaces, from its left over the mono character width. */
 function codeText(lines: Line[]): string {
-  const left = Math.min(...lines.map((l) => l.box.x));
   const charWidth =
     lines.flatMap((l) => l.runs).reduce((w, r) => w + r.width, 0) /
     Math.max(
@@ -832,10 +865,19 @@ function codeText(lines: Line[]): string {
       lines.flatMap((l) => l.runs).reduce((c, r) => c + [...r.text].length, 0),
     );
   const pitch = codePitch(lines);
-  const indents = lines.map((l) => Math.max(0, Math.round((l.box.x - left) / (charWidth || 1))));
+  const column = gridColumn(lines, charWidth);
+  const seated = column
+    ? lines.map((l) => ({ ...l, runs: l.runs.map((r) => onGrid(r, column)) }))
+    : lines;
+  const start = (l: Line) => (column && l.runs[0] ? l.runs[0].x : l.box.x);
+  const left = Math.min(...seated.map(start));
+  const cell = column ?? charWidth;
+  // W-2146: with the column known, every gap is a count of columns.
+  const tol = column ? 0.5 : CODE_GAP_TOL_CELLS;
+  const indents = seated.map((l) => Math.max(0, Math.round((start(l) - left) / (cell || 1))));
   const rows =
-    columnRows(lines, indents, charWidth) ??
-    lines.map((l, i) => " ".repeat(indents[i] as number) + codeRow(l, charWidth));
+    columnRows(seated, indents, cell, tol) ??
+    seated.map((l, i) => " ".repeat(indents[i] as number) + codeRow(l, cell, tol));
   return lines
     .map((l, i) => {
       const previous = lines[i - 1];

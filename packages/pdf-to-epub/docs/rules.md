@@ -3351,6 +3351,32 @@ be longer than `CODE_ALIGNED_MAX_CHARS`. *Origin:* new. *Why:* two sorted lists 
 show which list a name is in. *Could go wrong:* the columns of a wide listing still close up,
 because in line they would wrap in the middle on a small screen.
 
+**W-2145 Code set on a grid keeps only the spaces that leave a column empty.** *(New in WP-HZ;
+extractor, `src/extract/cells.ts`.)* A listing may give each character a column wider than its glyph
+and set each word in the middle of its columns. The gaps beside a word of one character (a dot, a
+quotation mark, a bracket) are then wide enough to read as a space. For fonts of one width whose
+letters stand at least `SPREAD_MIN_EM` apart (the middle one of `SPREAD_MIN_PAIRS` or more pairs
+of one size on the page, in lines all in such fonts) and at one distance (`GRID_SHARE` of them
+within `GRID_TOL` of a column), the column is that step from letter to letter; a gap is a space only when the next
+character starts `EMPTY_COLUMN` columns or more after the one before it. A space that the page
+draws always stays, and a piece of a line that also holds letters of another kind of font is left
+alone. So is a gap between two Chinese or Japanese letters: a later stage reads letters set apart as
+a whole, and closing some of their gaps would hide the others from it.
+An item that ends at a gap closed here is widened to the next one, so that S3 reads no space either.
+*Origin:* new. *Why:* "openai . py", "execute ()", "https :// api . openai . com" can't be copied
+and run, nor read as printed. *Could go wrong:* a typesetter that squeezes a line to half a column
+between two words loses that space; print shows none there either.
+
+**W-2146 On a grid, indents and gaps are counted in its columns.** *(New in WP-HZ; S10 `codeText`,
+`gridColumn`, `onGrid`; changes W-41 and W-2068.)* W-41 counts in the characters' own width, which
+on a grid is less than a column: an indent came out too deep, and a gap inside a line fitted no
+whole number and became one space. The column is the middle value of what the gaps of one space in
+the block give, each word standing in the middle of its columns (`CODE_GRID_MIN_GAPS` gaps or more,
+and `CODE_GRID_MIN_SHARE` wider than a character); every indent and gap is then the nearest number
+of columns. A block without such a grid is counted as before. *Origin:* new. *Why:* behind line
+numbers an indent is a gap inside the line, and in some languages it is the program's meaning.
+*Could go wrong:* a listing of a few lines shows too few gaps to find its column.
+
 **W-2065 Lines all in typewriter type are no equation.** *(New in WP-HO; S16 `detectPageFloats`,
 with W-92.)* In a book whose body type is no typewriter face, a display whose every line is in
 typewriter type is a program's lines and stays text, whatever signs it holds. A line in another

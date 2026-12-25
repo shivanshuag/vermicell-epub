@@ -63,6 +63,7 @@ import type {
 } from "../types.ts";
 import { accentsToLetters, type BackAccent, backAccents } from "./accents.ts";
 import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
+import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
 import { type Cover, paintedOver } from "./covered.ts";
 import {
   fontLayout,
@@ -895,6 +896,8 @@ async function readPage(
   }
   // W-760 (WP-AL): tracked-out letters keep only the word spaces their glyphs draw.
   text.items = trackedItems(pdfjs, ops, text.items, drawn.names);
+  // W-2145: code set on a grid wider than its glyphs has a space only where a column is empty.
+  if (withText) text.items = codeCells(pdfjs, page, ops, text.items, drawn.names);
   // W-924 (WP-AU): items after an invisible format mark that advances the pen go back in place.
   if (withText) text.items = formMarkLag(pdfjs, ops, text.items, drawn.names);
   // W-881 (WP-AR): letters that start left of the page but show on it go back on their item.
@@ -3049,6 +3052,38 @@ function trackedItems(
   if (fixed === words) return items;
   let k = 0;
   return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
+}
+
+/** W-2145: glyphs of one advance width that make a font one of a single width without its flag. */
+const ONE_WIDTH_MIN_GLYPHS = 12;
+
+/** W-2145: closes the spaces pdf.js reads inside the columns of a listing (see `closeCells`). */
+function codeCells(
+  pdfjs: Pdfjs,
+  page: PDFPageProxy,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  items: TextEntry[],
+  names?: Map<object, string>,
+): TextEntry[] {
+  const known = new Map<string, boolean>();
+  const fixed = (id: string) => {
+    let is = known.get(id);
+    if (is === undefined) {
+      const font = page.commonObjs.has(id)
+        ? (page.commonObjs.get(id) as { isMonospace?: boolean; widths?: number[] } | null)
+        : null;
+      is = !!font?.isMonospace || equalWidthGlyphs(font?.widths) >= ONE_WIDTH_MIN_GLYPHS;
+      known.set(id, is);
+    }
+    return is;
+  };
+  const words = items.filter((e): e is GlyphEntry => !isMarker(e));
+  if (!words.some((e) => fixed(e.fontName))) return items;
+  const glyphs = cellGlyphs(pdfjs.OPS, ops, names);
+  const closed = closeCells(words, glyphs, cellWidths(glyphs, fixed));
+  if (closed === words) return items;
+  let k = 0;
+  return items.map((e) => (isMarker(e) ? e : (closed[k++] as GlyphEntry)));
 }
 
 /**

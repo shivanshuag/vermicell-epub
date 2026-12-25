@@ -129,3 +129,41 @@ it("W-2068 keeps the columns of a listing in line across a wide gap", () => {
     ]),
   ).toBe(`one.py [ 50%] 0.12 s\ntwo.py [100%] 0.14 s\n${wide} =`);
 });
+
+it("W-2146 counts the columns of a grid wider than its characters", () => {
+  // Characters 5 wide in columns of 6; a word stands in the middle of its columns.
+  const row = (words: [number, string][], y: number) => {
+    const l = line(
+      words.map(([, text]) => ({ text, mono: true })),
+      { y },
+    );
+    words.forEach(([column, text], i) => {
+      const run = l.runs[i];
+      if (run) Object.assign(run, { x: 50 + 6 * column + 0.5, width: 6 * text.length - 1 });
+    });
+    const [first, last] = [l.runs[0], l.runs.at(-1)];
+    if (first && last) l.box = { ...l.box, x: first.x, width: last.x + last.width - first.x };
+    return l;
+  };
+  const code = [
+    "def f(a, b):",
+    "    if a == b:",
+    "        return a",
+    "    x   = [a, b]",
+    "    y   = 2",
+  ];
+  const lines = code.map((text, i) =>
+    row(
+      [...text.matchAll(/\S+/gu)].map((m) => [m.index, m[0]]),
+      100 + 12 * i,
+    ),
+  );
+  const zones = { pageIndex: 0, regions: [region(lines)], notes: [], continuesNote: false };
+  const s = stats();
+  const { blocks } = classifyBlocks(zones, buildParagraphs(zones, s), s, {
+    pageCount: 1,
+    width: 400,
+    height: 600,
+  });
+  expect(blocks).toMatchObject([{ kind: "code", text: code.join("\n") }]);
+});
