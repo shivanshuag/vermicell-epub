@@ -197,6 +197,30 @@ describe("W-1061 entries run together in a flush list (new in WP-BB)", () => {
   });
 });
 
+describe("W-1061 a labelled entry whose journal opens a line (new in WP-HI)", () => {
+  const list = (rows: string[]) => {
+    const lines = rows.map((t, k) => line(t, 50, 100 + 12 * k));
+    const p = para("r1", rows.join(" "), { lines });
+    return refs(markReferences([heading("References"), p], 10).blocks);
+  };
+
+  it("is not cut before the journal's name (should not fire)", () => {
+    const rows = [
+      "2. Tanner J, Yule K. Two cases of obstruction due to a mushroom.",
+      "Surgery Rep. 2019;7(4):298-300.",
+    ];
+    expect(list(rows)).toEqual([rows.join(" ")]);
+  });
+
+  it("is still cut before the next label", () => {
+    const rows = [
+      "2. Tanner J, Yule K. Two cases of obstruction. Surgery Rep. 2019;7(4):298-300.",
+      "3. Newman G, Tolley L. A case series. Case Rep. 2020;10:328.",
+    ];
+    expect(list(rows)).toEqual(rows);
+  });
+});
+
 describe("W-1062 a hanging-indent list read as verse (new in WP-BB)", () => {
   it("rejoins each entry from its rows", () => {
     const lines = [

@@ -357,11 +357,14 @@ const sameColumn = (a: Line, b: Line) =>
  * whose text opens with an author or a label, starts an entry of its own. In a list with no
  * indent at all, the line must also end a sentence before it and carry the entry's year near
  * its start (`ENTRY_HEAD` characters): "… Suhrkamp." then "Buber, Martin (1995): …".
+ * After an entry with a label ("2. Smith J, …") only a line with a label starts one: a journal's
+ * name at the margin ("Surgery Rep. 2019; …") reads like an author.
  */
 function entryStarts(p: Para, bodySize: number): number[] {
   const lines = p.lines ?? [];
   const tol = 0.4 * bodySize;
   const out: number[] = [];
+  const marked = ENTRY_MARKER.test(lines[0]?.text.trim() ?? "");
   for (let k = 1; k < lines.length; k++) {
     const l = lines[k] as Line;
     const prev = lines[k - 1] as Line;
@@ -373,6 +376,7 @@ function entryStarts(p: Para, bodySize: number): number[] {
     const text = l.text.trim();
     const before = prev.text.trim();
     if (!(AUTHOR_START.test(text) || ENTRY_MARKER.test(text))) continue;
+    if (marked && !ENTRY_MARKER.test(text)) continue;
     if (!ENTRY_END.test(before) || /[-‐,]\s*$/u.test(before)) continue;
     if (!hung && !(/[.)]$/u.test(before) && ENTRY_YEAR.test(text.slice(0, ENTRY_HEAD)))) continue;
     out.push(k);

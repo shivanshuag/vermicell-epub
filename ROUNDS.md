@@ -321,3 +321,4 @@ out.
 | WP-HY, languages | 2026-12-25 | PDF. A book says the right language where its first paragraphs are too few or too mixed to tell: Persian and Urdu, lists in Japanese, Finnish verse (W-2134). |
 | WP-HY, Persian | 2026-12-25 | PDF. Persian words keep their half space, and the word for "and" its spaces (W-2131, W-2132). |
 | WP-IB, struck-out text | 2026-12-25 | PDF, struck-out text. Words with a rule drawn through their middle are struck out in the book too, in running text, notes and tables; they read like the rest of the text (W-2164). |
+| WP-HI (references) | 2026-12-25 | PDF, reference lists. A numbered reference is no longer cut in two where a line opens with the journal's name (W-1061). |

@@ -6099,7 +6099,9 @@ before a line at the column's left margin that opens like an entry (an author's 
 Initials" or "Surname, Firstname", or a marker) when the line before ends an entry (a stop, a
 bracket, a digit or a URL; not a hyphen or a comma). In a list without a hanging indent (where
 nothing but the start tells entries apart) the line before must also end in a stop or bracket, and
-the line must hold a year within its first 80 characters. *Why:* in flush or tight lists, S9 has no
+the line must hold a year within its first 80 characters. (Changed in WP-HI) After an entry that
+opens with a label ("2.", "[7]") only a line with a label starts the next: a journal's name at the
+margin ("Surgery Rep. 2019; …") reads like an author. *Why:* in flush or tight lists, S9 has no
 indent to break on, and several entries ran on as one paragraph.
 
 **W-1062 Entry rows read as verse go back to entries.** *(New in WP-BB; S16, `verseRows`; with
