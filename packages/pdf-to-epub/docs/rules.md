@@ -948,6 +948,17 @@ narrower than any letter, or, on a page without a stem, a sign takes no width. A
 name that fails this is not read, and W-1911 can refuse its page or its book. Not read right: a
 stem or a vowel sign typed after an accent with a numeral (six words in 90 pages).
 
+**W-2051 The Nepali layout.** *(New in WP-HM; `legacyReading`, `drawsOnly`; extends W-1910.)* The
+Preeti fonts put letters on the keys that sound like them ("k" is "प", "u" is "ग"), vowel signs on
+the brackets and digits over the number row. Their table was read from the glyphs beside the
+printed page, and has only the keys seen there. It is used under W-2050's conditions: the name, no
+key outside the table, and a stem of "ा" (key "f") narrower than any letter.
+
+**W-2052 One key for the visarga and the colon.** *(New in WP-HM; extractor `readLegacyFonts`,
+`VISARGA_OR_COLON`.)* The Nepali layout draws both with one key. Right after a letter or a sign it
+is a visarga ("नमः"); after a space, or set apart by a move, it is a colon ("आसन :"). A colon typed
+right after a letter would be read as a visarga; the book this was made from has none.
+
 **W-1911 A legacy layout that is not known.** *(New in WP-GS; `drawsSigns`; S1 `legacyChars`; extends
 W-121 and W-450.)* The same kind of font exists for Nepali, Telugu, Bengali and others, and can't be
 read here. It is recognised on a page by its text: at least three different Latin characters take no

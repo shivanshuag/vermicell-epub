@@ -134,6 +134,31 @@ describe("W-2050 the typewriter layout made for Sanskrit", () => {
   });
 });
 
+describe("the Nepali layout", () => {
+  const SIGNS = `]{}|'"[\\+F«Þ`;
+  const fonts = (name = "Preeti", f = 207) => ({
+    ne: { name, signs: SIGNS, width: 600, wide: { f, l: 183, L: 208, ".": 157 } },
+  });
+
+  it("W-2051 reads its keys", () => {
+    expect(read(fonts(), ["ne", `l;Gb"/ sd{ ;"o{ sf]6 ljBf`]).text).toBe("सिन्दूर कर्म सूर्य कोट विद्या");
+  });
+
+  it("W-2052 reads the key of visarga and colon by what stands before it", () => {
+    expect(read(fonts(), ["ne", "gdM cf;g M zflGtM M–"]).text).toBe("नमः आसन : शान्तिः :-");
+  });
+
+  it("W-2051 needs the name, a narrow stem and no key it doesn't know", () => {
+    const widths = (text: string, f = 207) =>
+      new Map([...text].map((c) => [c, SIGNS.includes(c) ? 0 : c === "f" ? f : 600] as const));
+    expect(legacyReading("ABCDEF+Preeti", widths("fsd]{"))?.s).toBe("क");
+    expect(legacyReading("ABCDEF+PreetiBold", widths("fsd]{"))?.s).toBe("क");
+    expect(legacyReading("ABCDEF+Some", widths("fsd]{"))).toBeUndefined();
+    expect(legacyReading("Preeti", widths("fsd]{", 600))).toBeUndefined();
+    expect(legacyReading("Preeti", widths("fsd]{&"))).toBeUndefined();
+  });
+});
+
 describe("W-1911 a layout that is not known", () => {
   const count = (text: string) => {
     const n = new Map<string, number>();

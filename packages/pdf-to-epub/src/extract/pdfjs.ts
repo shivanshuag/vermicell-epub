@@ -27,6 +27,7 @@ import {
   legacyReading,
   NO_WIDTH,
   NUKTA_FIRST,
+  VISARGA_OR_COLON,
 } from "../script/legacy-hindi.ts";
 import {
   agreedNames,
@@ -2488,6 +2489,9 @@ export function readLegacyFonts(
     const next = drawn.glyphs[i + 1];
     const after = next && !next.moved ? (read[i + 1] ?? "") : "";
     if (text === ":" && isVisarga(wordBefore(i), after)) text = "\u0903";
+    // W-2052: a key of both is a visarga right after a letter, and a colon elsewhere.
+    if (text === VISARGA_OR_COLON)
+      text = !g.moved && /[\p{L}\p{M}\ufdd0]$/u.test(read[i - 1] ?? "") ? "\u0903" : ":";
     // A digit, a point: nothing to put in order.
     const named = /[\p{L}\p{M}\ufdd0]/u.test(text) ? DRAWN + text : text;
     if (named === g.text) return;
