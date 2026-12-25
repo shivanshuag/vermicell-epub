@@ -57,6 +57,22 @@ describe("S8 note zones", () => {
     expect(z.continuesNote).toBe(true);
     expect(noteOpen(z)).toBe(true); // still no sentence end
   });
+  it("leaves a reference list at the foot of two columns in the text (changed with W-2088)", () => {
+    const entry = (t: string) => ({ c: t, s: { size: 8 } });
+    const page = (head: string, second: string) => {
+      const left = [
+        ...note([head], 160),
+        ...note([entry("1. Berx G (1998) Cells."), entry("2. Chen W (1991) Contacts.")], 190),
+      ];
+      const right = note([entry(`${second} Boyer B (2000) Transitions.`)], 190);
+      return findNoteZone(0, [region([...body(), ...left], 0), region([...body(), ...right], 1)], s)
+        .notes.length;
+    };
+    expect(page("References", "3.")).toBe(0);
+    // A foot that does not count on is a note, and so is a small list under other words.
+    expect(page("References", "1.")).toBe(1);
+    expect(page("He agreed.", "3.")).toBe(3);
+  });
   it("leaves a page of all small text alone", () => {
     const lines = stack([
       { c: "1. Small", s: { size: 8 } },

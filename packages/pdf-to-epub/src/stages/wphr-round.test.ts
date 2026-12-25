@@ -1,7 +1,10 @@
 // Speech set with dashes is no list (W-2085), and an item whose second line goes back to the
-// margin is whole (W-2086).
+// margin is whole (W-2086). A running head over the heading it names goes (W-2087). Initials
+// are no list marker (W-2089).
 
 import { describe, expect, it } from "vitest";
+import { line as at, bodyText, page } from "../../test/lines.ts";
+import { line as sline, para as spara, stats as sstats } from "../../test/stream.ts";
 import {
   first,
   full,
@@ -12,9 +15,13 @@ import {
   stats,
   words,
 } from "../../test/synthetic-lines.ts";
-import type { PageLayout } from "../types.ts";
+import type { Block, ListBlock, PageLayout } from "../types.ts";
+import { detectFurniture, giveBackHeads } from "./s5-furniture.ts";
+import { orderPage } from "./s6-reading-order.ts";
+import { computeBookStats } from "./s7-statistics.ts";
 import { buildParagraphs } from "./s9-paragraphs.ts";
 import { speechDashes } from "./s9-speech.ts";
+import { joinPages } from "./s12-joins.ts";
 
 const zones = (items: Item[]) => ({
   pageIndex: 0,
@@ -119,5 +126,124 @@ describe("W-2086 an item set as a paragraph is whole", () => {
       lines: 1,
       item: "—",
     });
+  });
+});
+
+describe("W-2087 a head over the heading it names goes", () => {
+  const kept = (head: string, heading: string[], size: number) => {
+    const lines = [at(head, 60, 40, { size: 10 })];
+    lines.push(...heading.map((t, k) => at(t, 60, 70 + 17 * k, { size })));
+    for (let k = 0; k < 20; k++) lines.push(at(bodyText(0, k), 60, 120 + 14 * k));
+    return detectFurniture([page(0, lines)]).pages[0]?.lines[0]?.furniture === undefined;
+  };
+
+  it("drops the head (should fire)", () => {
+    expect(kept("2.6 Operators and operands", ["2.6 Operators and operands"], 14)).toBe(false);
+    expect(kept("4. A new age limit for all", ["4. A new age limit", "for all"], 14)).toBe(false);
+  });
+
+  it("comes back when the heading is a picture's lettering (should not fire)", () => {
+    const lines = [at("VIII. Annexes", 60, 40, { size: 10 })];
+    lines.push(at("VIII. Annexes", 60, 70, { size: 14 }));
+    for (let k = 0; k < 20; k++) lines.push(at(bodyText(0, k), 60, 120 + 14 * k));
+    const pages = detectFurniture([page(0, lines)]).pages;
+    const [head, heading] = pages[0]?.lines ?? [];
+    expect(head?.furniture).toBe("running-head");
+    if (heading) heading.float = "figure";
+    giveBackHeads(pages);
+    expect(head?.furniture).toBeUndefined();
+  });
+
+  it("leaves the book's margins as printed (W-31)", () => {
+    // 95 lines end at 290 and 4 at 540: with the head, the fifth of these, the edge is 540.
+    const lines = Array.from({ length: 95 }, (_, k) =>
+      at(bodyText(0, k, 40), 50, 100 + 14 * k, { width: 240 }),
+    );
+    for (let k = 95; k < 99; k++) lines.push(at(bodyText(0, k), 50, 100 + 14 * k, { width: 490 }));
+    const layout = orderPage(page(0, lines));
+    const printed = orderPage(page(0, [at("Summary", 50, 40, { width: 490 }), ...lines]));
+    expect(computeBookStats([layout]).odd.right).toBeCloseTo(290);
+    expect(computeBookStats([layout], [printed]).odd.right).toBeCloseTo(540);
+  });
+
+  it("keeps other words, another section's number, and type of one size (should not fire)", () => {
+    expect(kept("2.6 Operators and operands", ["2.6 Operators"], 14)).toBe(true);
+    expect(kept("2.6 Operators and operands", ["2.7 Operators and operands"], 14)).toBe(true);
+    expect(kept("2.6 Operators and operands", ["2.6 Operators and operands"], 10)).toBe(true);
+  });
+});
+
+describe("W-2089 a person's initials are no list marker", () => {
+  const under = (above: string, name: string) =>
+    texts([full(above), full(name), { c: "fin.", s: { x: 60 } }], false).map((p) => p.item);
+
+  it("reads on with a name under a line that ends no sentence (should fire)", () => {
+    const name = `L. T. Baranskaya, E. I. Babushkina and ${words(22)}`;
+    expect(under(`Edited by ${words(48)},`, name)).toEqual([undefined]);
+    expect(under(words(58), `J. H. van Leeuwen ${words(40)}`)).toEqual([undefined]);
+  });
+
+  it("keeps an entry after a full stop, and an item (should not fire)", () => {
+    expect(under(`${words(56)}.`, `L. T. Baranskaya, ${words(40)}`)).toContain("L.");
+    expect(under(`${words(56)}:`, `L. The last of ${words(42)}`)).toContain("L.");
+    expect(under(`${words(56)}:`, `C. U.S. Department ${words(40)}`)).toContain("C.");
+  });
+});
+
+describe("W-1338 an item set as a paragraph runs on at the top of the next page", () => {
+  const set = (later: number, next: number, open = "mail)", width?: number) => {
+    const lines = [
+      sline("• You give the money back to a user", 60, 500),
+      sline("who writes to us (or by", later, 512, { width }),
+    ];
+    const content = [
+      { kind: "text" as const, text: "You give the money back to a user who writes to us (or by" },
+    ];
+    const list = {
+      kind: "list",
+      id: "l0",
+      pageIndex: 0,
+      ordered: false,
+      items: [{ marker: "•", content, lines }],
+      box: { x: Math.min(60, later), y: 500, width: 280, height: 24 },
+      lines,
+    } as ListBlock;
+    const pages: Block[][] = [
+      [spara([sline("Text at the margin.", 50, 480)]), list],
+      [
+        spara([
+          sline(/_/.test(open) ? open : `${open} within a month of the`, next, 60, { page: 1 }),
+        ]),
+        spara([sline("Text at the margin.", 50, 90, { page: 1 })]),
+      ],
+    ];
+    return joinPages({
+      pages: pages.map((blocks, index) => ({ index, label: String(index + 1), blocks })),
+      stats: sstats(),
+      targets: [],
+    }).blocks.filter((b) => b.kind === "paragraph").length;
+  };
+
+  it("takes the lines at the margin into the item (should fire)", () => {
+    expect(set(50, 50)).toBe(2);
+  });
+
+  it("goes on with a capital or a number after a full line only", () => {
+    expect(set(50, 50, "Mail", 290)).toBe(2);
+    expect(set(50, 50, "60 days", 290)).toBe(2);
+    expect(set(50, 50, "Mail", 150)).toBe(3);
+  });
+
+  it("goes on at the indent of the marks, as in a list set in as a whole", () => {
+    expect(set(50, 60)).toBe(2);
+  });
+
+  it("leaves a rule set in underscores (should not fire)", () => {
+    expect(set(50, 50, "________", 290)).toBe(3);
+  });
+
+  it("leaves text at the margin after an item that hangs, and text set in (should not fire)", () => {
+    expect(set(70, 50)).toBe(3);
+    expect(set(50, 70)).toBe(3);
   });
 });

@@ -2495,6 +2495,15 @@ whose text is printed at a page edge on two pages or more (heading rows counted,
 chapter's head over its heading still goes). *Why:* a code line at the top of a listing's page
 sat in the heads' slot and was dropped; the audit flagged it as furniture printed once.
 
+**W-2087 A head over the heading it names.** *(New in WP-HR; S5; changes W-19.)* A line at the top
+edge is a running head, though it prints once, when a heading lower on the page says the same
+words in type at least `HEADING_SIZE_RATIO` times as large. The heading may wrap, and one of the
+two may leave out the section's number; two different numbers are two sections. *Why:* W-19 asks
+for a repeat, so the head of a section that fills one page only stayed, and the title stood twice
+in a row (a textbook with short sections, a report). The words are in the heading, so nothing is lost.
+When the heading is the lettering of a picture (S16), the head is the only text that names the
+section, and comes back (`giveBackHeads`).
+
 **W-20 Removal is per line, never by a band.** Remove only the lines that W-18/W-19 classified,
 plus Artifact content (W-05). Never apply a book-wide y cut-off or a fixed header height. *Why:* chapter-opening pages often start
 higher or lower than others, and a band deletes their text.
@@ -3043,6 +3052,9 @@ line rights, not the maximum. Text width is the right edge minus the left margin
 per region as well (column width). A single outlier or a low footnote would skew a maximum.
 *Why:* the "would it fit" test (W-34) needs a stable right edge.
 *(Changed in WP-W2.)* In S9 a measure most lines reach (W-460) wins over the percentile.
+*(Changed with W-2087.)* The margins are measured on the pages as printed, with the heads W-2087 takes
+out: one line fewer moved the percentile from one column's edge towards another's, and cut paragraphs
+on other pages.
 
 **W-32 Local overrides.** A page with at least `LOCAL_STATS_MIN_LINES` lines whose own
 modal left or text width differs from the book's by more than `LOCAL_STATS_DEVIATION` uses its own
@@ -3079,6 +3091,10 @@ the columns (notes set across the page). Each column's zone is found on its own,
 even when the right column ends in body text. *Origin:*
 new. *Why:* in non-fiction, notes otherwise
 interrupt sentences that run over the page break, and they wreck the cross-page join.
+
+*(Changed in WP-HR.)* A small list under the heading "References" that counts from 1 is no note
+zone, and neither is the foot of the next column when its first number follows the list's last.
+It was cut from the text, and its lines came back as a paragraph each.
 
 *(Changed in WP-BT, W-1210.)* Where these tests find no zone, a foot set close under the text in
 the book's note size, opening with a marker the page raises as a reference, is still a zone.
@@ -3339,6 +3355,14 @@ margin with no room left above for its first word, takes the lines at the margin
 line opens with a capital: it may be the paragraph under a short item with no full stop. *Why:* French
 and Word documents set lists with a first-line indent and no hanging one; each entry was cut
 after its first line.
+
+**W-2089 Initials are no list marker.** *(New in WP-HR; S9 `lineInfos`; changes W-62.)* A line that
+opens with a person's initials, two or more with a space or hyphen between them, and then a name
+("L. T. Baranskaya, …") is no item with the marker "L." when the line above ends no sentence. *Why:*
+the authors under an abstract's title stood as a list of one entry, and a reference was cut where a
+line of its authors, or its publisher ("London: / I. B. Tauris"), began with initials. After a full
+stop the name may open an entry of a list of works: its lines hang, and it stays an item like the
+entries around it, which open with one initial. One initial ("J. Petta") cannot be told from an item.
 
 ### S10 Block types (per page)
 
@@ -10380,7 +10404,10 @@ side, one captioned under both and one not, become one picture; a small mark bes
 `itemRunsOn`, `listRunsOn`.)* When a list ends its column or page and its last item stops short of
 a sentence's end, a paragraph opening the next in lower case, every line at the item's text indent
 from its own column's left, is the rest of that item; a list of the same marks right after it, or
-opening the next column at the list's indent, goes on with the list. *Origin:* adds to W-47, which
+opening the next column at the list's indent, goes on with the list. (Changed with W-2086) Where the
+items are set as paragraphs, their marks set in and every later line at the margin, the rest of the
+item has all its lines at the margin; after a full line it may open with a capital or a number.
+*Origin:* adds to W-47, which
 joined paragraphs only. *Why:* "…As a con-" ended an outline's item at the foot of a column and
 "sequence (Corollary 4.3), …" became a block quote outside the list; a contributions list that
 turned the page was two lists with the page's footnotes between them. *How it could go wrong:*

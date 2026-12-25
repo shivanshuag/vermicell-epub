@@ -5,6 +5,7 @@ import { NOTE_GAP_LP, NOTE_STEP_LP, RULE_ASPECT, SAME_SIZE_TOL } from "../consta
 import type { BookStats, Line, PageLayout, PageZones, RawImage, Region } from "../types.ts";
 import { isSmallType } from "./s7-statistics.ts";
 import { endsSentence } from "./s9-paragraphs.ts";
+import { REFERENCE_HEADING } from "./s16-references.ts";
 
 /**
  * W-1210: the book's note size counts only when this many pages show it: a run at a page's foot,
@@ -186,6 +187,17 @@ function footRegions(regions: Region[]): number[] {
   return last >= 0 && !cols.includes(last) ? [...cols, last] : cols;
 }
 
+/**
+ * W-33 (changed with W-2088): the plain number that a line opens with, as an entry of a reference
+ * list does. A small numbered list under the heading "References" at the foot of a column is no
+ * note zone, nor is the foot of the next column when it counts on from there.
+ */
+function entryNumber(line: Line): number | undefined {
+  if (line.runs.find((r) => r.text.trim())?.script) return undefined;
+  const number = /^(\d{1,3})[.)]\s/u.exec(line.text.trimStart())?.[1];
+  return number ? Number(number) : undefined;
+}
+
 /** S8 for one page. Regions are in reading order (S6); stats come from S7. */
 export function findNoteZone(
   pageIndex: number,
@@ -197,11 +209,18 @@ export function findNoteZone(
   let continuesNote = false;
   let open = ctx.previousNoteOpen === true;
   const cut = new Map<number, number>();
+  let entry = 0;
   for (const ri of footRegions(regions)) {
     const zone =
       zoneIn(regions, ri, stats, ctx.images ?? [], open) ??
       closeZone(regions, ri, ctx, notes.length === 0 && ctx.previousHadNotes === true);
     if (!zone) continue;
+    const first = entryNumber(zone.notes[0] as Line);
+    const above = regions[ri]?.lines[zone.at - 1];
+    if (first === entry + 1 && (entry > 0 || REFERENCE_HEADING.test(above?.text.trim() ?? ""))) {
+      for (const l of zone.notes) if (entryNumber(l) === entry + 1) entry++;
+      continue;
+    }
     if (notes.length === 0) continuesNote = zone.continues;
     notes.push(...zone.notes);
     cut.set(ri, zone.at);

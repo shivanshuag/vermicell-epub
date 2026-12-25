@@ -37,16 +37,17 @@ const HANG_MIN_PAIRS = 2;
  */
 const STEP2_MIN_SHARE = 1 / 30;
 
-export function computeBookStats(layouts: PageLayout[]): BookStats {
+/** `printed`: the pages with the heads W-2087 took out, for the margins (W-31). */
+export function computeBookStats(layouts: PageLayout[], printed = layouts): BookStats {
   const { size, font, italic, smallSize } = bodyFont(layouts);
   const { linePitch, paraPitch, spaced } = pitches(layouts, size);
   const odd = margins(
-    layouts.filter((l) => l.pageIndex % 2 === 0),
+    printed.filter((l) => l.pageIndex % 2 === 0),
     size,
     linePitch,
   );
   const even = margins(
-    layouts.filter((l) => l.pageIndex % 2 === 1),
+    printed.filter((l) => l.pageIndex % 2 === 1),
     size,
     linePitch,
   );

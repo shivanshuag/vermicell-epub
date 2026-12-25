@@ -1376,6 +1376,8 @@ export function checkLost(
         // W-311 (WP-M): a head beside a folio of the page-number sequence repeats by its
         // pattern, though its text (the page's section) prints once.
         d.rule !== "W-311" &&
+        // W-2087: a head that says the heading under it.
+        d.rule !== "W-2087" &&
         n >= DROP_UNIQUE_MIN_WORDS &&
         // (WP-R) a newsletter's jump line ("continued on page 8") points the eye to another
         // page; it is furniture with a number that changes each time it is printed.

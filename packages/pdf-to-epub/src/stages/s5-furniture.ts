@@ -13,6 +13,7 @@ import {
   GUTTER_MIN_EM,
   HEADING_MAX_LINES,
   HEADING_MAX_WORDS,
+  HEADING_SIZE_RATIO,
   LINE_STEP_TOL,
   PAGENUM_MIN_FRACTION,
   PAGENUM_MIN_PAGES,
@@ -406,6 +407,14 @@ export function detectFurniture(
       (d) => (slots.get(slotKey(c, d)) ?? 0) >= RUNNING_HEAD_MIN_REPEAT,
     );
     if (near) tag(c.line, "running-head", "W-19");
+  }
+  // W-2087 (new in WP-HR): a line at the top edge that says the heading under it in smaller type
+  // ("2.6 Operators" at 10 pt over "2.6 Operators" at 14) is that section's running head, though
+  // the section fills one page only and the head prints once.
+  for (const c of candidates) {
+    if (c.line.furniture || c.edge !== "top") continue;
+    if (wordCount(c.line.text) > RUNNING_HEAD_MAX_WORDS && !repeats(c)) continue;
+    if (saidBelow(c.line, pages[c.page]?.lines ?? [])) tag(c.line, "running-head", "W-2087");
   }
   // W-887: a running head set over two lines: a top-edge line that repeats within the window
   // and wraps into a running head just below it (its size and font, HEAD_WRAP_GAP) is that
@@ -1710,6 +1719,50 @@ function stripEnumerator(text: string): string {
   return text
     .trim()
     .replace(/^(?:(?:chapter|part|book|letter|section)\s+)?(?:\d+|[ivxlcdm]+)\b[.:)]?\s+/i, "");
+}
+
+/**
+ * W-2087 (new in WP-HR): a heading lower on the page, in type at least HEADING_SIZE_RATIO times
+ * this line's, says the same words. The heading may wrap (HEADING_MAX_LINES), and one of the two
+ * may leave out the section's number, but two different numbers are two sections.
+ */
+function saidBelow(head: Line, lines: Line[]): boolean {
+  const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const want = plain(head.text);
+  const bare = plain(stripEnumerator(head.text));
+  if (!/\p{L}{3}/u.test(bare)) return false;
+  const below = lines.filter(
+    (l) => !l.furniture && l.baseline > head.baseline && l.size >= HEADING_SIZE_RATIO * head.size,
+  );
+  return below.some((l, k) => {
+    let text = "";
+    for (let n = 0; n < HEADING_MAX_LINES; n++) {
+      const next = below[k + n];
+      const last = below[k + n - 1];
+      if (!next) break;
+      if (last && next.baseline - last.baseline > HEAD_WRAP_GAP * next.size) break;
+      if (Math.abs(next.size - l.size) > SAME_SIZE_TOL * l.size) break;
+      text += `${text ? " " : ""}${next.text}`;
+      const got = plain(text);
+      if (got === want || got === bare || plain(stripEnumerator(text)) === want) return true;
+    }
+    return false;
+  });
+}
+
+/**
+ * W-2087: the heading under the head may turn out to be a picture's own lettering (S16), and is not
+ * in the text then. The head is the only text that names the section, and comes back.
+ */
+export function giveBackHeads(pages: PageLines[]): void {
+  for (const page of pages) {
+    const text = page.lines.filter((l) => !l.float);
+    for (const l of page.lines) {
+      if (l.furnitureRule !== "W-2087" || saidBelow(l, text)) continue;
+      l.furniture = undefined;
+      l.furnitureRule = undefined;
+    }
+  }
 }
 
 /** W-19 (WP-F round): the candidate lines that are the heading an outline entry points at. */

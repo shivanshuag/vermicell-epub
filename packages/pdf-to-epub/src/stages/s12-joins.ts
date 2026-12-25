@@ -341,7 +341,9 @@ function blocksLeft(seg: Segment): number | undefined {
 /**
  * W-1338: N, opening the next segment in lower case, continues the open list's last item: the
  * item stops short of a sentence's end, the item's later lines sit indented past its mark, and
- * N's lines all start at that same indent from their own column's left.
+ * N's lines all start at that same indent from their own column's left. (Changed with W-2086) In
+ * a list set as paragraphs the later lines, and N's, start at the margin instead, and after a full
+ * line N may open with a capital or a number.
  */
 function itemRunsOn(
   list: ListBlock,
@@ -354,14 +356,39 @@ function itemRunsOn(
   if (!item || item.children || n.align === "center" || !n.lines?.length || !list.lines?.length)
     return false;
   if (/[.!?:;]["”’)]*\s*$/u.test(inlineText(item.content))) return false;
-  if (!/^\p{Ll}/u.test(inlineText(n.content).trimStart())) return false;
+  const lower = /^\p{Ll}/u.test(inlineText(n.content).trimStart());
   const markX = Math.min(...list.lines.map((l) => l.box.x));
   const textX = Math.max(...list.lines.map((l) => l.box.x));
   const listLeft = blocksLeft(listSeg);
   const nLeft = blocksLeft(seg);
-  if (listLeft === undefined || nLeft === undefined || textX - markX < 0.5 * B) return false;
+  if (listLeft === undefined || nLeft === undefined) return false;
+  // W-2086: a list whose items are set as paragraphs goes back to the margin, and so does N.
+  // There a full last line runs on into a capital or a number too ("the full … / License."), but
+  // not into a rule set as "____".
+  if (setAsParagraphs(list, listLeft) && /[\p{L}\p{N}]/u.test(inlineText(n.content))) {
+    const edge = (l: Line) => l.box.x + l.box.width;
+    const right = Math.max(
+      ...listSeg.blocks.flatMap((b) => (b.box ? [b.box.x + b.box.width] : [])),
+    );
+    const full = right - edge(list.lines.at(-1) as Line) <= B;
+    if ((lower || full) && n.lines.every((l) => Math.abs(l.box.x - nLeft) <= SAME_LEFT_TOL))
+      return true;
+  }
+  if (!lower) return false;
+  if (textX - markX < 0.5 * B) return false;
   const indent = textX - listLeft;
   return n.lines.every((l) => Math.abs(l.box.x - nLeft - indent) <= SAME_LEFT_TOL);
+}
+
+/** W-2086: marks set in from the margin, and every later line of an item at the margin. */
+function setAsParagraphs(list: ListBlock, left: number): boolean {
+  const near = (l: Line) => Math.abs(l.box.x - left) <= SAME_LEFT_TOL;
+  const later = list.items.flatMap((i) => i.lines?.slice(1) ?? []);
+  return (
+    later.length > 0 &&
+    later.every(near) &&
+    list.items.every((i) => i.lines?.[0] && !near(i.lines[0]))
+  );
 }
 
 /** W-1338: the next list's marks sit at the open list's indent from their own column's left. */

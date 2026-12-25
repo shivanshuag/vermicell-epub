@@ -298,6 +298,14 @@ const MARKER_RUN = new RegExp(`^(\\S{1,${BULLET_MAX_CHARS}})()$`, "u");
 /** W-62 (WP-H round): a four-digit number from 1500 to 2099, as a marker: a year. */
 const YEAR_MARKER = /^[([]?(?:1[5-9]|20)\d\d[.)\]]$/;
 
+/**
+ * W-2089 (new in WP-HR): a person's initials and name ("L. T. Baranskaya", "E. B.-K. Smith") at a
+ * line start: the first initial looks like the marker "L.". Under a line that ends no sentence the
+ * name goes on a list of authors, or stands under a title. After a full stop it may open an entry
+ * of a list of works, which hangs like an item and stays one, as its neighbours do.
+ */
+const INITIALS = /^\p{Lu}\.(?:[\s-]\p{Lu}\.)+\s(?:\p{Ll}+\s)?\p{Lu}\p{Ll}/u;
+
 /** W-62: a list marker at the start of the line, with the left of the text after it. */
 export function listMarker(line: Line): ItemMarker | undefined {
   const first = line.runs[0];
@@ -908,6 +916,8 @@ function describe(lines: Line[], frame: Frame, before?: Line): LineInfo[] {
   for (let k = 0; k < infos.length; k++) {
     const a = above(k);
     const b = infos[k] as LineInfo;
+    // W-2089: a person's initials.
+    if (a && b.item && !endsSentence(a.line) && INITIALS.test(b.line.text)) b.item = undefined;
     if (!a || !b.item || !/^[-–—]$/u.test(b.item.marker) || a.item) continue;
     if (sizeChange(a.line.size, b.line.size)) continue;
     const end = textWithoutTrailingSup(a.line).replace(CLOSERS, "");

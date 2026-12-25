@@ -48,7 +48,7 @@ import {
   slidePage,
   triageBook,
 } from "./stages/s4-book-triage.ts";
-import { detectFurniture } from "./stages/s5-furniture.ts";
+import { detectFurniture, giveBackHeads } from "./stages/s5-furniture.ts";
 import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
 import { computeBookStats } from "./stages/s7-statistics.ts";
 import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
@@ -787,6 +787,7 @@ async function convertOnce(
       floats.floats = pagePictures.floats;
       addRules({ "W-450": pagePictures.made.length });
     }
+    giveBackHeads(pages);
     // W-2155: a table that goes on from the page before has no headings of its own.
     const goOn = timed("s16", () => continuedTables(pages, floats.floats));
     if (goOn) addRules({ "W-2155": goOn });
@@ -826,7 +827,20 @@ async function convertOnce(
       layouts.push(timed("s6", () => orderPage(page, { grid, back })));
     }
     stage("s7");
-    const stats = timed("s7", () => computeBookStats(layouts));
+    // W-31 (changed with W-2087): the margins are those of the pages as printed, so that taking a
+    // head out changes no other page.
+    const stats = timed("s7", () => {
+      const printed = pages.map((page, i) => {
+        const lines = page.lines.map((l) =>
+          l.furnitureRule === "W-2087" ? { ...l, furniture: undefined } : l,
+        );
+        const layout = layouts[i] as PageLayout;
+        return lines.some((l, k) => l !== page.lines[k])
+          ? orderPage({ ...page, lines }, { grid, back: page.index >= (2 / 3) * pages.length })
+          : layout;
+      });
+      return computeBookStats(layouts, printed);
+    });
     // W-2085: a book that opens its speech with dashes.
     if (timed("s9", () => speechDashes(layouts, stats))) stats.speech = true;
     inspect?.("pages", pages);
