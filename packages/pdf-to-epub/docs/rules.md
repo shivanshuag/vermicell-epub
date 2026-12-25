@@ -3002,6 +3002,19 @@ block made a column of its own, so that a function's lines changed places. *Coul
 short listings side by side under prose of the page's width, with no indents in the second, are
 shown side by side as printed, and so read across. Wide columns are still read one after the other.
 
+**W-2165 Small print beside a title is no part of the title.** *(New in WP-IC; S6 `besideTitles`,
+`s6-beside-title.ts`, before the pieces of a row are joined.)* A caption or a source note set in the
+margin beside a title shares a row with it, and W-25 joined the two into one line: the title, up to
+the contents list, took in a line of the caption, and the caption lost it. The small print is a
+block of its own when one of its lines, `BLOCK_MIN_WORDS` words or more, has a title on its row
+that is set at `TITLE_RATIO` times its size or more and `TITLE_GAP_EM` of the title's ems away; when
+two lines or more of one size and one left edge follow each other through it within `BLOCK_STEP`
+of their size; when nothing but such titles stands beside it; and when no text of its size goes on
+over or under it from another left edge (a paragraph wrapped around a quote). It gets a caption id, which
+keeps it apart from the title and in one paragraph, and is read after the title's last line. *Why:*
+a magazine sets the caption of a picture beside the title of the next section. *Could go wrong:* a
+title whose second half is set in small type over two lines is read as a title and a paragraph.
+
 ### S7 Book statistics (whole book)
 
 **W-28 Body size and font.** B is the font size carrying the most characters. The **body font**

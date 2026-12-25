@@ -21,6 +21,7 @@ import {
 import { dominantProfile } from "../script/registry.ts";
 import type { Box, FloatRegion, Line, LineRun, PageLayout, PageLines, Region } from "../types.ts";
 import { lineText } from "./s2-characters.ts";
+import { afterTitles, besideTitles } from "./s6-beside-title.ts";
 import { outsideBoxes, pieceMetrics, pullQuotes, sideBoxes } from "./s6-boxes.ts";
 import { runsOn } from "./s6-flow.ts";
 import { wholeListings } from "./s6-listings.ts";
@@ -2345,8 +2346,10 @@ function besideSpans(pieces: Piece[], gutters: Gutter[], em: number): Piece[] {
  * W-25 steps 3–4: lines by baseline; tab-gap pieces of one row that share a column become one
  * line again, joined by a single space (the gap stays "tab" on the run, for W-65).
  */
-function joinRows(lines: Line[]): Line[] {
+function joinRows(pieces: Line[]): Line[] {
   const out: Line[] = [];
+  // W-2165: a block of small print beside a title is no part of the title's line.
+  const { lines, blocks } = besideTitles(pieces);
   for (const row of groupRows(lines)) {
     // W-25 (changed in WP-J): lines that overlap across more than half the narrower one's
     // width are stacked, not side by side: a line holding a built-up fraction has a box tall
@@ -2387,7 +2390,7 @@ function joinRows(lines: Line[]): Line[] {
     }
     out.push(current);
   }
-  return out;
+  return blocks ? afterTitles(out) : out;
 }
 
 /** W-25 (WP-J): two lines of a row overlap across more than half the narrower one's width. */

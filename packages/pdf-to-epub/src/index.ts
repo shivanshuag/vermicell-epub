@@ -829,6 +829,14 @@ async function convertOnce(
       const back = page.index >= (2 / 3) * pages.length;
       layouts.push(timed("s6", () => orderPage(page, { grid, back })));
     }
+    const besideTitle = new Set(
+      layouts.flatMap((o) =>
+        o.regions.flatMap((r) =>
+          r.lines.flatMap((l) => (l.caption?.startsWith("beside-title-") ? [l.caption] : [])),
+        ),
+      ),
+    );
+    if (besideTitle.size) addRules({ "W-2165": besideTitle.size });
     stage("s7");
     // W-31 (changed with W-2087): the margins are those of the pages as printed, so that taking a
     // head out changes no other page.

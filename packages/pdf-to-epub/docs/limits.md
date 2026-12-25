@@ -2654,3 +2654,9 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `POEM_BOOK_MIN_PAIRS` (WP-HX) | 3 | src/stages/s9-paragraphs.ts | as `POEM_MIN_PAIRS`, in such a book | lines | W-2128 | one stanza |
 | `POEM_BOOK_MIN_SCORE` (WP-HX) | 0.7 | src/stages/s9-paragraphs.ts | as `POEM_MIN_SCORE`, in such a book | share | W-2128 | its justified prose is at 0 to 0.3, its poems at 0.7 to 2 |
 | `POEM_WIDTH_RATIO` (WP-HX) | 1.5 | src/stages/s9-paragraphs.ts | how much wider one segment of a poem may be than another | ratio | W-2128 | prose around a poem is set to the full measure |
+| `TITLE_RATIO` (WP-IC) | 1.5 | src/stages/s6-beside-title.ts | how much larger a title is than the small print beside it, at least | × size of the print | W-2165 | captions are set at 7 to 9 pt, section titles at 14 and up |
+| `TITLE_GAP_EM` (WP-IC) | 2 | src/stages/s6-beside-title.ts | the blank between a title and the print beside it, at least | × title size | W-2165 | wider than any space inside a title |
+| `BLOCK_STEP` (WP-IC) | 1.6 | src/stages/s6-beside-title.ts | from one line of the print, or of the title, to the next, at most | × line size | W-2165 | as W-114 follows a caption's lines |
+| `BLOCK_FLUSH_EM` (WP-IC) | 0.5 | src/stages/s6-beside-title.ts | how far apart the print's lines start | × line size | W-2165 | one left edge |
+| `BLOCK_SIZE_TOL_PT` (WP-IC) | 0.6 | src/stages/s6-beside-title.ts | the print's lines are of one size within this | pt | W-2165 | as a caption's lines (W-114) |
+| `BLOCK_MIN_WORDS` (WP-IC) | 3 | src/stages/s6-beside-title.ts | words of the print's line on the title's row | words | W-2165 | fewer is a tag or a number that belongs to the title |
