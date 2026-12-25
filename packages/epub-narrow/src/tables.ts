@@ -206,6 +206,8 @@ function headerRows(rows: Row[], grid: El[][]): number[] {
 export const REPEAT_CLASS = "narrow-repeat";
 const labelClass = (again: boolean) => (again ? `narrow-label ${REPEAT_CLASS}` : "narrow-label");
 
+const isPicture = (e: El) => local(e) === "img" || local(e) === "svg";
+
 const isNoteRef = (e: El) =>
   /\bnoteref\b/.test(attr(e, "epub:type") ?? "") || attr(e, "role") === "doc-noteref";
 
@@ -259,6 +261,26 @@ function trimNodes(nodes: Node[]): Node[] {
 }
 
 /**
+ * W-2017: the rows of a table of pictures without headings, in bands: a row with a picture and no
+ * words in every column, then the rows of text under it. Undefined for any other table.
+ */
+function pictureBands(grid: El[][], width: number): number[][] | undefined {
+  const bands: number[][] = [];
+  if (width < 2) return undefined;
+  for (const [ri, line] of grid.entries()) {
+    // Each cell must belong to one picture: none may span rows or columns.
+    if (line.length !== width || new Set(line).size !== width) return undefined;
+    if (line.some((c) => !c || local(c) === "th" || grid[ri - 1]?.includes(c))) return undefined;
+    const pictures = line.filter((c) => findAll(c, isPicture).length && !plain(c)).length;
+    if (pictures === width) bands.push([ri]);
+    else if (pictures || !bands.length) return undefined;
+    else bands[bands.length - 1]?.push(ri);
+  }
+  // Pictures alone keep the order of their rows.
+  return bands.some((b) => b.length > 1) ? bands : undefined;
+}
+
+/**
  * The table as row blocks. Each cell's own content is moved (its ids and note marks stay
  * unique); a cell met again (a row or column span) and every header label after the first row
  * are copies without ids or note marks.
@@ -279,10 +301,27 @@ function asRows(table: El, labelSep: string): El | undefined {
   for (let c = 0; c < width; c++) {
     const last = groups[groups.length - 1];
     const prev = last?.[last.length - 1];
-    if (head.length && last && prev !== undefined && keyOf(prev).every((k, i) => k === keyOf(c)[i]))
+    if (
+      head.length &&
+      last &&
+      prev !== undefined &&
+      keyOf(c).every((k, i) => k && k === keyOf(prev)[i])
+    )
       last.push(c);
     else groups.push([c]);
   }
+
+  // The groups that hold more than one text in some row (not a picture beside a name, or cells
+  // with paragraphs of their own, which stand apart already).
+  const shared = new Set(
+    groups.filter(
+      (g) =>
+        !body.some((ri) => g.some((c) => grid[ri]?.[c] && hasBlocks(grid[ri][c].children))) &&
+        body.some(
+          (ri) => new Set(g.map((c) => grid[ri]?.[c]).filter((c) => c && plain(c))).size > 1,
+        ),
+    ),
+  );
 
   /** Cells already used, with a copy of each taken before its content was moved. */
   const moved = new Map<El, El>();
@@ -302,13 +341,18 @@ function asRows(table: El, labelSep: string): El | undefined {
     }
     return trimNodes(out);
   };
-  const labelCells = (g: number[]) =>
-    [...new Set(head.map((h) => grid[h]?.[g[0] as number]).filter(Boolean))] as El[];
+  // W-2016: a value over several columns is named by the headings of all of them.
+  const labelCells = (cols: number[]) => [
+    ...new Set(head.flatMap((h) => cols.map((c) => grid[h]?.[c])).filter((c): c is El => !!c)),
+  ];
   const label = (g: number[], again: boolean): Node[] => {
     const out: Node[] = [];
+    let row: number | undefined;
     for (const c of labelCells(g)) {
       if (!plain(moved.get(c) ?? c)) continue;
-      if (out.length) out.push(text(" "));
+      const at = head.find((h) => grid[h]?.includes(c));
+      if (out.length) out.push(text(at === row ? " · " : " "));
+      row = at;
       // A header cell over several columns ("Group" over "Model A" and "Model B") is a copy from
       // its second label on, even when the label's other cell is new.
       if (moved.has(c) && !again) out.push(el("span", { class: REPEAT_CLASS }, contentOf(c, true)));
@@ -368,6 +412,36 @@ function asRows(table: El, labelSep: string): El | undefined {
     append(out, p);
   }
 
+  // W-2017: pictures side by side, each with its own text under it, are read one after the other.
+  const bands = head.length ? undefined : pictureBands(grid, width);
+  if (bands) {
+    for (const band of bands)
+      for (let c = 0; c < width; c++) {
+        const row = el("div", { class: "narrow-row" });
+        let last: { p: El; ended: boolean } | undefined;
+        for (const ri of band) {
+          const cell = grid[ri]?.[c] as El;
+          const words = plain(cell);
+          const rid = c === 0 ? attr((rows[ri] as Row).tr, "id") : undefined;
+          const nodes = contentOf(cell, false);
+          if (rid) nodes.unshift(el("span", { id: rid }));
+          if (!nodes.length) continue;
+          const block = hasBlocks(nodes);
+          // A line that stops inside a sentence goes on in the next row's.
+          if (last && !last.ended && words && !block) {
+            if (!/\p{L}-$/u.test(plain(last.p))) append(last.p, text(" "));
+          } else {
+            last = { p: el(block ? "div" : "p", { class: "narrow-cell" }), ended: true };
+            append(row, last.p);
+          }
+          for (const n of nodes) append(last.p, n);
+          last.ended = block || !words || /[.!?:。！？]["'”’)\]]*$/u.test(words);
+        }
+        if (row.children.length) append(out, row);
+      }
+    return out;
+  }
+
   // The lead of a row without header cells: the first column, and the second too when every
   // first cell is only a short label such as "I" or "1" (decided once, so every row reads alike).
   const firstShort = body.every((ri) => {
@@ -402,10 +476,20 @@ function asRows(table: El, labelSep: string): El | undefined {
     if (rid) setAttr(row, "id", rid);
     append(out, row);
     const distinct = [...new Set(line.filter(Boolean))];
-    // A cell across the whole row (a note, a picture): as it is.
-    if (distinct.length === 1 && distinct[0] && width > 1) {
+    // A cell across the whole row (a note, a picture): as it is. So is the only text of a row,
+    // set over columns with different headings: it names the rows below, not a value (W-2016).
+    const filled = distinct.filter((c) => {
+      const f = moved.get(c) ?? c;
+      return plain(f) || findAll(f, isPicture).length;
+    });
+    const only = filled.length === 1 ? (filled[0] as El) : undefined;
+    const title =
+      only && line[0] !== only && groups.filter((g) => g.some((c) => line[c] === only)).length > 1;
+    if (title || (distinct.length === 1 && distinct[0] && width > 1)) {
       const div = el("div", { class: "narrow-cell" });
-      for (const n of contentOf(distinct[0], false)) append(div, n);
+      for (const c of distinct)
+        if (c === only || distinct.length === 1 || attr(c, "id"))
+          for (const n of contentOf(c, false)) append(div, n);
       append(row, div);
       continue;
     }
@@ -452,22 +536,32 @@ function asRows(table: El, labelSep: string): El | undefined {
       const cells = cellsIn(ri, g, used);
       for (const c of cells) used.add(c);
       const value: Node[] = [];
+      // W-2015: several values under one heading stay apart, each in its place: "2 · 75 · 3.6",
+      // and "2 · · 3.6" where the second is empty.
+      const apart = shared.has(g);
+      const named = labelCells(g).some((c) => plain(moved.get(c) ?? c));
+      let marks = 0;
       for (const c of cells) {
         const f = moved.get(c) ?? c;
-        if (!plain(f) && !findAll(f, (e) => local(e) === "img" || local(e) === "svg").length) {
+        if (!plain(f) && !findAll(f, isPicture).length) {
           if (attr(c, "id")) value.push(...contentOf(c, false));
+          if (named || marks) marks++;
           continue;
         }
-        if (value.length) value.push(text(" "));
+        if (apart && plain(f)) value.push(text(marks ? `${" ·".repeat(marks)} ` : ""));
+        else if (value.length) value.push(text(" "));
+        marks = 1;
         value.push(...contentOf(c, false));
       }
       if (!value.length && !(measured && paired)) continue;
+      const over = line.flatMap((c, i) => (cells.includes(c) ? [i] : []));
+      const cols = [...new Set([...g, ...over])].sort((a, b) => a - b);
       const again =
         head.length > 0 &&
-        labelCells(g)
+        labelCells(cols)
           .filter((c) => plain(moved.get(c) ?? c))
           .every((c) => moved.has(c));
-      const lbl = head.length ? label(g, again) : [];
+      const lbl = head.length ? label(cols, again) : [];
       const block = hasBlocks(value);
       const p = el(block || measured ? "div" : "p", { class: "narrow-cell" });
       if (measured)

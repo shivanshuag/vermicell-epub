@@ -8483,6 +8483,29 @@ space than the table fit allowed. Permit emergency breaks in long words and URLs
 Keep any remaining horizontal scrolling local to a table figure. Keep every
 character, link target and cell. A reader ignoring overflow still has the usual fit.
 
+**W-2015 Values under one heading stay apart in a card.** *(New in WP-HE; `epub-narrow`
+`tables.ts` `asRows`, so also for web articles and the narrow EPUB.)* Neighbouring columns under
+the same header cell share one line of a card. Their values are divided by " · ", and an empty
+cell before a later value keeps its place: "Households: 2 087 · 75 · 3.6", "Households: 2 087 · ·
+3.6". Empty cells at the end add nothing, and a line without a heading does not open with a dot.
+Cells with paragraphs of their own already stand apart. Columns that a short header row does not
+reach are not a group: each value has its own line. *Why:* with a space between them "2 087 75
+3.6" reads as one number.
+
+**W-2016 A value under several headings names them all.** *(New in WP-HE; `asRows`
+`labelCells`.)* A cell that spans columns with different headings was labelled with the first one
+only. Now the headings of all the columns it covers are named, those of one header row divided by
+" · ": "First week · Second week: withdrawn". A heading over all of them is named once. When such
+a cell is the only text of its row and does not start in the first column, it is the title of the
+rows below ("Share of exports" over three countries): it stands alone, without a heading.
+
+**W-2017 Pictures side by side are read one after the other.** *(New in WP-HE; `asRows`
+`pictureBands`.)* A table without headings, whose rows are a picture in every column and then rows
+of text under them, is written column by column: the first picture with all its text, then the
+second. A line of text that stops inside a sentence goes on with the next. Read row by row, the
+notes of two charts alternated line by line and every first one was bold. Any other mix of
+pictures and text, a spanned cell or a header row leaves the table to the usual cards.
+
 **W-1230 A screenplay is found by its typed indents.** *(New in WP-BX; `s9-screenplay.ts`
 `findScreenplay`, called after S5.)* A script typed to the screenplay convention sets every line
 at one of four left indents (action, dialogue, parenthetical, character cue) in a fixed-pitch

@@ -46,6 +46,60 @@ describe("step 1: wide tables", () => {
     expect(all).toContain("nr1");
   });
 
+  const cards = (table: string) => {
+    const { epub, report } = narrowEpub(makeEpub({ chapters: [table] }));
+    expect(report.tables.rows).toBe(1);
+    const root = parseXml(chapter(epub)).root;
+    return findAll(root, (e) => attr(e, "class") === "narrow-row").map((r) =>
+      r.children.map((c) => textOf(c).replace(/\s+/g, " ").trim()),
+    );
+  };
+
+  it("keeps the values under one shared heading apart", () => {
+    const row = (name: string, v: string[]) =>
+      `<tr><td>${name}</td>${v.map((x) => `<td>${x}</td>`).join("")}</tr>`;
+    expect(
+      cards(
+        `<table><thead><tr><th>Region</th><th colspan="3">Households</th><th colspan="3">Hectares</th></tr></thead><tbody>${row("Northlands", ["2 087", "75", "3.6", "5 303", "8 354", "157.5"])}${row("Southlands", ["1 826", "", "19.5", "11 004", "1 039", "9.4"])}</tbody></table>`,
+      ),
+    ).toEqual([
+      ["Region: Northlands", "Households: 2 087 · 75 · 3.6", "Hectares: 5 303 · 8 354 · 157.5"],
+      ["Region: Southlands", "Households: 1 826 · · 19.5", "Hectares: 11 004 · 1 039 · 9.4"],
+    ]);
+  });
+
+  it("names every heading a value lies under", () => {
+    expect(
+      cards(
+        `<table><thead><tr><th>Student</th><th>The first week</th><th>The second week</th><th>The third week</th><th>Examination</th></tr></thead><tbody><tr><td>Anna</td><td>present</td><td>present</td><td>present</td><td>passed</td></tr><tr><td>Bernard</td><td colspan="2">withdrawn for both weeks</td><td>present</td><td>passed</td></tr></tbody></table>`,
+      )[1],
+    ).toEqual([
+      "Student: Bernard",
+      "The first week · The second week: withdrawn for both weeks",
+      "The third week: present",
+      "Examination: passed",
+    ]);
+  });
+
+  it("gives no heading to a title set over some of the columns", () => {
+    const rows = cards(
+      `<table><thead><tr><th>Trade in goods</th><th>China</th><th>European Union</th><th>United States</th><th>South Korea</th></tr></thead><tbody><tr><td></td><td colspan="3">Share of exports</td><td></td></tr><tr><td>Machinery</td><td>31.5</td><td>22.4</td><td>9.1</td><td>5.0</td></tr></tbody></table>`,
+    );
+    expect(rows[0]).toEqual(["Share of exports"]);
+    expect(rows[1]?.[1]).toBe("China: 31.5");
+  });
+
+  it("reads pictures set side by side one after the other, each with its notes", () => {
+    const pic = (src: string) => `<td><img src="${src}" alt="" data-kind="photo"/></td>`;
+    const rows = cards(
+      `<table><tbody><tr id="r">${pic("a.png")}${pic("b.png")}</tr><tr><td>Notes: the share of values post-</td><td>Notes: the figure reports the share</td></tr><tr><td>treatment of the firm.</td><td>of each country before the</td></tr><tr><td>Bars are intervals.</td><td>treatment.</td></tr></tbody></table>`,
+    );
+    expect(rows).toEqual([
+      ["", "Notes: the share of values post-treatment of the firm.", "Bars are intervals."],
+      ["", "Notes: the figure reports the share of each country before the treatment."],
+    ]);
+  });
+
   it("keeps a table that fits the line", () => {
     const t = `<table><thead><tr><th>Dataset</th><th>UCI</th><th>Senate</th></tr></thead><tbody><tr><td>HLSAD (ours)</td><td>1.0</td><td>1.0</td></tr><tr><td>EdgeMonitoring</td><td>0.0</td><td>1.0</td></tr></tbody></table>`;
     const { epub, report } = narrowEpub(makeEpub({ chapters: [t] }));

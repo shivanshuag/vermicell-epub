@@ -2,6 +2,10 @@
 
 ## 0.1.0 (unreleased)
 
+- Tables as row blocks: the values of columns under one heading are divided by " · ", a value
+  that spans columns names all their headings, and pictures set side by side are written one
+  after the other, each with its notes (W-2015 to W-2017).
+
 - Line-art pictures (equations, diagrams, charts) wider than the text column are shrunk to it,
   keeping every thin stroke two pixels thick, so a reader's own shrink no longer drops minus
   signs and fraction bars; new option `pictureWidthPx`, report counts `images.shrunk` and
