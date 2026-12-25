@@ -6079,6 +6079,19 @@ table.
 
 *(Changed in WP-CR.)* The lines the frame leaves out over its top join the lines above the table (W-1266).
 
+**W-2180 The line over a reference list is its heading.** *(New in WP-ID; S14
+`referenceHeads`, S16 `referenceTitle`, `opensReferences`; with W-55, W-56, W-1060.)* A line that
+says only "References", "Bibliography", "Works cited" or the like, with a reference list right
+under it, is a heading and stands in the contents, whatever kept it from being one: it is the only
+line in its style, it stands on one of the first pages, the PDF's outline leaves it out, or it was
+read with the first entry as lines of verse. At least three of the paragraphs or list items under
+it, and a third of them, must open with an author or a number and carry a year; without them the
+line stays as it was, and "Sources" and "Literature", which also head prose, are left alone. So
+does a line with the rest of a sentence from the page before under it: it was read too early. It
+takes the level of the heading nearest in size in its own face (bold, italic, capitals; up to
+1.25 times larger or smaller), else of the nearest that is not larger, else the level under the
+smallest. Letters drawn apart ("r ef erenC e s") are closed up to the word.
+
 **W-1060 Every reference list in a book, not only the last.** *(New in WP-BB; S16,
 `markReferences`, `referenceRanges`; with W-115.)* Besides W-115's own list (the last
 "References" heading and what follows it), every heading, or heading-like line, that names a

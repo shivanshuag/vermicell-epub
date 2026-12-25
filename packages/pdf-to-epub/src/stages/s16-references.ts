@@ -146,8 +146,15 @@ export function referenceRange(blocks: Block[]): [number, number] | undefined {
  * items) that open with a capital, a quote, a bracket or a digit, at least
  * REFERENCE_MIN_ENTRIES, and of them a share (`share`) open with an entry's start (an author or
  * a label) and carry a year. Prose under a "Literature" or "Sources" heading does not.
+ * With `labels`, the number a list item is set with is such a label too (W-2180).
  */
-function looksLikeList(blocks: Block[], start: number, end: number, share: number): boolean {
+function looksLikeList(
+  blocks: Block[],
+  start: number,
+  end: number,
+  share: number,
+  labels = false,
+): boolean {
   let heads = 0;
   let entries = 0;
   const count = (t: string) => {
@@ -157,7 +164,9 @@ function looksLikeList(blocks: Block[], start: number, end: number, share: numbe
   };
   for (let i = start; i < end; i++) {
     const b = blocks[i] as Block;
-    if (b.kind === "list") for (const it of b.items) count(inlineText(it.content).trim());
+    if (b.kind === "list")
+      for (const it of b.items)
+        count(`${labels ? `${it.marker} ` : ""}${inlineText(it.content).trim()}`);
     else if (b.kind === "verse") {
       // W-1062: a hanging-indent list read as verse counts by its rows at the margin.
       const rows = verseRows(b) ?? [];
@@ -192,6 +201,35 @@ export function referenceRanges(blocks: Block[], onCut?: () => void): Array<[num
     }
   }
   return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** W-2180: letters drawn apart ("R E F E R E N C E S", "r ef erenC e s"): this many pieces or more. */
+const APART_PIECES = 4;
+
+/**
+ * W-2180: a line that is a reference list's heading and nothing else, as a book would write it, or
+ * undefined. Letters drawn apart are closed up, and small capitals ("r ef erenC e s") read as a word.
+ */
+export function referenceTitle(line: string): string | undefined {
+  const text = line.replace(/\s+/gu, " ").trim();
+  if (WEAK_HEADING.test(text)) return undefined;
+  if (REFERENCE_HEADING_ANY.test(text)) return text;
+  const pieces = text.split(" ");
+  if (pieces.length < APART_PIECES || pieces.some((p) => [...p].length > 6)) return undefined;
+  const word = pieces.join("");
+  if (WEAK_HEADING.test(word) || !REFERENCE_HEADING_ANY.test(word)) return undefined;
+  return word === word.toUpperCase()
+    ? word
+    : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
+/** W-2180: whether the blocks from `start` on, up to the next heading, are a list of references. */
+export function opensReferences(blocks: Block[], start: number): boolean {
+  const end = listEnd(blocks, start, 9);
+  // The rest of a sentence from the page before: the title was read ahead of the column above it.
+  const first = blocks.slice(start, end).find((b) => blockText(b).trim());
+  if (first && /^\p{Ll}/u.test(blockText(first).trim()) && !entryLike(first)) return false;
+  return end > start && looksLikeList(blocks, start, end, 1 / 3, true);
 }
 
 /** Whether a block's text opens like a reference entry: an author, a label, or an early year. */

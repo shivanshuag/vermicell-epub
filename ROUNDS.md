@@ -322,3 +322,4 @@ out.
 | WP-HY, Persian | 2026-12-25 | PDF. Persian words keep their half space, and the word for "and" its spaces (W-2131, W-2132). |
 | WP-IB, struck-out text | 2026-12-25 | PDF, struck-out text. Words with a rule drawn through their middle are struck out in the book too, in running text, notes and tables; they read like the rest of the text (W-2164). |
 | WP-HI (references) | 2026-12-25 | PDF, reference lists. A numbered reference is no longer cut in two where a line opens with the journal's name (W-1061). |
+| WP-ID | 2026-12-25 | PDF, reference lists. The line "References" over a list of references is a heading and stands in the contents, also where it is the only line in its style, stands on a first page, is missing from the PDF's outline or was read with the first entry as verse (W-2180). |

@@ -37,6 +37,7 @@ import { allBold } from "./s9-paragraphs.ts";
 import { chapterSeries } from "./s14-chapter-series.ts";
 import { isContentsTitle } from "./s16-contents.ts";
 import { CAPTION_OPENS, CAPTION_START } from "./s16-floats.ts";
+import { opensReferences, referenceTitle } from "./s16-references.ts";
 import { isAllCaps, isScriptChapter, isScriptLabel, wordCount } from "./scripts.ts";
 
 export interface HeadingsInput {
@@ -512,6 +513,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     navFlat = headingNav(blocks);
   }
 
+  navFlat = referenceHeads(blocks, navFlat, stats.bodySize, fire);
   navFlat = numberGaps(blocks, navFlat, inText, fire);
   abstractUnquoted(blocks, fire);
   const chapterStarts = markChapters(
@@ -1184,6 +1186,103 @@ function numberedWholeHeads(blocks: Block[], stats: HeadingsInput["stats"], fire
     levels.set(n, level);
     fire("W-1446");
   }
+}
+
+/** W-2180: a heading up to this many times as large as another may be its sibling, or in its face. */
+const SIBLING_SIZE = 1.1;
+const SIBLING_FACE_SIZE = 1.25;
+
+/**
+ * W-2180: the line "References" right over a list of references is that list's heading, whatever
+ * kept it from being one: a single line in its style, a first page's rules, an outline without it,
+ * or its first entry read with it as lines of verse. It takes the level of a heading set like it,
+ * but for a little of its size, else of the nearest in size that is not larger, else the one under
+ * the smallest.
+ */
+function referenceHeads(blocks: Block[], nav: FlatNav[], bodySize: number, fire: Fire): FlatNav[] {
+  const added = new Map<string, FlatNav>();
+  for (let i = 0; i < blocks.length; i++) {
+    let b = blocks[i] as Block;
+    if (b.kind === "verse" && b.lines?.length === b.rows.length && b.rows.length > 1) {
+      if (!referenceTitle(inlinesText(b.rows[0]))) continue;
+      const parts = firstRowApart(b);
+      if (!opensReferences([...parts, ...blocks.slice(i + 1)], 1)) continue;
+      const [, entry] = parts;
+      const below = blocks[i + 1];
+      if (entry.kind === "paragraph" && below?.kind === "paragraph" && below.small)
+        if (Math.abs(sizeOf(entry) - sizeOf(below)) <= SAME_SIZE_TOL) entry.small = true;
+      blocks.splice(i, 1, ...parts);
+      b = parts[0];
+    }
+    if (b.kind !== "paragraph" || b.lines?.length !== 1) continue;
+    const text = blockText(b);
+    const title = referenceTitle(text);
+    if (!title || !opensReferences(blocks, i + 1)) continue;
+    const heads = blocks.filter(
+      (h): h is HeadingBlock => h.kind === "heading" && h.className !== "run-in",
+    );
+    const own = styleKey(b, bodySize);
+    const like = heads.filter((h) => {
+      const k = styleKey(h, bodySize);
+      const face = k.bold === own.bold && k.italic === own.italic && k.caps === own.caps;
+      const by = Math.max(k.ratio, own.ratio) / Math.min(k.ratio, own.ratio);
+      return face && by <= SIBLING_FACE_SIZE;
+    });
+    const size = sizeOf(b);
+    const off = (h: Block) => Math.abs(sizeOf(h) - size);
+    const smaller = heads.filter((h) => sizeOf(h) <= SIBLING_SIZE * size);
+    const near = (like.length ? like : smaller).sort((x, y) => off(x) - off(y))[0];
+    const level =
+      near?.level ?? Math.min(6, heads.length ? 1 + Math.max(...heads.map((h) => h.level)) : 1);
+    const head = promote(b, level, "style");
+    if (title !== text.replace(/\s+/gu, " ").trim()) {
+      head.content = [{ kind: "text", text: title }];
+      head.navLabel = title;
+    }
+    blocks[i] = head;
+    const depth = nav.find((e) => e.target === near?.id)?.depth ?? level;
+    added.set(b.id, { label: head.navLabel, target: b.id, depth, order: 0 });
+    fire("W-2180");
+  }
+  if (!added.size) return nav;
+  const at = new Map(blocks.map((b, i) => [b.id, i]));
+  const out = [...nav];
+  for (const e of added.values()) {
+    const place = at.get(e.target) as number;
+    const next = out.findIndex((x) => (at.get(x.target) ?? -1) > place);
+    out.splice(next < 0 ? out.length : next, 0, e);
+  }
+  return out;
+}
+
+/** W-2180: a verse block's first row as a paragraph of its own, and the rest. */
+function firstRowApart(b: VerseBlock): [ParagraphBlock, Block] {
+  const lines = b.lines as Line[];
+  const one = (row: Inline[], line: Line, id: string): ParagraphBlock => ({
+    kind: "paragraph",
+    id,
+    pageIndex: line.pageIndex,
+    box: line.box,
+    lines: [line],
+    content: row,
+  });
+  const first = one(b.rows[0] as Inline[], lines[0] as Line, b.id);
+  if (b.pageMarkers) first.pageMarkers = b.pageMarkers;
+  const id = `${b.id}-l`;
+  if (b.rows.length === 2) return [first, one(b.rows[1] as Inline[], lines[1] as Line, id)];
+  const { pageMarkers: _first, ...rest } = b;
+  return [
+    first,
+    {
+      ...rest,
+      id,
+      box: undefined,
+      lines: lines.slice(1),
+      rows: b.rows.slice(1),
+      indents: b.indents?.slice(1),
+      rowLanguages: b.rowLanguages?.slice(1),
+    },
+  ];
 }
 
 /** W-2013: most numbers in a row that may be missing between two heads. */
