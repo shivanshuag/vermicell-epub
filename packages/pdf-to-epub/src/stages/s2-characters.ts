@@ -1212,7 +1212,16 @@ export function closeLetterSpacing(runs: LineRun[], rtl = false): LineRun[] {
       if (!single(r) || r.gapBefore === "none") break;
       j++;
     }
-    if (j - i >= 3) {
+    // W-2131: joined letters in a line are not spaced out: "و" stands alone between the ends of
+    // two words, and an alphabet is a list of letters. A line of nothing else, or gaps wider than
+    // a justified line's, are one word pulled wide.
+    const chain = runs.slice(i, j);
+    const words =
+      j - i < runs.length &&
+      chain.some((r) => CURSIVE.test(r.text)) &&
+      (chain.length > 3 || LONE.test(chain[1]?.text.trim() ?? "")) &&
+      chain.slice(1).every((r, k) => gapOf(chain[k] as LineRun, r) <= JOINED_SPACE_MAX_EM * r.size);
+    if (j - i >= 3 && !words) {
       const gaps: number[] = [];
       for (let k = i + 1; k < j; k++) gaps.push(gapOf(runs[k - 1] as LineRun, runs[k] as LineRun));
       const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] ?? 0;
@@ -1227,6 +1236,13 @@ export function closeLetterSpacing(runs: LineRun[], rtl = false): LineRun[] {
   }
   return runs;
 }
+
+/** W-2131: scripts whose letters join: one drawn alone is a piece of a word, or a short word. */
+export const CURSIVE = /[\p{Script=Arabic}\p{Script=Syriac}]/u;
+/** W-2131: "and", and the long stroke that some writers use as a dash. */
+const LONE = /^[\u0648\u0640]$/;
+/** W-2131: the widest gap (in em) that is a word space between joined letters drawn alone. */
+const JOINED_SPACE_MAX_EM = 1;
 
 const ROMAN = /^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/;
 /**

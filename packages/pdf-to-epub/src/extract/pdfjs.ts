@@ -885,9 +885,11 @@ async function readPage(
   // W-2077: accents drawn after their letter, back over it.
   if (drawn.accents?.length) text.items = accentsOver(text.items, drawn.accents);
   // W-119: spans whose glyphs have no Unicode of their own take the span's ActualText.
-  if (actualText && (needsActualText(text.items) || (reread && needsActualText(given)))) {
+  const spans = needsActualText(text.items) || (reread && needsActualText(given));
+  // W-2132: where only non-joiners may be missing, the other spans stay as they are drawn.
+  if (actualText && (spans || text.items.some((_, i) => emptySpanInWord(text.items, i)))) {
     const list = actualText().page(index);
-    if (list) text.items = applyActualText(text.items, list);
+    if (list) text.items = (spans ? applyActualText : lostNonJoiners)(text.items, list);
   }
   // W-760 (WP-AL): tracked-out letters keep only the word spaces their glyphs draw.
   text.items = trackedItems(pdfjs, ops, text.items, drawn.names);
@@ -1109,6 +1111,65 @@ function needsActualText(entries: TextEntry[]): boolean {
   return false;
 }
 
+/** W-2132: a span that draws no text, between two items of joined letters that touch. */
+function emptySpanInWord(entries: TextEntry[], i: number): boolean {
+  const span = entries[i] as TextEntry;
+  if (!isMarker(span) || span.type !== "beginMarkedContentProps") return false;
+  const next = entries[i + 1];
+  if (!next || !isMarker(next) || next.type !== "endMarkedContent") return false;
+  return letterBefore(entries, i, i + 1) !== undefined;
+}
+
+/**
+ * W-2132: which of the items drawn around entries `from` to `to` holds the letter that a non-joiner
+ * there follows: the right one of two touching items of joined letters, in either drawing order.
+ */
+function letterBefore(entries: TextEntry[], from: number, to: number): number | undefined {
+  let a = from - 1;
+  while (a >= 0 && isMarker(entries[a] as TextEntry)) a--;
+  let b = to + 1;
+  while (b < entries.length && isMarker(entries[b] as TextEntry)) b++;
+  const before = entries[a] as GlyphEntry | undefined;
+  const after = entries[b] as GlyphEntry | undefined;
+  if (!before || !after || !JOINED_ITEM.test(before.str) || !JOINED_ITEM.test(after.str)) return;
+  const [size = 0, , , , x1 = 0, y1 = 0] = before.transform as number[];
+  const [, , , , x2 = 0, y2 = 0] = after.transform as number[];
+  const tol = NON_JOINER_TOUCH_EM * Math.abs(size);
+  if (Math.abs(y1 - y2) > tol) return;
+  if (Math.abs(x1 + before.width - x2) <= tol) return b;
+  if (Math.abs(x2 + after.width - x1) <= tol) return a;
+}
+/** Letters of a joined right-to-left script, with their marks. */
+const JOINED_ITEM = /^\p{M}*(?=\p{L})\p{Script=Arabic}[\p{L}\p{M}\u200C]*$/u;
+/** W-2132: how far apart (in em) the two items around a non-joiner may stand. */
+const NON_JOINER_TOUCH_EM = 0.1;
+
+/**
+ * W-2132: a non-joiner drawn as a blank glyph has no item; its span's ActualText alone says it is
+ * there. It is written after the letter it follows.
+ */
+function writeNonJoiners(entries: TextEntry[], at: number[]): TextEntry[] {
+  if (!at.length) return entries;
+  const out = [...entries];
+  for (const i of at) {
+    const letter = letterBefore(entries, i, i);
+    const e = letter === undefined ? undefined : (out[letter] as GlyphEntry);
+    if (letter !== undefined && e && !e.str.endsWith("\u200C"))
+      out[letter] = { ...e, str: closeUnjoined(e.str) };
+  }
+  return out;
+}
+
+/** W-2132: writes the non-joiners of the empty spans alone. */
+export function lostNonJoiners(entries: TextEntry[], list: Array<string | undefined>): TextEntry[] {
+  const spans = entries.flatMap((e, i) =>
+    isMarker(e) && e.type === "beginMarkedContentProps" ? [i] : [],
+  );
+  if (spans.length !== list.length) return entries;
+  const at = spans.filter((i, k) => list[k] === "\u200C" && emptySpanInWord(entries, i));
+  return writeNonJoiners(entries, at);
+}
+
 const RTL_TEXT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u;
 
 /**
@@ -1127,6 +1188,7 @@ export function applyActualText(
   const props = entries.filter((e) => isMarker(e) && e.type === "beginMarkedContentProps");
   if (props.length !== list.length) return entries;
   const out: TextEntry[] = [];
+  const nonJoiners: number[] = [];
   let k = 0;
   // The last span written: a glyph of the same cluster carrying the same text is a repeat.
   let last: { text: string; left: number; right: number; at: number } | undefined;
@@ -1160,6 +1222,7 @@ export function applyActualText(
     }
     const glyphs = inside.filter((x) => x.str.trim() !== "");
     const level = (m: number[]) => Math.abs(m[1] ?? 0) < 1e-6 && Math.abs(m[2] ?? 0) < 1e-6;
+    if (!inside.length && actual === "\u200C") nonJoiners.push(out.length - 1);
     if (!glyphs.length || !glyphs.every((g) => level(g.transform as number[]))) continue;
     // Nothing drawn, or rotated text: the span stays as pdf.js read it (nested spans included).
     k += nested;
@@ -1234,7 +1297,7 @@ export function applyActualText(
     out.push({ type: "endMarkedContent" } as TextEntry);
     i = j - 1;
   }
-  return out;
+  return writeNonJoiners(out, nonJoiners);
 }
 
 /**

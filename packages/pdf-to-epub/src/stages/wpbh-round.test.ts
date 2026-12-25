@@ -311,6 +311,22 @@ describe("W-1164 a photo with running text laid over it is placed without it", (
     expect(floats).toHaveLength(0);
   });
 
+  it("keeps a title that starts over the photo and ends on it as text", () => {
+    const title = (text: string, y: number) => line(text, 60, y, { size: 24, width: 300 });
+    const build2 = (over: boolean) => {
+      const last = title("the northern harbours", 128);
+      const first = over ? [title("A light that shows the tide in", 96)] : [];
+      const p = page(0, [...first, last, ...prose(20, 12, 330, 40, 340)], {
+        images: [image("photo", 40, 110, 340, 200)],
+        paths: [frame({ x: 40, y: 110, width: 340, height: 200 })],
+      });
+      detectPageFloats(p, m);
+      return held(p, [last]);
+    };
+    expect(build2(true)).toBe(0);
+    expect(build2(false)).toBe(1);
+  });
+
   it("leaves a photo with short labels on it a figure (should not fire)", () => {
     const { p, text } = build(true);
     const floats = detectPageFloats(p, m);

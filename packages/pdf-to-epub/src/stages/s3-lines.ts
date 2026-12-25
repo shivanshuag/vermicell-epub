@@ -23,6 +23,7 @@ import { barRules, checkFormula, type FormulaVerdict } from "../math/inline-form
 import { writtenNumbers } from "../script/number-order.ts";
 import type { Box, CleanRuns, Gap, Line, LineRun, Run } from "../types.ts";
 import {
+  CURSIVE,
   closeLetterSpacing,
   closeSpacedNumerals,
   insertSpaces,
@@ -70,7 +71,9 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
     (r) =>
       DROPCAP_TEXT.test(r.text.trim()) &&
       r.size >= DROPCAP_MIN_RATIO * pageSize &&
-      !titleWord(r, runs),
+      !titleWord(r, runs) &&
+      // W-2131: a joined letter drawn alone is a piece of a title's word.
+      !CURSIVE.test(r.text),
   );
   const held = new Set(dropcaps);
   // W-11: cluster the full-size runs by baseline, then attach the small ones (super and

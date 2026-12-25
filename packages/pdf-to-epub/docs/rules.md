@@ -1096,6 +1096,18 @@ gives some shapes as their base letters; the items must follow the glyphs one fo
 without it the reader's shaping joins a Persian verb to its prefix, which the page prints apart.
 *Evidence:* narrow, one publisher's Persian stories. *Origin:* new.
 
+**W-2131 A joined letter alone is a word or a piece of one.** *(New in WP-HY; S2 `closeLetterSpacing`, S3 drop caps;
+changes W-09 and W-10.)* Letters of Arabic and Syriac join, so words are not letter-spaced with gaps: a word of one
+letter ("و", "and") between two others keeps its spaces, and so does a list of four letters or more, such as an alphabet. A line of single letters alone, or
+with gaps over `JOINED_SPACE_MAX_EM`, is still one word pulled wide. A big letter is no drop cap but a piece of a title
+drawn letter by letter. *Why:* "فرهنگ و هنر" lost its spaces, and big titles fell apart. *Origin:* new.
+
+**W-2132 A non-joiner drawn as a blank.** *(New in WP-HY; extractor `applyActualText`; extends W-119 and W-1745.)*
+Browsers draw the zero-width non-joiner (U+200C) as a blank glyph that pdf.js gives no item for; only the
+ActualText of its span says it is there. Where such a span stands between two items of Arabic letters that touch
+(`NON_JOINER_TOUCH_EM`), the non-joiner is written after the first. *Why:* Persian words such as "می‌شود" were
+joined into one. *Origin:* new.
+
 **W-1746 A section's title over its first subsection's, right to left.** *(New in WP-GB; S14,
 `rightToLeftHeads`.)* A verse block of exactly two lines is two headings when both lines read from
 right to left, are wholly bold, not smaller than the body, start at one right edge (SAME_LEFT_TOL),
@@ -6535,7 +6547,9 @@ words in all. The text stays text and S16 places the images themselves (W-80), w
 hold it. A picture with labels on it is not such a photo and stays a figure: SIDE_TEXT_MIN_LINES
 lines or more over the pictures, outside the running text, hold under two words each (a map's
 step numbers and codes, a chart's panel titles, "no data"), and they are half the lines there
-or more. Released, those labels read as a heap of numbers. *Origin:* new. *Why:* a caption block laid over a photo, a quote on a picture banner,
+or more. Released, those labels read as a heap of numbers. (Changed in WP-HY.) Nor is it made when
+the only lines in it are display type that carries on a title's line above it: a crop held the title's end
+as pixels, and its start was text. *Origin:* new. *Why:* a caption block laid over a photo, a quote on a picture banner,
 a feature's text over a large photo: the crop could not mask the words out of a photo (it is
 written as JPEG), so they were kept as pixels only, or twice.
 

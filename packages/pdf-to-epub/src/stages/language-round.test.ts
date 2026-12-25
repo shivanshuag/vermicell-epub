@@ -7,7 +7,7 @@ import { item, itemsPage } from "../../test/items.ts";
 import { run } from "../../test/lines.ts";
 import { region, stats, line as synthLine } from "../../test/synthetic-lines.ts";
 import { writeEpub } from "../epub/writer.ts";
-import { applyActualText, dropClusterCopies } from "../extract/pdfjs.ts";
+import { applyActualText, dropClusterCopies, lostNonJoiners } from "../extract/pdfjs.ts";
 import { convertPdf } from "../index.ts";
 import type { ExtractorSession, Line, PageKind, PageTriage, PageZones, RawItem } from "../types.ts";
 import { fontStyle } from "./fonts.ts";
@@ -168,6 +168,29 @@ describe("W-121 broken text layer", () => {
   });
 });
 
+describe("W-2131 letters of a joined script drawn one by one", () => {
+  it("keeps the spaces round a word of one letter, and a big title whole", () => {
+    // "نوع و سن", big, each letter an item, from the right.
+    let x = 300;
+    const items: RawItem[] = [];
+    for (const ch of "نوع و سن") {
+      x -= ch === " " ? 6 : 10;
+      if (ch !== " ") items.push(item(ch, x, 100, { dir: "rtl", width: 10, size: 24 }));
+    }
+    for (let y = 200; y < 260; y += 14) items.push(item("ادبيات", 100, y, { dir: "rtl" }));
+    expect(buildLines(cleanRuns(itemsPage(items)), 0)[0]?.text).toBe("نوع و سن");
+  });
+  it("reads a line of single letters with even gaps as one word", () => {
+    const items = [..."ارا"].map((ch, k) => item(ch, 300 - 14 * k, 100, { dir: "rtl", width: 5 }));
+    expect(buildLines(cleanRuns(itemsPage(items)), 0)[0]?.text).toBe("ارا");
+  });
+  it("does not take letters pulled wide for words of their own", () => {
+    const items = [..."ارا"].map((ch, k) => item(ch, 300 - 11 * k, 100, { dir: "rtl", width: 5 }));
+    items.push(item("ادبيات", 232, 100, { dir: "rtl", width: 40 }));
+    expect(buildLines(cleanRuns(itemsPage(items)), 0)[0]?.text).toBe("ارا ادبيات");
+  });
+});
+
 describe("W-119 ActualText", () => {
   const glyph = (str: string, x: number, width: number) => ({
     str,
@@ -188,6 +211,20 @@ describe("W-119 ActualText", () => {
     const glyphs = out.filter((e) => "str" in e) as Array<{ str: string; width: number }>;
     expect(glyphs.map((g) => g.str)).toEqual(["क्ष"]);
     expect(glyphs[0]?.width).toBeCloseTo(11);
+  });
+  it("writes a non-joiner that only the ActualText of a blank glyph holds (W-2132)", () => {
+    // A browser draws "می", the blank and "شود" letter by letter, from the left.
+    const read = (x: number, actual: string) => {
+      const entries = [glyph("ش", 100, 5), begin, end, glyph("ی", x, 5)] as Entries;
+      const text = (out: Entries) => out.flatMap((e) => ("str" in e ? [e.str] : []));
+      expect(text(lostNonJoiners(entries, [actual]))).toEqual(
+        text(applyActualText(entries, [actual])),
+      );
+      return text(applyActualText(entries, [actual]));
+    };
+    expect(read(105, "\u200C")).toEqual(["ش", "ی\u200C"]);
+    expect(read(110, "\u200C"), "a word space apart").toEqual(["ش", "ی"]);
+    expect(read(105, "\u00AD"), "another sign").toEqual(["ش", "ی"]);
   });
   it("drops Typst's repeated clusters and leaves the page alone when counts disagree", () => {
     const entries = [

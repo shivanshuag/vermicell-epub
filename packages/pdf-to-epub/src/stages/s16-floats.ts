@@ -2135,6 +2135,20 @@ function axisColumn(box: Box, lines: Line[], captionLines: Set<Line>, m: FloatMe
   return b;
 }
 
+/** W-1164: a line in display type that carries on a title's line outside the picture. */
+function endsTitle(l: Line, lines: Line[], inside: Line[], B: number): boolean {
+  if (!isDisplayType(l, B)) return false;
+  return lines.some(
+    (o) =>
+      !inside.includes(o) &&
+      Math.abs(o.size - l.size) < 0.5 &&
+      o.baseline < l.baseline &&
+      l.baseline - o.baseline <= 1.6 * l.size &&
+      xOverlap(o.box, l.box) > 0 &&
+      words(o.text) > 4,
+  );
+}
+
 /** Grows a figure's box over the small labels just outside it (axis titles, legends). */
 /** W-1830: a line that opens with a table's number stands just over the box, or in its first row. */
 function ownTitle(box: Box, lines: Line[], m: FloatMetrics): boolean {
@@ -4576,6 +4590,9 @@ export function detectPageFloats(
           !slight(p.box, thin) &&
           !pics.some((b) => sameBox(b, p.box) || holdsBox(p.box, b) || holdsBox(b, p.box)),
       );
+      // (Changed in WP-HY) Nor when a title starts over the photo and ends on it: a crop held the
+      // title's second line as pixels, its first stayed text.
+      if (!drawing && inside.every((l) => endsTitle(l, lines, inside, B))) continue;
       if (!drawing) {
         const runs = sideText(inside, page, c.box, true);
         const runWords = runs.reduce((n, l) => n + words(l.text), 0);
