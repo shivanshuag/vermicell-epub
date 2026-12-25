@@ -1293,3 +1293,42 @@ it("closes the numbered parent at an unnumbered peer", () => {
   );
   expect(headings(out.blocks).map((h) => h.level)).toEqual([1, 1, 1]);
 });
+
+describe("S14 a display's number is no heading (W-2135)", () => {
+  // A column from x 50 to 290: prose lines of 240pt, the number's line ending at 290.
+  const prose = (page: number, y: number) =>
+    para([
+      line("The next lemma states why the centring matrix is the right one.", 50, y, {
+        page,
+        width: 240,
+      }),
+      line("It keeps the rows apart.", 50, y + 12, { page, width: 120 }),
+    ]);
+  const number = (text: string, x: number, size = 10) =>
+    candidate([line(text, x, 230, { page: 5, size, width: 3 * size * 0.5 + 5 })]);
+
+  it("makes a number flush with the column's right end a paragraph", () => {
+    for (const text of ["(12)", "(2.3)", "(A.1)", "(4b)"]) {
+      const n = number(text, 290 - (3 * 10 * 0.5 + 5));
+      const r = run([prose(5, 200), n, prose(5, 250)]);
+      expect(r.blocks.find((b) => b.id === n.id)?.kind).toBe("paragraph");
+      expect(r.nav.map((e) => e.label)).not.toContain(text);
+      expect(r.rules["W-2135"]).toBe(1);
+    }
+  });
+
+  it("keeps a number set larger than the body, or in the column's middle", () => {
+    const big = number("(4)", 290 - (3 * 30 * 0.5 + 5), 30);
+    const middle = number("(1)", 160);
+    for (const n of [big, middle]) {
+      const r = run([prose(5, 200), n, prose(5, 250)]);
+      expect(r.rules["W-2135"]).toBeUndefined();
+    }
+  });
+
+  it("leaves a line with words after the number alone", () => {
+    const n = number("(12) Results", 290 - 60);
+    const r = run([prose(5, 200), n, prose(5, 250)]);
+    expect(r.rules["W-2135"]).toBeUndefined();
+  });
+});

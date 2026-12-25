@@ -390,6 +390,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
   };
   const warnings: string[] = [];
   const blocks = [...input.blocks];
+  equationNumbers(blocks, stats.bodySize, fire);
   numberedHeads(blocks, stats, fire);
   const faces = faceHeads(blocks, stats, fire);
   // W-768: with a usable outline, W-54 finds verse titles by their entries (and cuts them).
@@ -585,6 +586,38 @@ function nearlySays(above: Block, b: Block): boolean {
   let at = 0;
   for (const c of long) if (c === short[at]) at++;
   return at === short.length;
+}
+
+/** W-2135: a display's number on a line of its own: "(12)", "(2.3)", "(A.1)", "(4b)". */
+const EQUATION_NUMBER = /^\(\s*(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\s*\)$/u;
+
+/**
+ * W-2135: a line that is only a display's number, set at the body's size and ending where the
+ * column's text ends, is no heading: its display went to a picture or a paragraph of its own and
+ * left the number on its line. A number set larger than the body (a series part beside its
+ * title) or standing in the column's middle (a numbered essay or list part) keeps its heading.
+ */
+function equationNumbers(blocks: Block[], bodySize: number, fire: Fire): void {
+  const rightOf = (b: Block | undefined, page: number) =>
+    b && (b.kind === "paragraph" || b.kind === "heading") && b.pageIndex === page && b.lines?.length
+      ? {
+          left: Math.min(...b.lines.map((l) => l.box.x)),
+          right: Math.max(...b.lines.map((l) => l.box.x + l.box.width)),
+        }
+      : undefined;
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== "heading" || b.source === "tags" || b.label || b.lines?.length !== 1) continue;
+    const l = b.lines[0] as Line;
+    if (!EQUATION_NUMBER.test(l.text.trim()) || l.size > bodySize * 1.1) continue;
+    const end = l.box.x + l.box.width;
+    const near = [rightOf(blocks[i - 1], b.pageIndex), rightOf(blocks[i + 1], b.pageIndex)].filter(
+      (x) => x !== undefined,
+    );
+    if (!near.some((n) => l.box.x > (n.left + n.right) / 2 && Math.abs(n.right - end) <= l.size))
+      continue;
+    blocks[i] = demote(b, undefined);
+    fire("W-2135");
+  }
 }
 
 /** W-2010: the number a title opens with, and what parts them ("3 | ", "2.1 ", "IV. "). */

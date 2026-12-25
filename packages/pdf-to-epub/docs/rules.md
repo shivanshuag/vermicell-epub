@@ -740,6 +740,20 @@ formula went from a clean picture to flat text once its wrongly read "ψ" became
 *Could go wrong:* a sentence that ends in a display-style sum with no prose word of three letters
 on its own line ("so ∑ᵢ aᵢ = 1.") is drawn as a picture; its text stays in the alt.
 
+*(Changed in WP-HC.)* A display in one column of two takes no line that runs on from its column
+across the gutter into the other column's prose: S3 can join a row of the display to the line of
+the other column level with it, and the display then reached over both columns, took that line
+along and lost the rows above it from the picture. Such a line is text (two words of prose or
+more in its runs past the edge of the column the display stands in), it starts no display and
+joins no group. A display set across both columns stands in the page's frame and is not cut. Before that,
+the row is cut at the gutter (`splitAcrossGutter`), before the first run past the edge of its
+first run's column that opens with a letter, when its part in the column reads as maths with at
+most one word of prose, the part past it holds two words of prose or more, and that part starts
+after a gap (not inside a word) within `GUTTER_EDGE_EM` of the left edge of a column to the
+right: the display keeps its row (and its number), and the other column's words are a line
+there, read after the line above them. (A line of prose with a sign in it, in one column or
+across the page, has its first part as prose and no column edge where its next run starts.)
+
 **W-1868 A column that starts where a float starts.** *(New in WP-GJ, floats, `insertAt`;
 changed W-80.)* A short line left of a float is in the float's column unless a column starts
 between them; a column whose start lies within `COLUMN_START_TOL` right of the float's left
@@ -8114,6 +8128,16 @@ line with two or more prose words, the display test counts no accent as a sign o
 sentence with x⃗ in it became a display picture ("We write (x⃗, y⃗) as a shorthand for…"),
 and an arrow read as a sign counted twice for its letter. *Could go wrong:* an arrow over a
 symbol that is not a letter (a bracket, a digit) moves onto the next letter.
+**W-2135 A display's number on a line of its own is no head.** *(New in WP-HC; S14
+`equationNumbers`, before every other head rule.)* A head candidate of one line that is only a
+number in brackets ("(12)", "(2.3)", "(A.1)", "(4b)"), set no larger than the body (at most 1.1
+times its size), starting right of the middle of the text beside it (the block before or after on
+its page) and ending within one of its own sizes of where that text ends, is a paragraph. *Why:*
+when its display goes to a picture or a paragraph of its own, the number is left alone on its line
+at the column's right end, and styles made it a head in the contents. *Could go wrong:* a part
+number set apart at the body's size at the right end of a column ("Notes (2)" split from its title)
+is text. A number set larger than the body (a series part beside its title) or standing in the
+column's middle (a numbered essay or list part) keeps its head.
 
 **W-769 An outline that nests the chapters under the first is lifted.** *(New in WP-AL; S14
 `seriesLift`.)* A child entry whose leading number continues its parent's series (the same

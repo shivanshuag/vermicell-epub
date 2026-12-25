@@ -2947,15 +2947,7 @@ function equations(
   };
   // W-92: a word as prose writes it, lower case after at most a capital ("RiRm" is maths), and
   // not in Greek letters ("ρi" is a variable).
-  const plainWords = (l: Line, least = 2) =>
-    l.text
-      .split(/\s+/u)
-      .filter(
-        (w) =>
-          new RegExp(`^[(“"‘']?\\p{Lu}?\\p{Ll}{${least},}[)”"’',.;:]*$`, "u").test(w) &&
-          !/\p{Script=Greek}/u.test(w) &&
-          !MATH_WORDS.test(w.replace(/[^\p{L}]/gu, "")),
-      ).length;
+  const plainWords = (l: Line, least = 2) => plainWordCount(l.text, least);
   // W-1420 (new in WP-DV): a row of maths set off from the text over and under it is a
   // display, however wide and however many symbols it has: TeX sets a display a display skip
   // (about half a line or more) away from its paragraph, and a long formula fills the column or
@@ -3147,8 +3139,28 @@ function equations(
   }
   // The displays' pictures from the rows taken as displays (`dry`: S3's scripts are not yet
   // put back on their lines).
+  // W-1867 (changed in WP-HC): a line that runs on from a display's column across the gutter
+  // into prose of the next column (S3 joined a row of the display to the other column's line
+  // level with it) is a line of text. Taken in, the display reached over both columns and took
+  // that column's line, and the lines beside it, along. Measured against the column the
+  // display's own rows stand in (`f`), so a display set across both columns, whose column is
+  // the page, is not cut.
+  const acrossGutter = (l: Line, f: { left: number; right: number }) =>
+    plainWords(
+      {
+        ...l,
+        text: l.runs
+          .filter((r) => r.x >= f.right || r.x + r.width <= f.left)
+          .map((r) => r.text)
+          .join(" "),
+      },
+      3,
+    ) >= 2;
+  const columnOf = (b: Box) => frameAt(b.x + b.width / 2, fs, lines);
   const build = (shown: Segment[], dry: boolean) => {
-    const cand = shown.filter((s) => !s.pieces.some((p) => inProseRow(p, s.pieces)));
+    const cand = shown.filter(
+      (s) => !s.pieces.some((p) => inProseRow(p, s.pieces) || acrossGutter(p, columnOf(s.box))),
+    );
     const small = (s: Segment) =>
       !cand.includes(s) &&
       !s.pieces.some((p) => inProseRow(p, s.pieces)) &&
@@ -3287,6 +3299,7 @@ function equations(
             ((piecesOnly([o]) && within(o.box, box)) || (piecesOnly(g) && within(box, o.box)));
           if (gapV > joinGap && !continues && !pieces) continue;
           if (leadIn(o)) continue;
+          if (o.pieces.some((p) => acrossGutter(p, columnOf(s.box)))) continue;
           if (
             !(
               cand.includes(o) ||
@@ -3345,6 +3358,7 @@ function equations(
           continue;
         }
         let box = union(body.map((l) => l.box));
+        const own = frameAt(box.x + box.width / 2, fs, lines);
         // Fraction bars and big delimiters drawn as paths inside the display.
         for (const p of page.paths ?? []) {
           if (p.box.height > RULE_MAX_THICK_PT * 2 && p.box.width > RULE_MAX_THICK_PT * 2) continue;
@@ -3493,7 +3507,8 @@ function equations(
               }),
           );
         };
-        const isText = (l: Line) => proseWords(l) || inProseRow(l, body) || closes(l, body);
+        const isText = (l: Line) =>
+          proseWords(l) || inProseRow(l, body) || closes(l, body) || acrossGutter(l, own);
         for (let grew = true; grew; ) {
           grew = false;
           for (const l of free) {
@@ -3667,6 +3682,81 @@ function cutTrailing(l: Line, open: string): { left: Line; right: Line } | undef
       tabBefore: true,
     },
   };
+}
+
+/** W-92: words as prose writes them, lower case after at most a capital ("RiRm" is maths), and
+ * not in Greek letters ("ρi" is a variable). */
+function plainWordCount(text: string, least = 2): number {
+  return text
+    .split(/\s+/u)
+    .filter(
+      (w) =>
+        new RegExp(`^[(“"‘']?\\p{Lu}?\\p{Ll}{${least},}[)”"’',.;:]*$`, "u").test(w) &&
+        !/\p{Script=Greek}/u.test(w) &&
+        !MATH_WORDS.test(w.replace(/[^\p{L}]/gu, "")),
+    ).length;
+}
+
+/** W-1867: how far (em) from the next column's left edge its line cut from a display starts. */
+const GUTTER_EDGE_EM = 0.5;
+
+/**
+ * W-1867 (changed in WP-HC): a row of maths that S3 joined to the line of the next column level
+ * with it ("= − ∑k pk log qk))." | "Huang is supported by the …") is cut at the gutter, before
+ * the first run past the edge of its first run's column that opens with a letter. The runs
+ * before it stay one line, the display's row (its closing brackets may overhang the edge); the
+ * runs from it on, with two words of prose or more, become a line of their own in the other
+ * column, read there after the line above them. Only a row whose part in its column reads as
+ * maths, with at most one word of prose, is cut, and only where the other part starts after a
+ * gap within `GUTTER_EDGE_EM` of the left edge of a column to the right.
+ */
+function splitAcrossGutter(page: PageLines, m: FloatMetrics): void {
+  const lines = page.lines.filter((l) => !l.furniture);
+  const fs = frames(lines, m);
+  if (fs.length < 2) return;
+  const text = (runs: LineRun[]) =>
+    runs.map((r, i) => (i && r.gapBefore !== "none" ? " " : "") + r.text).join("");
+  const out: Line[] = [];
+  for (const l of page.lines) {
+    const lead = l.runs[0];
+    if (l.furniture || !lead || l.runs.length < 2) {
+      out.push(l);
+      continue;
+    }
+    const f = frameAt(lead.x + lead.width / 2, fs, lines);
+    // The other column's line starts at the first run past the column's edge that opens with a
+    // letter: the display's closing brackets and stop may overhang the edge a little.
+    const cut = l.runs.findIndex((r) => r.x >= f.right && /^\s*\p{L}/u.test(r.text));
+    const inside = cut > 0 ? l.runs.slice(0, cut) : [];
+    const past = cut > 0 ? l.runs.slice(cut) : [];
+    const body = { ...l, runs: inside, text: text(inside).trim(), box: runsBox(inside) };
+    // The other column's line starts at that column's left edge, after a gap (a word cut in two
+    // at the edge is one line), and the part in the display's column has at most one word.
+    const first = past[0];
+    const size = lead.size || m.bodySize;
+    if (
+      !inside.length ||
+      !first ||
+      first.gapBefore === "none" ||
+      !fs.some((g) => g.x >= f.right - 2 && Math.abs(g.x - first.x) <= GUTTER_EDGE_EM * size) ||
+      plainWordCount(body.text, 3) > 1 ||
+      past.some((r) => r.x < f.right) ||
+      plainWordCount(text(past), 3) < 2 ||
+      (mathChars(body, page.fonts) < 0.1 * nonSpace(body.text) && !/[=<>≤≥∈∑∫]/u.test(body.text))
+    ) {
+      out.push(l);
+      continue;
+    }
+    const rest = past.map((r, i) => (i ? r : { ...r, gapBefore: "none" as const }));
+    out.push(body, {
+      ...l,
+      runs: rest,
+      text: text(rest).trim(),
+      box: runsBox(rest),
+      tabBefore: false,
+    });
+  }
+  if (out.length !== page.lines.length) page.lines = out;
 }
 
 /** Short lower-case words that are maths, not prose ("dx", "log", "lim"). */
@@ -4390,6 +4480,7 @@ export function detectPageFloats(
 ): FloatRegion[] {
   splitEquationNumbers(page, m.bodySize);
   splitMarks(page);
+  splitAcrossGutter(page, m);
   // W-862 (new in WP-AQ): the lines between a header or footer rule and the page's edge (a
   // running foot S5 did not know, the section's name) are no figure's labels.
   const edgeRules = (page.paths ?? []).filter((p) => p.furniture && p.box.width > p.box.height);
