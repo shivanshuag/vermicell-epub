@@ -87,3 +87,4 @@
   longer stand in the book; each piece removed is listed in the report.
 - A figure that shows the same picture twice shows it once.
 - An author named "Von Miller" or "By Hallman" in the page's data keeps the whole name.
+- "15 min" in a recipe and a dash in an element of its own between two numbers ("89–90") are kept.

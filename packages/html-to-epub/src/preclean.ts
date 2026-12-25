@@ -1257,7 +1257,12 @@ export function removeBoilerplate(root: Document | Element, removed: string[]): 
     }
     if (/^(p|div|section|aside|span|ul|li|h[2-6])$/.test(t)) {
       const text = textOf(el);
-      if (text.length < 60 && JUNK_TEXT.test(text.replace(/[:.!…>»→]+$/, "").trim())) {
+      // (A recipe's "15 min", whose unit was kept for its number, is no card's reading time.)
+      if (
+        text.length < 60 &&
+        !el.querySelector(`[${UNIT_MARK}]`) &&
+        JUNK_TEXT.test(text.replace(/[:.!…>»→]+$/, "").trim())
+      ) {
         // A "Related" heading takes its list with it.
         const next = el.nextElementSibling;
         if (
@@ -1413,6 +1418,8 @@ const READER_FURNITURE =
 /** Words Readability reads as the article's: such an id only helps its box, and stays. */
 const READER_ARTICLE = /article|body|content|entry|main|page|post|text|blog|story/i;
 
+/** Set on a unit that was kept for its number (keepUnits). */
+export const UNIT_MARK = "data-h2e-unit";
 /** Set on a heading that the page has as an h1 (shieldHeadingIds). */
 export const TOP_RANK = "data-h2e-h1";
 /** Set on the text a figure's picture names as its description (shieldHeadingIds). */

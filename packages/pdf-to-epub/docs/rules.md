@@ -10135,6 +10135,15 @@ likes"). Pages of a wiki are left alone: their closing lists are matter. *Origin
 *How it could go wrong:* an article that ends in links to its own site as its
 matter, without a word before them.
 
+**W-2030 Units and signs beside numbers.** *(New in WP-HG; html-to-epub, `keepUnits` in
+`packages/html-to-epub/src/kept-parts.ts`, `removeBoilerplate` in `packages/html-to-epub/src/preclean.ts`, `insideWords` in
+`packages/html-to-epub/src/index.ts`.)* A short line that holds a unit kept by W-1873 ("15 min") is not taken for a
+card's reading time. And near the top of the article, where elements without a letter or digit go as
+separators, one that stands between two words or numbers in one line stays ("89<span>–</span>90"; a soft
+hyphen in an element). *Origin:* corrects W-1873 and W-1871: the first wrote the line the older rule
+removes, the second brought fact boxes to the top. *Why:* recipes lost their times, and years ran together
+("8990"). *How it could go wrong:* a separator between two loose words of a byline stays.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

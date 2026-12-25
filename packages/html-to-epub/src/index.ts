@@ -1323,13 +1323,25 @@ function dropLeadingJunk(article: Element, authors: string[]): void {
     if (t.length > 120) continue;
     const junk =
       /^\d+\s*min(ute)?s?\s+read\b/.test(t) ||
-      !/[\p{L}\p{N}]/u.test(t) ||
+      (!/[\p{L}\p{N}]/u.test(t) && !insideWords(el)) ||
       /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2},? \d{4}$/.test(t) ||
       (names.length > 0 &&
         names.every((n) => t.includes(n)) &&
         t.length < names.join(" ").length + 40);
     if (junk) el.remove();
   }
+}
+
+/** A sign set in an element of its own between two words or numbers ("89<span>–</span>90"). */
+function insideWords(el: Element): boolean {
+  const before = el.previousSibling;
+  const after = el.nextSibling;
+  return (
+    before?.nodeType === 3 &&
+    after?.nodeType === 3 &&
+    /[\p{L}\p{N}]\s*$/u.test(before.textContent ?? "") &&
+    /^\s*[\p{L}\p{N}]/u.test(after.textContent ?? "")
+  );
 }
 
 /** Fewest words in a description under the headline read as its standfirst (restoreLead). */

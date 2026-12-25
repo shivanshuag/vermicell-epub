@@ -14,7 +14,15 @@ import {
   tag,
   textOf,
 } from "./dom.ts";
-import { BOX_PITCH, fourGrams, GALLERY_MARK, JUNK, JUNK_TEXT, SITE_HEADING } from "./preclean.ts";
+import {
+  BOX_PITCH,
+  fourGrams,
+  GALLERY_MARK,
+  JUNK,
+  JUNK_TEXT,
+  SITE_HEADING,
+  UNIT_MARK,
+} from "./preclean.ts";
 
 const wordsOf = (t: string) =>
   t
@@ -529,6 +537,7 @@ export function keepUnits(doc: Document): number {
     const before = twin.previousSibling ?? twin.parentElement?.previousSibling;
     if (!/[\p{N}¼-¾⅐-⅞]\s*$/u.test(before?.textContent ?? "")) continue;
     el.removeAttribute("aria-hidden");
+    el.setAttribute(UNIT_MARK, "1");
     remove(twin);
     n++;
   }
