@@ -11832,6 +11832,19 @@ from that note when the line above had no room for it, a marker or the zone's en
 is not the number that comes next. *Origin:* new. *Could go wrong:* a note whose number stands
 alone, out of turn, under a full line and with no text of its own.
 
+**W-1846 Small text of a page's foot does not cut a sentence.** *(New in WP-GL; S15 `footOfPage`,
+`splitZones`; changes W-73 and W-74.)* A note that found no reference is put back after its page's
+last block. When that is a paragraph whose sentence goes on in the next paragraph (it ends with a
+comma or a hyphen, or it ends no sentence and the next one begins with a small letter or a digit),
+the note stands after that paragraph, unless that one's last sentence is open as well, or the page's
+last small text is itself broken off (in a letter, a comma or a hyphen) and may be what goes on
+there; a word broken in two at the page's end goes first. A next paragraph that opens with the
+number after the page's last note is the next note of a list, not the sentence's end. Each paragraph
+of such a note stands on the page it is printed on, and a note that already ran on from an earlier
+page runs on again (W-74) while its sentence is open. *Origin:* new. *Why:* with the short notes
+back (W-1840), one more note stood in the middle of a sentence; notes of two pages stood together on
+the first, and the end of the last one stood apart, a page on. *Could go wrong:* in a script with no
+small letters the note stands where it did.
 
 **W-1410 A limit moved for reading order is masked and kept where it is drawn.** *(New in WP-DU;
 S3 `stackedLimit`, S16 `tightBox`; changes W-270.)* When W-270 moves a limit stacked under or

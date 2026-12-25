@@ -261,6 +261,62 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(link("157.", "Ibid.", undefined, mirrored).found).toBe(4);
   });
 
+  it("puts small text of a page's foot after a sentence that goes on overleaf (W-1846)", () => {
+    const zones = [{ pageIndex: 0, lines: [noteLine(0, 500, "35", "Testori 1954, 45.")] }];
+    const order = (...texts: string[]) =>
+      linkFootnotes({ blocks: texts.map((t, i) => para(`p${i}`, i, t)), zones }).blocks.map((b) =>
+        b.id.slice(0, 3),
+      );
+    expect(order("dal sudore, che il sole faceva", "diventare come delle viti.", "Poi.")).toEqual([
+      "p0",
+      "p1",
+      "fnz",
+      "p2",
+    ]);
+    expect(order("The sentence ends.", "then more.")).toEqual(["p0", "fnz", "p1"]);
+    expect(order("Dobamo testifies,", "The word came.")).toEqual(["p0", "p1", "fnz"]);
+    expect(order("aged 16, 17 and", "18 years old.")).toEqual(["p0", "p1", "fnz"]);
+    // The next paragraph runs on too: no place near is outside a sentence.
+    expect(order("subordina-", "ta di un", "contesto.")).toEqual(["p0", "fnz", "p1", "p2"]);
+    expect(order("sull’isola", "di uno e di", "Graziano.")).toEqual(["p0", "fnz", "p1", "p2"]);
+    expect(order("A line with no stop", "Another paragraph.")).toEqual(["p0", "fnz", "p1"]);
+    // A list of notes that goes on overleaf with the next number, under its heading.
+    expect(order("Notes", "36. Ibid., p. 7.", "37. Ibid.")).toEqual(["p0", "fnz", "p1", "p2"]);
+    // Small text that is broken off itself goes on overleaf, and stays before its own end.
+    const broken = "8 Some might argue that it is so. Nevertheless, I would";
+    const after = (text: string) =>
+      linkFootnotes({
+        blocks: [
+          para("p1", 0, text),
+          para("p2", 1, "argue that it is not."),
+          para("p3", 1, "9 Yes."),
+        ],
+        zones: [{ pageIndex: 0, lines: [noteLine(0, 500, undefined, broken)] }],
+      }).blocks.map((b) => b.id.slice(0, 3));
+    expect(after("Notes")).toEqual(["p1", "fnz", "p2", "p3"]);
+    // Unless the text itself is broken inside a word.
+    expect(after("They would not re-")).toEqual(["p1", "p2", "fnz", "p3"]);
+  });
+
+  it("puts each part of an unlinked note on its own page, and runs it on again (W-1846)", () => {
+    const blocks = [para("p1", 0, "One."), para("p2", 1, "Two."), para("p3", 2, "Three.")];
+    const zones = [
+      { pageIndex: 0, lines: [noteLine(0, 500, "8", "A first note.")] },
+      // Set in so far that the page's note is not known by its number.
+      {
+        pageIndex: 1,
+        lines: [
+          noteLine(1, 500, "9", "A second note that", 101),
+          noteLine(1, 510, undefined, "goes on and is not"),
+        ],
+      },
+      { pageIndex: 2, lines: [noteLine(2, 500, undefined, "done before this.")] },
+    ];
+    const out = linkFootnotes({ blocks, zones }).blocks;
+    expect(out.map((b) => b.pageIndex)).toEqual([0, 0, 1, 1, 2]);
+    expect(JSON.stringify(out[3])).toMatch(/A second note that.*goes on and is not.*done before/);
+  });
+
   it("continues a note S8 found running on, though it seemed to end a sentence (W-1210)", () => {
     const blocks = [para("p1", 0, "Body", "^1", " text."), para("p2", 1, "More", "^2", " text.")];
     const zones = [

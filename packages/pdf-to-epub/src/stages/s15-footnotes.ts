@@ -219,6 +219,9 @@ function splitZones(zones: NoteZone[]): RawNote[] {
         : undefined);
     let current: RawNote | undefined;
     const continuesFrom = open && open.pageIndex === zone.pageIndex - 1 ? open : undefined;
+    // W-1846: a note that reached the page before from an earlier one runs on from there.
+    const reached =
+      open?.paragraphs.at(-1)?.at(-1)?.pageIndex === zone.pageIndex - 1 ? open : undefined;
     lines.forEach((line, i) => {
       const marker =
         current && wrappedNumber(lines, i, current, startOf) ? undefined : lineMarker(line);
@@ -250,6 +253,12 @@ function splitZones(zones: NoteZone[]): RawNote[] {
             current = continuesFrom;
             return;
           }
+        }
+        const last = reached?.paragraphs.at(-1);
+        if (i === 0 && reached && last && !endsSentence(last.at(-1)?.text ?? "")) {
+          last.push(line);
+          current = reached;
+          return;
         }
         current = { pageIndex: zone.pageIndex, marker: "", paragraphs: [[line]], skipRuns: 0 };
         notes.push(current);
@@ -711,6 +720,55 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
     return best;
   };
 
+  /** W-1846: the sentence `text` goes on in block `next`. */
+  const goesOnIn = (text: string, next: Block | undefined): boolean => {
+    if (next?.kind !== "paragraph") return false;
+    if (/[\p{L}\p{N}][,،、\-‐]$/u.test(text)) return true;
+    return !endsSentence(text) && /^[^\p{L}\p{N}]*[\p{Ll}\p{Nd}]/u.test(inlineText(next.content));
+  };
+  const textOf = (i: number): string => {
+    const b = blocks[i];
+    return b?.kind === "paragraph" ? inlineText(b.content).trimEnd() : "";
+  };
+  /** W-1846: the sentence at the end of block `i` goes on in the paragraph after it. */
+  const runsOn = (i: number): boolean => {
+    return blocks[i]?.kind === "paragraph" && goesOnIn(textOf(i), blocks[i + 1]);
+  };
+  // W-1846: the last small text of each page's foot, and its last note's number.
+  const lastSmall = new Map<number, string>();
+  const lastNumber = new Map<number, number>();
+  for (const note of notes) {
+    if (/^\p{Nd}+$/u.test(note.marker)) lastNumber.set(note.pageIndex, digitValue(note.marker));
+    if (trusted && matches.has(note)) continue;
+    for (const lines of note.paragraphs)
+      lastSmall.set(lines[0]?.pageIndex ?? note.pageIndex, lines.at(-1)?.text.trimEnd() ?? "");
+  }
+  /**
+   * W-1846: where small text of `page`'s foot stands: after the page's last block, or after the
+   * paragraph overleaf that ends that block's sentence. Small text that is broken off itself may
+   * be what goes on overleaf, and stays before it.
+   */
+  const footOfPage = (page: number): number => {
+    const at = lastBlockOfPage(page);
+    if (!runsOn(at)) return at;
+    // A list of notes that goes on overleaf with the next number.
+    const opening = /^\s*(\p{Nd}+)/u.exec(textOf(at + 1))?.[1];
+    if (opening && digitValue(opening) - 1 === lastNumber.get(page)) return at;
+    // (A page number or a year with no stop ends a note, and a word broken in two goes first.)
+    const small = lastSmall.get(page) ?? "";
+    const open = /[\p{L}\p{M},،、\-‐]$/u.test(small) && goesOnIn(small, blocks[at + 1]);
+    if (open && !/[-‐]$/u.test(textOf(at))) return at;
+    const [next, after] = [blocks[at + 1], blocks[at + 2]];
+    if (next?.kind !== "paragraph" || after?.kind !== "paragraph") return at + 1;
+    // A note's number may stand after the full stop.
+    const closed = endsSentence(
+      inlineText(next.content)
+        .trimEnd()
+        .replace(/\p{Nd}+$/u, ""),
+    );
+    return closed && !runsOn(at + 1) ? at + 1 : at;
+  };
+
   let counter = input.firstNote ?? 1;
   let small = 0;
   // Apply splits from the end of each inline list, so earlier spots keep their offsets.
@@ -801,22 +859,23 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
       insertAfter(spot.block, block);
     } else {
       // W-73 (or an unmatched note): back in place as small text that never joins.
-      const at = lastBlockOfPage(note.pageIndex);
       note.paragraphs.forEach((lines, k) => {
+        // W-1846: each paragraph on the page it is printed on.
+        const page = lines[0]?.pageIndex ?? note.pageIndex;
         const content =
           k === 0 && note.marker
             ? [{ kind: "text", text: `${note.marker} ` } as Inline, ...(paragraphs[k] ?? [])]
             : (paragraphs[k] ?? []);
         const p: ParagraphBlock = {
           kind: "paragraph",
-          id: `fnz-${note.pageIndex + 1}-${++small}`,
-          pageIndex: note.pageIndex,
+          id: `fnz-${page + 1}-${++small}`,
+          pageIndex: page,
           small: true,
           content,
           box: (lines[0] as Line).box,
           lines,
         };
-        insertAfter(at, p);
+        insertAfter(footOfPage(page), p);
       });
     }
   }
