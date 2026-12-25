@@ -531,14 +531,38 @@ function titlesTwice(blocks: Block[], nav: FlatNav[], fire: Fire): Block[] {
     if (above.kind !== "paragraph" || listed.has(above.id) || !above.lines?.length) continue;
     if (above.pageIndex !== b.pageIndex || sizeOf(above) >= sizeOf(b)) continue;
     const title = bare(b);
-    if (!title || bare(above) !== title) continue;
+    const again = nearlySays(above, b);
+    if (!title || (bare(above) !== title && !again)) continue;
     fire("W-2010.twice");
-    if (solid(blockText(b)).endsWith(solid(blockText(above)))) {
+    if (again || solid(blockText(b)).endsWith(solid(blockText(above)))) {
       out.unshift(above);
       blocks.splice(i - 1, 1);
     } else blocks.splice(i - 1, 2, b, above);
   }
   return out;
+}
+
+/** W-2140: a running header may differ from its heading by so many letters, in a title so long. */
+const AGAIN_MAX_LETTERS = 2;
+const AGAIN_MIN_LETTERS = 12;
+
+/**
+ * W-2140: whether a line says the heading below it once more, but for a letter or two that one of
+ * them lacks: a letter raised within a name ("LaTeX") can stand on a line of its own in the larger
+ * type. Both open with the same number, which no two headings in a row share.
+ */
+function nearlySays(above: Block, b: Block): boolean {
+  const number = TITLE_NUMBER.exec(blockText(b))?.[0].trim();
+  if (!number || TITLE_NUMBER.exec(blockText(above))?.[0].trim() !== number) return false;
+  if (above.pageIndex !== b.pageIndex || sizeOf(above) >= sizeOf(b)) return false;
+  const [short, long] = [solid(blockText(above)), solid(blockText(b))].sort(
+    (x, y) => x.length - y.length,
+  ) as [string, string];
+  if (short.length < AGAIN_MIN_LETTERS || long.length - short.length > AGAIN_MAX_LETTERS)
+    return false;
+  let at = 0;
+  for (const c of long) if (c === short[at]) at++;
+  return at === short.length;
 }
 
 /** W-2010: the number a title opens with, and what parts them ("3 | ", "2.1 ", "IV. "). */
@@ -2149,7 +2173,8 @@ function unlistedHeads(
         (FORMULA.test(blockText(b)) || cellLine(b, blocks[i + 1]))) ||
       besideOthers(b, onPage.get(b.pageIndex) ?? []) ||
       contentsPage(b.pageIndex) ||
-      said.has(unspace(blockText(b)))
+      said.has(unspace(blockText(b))) ||
+      (used.has(blocks[i + 1]?.id ?? "") && nearlySays(b, blocks[i + 1] as Block))
     )
       continue;
     if (style.level !== undefined) {

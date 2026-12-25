@@ -120,6 +120,34 @@ describe("a title its page prints twice (W-2010)", () => {
     }
   });
 
+  it("is said once though a raised letter of the heading is lost to its line (W-2140)", () => {
+    // Three heads of the running header's style make it a level the outline leaves out (W-2012).
+    const sub = (t: string, p: number) => [head(t, p, 300, 12, true), body(p, 330)];
+    const small = head("2.4 Working with XeLATEX and PDF", 3, 30, 12, true);
+    const large = head("2.4 Working with XeLTEX and PDF", 3, 100, 18);
+    const blocks = [
+      head("The Coast", 1, 100, 18),
+      body(1),
+      ...["Boats", "Nets", "Ropes"].flatMap((t, i) => sub(t, i + 1)),
+      small,
+      large,
+      body(3, 400),
+    ];
+    const r = run(blocks, [
+      entry("The Coast", 1, 90),
+      entry("2.4 Working with XeLTEX and PDF", 3, 95),
+    ]);
+    expect(heads(r.blocks).map((h) => h[1])).toContain("Boats");
+    expect(r.twice.map((b) => b.id)).toEqual([small.id]);
+    expect(heads(r.blocks).filter((h) => String(h[1]).startsWith("2.4"))).toHaveLength(1);
+  });
+
+  it("keeps a numbered head over one with another number (W-2140)", () => {
+    const { r, ids, small } = page("2.4 The Harbour at Night", "2.5 The Harbour at Night");
+    expect(r.twice.map((b) => b.id).concat(ids)).toContain(small.id);
+    expect(r.twice).toEqual([]);
+  });
+
   it("keeps a number that only the first has, below the heading", () => {
     const { r, small, large, ids } = page("2 | The Harbour at Night", "The Harbour at Night");
     expect(r.twice).toEqual([]);

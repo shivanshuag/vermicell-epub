@@ -3616,6 +3616,13 @@ next head at its old level or above, or the next one with a later number ("5.2",
 *Why:* sections set larger than their chapter's title, whose subheads share that title's type, ended
 up below their own subheads.
 
+**W-2140 A running header that nearly says its heading is no heading.** *(New in WP-HI; S14, W-2010,
+W-2012.)* The A of "LaTeX" is raised, and in a heading's larger type it can stand on a line of its
+own, so the running header above the heading has one letter more. W-2010 then did not know it for the
+same title, and W-2012 made it a heading of a level the outline leaves out. Two lines on one page, the
+smaller right above the larger, that open with the same number and differ by at most
+`AGAIN_MAX_LETTERS` letters left out are one title: the first goes, as furniture. *Origin:* new.
+
 *(Changed in WP-EV.)* W-22 keeps a repeated continuation of a numbered footnote
 when it sits immediately below the opening line at the same size and indent.
 W-25 keeps an uppercase numbered heading with its own column when a
