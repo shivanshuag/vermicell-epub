@@ -4824,6 +4824,65 @@ the frame can span a group when each group has its own matching border
 segment and repeats the same sequence of child headings. Keep both levels
 in the table head.
 
+*(Changed in WP-HU.)* A table whose wider gaps part only two columns is tested for hidden columns
+too; it used to take three. *Why:* a header that wraps over the gaps ("Score 1: present but
+unspecific") left "0.834 15.42 65.5" and its row's name in one cell. The proof asked for each new
+column is the same.
+
+**W-2100 Rows that a table's lines show beyond doubt.** *(New in WP-HU; S16 `clearRows`.)* In a
+table with no rules between its rows, or in a band between two rules, one of three signs gives the
+rows, and nothing else is then asked. (a) The leading: the steps between lines are of two kinds,
+those inside a cell and, `LOOSE_STEP` larger or more, those between rows; each row's first line has
+a label and most values, and under it each value goes on from one above. (b) Numbers that the
+labels count up from the first line ("L0", "L1", "L2", "L3"). (c) Every labelled line fills every
+column, and in half of some column's lines the next line's first word would have fitted on the line
+above (the text had ended), or two columns in three hold one word a line (not
+with a label in lower case among labels in capitals: a second line). In fewer than `FEW_LINES`
+lines one that goes on from the line above leaves (c) open. A line without a label is a formula's
+limits only within `LIMIT_REACH_EM` of a labelled one. *Why:* values in lower case under a label in
+lower case were read as the row's next lines, so a table of word forms, of functions or of symbols
+was one row. *Could go wrong:* (c) in a cell of short lines broken by hand in every column.
+
+**W-2101 A line as far down as the rows are apart starts a row.** *(New in WP-HU; S16.)* `rowPitch`
+is the least step between two neighbouring lines that both start a row. Where it is more than the
+leading (`LOOSE_STEP`) or than `OPEN_STEP_EM`, a label that far under the one above, with nothing
+between them, starts a row, whichever of its cells are empty; so does a line with a value where the
+line above had none. A label in brackets does not. *Why:* a group's name with no values ("Sex", "ESR
+(mm/h)") was joined to the row above or below it, whose figures then stood under both names.
+
+**W-2102 A line under text that had ended starts a row.** *(New in WP-HU; S16.)* A line that fills
+every column, none of whose cells goes on from above, and most of whose values stand under a line
+with room for their first word, starts a row though it is in lower case. So does a label under an
+empty cell when that is true of every value on its line; but not for the items of a list in a cell,
+nor in a band whose first line has no label (its labels stand centred beside their values). *Why:*
+the first line of a row was added to the row above. *Could go wrong:* a cell's text broken early by
+hand, beside a label of two lines with a blank line between.
+
+**W-2103 Two tables side by side.** *(New in WP-HU; S16 `sidePanels`.)* Two tables set side by side
+in one frame share no row. Read as one, the right one's figures stood under the left one's labels,
+and a narrow screen gave each figure the wrong name. A white gutter parts them when each side's
+lines hold the same `PANEL_COLUMNS` pieces or more, no vertical rule stands anywhere else, and one
+of two signs is there: the same line of headings, without a digit, over both sides, from each side's
+first column on (and the normal grid found fewer columns than the two have, or the rows are out of
+step); or rows out of step under at least `PANEL_LABELS` labels that both sides use, in as many
+columns. Rows are out of step when `PANEL_OWN_ROWS` of each side's full lines stand beside no full
+line. The left side's rows come first, then the right side's, as plain rows: their headings may
+change on the way down, so none is made the label of every row. Letters set down the margin are
+notes. Not for right-to-left lines. *Could go wrong:* a table that repeats all its headings, its
+labels' too, for a second half of the same rows is read as two halves, one after the other, which is
+still right.
+
+**W-2104 A first row of values names no column.** *(New in WP-HU; S16 `rowOfValues`, `setApart`.)* A
+table with no headings, or one that goes on from the page before, had its first row of data written
+as the headings, and a narrow screen repeated those values as labels before every other row. The
+first row is data when its figures are of the same kind as those under them (with decimals, per
+cent, money, whole) and no word stands over a column of figures. Figures can name columns too:
+years, a count, "(1)" "(2)", the steps of a scale. So the figures must also go up and down, or be of
+several kinds, or one of them is too exact for a step (`MEASURED_DIGITS`), or the row's own label
+is a figure like the labels below. A row told from the rest by its weight, its ground or a rule under
+it alone stays the heading, and so do figures alone beside an empty corner. A first row that holds
+only words is left as it was: nothing in it tells data from names.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

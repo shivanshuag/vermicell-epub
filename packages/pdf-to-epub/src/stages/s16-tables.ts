@@ -94,10 +94,197 @@ export function tableGrid(
   // further down, a cell of stacked lines, too many empty cells), the frame alone is the
   // table, as before them, rather than none (a picture of the table).
   const up = { take: true, took: false };
-  const grid = gridOf(page, floatId, box, B, up, columnGutters);
-  return grid || !up.took
-    ? grid
-    : gridOf(page, floatId, box, B, { take: false, took: false }, columnGutters);
+  const first = gridOf(page, floatId, box, B, up, columnGutters);
+  const grid =
+    first || !up.took
+      ? first
+      : gridOf(page, floatId, box, B, { take: false, took: false }, columnGutters);
+  const cols = grid?.rows[0]?.reduce((n, c) => n + (c.span ?? 1), 0) ?? 0;
+  return sidePanels(page, floatId, box, B, cols) ?? grid;
+}
+
+/** W-2103: the least columns of figures and rows of them that make one side a table. */
+const PANEL_COLUMNS = 3;
+const PANEL_ROWS = 4;
+/** W-2103: the least share of a side's lines that hold them. */
+const PANEL_FULL_ROWS = 0.33;
+/** W-2104: a figure of this many digits was measured; steps of a scale have fewer. */
+const MEASURED_DIGITS = 3;
+/** W-2103: the least rows of figures when both sides carry the same headings. */
+const PANEL_LEAST_ROWS = 2;
+/** W-2103: the least share of each side's full rows that stand beside no full row. */
+const PANEL_OWN_ROWS = 0.2;
+/** W-2103: the least row labels that both sides use when their headings differ. */
+const PANEL_LABELS = 3;
+/** W-2103: a piece with less than this share of its width over a column does not stand in it. */
+const PANEL_REACH = 0.25;
+
+/**
+ * W-2103: two tables set side by side, each with its own headings and rows, share no row: read as
+ * one table, the right one's figures stand under the left one's labels. When a white gutter parts
+ * two sides that each hold three columns or more, and both carry the same headings, or their rows
+ * run out of step under the same labels, the grid holds the left side's rows and then the right
+ * side's, without a heading. `found`: the columns of the grid read as one table.
+ */
+function sidePanels(
+  page: PageLines,
+  floatId: string,
+  box: Box,
+  B: number,
+  found: number,
+): TableGrid | undefined {
+  const own = page.lines.filter((l) => l.float === floatId);
+  if (own.some((l) => l.dir === "rtl")) return undefined;
+  const atoms: Atom[] = splitFigures(
+    own.flatMap((line) =>
+      line.runs
+        .filter((run) => run.text.trim())
+        .map((run) => ({
+          run,
+          line,
+          box: { x: run.x, y: run.y, width: run.width, height: run.height },
+        })),
+    ),
+  );
+  const letter = (a: Atom) => [...a.run.text.trim()].length === 1;
+  const told = atoms.filter((a) => !letter(a));
+  const from = Math.min(...told.map((a) => a.box.x));
+  const to = Math.max(...told.map((a) => right(a.box)));
+  // Letters down the margin beside the rows ("P I S T O L") stand in no column.
+  const aside = atoms.filter((a) => letter(a) && (right(a.box) < from || a.box.x > to));
+  const main = atoms.filter((a) => !a.run.script && !aside.includes(a));
+  if (main.length < 2 * PANEL_COLUMNS * PANEL_ROWS) return undefined;
+  const down = (page.paths ?? [])
+    .map((p) => p.box)
+    .filter(
+      (p) =>
+        p.width <= RULE_THICK &&
+        p.height >= 0.4 * box.height &&
+        p.y < bottom(box) &&
+        bottom(p) > box.y,
+    );
+  const side = (part: Atom[]) => {
+    const levels = lineLevels(part).map((l) => {
+      const pieces: Box[] = [];
+      for (const a of l.atoms) {
+        const last = pieces.at(-1);
+        if (last && a.box.x - right(last) < COLUMN_GAP_EM * B)
+          last.width = Math.max(right(last), right(a.box)) - last.x;
+        else pieces.push({ ...a.box });
+      }
+      return { ...l, pieces };
+    });
+    const often = (n: number) => levels.filter((l) => l.pieces.length === n).length;
+    const cols = Math.max(
+      0,
+      ...levels.map((l) => l.pieces.length).filter((n) => often(n) >= PANEL_LEAST_ROWS),
+    );
+    if (cols < PANEL_COLUMNS) return undefined;
+    const cells = levels.filter((l) => l.pieces.length === cols).flatMap((l) => l.atoms);
+    const seps = gapSeparators(cells, box, B);
+    if (seps.length !== cols - 1) return undefined;
+    const col = (at: number) => seps.filter((s) => s < at).length;
+    const full = levels.filter(
+      (l) =>
+        l.pieces.length >= PANEL_COLUMNS &&
+        l.pieces.every(
+          (p, i) =>
+            col(p.x) === col(right(p)) && (!i || col(p.x) > col((l.pieces[i - 1] as Box).x)),
+        ),
+    );
+    return full.length >= PANEL_LEAST_ROWS
+      ? { levels, full, seps, end: Math.max(...cells.map((a) => right(a.box))) }
+      : undefined;
+  };
+  const words = (l: Level) => l.atoms.map((a) => a.run.text.trim()).join(" ");
+  const gutters = gapSeparators(main, box, B).flatMap((x) => {
+    const sides = [side(main.filter((a) => a.box.x < x)), side(main.filter((a) => a.box.x > x))];
+    const [l, r] = sides;
+    if (!l || !r) return [];
+    const start = Math.min(...main.filter((a) => a.box.x > x).map((a) => a.box.x));
+    if (down.some((p) => p.x > box.x + 2 && p.x < right(box) - 2 && (p.x < l.end || p.x > start)))
+      return [];
+    const alone = (p: Level[], q: Level[]) =>
+      p.filter((a) => !q.some((b) => Math.abs(a.y - b.y) <= 0.3 * B)).length;
+    const many = [l, r].every(
+      (s) => s.full.length >= PANEL_ROWS && s.full.length >= PANEL_FULL_ROWS * s.levels.length,
+    );
+    const apart =
+      many &&
+      alone(l.full, r.full) >= PANEL_OWN_ROWS * l.full.length &&
+      alone(r.full, l.full) >= PANEL_OWN_ROWS * r.full.length;
+    // The same headings over both, that of the labels too: each side has labels of its own.
+    const first = (s: { seps: number[] }, a: Level) =>
+      (a.atoms[0] as Atom).box.x < (s.seps[0] as number);
+    const twins = l.levels.some(
+      (a) =>
+        a.atoms.length >= PANEL_COLUMNS &&
+        !/\d/u.test(words(a)) &&
+        first(l, a) &&
+        r.levels.some((b) => first(r, b) && words(a) === words(b)),
+    );
+    const labels = (p: { full: Level[] }) =>
+      p.full.map((f) => (f.atoms[0] as Atom).run.text.trim()).filter((t) => /[\p{L}\d]/u.test(t));
+    const shared = new Set(labels(l).filter((t) => labels(r).includes(t))).size;
+    const more = l.seps.length + r.seps.length + 1 > found;
+    if (twins ? more || apart : apart && shared >= PANEL_LABELS && l.seps.length === r.seps.length)
+      return [{ l, r, twins }];
+    return [];
+  });
+  const at = gutters.find((g) => g.twins) ?? gutters[0];
+  if (at) {
+    const { l, r } = at;
+    const rows: TableGrid["rows"] = [];
+    const width = Math.max(l.seps.length, r.seps.length) + 1;
+    // A raised or lowered character goes with the piece of its own line it touches.
+    const scripts = atoms.filter((a) => a.run.script);
+    const away = (a: Atom, o: Atom) =>
+      Math.max(a.box.x - right(o.box), o.box.x - right(a.box), 0) +
+      Math.max(a.box.y - bottom(o.box), o.box.y - bottom(a.box), 0);
+    const hosts = new Map(
+      scripts.map((o) => {
+        const near = main.filter((a) => a.line === o.line);
+        return [o, (near.length ? near : main).toSorted((p, q) => away(p, o) - away(q, o))[0]];
+      }),
+    );
+    for (const s of [l, r]) {
+      const edges = [...s.seps, Infinity];
+      for (const level of s.levels) {
+        const row: { from: number; to: number; atoms: Atom[] }[] = [];
+        for (const a of level.atoms) {
+          // The columns it covers, but for one it only just reaches into.
+          const on = edges.flatMap((e, c) =>
+            Math.min(right(a.box), e) - Math.max(a.box.x, edges[c - 1] ?? 0) >=
+            PANEL_REACH * a.box.width
+              ? [c]
+              : [],
+          );
+          const last = row.at(-1);
+          const from = last && on.length ? (on[0] as number) : edges.findIndex((e) => a.box.x < e);
+          const to = Math.max(from, ...on);
+          const touches =
+            last && a.box.x - right((last.atoms.at(-1) as Atom).box) < WORD_SPACE_EM * a.run.size;
+          if (last && (touches || from <= last.to)) {
+            last.atoms.push(a);
+            last.to = Math.max(last.to, to);
+          } else row.push({ from, to, atoms: [a] });
+        }
+        const out: TableGrid["rows"][number] = [];
+        let at = 0;
+        for (const c of row) {
+          for (; at < c.from; at++) out.push({ lines: [] });
+          const marks = scripts.filter((o) => c.atoms.includes(hosts.get(o) as Atom));
+          const span = c.to - c.from + 1;
+          out.push({ lines: cellLines([...c.atoms, ...marks]), ...(span > 1 ? { span } : {}) });
+          at = c.to + 1;
+        }
+        for (; at < width; at++) out.push({ lines: [] });
+        if (row.length) rows.push(out);
+      }
+    }
+    return { head: 0, rows, ...(aside.length ? { notes: cellLines(aside) } : {}) };
+  }
+  return undefined;
 }
 
 // W-130: the last numbered entry can have a stub centred vertically
@@ -159,6 +346,196 @@ function nameRound(names: string[]): { from: number; size: number } | undefined 
   }
   return undefined;
 }
+/** W-2101: a line this share of the rows' distance under the one above it is as far as a row. */
+const SAME_PITCH = 0.97;
+/** W-2101: lines this many ems apart are not the lines of one cell's text. */
+const OPEN_STEP_EM = 1.5;
+/** A space between words, in ems. */
+const WORD_SPACE_EM = 0.25;
+/** W-2100: a formula's limits and indices stand less than this many ems off its line. */
+const LIMIT_REACH_EM = 0.8;
+/** W-2100: steps between lines within this ratio of the least one are the leading inside a cell. */
+const TIGHT_STEP = 1.08;
+/** W-2100: steps this many times the least one part two rows. */
+const LOOSE_STEP = 1.18;
+
+/** W-2100: in fewer lines than this, one that goes on from the line above leaves the rows open. */
+const FEW_LINES = 5;
+/** W-2102: an item of a list inside a cell. */
+const LISTED = /^[•◦▪‣·*–—-]\s*\S/u;
+
+interface Level {
+  y: number;
+  atoms: Atom[];
+}
+/** The lines of a table's text, top to bottom, each with its pieces left to right. */
+function lineLevels(main: Atom[]): Level[] {
+  const out: Level[] = [];
+  for (const a of [...main].sort((p, q) => p.run.baseline - q.run.baseline)) {
+    const last = out.at(-1);
+    if (last && a.run.baseline - last.y <= 0.3 * a.run.size) last.atoms.push(a);
+    else out.push({ y: a.run.baseline, atoms: [a] });
+  }
+  for (const l of out) l.atoms.sort((p, q) => p.box.x - q.box.x);
+  return out;
+}
+
+/** How a cell's line follows the one right above it in its column. */
+type LineBreak = "hyphen" | "on" | "free" | "open" | undefined;
+interface CellLines {
+  levels: Level[];
+  grid: Atom[][][];
+  filled: number[];
+  breaks: (level: number, col: number) => LineBreak;
+}
+const textOf = (c: Atom[] | undefined) =>
+  (c ?? [])
+    .map((a, i) => (i && a.run.gapBefore === "space" ? " " : "") + a.run.text)
+    .join("")
+    .trim();
+/**
+ * The lines of a stretch of a table in their columns. `breaks` says how a line follows the one
+ * right above it: after a hyphen, going on ("on": in lower case, its first word did not fit up
+ * there), where its first word would have fitted ("free": the text above had ended), or either.
+ */
+function linesInColumns(main: Atom[], colOf: (b: Box) => number, cols: number): CellLines {
+  const levels = lineLevels(main);
+  const grid = levels.map((l) => {
+    const row: Atom[][] = Array.from({ length: cols }, () => []);
+    for (const a of l.atoms) row[colOf(a.box)]?.push(a);
+    return row;
+  });
+  const filled = grid.map((r) => r.filter((c) => c.length).length);
+  const reach = Array.from({ length: cols }, (_, c) =>
+    Math.max(...grid.flatMap((r) => (r[c] as Atom[]).map((a) => right(a.box)))),
+  );
+  const breaks = (i: number, c: number): LineBreak => {
+    const up = grid[i - 1]?.[c];
+    const down = grid[i]?.[c];
+    if (!up?.length || !down?.length) return undefined;
+    const last = up.at(-1) as Atom;
+    const first = down[0] as Atom;
+    if (/\p{L}[-\u00ad]$/u.test(textOf(up))) return "hyphen";
+    const text = first.run.text.trim();
+    const word = text.split(/\s+/u)[0] ?? "";
+    const width = (first.box.width * word.length) / Math.max(1, text.length);
+    if (right(last.box) + WORD_SPACE_EM * last.run.size + width <= (reach[c] as number))
+      return "free";
+    return /^\p{Ll}/u.test(word) ? "on" : "open";
+  };
+  return { levels, grid, filled, breaks };
+}
+
+/**
+ * W-2100: where the rows of a stretch of a table start, when its lines show it beyond doubt: by
+ * their leading (each row's first line stands further from the line above than the lines within
+ * a cell do), by the numbers its labels count up ("L0", "L1", ...), or because every line fills
+ * every column and its cells end where another word would have fitted. Returns the edge over
+ * each row's first line, or undefined when the lines leave it open.
+ */
+function clearRows(at: CellLines, colOf: (b: Box) => number, cols: number): number[] | undefined {
+  const { levels, grid, filled, breaks } = at;
+  if (cols < 2 || levels.length < 3) return undefined;
+  const has = (i: number, c: number) => !!grid[i]?.[c]?.length;
+  const isOn = (b: LineBreak) => b === "on" || b === "hyphen";
+  const goesOn = (i: number) =>
+    2 * (grid[i] as Atom[][]).filter((_, c) => isOn(breaks(i, c))).length >= (filled[i] as number);
+  const edges = (starts: number[]) =>
+    starts.map((i) => {
+      const l = levels[i] as Level;
+      const p = levels[i - 1];
+      return p ? (p.y + l.y) / 2 - 0.35 * (l.atoms[0] as Atom).run.size : -Infinity;
+    });
+
+  // By the leading.
+  const steps = levels.slice(1).map((l, i) => l.y - (levels[i] as Level).y);
+  const least = Math.min(...steps);
+  const loose = steps.flatMap((s, i) => (s >= LOOSE_STEP * least ? [i + 1] : []));
+  const tight = steps.flatMap((s, i) => (s <= TIGHT_STEP * least ? [i + 1] : []));
+  if (
+    loose.length >= 2 &&
+    tight.length >= 2 &&
+    loose.length + tight.length === steps.length &&
+    [0, ...loose].every((i) => has(i, 0) && 2 * (filled[i] as number) > cols) &&
+    tight.every(
+      (i) =>
+        // Every value under a row's first line goes on from one above it.
+        (grid[i] as Atom[][]).every((c, k) => k === 0 || !c.length || has(i - 1, k)) &&
+        (2 * (filled[i] as number) <= cols || goesOn(i)),
+    )
+  )
+    return edges([0, ...loose]);
+
+  // By the numbers that count up.
+  const key = grid.map((r) => /^(\D{0,12}?)(\d+)(?!\d|[.,]\d)/u.exec(textOf(r[0])));
+  const prefix = key[0]?.[1];
+  const from = Number(key[0]?.[2]);
+  const keyed: number[] = [];
+  for (let i = 0; i < key.length; i++)
+    if (key[i]?.[1] === prefix && Number(key[i]?.[2]) === from + keyed.length) keyed.push(i);
+  // The other lines of the first column are its labels' second lines (a table whose labels have
+  // one line each needs no such help, and may set them level with a cell's middle line).
+  const rest = grid.flatMap((_, i) => (has(i, 0) && !keyed.includes(i) ? [i] : []));
+  if (
+    keyed.length >= 4 &&
+    (rest.length || filled.every((n) => n === cols)) &&
+    keyed.every((i) => (filled[i] as number) >= 2) &&
+    rest.every(
+      (i) =>
+        key[i]?.[1] !== prefix &&
+        (isOn(breaks(i, 0)) ||
+          (i < (keyed.at(-1) as number) &&
+            (filled[i] as number) < cols &&
+            (breaks(i, 0) === "open" || /^\p{Ll}/u.test(textOf(grid[i]?.[0]))))),
+    )
+  )
+    return edges(keyed);
+
+  // Every line full, and some column's lines end short of the next word.
+  // A level without a label is a limit or an index of a formula, close to a line's own level.
+  const labelled = levels.flatMap((_, i) => (has(i, 0) ? [i] : []));
+  if (
+    labelled[0] === 0 &&
+    labelled.length >= 3 &&
+    labelled.every((i) => filled[i] === cols) &&
+    levels.every(
+      (l, i) =>
+        labelled.includes(i) ||
+        labelled.some(
+          (k) =>
+            Math.abs((levels[k] as Level).y - l.y) < LIMIT_REACH_EM * (l.atoms[0] as Atom).run.size,
+        ),
+    )
+  ) {
+    const lines = linesInColumns(
+      labelled.flatMap((i) => (levels[i] as Level).atoms),
+      colOf,
+      cols,
+    );
+    const count = (c: number, is: (b: LineBreak) => boolean) =>
+      labelled.slice(1).filter((_, i) => is(lines.breaks(i + 1, c))).length;
+    const columns = Array.from({ length: cols }, (_, c) => c);
+    // In a few lines, text that wraps in any column leaves it open.
+    const wraps = labelled.length < FEW_LINES && columns.some((c) => count(c, isOn) > 0);
+    // Or most columns hold one word a line: no text that wraps does. A label in lower case among
+    // labels in capitals may be the second line of the one above it.
+    const labels = labelled.map((i) => textOf(grid[i]?.[0]));
+    const mixed =
+      labels.some((t) => /^\p{Lu}/u.test(t)) && labels.some((t) => /^\p{Ll}+$/u.test(t));
+    const words = columns.map((c) => lines.grid.every((r) => !/\s/u.test(textOf(r[c]))));
+    if (
+      (!wraps && columns.some((c) => 2 * count(c, (b) => b === "free") >= labelled.length - 1)) ||
+      (!mixed && 3 * words.filter(Boolean).length >= 2 * cols)
+    )
+      return labelled.map((i, k) => {
+        const l = levels[i] as Level;
+        const p = levels[labelled[k - 1] ?? -1];
+        return p ? (p.y + l.y) / 2 - 0.35 * (l.atoms[0] as Atom).run.size : -Infinity;
+      });
+  }
+  return undefined;
+}
+
 const xInside = (a: Box, b: Box) => a.x >= b.x - 1 && right(a) <= right(b) + 1;
 
 function gridOf(
@@ -384,7 +761,7 @@ function gridOf(
   // W-1650: a wrapped header may hide distinct data columns separated by
   // narrower spaces. Require independent labels across each proposed cut,
   // plus paired data on multiple rows immediately to either side.
-  if (!columnGutters && !vRules.length && hRules.length && seps.length >= 2) {
+  if (!columnGutters && !vRules.length && hRules.length && seps.length >= 1) {
     const oldCount = seps.length;
     const firstRule = hRules[0] as number;
     const headers = atoms.filter((a) => midY(a) < firstRule);
@@ -530,6 +907,21 @@ function gridOf(
     heldLevels.push(...mid.map((o) => o.run.baseline), d.run.baseline);
   }
   const held = (a: Atom) => heldLevels.some((y) => onLevel(a, y));
+  // W-2101: the least distance between two neighbouring lines that both start a row.
+  const levelsOfAll = lineLevels(main0);
+  const rowPitch = Math.min(
+    ...levelsOfAll.flatMap((l, i) => {
+      const p = levelsOfAll[i - 1];
+      return p && startsRow(l.atoms[0] as Atom) && startsRow(p.atoms[0] as Atom) ? [l.y - p.y] : [];
+    }),
+  );
+  const leading = Math.min(
+    ...levelsOfAll.slice(1).map((l, i) => l.y - (levelsOfAll[i] as Level).y),
+  );
+  // Such a distance tells rows apart only where it is more than the leading of a cell's text.
+  const apart = (step: number, size: number) =>
+    step >= SAME_PITCH * rowPitch &&
+    (rowPitch >= LOOSE_STEP * leading || step > OPEN_STEP_EM * size);
   // Rows: bands between the rules, or one per baseline.
   let bandOf: (a: Atom) => number;
   let bands: number;
@@ -541,9 +933,19 @@ function gridOf(
     const cuts = [...hRules];
     const edges = [-Infinity, ...hRules, Infinity];
     const centred = new Set<Atom>();
+    // W-2100: lines whose rows are told by their leading, their numbers or their full lines.
+    const settled = new Set<Atom>();
     for (let k = 0; k + 1 < edges.length; k++) {
       const lo = edges[k] as number;
       const hi = edges[k + 1] as number;
+      const whole = main0.filter((a) => midY(a) > lo && midY(a) < hi);
+      const inColumns = linesInColumns(whole, colOf, seps.length + 1);
+      const clear = Number.isFinite(lo) ? clearRows(inColumns, colOf, seps.length + 1) : undefined;
+      if (clear) {
+        for (const l of lineLevels(whole)) for (const a of l.atoms) settled.add(a);
+        cuts.push(...clear.slice(1));
+        continue;
+      }
       const first = atoms
         .filter((a) => !a.run.script && colOf(a.box) === 0)
         .filter((a) => midY(a) > lo && midY(a) < hi);
@@ -585,6 +987,7 @@ function gridOf(
       }
       const entries: Atom[][] = [];
       const keyed = new Set<Atom>();
+      const under = new Set<Atom>();
       for (const a of [...first].sort(
         (x, y) => x.run.baseline - y.run.baseline || x.box.x - y.box.x,
       )) {
@@ -626,9 +1029,37 @@ function gridOf(
               a.run.text.trim() !== key.run.text.trim() &&
               /^\p{Lu}/u.test(level.get(1)?.run.text ?? "")));
         if (complete) keyed.add(a);
+        // W-2102: a full line under text that had ended (its next word would have fitted) is a
+        // row of its own, though its cells start in lower case; so is one as far under the line
+        // above as the rows are from each other, with a value where that line had none.
+        const li = inColumns.levels.findIndex((l) => l.atoms.includes(a));
+        const cells = inColumns.grid[li] ?? [];
+        const how = cells.map((_, c) => inColumns.breaks(li, c));
+        const step = li > 0 ? a.run.baseline - (inColumns.levels[li - 1] as Level).y : 0;
+        const above = inColumns.grid[li - 1] ?? [];
+        const ended =
+          Number.isFinite(lo) &&
+          how.includes("free") &&
+          !how.includes("hyphen") &&
+          ((cells.every((c) => c.length) &&
+            !how.includes("on") &&
+            2 * how.filter((h) => h === "free").length > cells.length) ||
+            // Its label stands under an empty cell, and every value's text above had ended:
+            // not the items of a list, nor values about a label centred beside them.
+            (!above[0]?.length &&
+              !!inColumns.grid[0]?.[0]?.length &&
+              !cells.some((c) => LISTED.test(textOf(c))) &&
+              how.every((h) => !h || h === "free")));
+        if (ended) under.add(a);
+        const fresh =
+          ended ||
+          (apart(step, a.run.size) &&
+            !how.includes("hyphen") &&
+            cells.some((c, k) => k > 0 && c.length && !above[k]?.length));
         const carries =
           !!prev &&
           !complete &&
+          !fresh &&
           (lowerHalves.has(a) ||
             // W-1650: a continuation in uncased text within one ruled row.
             (Number.isFinite(lo) &&
@@ -679,6 +1110,25 @@ function gridOf(
           cuts.push((Math.max(...between.map((o) => bottom(o.box))) + b.box.y) / 2);
           continue;
         }
+        if (under.has(b)) {
+          const over = inColumns.levels.findLast((l) => l.y < b.run.baseline - 0.3 * b.run.size);
+          if (over) cuts.push((over.y + b.run.baseline) / 2 - 0.35 * b.run.size);
+          continue;
+        }
+        // W-2101: a line as far under the one above it as the table's rows are from each other,
+        // with nothing between them, begins a row, whichever of its cells are empty.
+        if (
+          apart(b.run.baseline - a.run.baseline, size) &&
+          !/^[([]/u.test(b.run.text.trim()) &&
+          !main0.some(
+            (o) =>
+              o.run.baseline > a.run.baseline + 0.3 * o.run.size &&
+              o.run.baseline < b.run.baseline - 0.3 * o.run.size,
+          )
+        ) {
+          cuts.push((midY(a) + midY(b)) / 2);
+          continue;
+        }
         const cut = stripe(atoms, bottom(a.box), b.box.y, 0.3 * size);
         if (cut !== undefined) cuts.push(cut);
       }
@@ -693,7 +1143,7 @@ function gridOf(
     for (let i = 1; i < levels.length; i++) {
       const a = levels[i] as Atom;
       const p = levels[i - 1] as Atom;
-      if (centred.has(a) || !startsRow(a) || held(a)) continue;
+      if (centred.has(a) || settled.has(a) || !startsRow(a) || held(a)) continue;
       // A raised term above the row's main baseline is part of it.
       if (
         recovered &&
@@ -731,8 +1181,13 @@ function gridOf(
     );
     const rowOf: number[] = [];
     let r = -1;
+    const clear = clearRows(linesInColumns(main, colOf, seps.length + 1), colOf, seps.length + 1);
     for (let i = 0; i < bases.length; i++) {
-      if (i === 0 || firstCol.has(i) || lineUp.has(i)) r++;
+      const y = bases[i] as number;
+      const begins = clear
+        ? clear.some((c) => c < y && c > (bases[i - 1] ?? -Infinity))
+        : firstCol.has(i) || lineUp.has(i);
+      if (i === 0 || begins) r++;
       rowOf.push(r);
     }
     bandOf = (a) => rowOf[near(a.line.baseline)] ?? 0;
@@ -1304,6 +1759,9 @@ function gridOf(
     );
     if (ordered) head = 0;
   }
+  // W-2104: a first row of values like those under it names no column.
+  if (head === 1 && !rtl && spans[0]?.every((n) => n === 1) && !setApart(cells, page, horizontal))
+    if (rowOfValues(cells.map((row) => row.map(cellText)))) head = 0;
   // W-1650: group labels just above a frame can cross column rules.
   // Require matching child headings and one ruled label per group.
   const groups = over.length - 1;
@@ -1365,6 +1823,97 @@ function gridOf(
       return rtl ? out.reverse() : out;
     }),
   };
+}
+
+/** W-2104: a first row told from the rest by its weight, its ground, or a rule under it alone. */
+function setApart(cells: Atom[][][], page: PageLines, rules: Box[]): boolean {
+  const rows = cells.slice(0, 3).map((r) => r.flat().filter((a) => !a.run.script));
+  const [first, second, third] = rows as [Atom[], Atom[] | undefined, Atom[] | undefined];
+  if (!first.length || !second?.length || !third?.length) return true;
+  const bold = (as: Atom[]) => as.filter((a) => a.run.style?.bold).length / as.length;
+  if (bold(first) >= bold(cells.slice(1).flat(2)) + 0.5) return true;
+  const ruled = (up: Atom[], down: Atom[]) => {
+    const from = Math.max(...up.map((a) => a.run.baseline));
+    const to = Math.min(...down.map((a) => a.run.baseline));
+    return rules.some((r) => r.y > from && r.y < to);
+  };
+  if (ruled(first, second) && !ruled(second, third)) return true;
+  const grounds = (page.paths ?? []).filter((p) => p.fill && p.box.height > 3).map((p) => p.box);
+  const on = (as: Atom[]) =>
+    as.filter((a) =>
+      grounds.some(
+        (g) =>
+          g.y <= midY(a) &&
+          bottom(g) >= midY(a) &&
+          g.x <= a.box.x + 1 &&
+          right(g) >= right(a.box) - 1,
+      ),
+    ).length / as.length;
+  // Not every other row of a striped table.
+  return on(first) >= Math.max(on(second), on(third)) + 0.5;
+}
+
+/**
+ * W-2104: the first row holds values, not the names of the columns: figures of the same kind as
+ * those under them (with decimals, per cent, money, whole), and no word stands over a column of
+ * figures. Figures can name columns too: years, a count, steps of a scale ("0.1", "0.5", "0.9").
+ * So they must also be no such row: they go up and down, or are of several kinds, or one is too
+ * exact for a step (MEASURED_DIGITS digits), or the row's own label is a figure like those below.
+ */
+function rowOfValues(rows: string[][]): boolean {
+  const kindOf = (t: string) => {
+    const m =
+      /^[-−–+]?\s?([$€£])?\s?(?:\d[\d,]*)?(\.\d+)?(?:\s?[-–]\s?\d[\d,.]*)?\s?(%|[kmMB]\b)?[*†‡]*$/u.exec(
+        t,
+      );
+    if (!m || !/\d/u.test(t) || /^(?:19|20)\d\d$/u.test(t)) return undefined;
+    return m[1] ? "money" : m[3] ? "share" : m[2] ? "decimal" : "whole";
+  };
+  const isFigure = (t: string) => /^[-−–+<>≤≥~([$€£]*\s?\.?\d[\d.,\s]*[%)\]]*[*†‡]*$/u.test(t);
+  const isStep = (t: string) => /^\d[\d.,\s%–-]*$/u.test(t);
+  const first = rows[0] as string[];
+  const under = (c: number) => rows.slice(1).flatMap((r) => (r[c] ? [r[c] as string] : []));
+  const most = (c: number, ok: (t: string) => boolean) => {
+    const all = under(c);
+    return all.length > 0 && 2 * all.filter(ok).length > all.length;
+  };
+  const values: { t: string; kind: string }[] = [];
+  for (let c = 1; c < first.length; c++) {
+    const t = first[c] as string;
+    if (/\p{L}{2}/u.test(t) && most(c, isFigure)) return false;
+    const kind = kindOf(t);
+    if (!kind) {
+      if (/\d/u.test(t) && isFigure(t)) return false;
+      continue;
+    }
+    // A column of decimals may hold whole numbers too.
+    const like = (u: string) => {
+      const k = kindOf(u);
+      return k === kind || (kind === "decimal" && k === "whole");
+    };
+    const mixed = kind === "whole" && most(c, (u) => kindOf(u) === "decimal");
+    if (mixed && first.some((o) => kindOf(o) === "decimal")) continue;
+    if (!most(c, like) || !under(c).some((u) => kindOf(u) === kind)) return false;
+    values.push({ t, kind });
+  }
+  if (!values.length) return false;
+  const label = first[0] as string;
+  // An empty corner over the rows' labels, then figures alone: the top of a chart.
+  if (!label && values.length === first.length - 1) return false;
+  const amounts = values.map((v) => Number(v.t.replace(/[^\d.]/gu, "")));
+  const steps = amounts.slice(1).map((n, i) => n - (amounts[i] as number));
+  const measured = values.some(
+    ({ t, kind }) =>
+      (kind !== "whole" || t.includes(",")) &&
+      t.replace(/[^\d]/gu, "").replace(/^0+|0+$/gu, "").length >= MEASURED_DIGITS,
+  );
+  return (
+    measured ||
+    values.length === 1 ||
+    new Set(values.map((v) => v.kind)).size > 1 ||
+    !(steps.every((d) => d > 0) || steps.every((d) => d < 0)) ||
+    (isStep(label) && most(0, isStep) && new Set(steps).size > 1)
+  );
 }
 
 /** W-1042: level rule pieces in chains, left to right, each meeting the one before it. */

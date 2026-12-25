@@ -2573,3 +2573,18 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `LETTER_SHAPE_EM` (WP-HN) | 2 | src/extract/covered.ts | taller shapes are no letters of the text | × its size | W-2062 | letters and marks stay below it |
 | `LETTER_SHAPE_SHARE` (WP-HN) | 0.3 | src/extract/covered.ts | the part of the text's width that shapes fill when they may be its letters | share | W-2062 | letters fill most of a line; an ornament does not |
 | `LABEL_RAISE_EM` (WP-HN) | 0.9 | src/stages/s3-lines.ts | how far a label is raised over the title under it, at least | × the title's size | W-2063 | superscripts are raised by about half that |
+| `FEW_LINES` (WP-HU) | 5 | src/stages/s16-tables.ts | lines, in fewer of which wrapped text leaves the rows open | lines | W-2100 | three or four full lines can be one row's text by chance |
+| `LIMIT_REACH_EM` (WP-HU) | 0.8 | src/stages/s16-tables.ts | a formula's limits stand this close to its line | × type size | W-2100 | less than a line's leading |
+| `TIGHT_STEP` (WP-HU) | 1.08 | src/stages/s16-tables.ts | steps inside a cell are the least one, up to this ratio | ratio | W-2100 | rounding of baselines |
+| `LOOSE_STEP` (WP-HU) | 1.18 | src/stages/s16-tables.ts | a step between rows is this many times the least one | ratio | W-2100, W-2101 | leading varies by under a tenth inside a cell; a row's extra space is a fifth or more |
+| `SAME_PITCH` (WP-HU) | 0.97 | src/stages/s16-tables.ts | a line this far down, or more, is as far as a row | × the rows' distance | W-2101 | rounding of baselines |
+| `OPEN_STEP_EM` (WP-HU) | 1.5 | src/stages/s16-tables.ts | lines this far apart are not one cell's text | × type size | W-2101 | table text is set at 1.0 to 1.3 |
+| `WORD_SPACE_EM` (WP-HU) | 0.25 | src/stages/s16-tables.ts | a space between words | × type size | W-2100, W-2102, W-2103 | the usual word space |
+| `PANEL_COLUMNS` (WP-HU) | 3 | src/stages/s16-tables.ts | columns that make one side a table | columns | W-2103 | two columns are a list or a label and its value |
+| `PANEL_ROWS` (WP-HU) | 4 | src/stages/s16-tables.ts | full rows of each side whose rows are out of step | rows | W-2103 | fewer agree by chance |
+| `PANEL_FULL_ROWS` (WP-HU) | 0.33 | src/stages/s16-tables.ts | of a side's lines, those that are full | share | W-2103 | titles and notes stand between the groups of rows |
+| `PANEL_LEAST_ROWS` (WP-HU) | 2 | src/stages/s16-tables.ts | full rows of each side under the same headings | rows | W-2103 | the headings and one row of values |
+| `PANEL_OWN_ROWS` (WP-HU) | 0.2 | src/stages/s16-tables.ts | of a side's full rows, those beside no full row of the other | share | W-2103 | rows of one table are never out of step but for a few; the labels or headings must agree too |
+| `PANEL_LABELS` (WP-HU) | 3 | src/stages/s16-tables.ts | labels that both sides use | labels | W-2103 | fewer agree by chance |
+| `PANEL_REACH` (WP-HU) | 0.25 | src/stages/s16-tables.ts | a piece stands in a column with this much of its width | share | W-2103 | less only touches its edge |
+| `MEASURED_DIGITS` (WP-HU) | 3 | src/stages/s16-tables.ts | a figure of this many digits (zeros at the ends aside) was measured | digits | W-2104 | the steps of a scale have one or two |
