@@ -539,6 +539,112 @@ function clearRows(at: CellLines, colOf: (b: Box) => number, cols: number): numb
   return undefined;
 }
 
+/** W-2157: a cell's later lines set in from its first by this many ems at least, and at most. */
+const HANG_EM: [number, number] = [0.4, 3];
+/** W-2157: an item with a number of its own. */
+const NUMBERED = /^\(?\d+[.)]\s*\p{L}/u;
+/** W-2157: the end of a sentence, with the marks that close it. */
+const SENTENCE_END = /[.!?…]["'”’»)]*$/u;
+/** W-2157: lines set in within this many ems of each other are set in by the same step. */
+const SAME_HANG_EM = 0.25;
+
+/**
+ * W-2157: the lines that go on from the line above though they have a label of their own: a name
+ * wrapped over two lines ("de Ruiter et al," over "2017"). The lines beside it show it: they are
+ * set in from their columns' left edges by the same step as the label, or their text goes on.
+ */
+function wrappedLines(at: CellLines, hRules: number[]): Set<Atom> {
+  const { levels, grid, breaks } = at;
+  const out = new Set<Atom>();
+  const cols = grid[0]?.length ?? 0;
+  const letters = (c: Atom[] | undefined) => /\p{L}/u.test(textOf(c));
+  const lower = (c: Atom[] | undefined) => /^\p{Ll}/u.test(textOf(c));
+  const value = (c: Atom[] | undefined) => /\d/.test(textOf(c)) && !letters(c);
+  // A column's left edge: where the first two of its lines from the left start.
+  const edge = Array.from({ length: cols }, (_, c) => {
+    const xs = grid.flatMap((r) => (r[c]?.[0] ? [r[c][0].box.x] : []));
+    const size = grid.find((r) => r[c]?.[0])?.[c]?.[0]?.run.size ?? 0;
+    const least = Math.min(...xs);
+    return xs.filter((x) => x - least < SAME_HANG_EM * size).length >= 2 ? least : undefined;
+  });
+  // Lines whose label is set in beside others that are, and beside cells that begin anew: where
+  // these are as many, each column wraps by itself (lists of names side by side).
+  const hanging: Atom[] = [];
+  let anew = 0;
+  for (let i = 1; i < levels.length; i++) {
+    const row = grid[i] as Atom[][];
+    const above = grid[i - 1] as Atom[][];
+    const label = row[0]?.[0];
+    if (!label || !above[0]?.length) continue;
+    const y = (levels[i] as Level).y;
+    const y0 = (levels[i - 1] as Level).y;
+    if (hRules.some((h) => h > y0 && h < y)) continue;
+    const size = label.run.size;
+    if (y - y0 > OPEN_STEP_EM * size) continue;
+    // A value under a value: the next row, however its cells are set in.
+    if (row.some((c, k) => value(c) && value(above[k]))) continue;
+    const others = row.flatMap((c, k) => (k && c.length ? [k] : []));
+    const inset = (l: number, k: number) => {
+      const x = grid[l]?.[k]?.[0]?.box.x;
+      const e = edge[k];
+      return x === undefined || e === undefined ? undefined : x - e;
+    };
+    const step = inset(i, 0);
+    const hangs =
+      step !== undefined &&
+      step >= HANG_EM[0] * size &&
+      step <= HANG_EM[1] * size &&
+      ((inset(i - 1, 0) ?? Infinity) < SAME_HANG_EM * size ||
+        (out.has(above[0][0] as Atom) &&
+          Math.abs((inset(i - 1, 0) ?? 0) - step) < SAME_HANG_EM * size));
+    const same = others.filter(
+      (k) =>
+        letters(row[k]) &&
+        !!above[k]?.length &&
+        Math.abs((inset(i, k) ?? Infinity) - (step ?? 0)) < SAME_HANG_EM * size,
+    );
+    // One word under one word may be the next name: text beside it that starts in lower case goes
+    // on from a cell above only if that one starts otherwise.
+    const names = !/\s/u.test(textOf(above[0])) && !/\s/u.test(textOf(row[0]));
+    const on = others.filter((k) => {
+      const b = breaks(i, k);
+      if (names && lower(above[k])) return false;
+      return b === "hyphen" ? lower(row[k]) : b === "on" && /\s/u.test(textOf(above[k]));
+    });
+    const free = row.some((c, k) => c.length && (breaks(i, k) === "free" || !above[k]?.length));
+    // A label in lower case under a capital one, that did not fit there or stands in a line
+    // with fewer cells.
+    const goesOn =
+      lower(row[0]) &&
+      (/^\p{Lu}/u.test(textOf(above[0])) || out.has(above[0][0] as Atom)) &&
+      (breaks(i, 0) !== "free" || above.some((c, k) => c.length && !row[k]?.length));
+    // An item with a number of its own begins there: the cells are lists, or rows.
+    const listed = others.some((k) => !same.includes(k) && NUMBERED.test(textOf(row[k])));
+    const beside =
+      hangs &&
+      !listed &&
+      // The label's third line, with nothing beside it.
+      ((!others.length && out.has(above[0][0] as Atom)) ||
+        (2 * same.length >= others.length &&
+          // Not the first lines of paragraphs side by side, set in under a whole sentence.
+          same.some((k) => breaks(i, k) !== "free" && !SENTENCE_END.test(textOf(above[k])))));
+    if (
+      hangs &&
+      !beside &&
+      others.some((k) => breaks(i, k) === "free" && (inset(i, k) ?? Infinity) < SAME_HANG_EM * size)
+    )
+      anew++;
+    const runsOn =
+      (!free && on.length >= 2 && 2 * on.length > others.length) ||
+      (goesOn && on.length > 0 && on.length === others.length);
+    if (beside || runsOn) for (const a of row.flat()) out.add(a);
+    if (beside && !runsOn) hanging.push(...row.flat());
+  }
+  if (anew && anew >= new Set(hanging.map((a) => a.run.baseline)).size)
+    for (const a of hanging) out.delete(a);
+  return out;
+}
+
 const xInside = (a: Box, b: Box) => a.x >= b.x - 1 && right(a) <= right(b) + 1;
 
 function gridOf(
@@ -925,6 +1031,11 @@ function gridOf(
   const apart = (step: number, size: number) =>
     step >= SAME_PITCH * rowPitch &&
     (rowPitch >= LOOSE_STEP * leading || step > OPEN_STEP_EM * size);
+  const inColumns = linesInColumns(main0, colOf, seps.length + 1);
+  const goingOn = wrappedLines(inColumns, hRules);
+  // One row alone is no table: its lines stay rows, and the first of them names no column.
+  const oneRow = inColumns.grid.filter((r) => r[0]?.[0] && !goingOn.has(r[0][0])).length < 2;
+  const wrapped = oneRow ? new Set<Atom>() : goingOn;
   // Rows: bands between the rules, or one per baseline.
   let bandOf: (a: Atom) => number;
   let bands: number;
@@ -1064,6 +1175,7 @@ function gridOf(
           !complete &&
           !fresh &&
           (lowerHalves.has(a) ||
+            wrapped.has(a) ||
             // W-1650: a continuation in uncased text within one ruled row.
             (Number.isFinite(lo) &&
               (Number.isFinite(hi) || across.some((y) => y > a.run.baseline)) &&
@@ -1146,7 +1258,7 @@ function gridOf(
     for (let i = 1; i < levels.length; i++) {
       const a = levels[i] as Atom;
       const p = levels[i - 1] as Atom;
-      if (centred.has(a) || settled.has(a) || !startsRow(a) || held(a)) continue;
+      if (centred.has(a) || settled.has(a) || !startsRow(a) || held(a) || wrapped.has(a)) continue;
       // A raised term above the row's main baseline is part of it.
       if (
         recovered &&
@@ -1175,12 +1287,14 @@ function gridOf(
     // A row whose first column is empty carries on the row above (a cell over two lines).
     const firstCol = new Set(
       main
-        .filter((a) => colOf(a.box) === 0 && !lowerHalves.has(a))
+        .filter((a) => colOf(a.box) === 0 && !lowerHalves.has(a) && !wrapped.has(a))
         .map((a) => near(a.line.baseline)),
     );
     // W-130 (changed in WP-E): or most of the columns start a cell on it (startsRow).
     const lineUp = new Set(
-      main.filter((a) => startsRow(a) && !held(a)).map((a) => near(a.line.baseline)),
+      main
+        .filter((a) => startsRow(a) && !held(a) && !wrapped.has(a))
+        .map((a) => near(a.line.baseline)),
     );
     const rowOf: number[] = [];
     let r = -1;
@@ -1805,6 +1919,18 @@ function gridOf(
     !setApart(from, page, horizontal)
   )
     if (rowOfValues(from.map((row) => row.map(cellText)))) head--;
+  // W-2157: nor does a first row told whole from its wrapped lines, as nothing sets it apart.
+  if (
+    head === 1 &&
+    !rtl &&
+    (oneRow ? cells.flat(2) : (cells[0]?.flat() ?? [])).some((a) => goingOn.has(a)) &&
+    // With one row under it, a rule between the two says nothing.
+    !(cells.length === 2
+      ? setApart([...cells, cells[1] as Atom[][]], page, [])
+      : setApart(cells, page, horizontal)) &&
+    !namesOverRowsOfFigures(cells.map((row) => row.map(cellText)))
+  )
+    head = 0;
   // W-2156: figures right under a full row of names are the first row of data.
   if (
     head > 1 &&
@@ -2027,6 +2153,23 @@ const FIGURES =
   /^(?=.*\d)[\d\s.,:'%$\u20ac\u00a3<>=\u2264\u2265()[\]*\u2020+\-\u2010-\u2015\u2212]+$/u;
 /** W-2159: a name with a decimal figure run into its end ("per run (USD) 0.663"). */
 const NAME_AND_VALUE = /\p{L}.*\s[-\u2212]?\d+\s?[.,]\s?\d+\s*%?$/u;
+/**
+ * W-2157: the first row names columns of figures: most cells under it are bare figures, and it has
+ * none but years. A name may hold a number ("Last 3 months").
+ */
+function namesOverRowsOfFigures(rows: string[][]): boolean {
+  const bare = (t: string) => /\d/u.test(t) && !/\p{L}/u.test(t);
+  const years = (t: string) => /^(?:19|20)\d\d(?:\D+(?:(?:19|20)?\d\d))*$/u.test(t);
+  const cellsOf = (r: string[]) => r.slice(1).filter(Boolean);
+  const names = cellsOf(rows[0] ?? []);
+  const under = rows.slice(1).flatMap(cellsOf);
+  return (
+    names.length >= 2 &&
+    names.every((t) => !bare(t) || years(t)) &&
+    2 * under.filter(bare).length > under.length
+  );
+}
+
 /** W-2159: what a cell without a figure says ("n.a.", "ref."). */
 const NO_FIGURE =
   /^\(?(?:n\.?\s?[adrs]\.?|n\/[adr]|nil|none|ref(?:\.|erence|erent)?|omitted)\)?$/iu;

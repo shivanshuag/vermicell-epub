@@ -5183,6 +5183,25 @@ are, so a row of "n.a." or "ref." stays data. So does a row with values run into
 when a row further down gives the columns other names (a second panel), these would stand over its
 values, so the rows stay as they were.
 
+**W-2157 A label wrapped over two lines.** *(New in WP-HU; S16 `wrappedLines`.)* A line with words in
+the first column began a row, so a name on two lines ("de Ruiter et al," over "2017") was two rows
+and the second had half of every cell under it. The lines beside the label tell. (a) It is set in
+from the column's left edge (`HANG_EM`) and at least half of the cells beside it are set in by the
+same step (`SAME_HANG_EM`) with their text going on: a hanging indent. The first lines of
+paragraphs side by side are set in too, but under a whole sentence; a cell that begins a numbered
+item is no such line. (b) The text of two cells beside it or more, and of most of them, goes on
+from the line above: in lower case, its first word didn't fit up there. This shows nothing under a
+cell in lower case too, where both labels are one word ("consistent?" under "equivalent?"). (c) So
+does all the text beside it, and the label goes on in lower case under a capital. A rule between
+the lines, a distance of `OPEN_STEP_EM`, or a value right under a value (rows of figures) keeps
+them apart. Where as many labels are set in beside a cell that begins anew at its column's edge,
+each column wraps by itself (lists of names side by side), and (a) tells nothing. A first row with
+such a label that nothing sets apart (W-2104) is a row like the others, so it names no column: the
+table has no headings. A row of names over rows that are mostly figures keeps them, though it is cut:
+a cut label still tells the figures apart ("Last 3 months"). Where one row alone would be left, its lines stay rows, as one row is no
+table. *Could go wrong:* rows of figures under an indented label ("Male"
+under "Sex") have no text that is set in, so they stay rows.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

@@ -555,3 +555,140 @@ describe("W-2159 names under the first line of headings, over figures", () => {
     expect(shape(lines, [90, 107, 172])?.head).toBe(1);
   });
 });
+
+describe("W-2157 a label wrapped over two lines", () => {
+  const labels = (lines: Line[], rules = [90, 200]) =>
+    cells(shape(lines, rules))?.map((r) => (r[0] as string).trim());
+
+  it("is one label where its second line hangs as the text beside it does", () => {
+    const rows = [
+      ...at(100, [50, "Ruiter et al,"], [150, "Earlier work"], [250, "Time in the hall, quality"]),
+      ...at(110, [56, "2017"], [150, "n = 90"], [256, "of life, cost"]),
+      ...at(120, [256, "Follow-up after a year"]),
+      ...at(130, [50, "Carl, 2017"], [150, "Later work"], [250, "Length of stay"]),
+      ...at(140, [50, "Bonsrah"], [150, "Later work"], [250, "Number of rooms, length of"]),
+      ...at(150, [56, "et al, 2018"], [150, "n = 159"], [256, "Stay in the ward"]),
+      ...at(160, [56, "(review)"]),
+    ];
+    expect(labels(rows)).toEqual([
+      "Ruiter et al, 2017",
+      "Carl, 2017",
+      "Bonsrah et al, 2018 (review)",
+    ]);
+  });
+
+  it("is one label where the text of two columns beside it goes on", () => {
+    const rows = [
+      ...at(100, [50, "Product"], [130, "Delays often raise"], [240, "Delays can cause spoilage"]),
+      ...at(110, [50, "Deterioration"], [130, "costs of assembly"], [240, "loss or safety risks"]),
+      ...at(
+        120,
+        [50, "Standards and"],
+        [130, "Standards focus on"],
+        [240, "Certificates, controls on"],
+      ),
+      ...at(130, [50, "Tracing"], [130, "specifications too"], [240, "diseases and residues"]),
+    ];
+    expect(labels(rows)).toEqual(["Product Deterioration", "Standards and Tracing"]);
+  });
+
+  it("stays the label of its own row over figures, though it is set in", () => {
+    const rows = [
+      ...at(100, [50, "Sex"], [150, "All"], [250, "Share"]),
+      ...at(110, [56, "Male"], [150, "45"], [250, "12.5"]),
+      ...at(120, [56, "Female"], [150, "55"], [250, "11.0"]),
+      ...at(130, [50, "Age"], [150, "38"], [250, "14.1"]),
+    ];
+    expect(labels(rows)).toEqual(["Sex", "Male", "Female", "Age"]);
+  });
+
+  it("names no column in a first row that nothing sets apart", () => {
+    const rows = [
+      ...at(100, [50, "Ruiter et al,"], [150, "Earlier work"], [250, "Time in the hall, quality"]),
+      ...at(110, [56, "2017"], [150, "n = 90"], [256, "of life, cost"]),
+      ...at(120, [50, "Carl, 2017"], [150, "Later work"], [250, "Length of stay"]),
+      ...at(130, [50, "Bonsrah"], [150, "Later work"], [250, "Number of rooms, length of"]),
+      ...at(140, [56, "et al, 2018"], [150, "n = 159"], [256, "stay in the ward"]),
+      ...at(150, [256, "for a night"]),
+    ];
+    const g = shape(rows, [90, 200]);
+    expect(g?.head).toBe(0);
+    expect(cells(g)?.map((r) => r[0])).toEqual([
+      "Ruiter et al, 2017",
+      "Carl, 2017",
+      "Bonsrah et al, 2018",
+    ]);
+  });
+
+  it("keeps a cut row of names over rows of figures as the headings", () => {
+    const rows = [
+      ...at(100, [50, "Geographic"], [150, "Last 3"], [250, "Last 6"]),
+      ...at(110, [56, "regions"], [156, "months"], [256, "months"]),
+      ...at(120, [50, "North"], [150, "103"], [250, "562"]),
+      ...at(130, [50, "South"], [150, "97"], [250, "1,336"]),
+      ...at(140, [50, "East"], [150, "88"], [250, "283"]),
+      ...at(150, [50, "West"], [150, "113"], [250, "226"]),
+    ];
+    const g = shape(rows, [90, 200]);
+    expect(g?.head).toBe(1);
+    expect(cells(g)?.[0]).toEqual(["Geographic regions", "Last 3 months", "Last 6 months"]);
+    expect(cells(g)?.[1]).toEqual(["North", "103", "562"]);
+  });
+
+  it("is not told by lists of names side by side, each wrapped by itself", () => {
+    const rows = [
+      ...at(100, [50, "Adler Mills"], [150, "Nolan and Sons"], [250, "Thornbury Glass"]),
+      ...at(110, [50, "Baker, Stone"], [150, "Norris"], [250, "Tiller Works"]),
+      ...at(120, [60, "Builders"], [150, "Oakley Press"], [250, "Upton Rail"]),
+      ...at(130, [50, "Highlight Films"], [150, "Porter Lines of"], [250, "Vickers"]),
+      ...at(140, [60, "Studio"], [160, "Harbour"], [250, "Wendell"]),
+      ...at(150, [50, "Carver"], [150, "Quill"], [250, "Yardley"]),
+    ];
+    expect(labels(rows)).toHaveLength(6);
+  });
+
+  it("is not told by rows of values, however they are centred", () => {
+    const rows = [
+      ...at(100, [50, "55140.0 55150.0"], [165, "E09B 10"], [250, "1.7 ± 0.1"]),
+      ...at(110, [50, "55150.0 55152.0"], [165, "E09B 11"], [250, "1.9 ± 0.1"]),
+      ...at(120, [56, "5154.2 5155.7"], [171, "E09C 2"], [250, "6.1 ± 0.6"]),
+      ...at(130, [56, "5160.5 5164.0"], [171, "E09C 3"], [250, "7.8 ± 0.4"]),
+      ...at(140, [56, "5166.0 5168.0"], [171, "E09C 4"], [250, "1.2 ± 0.1"]),
+    ];
+    expect(labels(rows)).toHaveLength(5);
+  });
+
+  it("is not told by names of one word beside cells that all start in lower case", () => {
+    const rows = [
+      ...at(100, [50, "Word"], [130, "In the first list"], [240, "In the second list"]),
+      ...at(130, [50, "sound"], [130, "one full table"], [240, "two lines of a table"]),
+      ...at(140, [50, "ajar"], [130, "one short line"], [240, "one line of a table"]),
+      ...at(150, [50, "alike"], [130, "one full table"], [240, "one line of a table"]),
+      ...at(160, [50, "able"], [130, "two short lines"], [240, "one full table of it"]),
+    ];
+    expect(labels(rows)?.slice(-3)).toEqual(["ajar", "alike", "able"]);
+  });
+
+  it("stays two rows where they are the whole table", () => {
+    const rows = [
+      ...at(100, [50, "Verb of state +"], [145, "The runner has"], [255, "The author has"]),
+      ...at(110, [50, "“partly”"], [145, "partly run a race."], [255, "partly read a note."]),
+    ];
+    const g = shape(rows, [90, 200]);
+    expect(g?.head).toBe(0);
+    expect(cells(g)).toHaveLength(2);
+  });
+
+  it("starts a paragraph of its own where it is set in under a whole sentence", () => {
+    const rows = [
+      ...at(
+        100,
+        [50, "Come away from that window, she said,"],
+        [240, "Saia dessa janela, ela disse,"],
+      ),
+      ...at(110, [50, "or are we out of soap once more."], [240, "ou acabou o sabão de novo."]),
+      ...at(120, [60, "No, not at all."], [250, "Não, senhora, nada."]),
+    ];
+    expect(labels(rows)?.at(-1)).toBe("No, not at all.");
+  });
+});
