@@ -13,6 +13,15 @@ const CREDIT_STEP_EM = 1.7;
 /** W-1775: a credit belongs to a picture it is drawn on, or stands this near, in its sizes. */
 const CREDIT_REACH_EM = 2;
 
+/** W-1775: a gap wider than this (in the line's sizes) parts two words. */
+const WORD_GAP_EM = 0.1;
+/** W-2029: …but this in a letter-spaced line, whose letters stand up to that far apart. */
+const SPACED_WORD_GAP_EM = 0.25;
+/** W-2029: a letter-spaced line has this many such gaps at least… */
+const SPACED_MIN_GAPS = 4;
+/** W-2029: …and this many letters or fewer to a piece, on average. */
+const SPACED_PIECE_LETTERS = 3;
+
 /** W-1775: what opens a credit: a word for a picture and a colon or "by", or a copyright sign. */
 const CREDIT_LEAD =
   /^(?:©|\(c\)\s|(?:photo(?:graph)?|foto(?:graf[ií]a|grafie)?|fotografia|bild(?:er)?|image|imagen|immagine|illustration|picture|credit|cr[ée]dit(?:o|os)?)s?(?:\s[^:]{1,40})?\s?:|(?:photo(?:graph)?|image|illustration|picture)s?\sby\s)/iu;
@@ -50,12 +59,29 @@ interface Credit {
   size: number;
 }
 
+/**
+ * W-2029: a turned line's pieces as text. In a letter-spaced line the gaps between letters are no
+ * spaces: "G R A F I K" is one word, and only its wider gaps part words.
+ */
+function joinPieces(pieces: Array<{ text: string; gap: number }>): string {
+  const narrow = pieces.filter((p) => p.gap > WORD_GAP_EM && p.gap <= SPACED_WORD_GAP_EM);
+  const spaced =
+    narrow.length >= SPACED_MIN_GAPS &&
+    pieces.some((p) => p.gap > SPACED_WORD_GAP_EM) &&
+    letters(pieces.map((p) => p.text).join("")).length <= SPACED_PIECE_LETTERS * pieces.length;
+  const least = spaced ? SPACED_WORD_GAP_EM : WORD_GAP_EM;
+  let text = "";
+  for (const p of pieces) text += (p.gap > least && text && !/\s$/u.test(text) ? " " : "") + p.text;
+  return text;
+}
+
 /** A page's turned lines that open as a credit does, each with the lines set right after it. */
 export function turnedCredits(
   runs: Run[],
   shaped: (line: Credit) => boolean = () => false,
 ): Credit[] {
-  const lines: Array<Credit & { up: boolean; across: number; along: number }> = [];
+  type TurnedLine = Credit & { up: boolean; across: number; along: number };
+  const lines: Array<TurnedLine & { pieces: Array<{ text: string; gap: number }> }> = [];
   for (const run of runs) {
     const angle = run.angle === undefined ? 0 : normaliseAngle(run.angle);
     if (!run.text.trim() || Math.abs(Math.abs(angle) - 90) > ROTATION_TOL) continue;
@@ -72,11 +98,15 @@ export function turnedCredits(
       Math.abs(line.across - across) <= 1 &&
       Math.abs(gap) <= CREDIT_STEP_EM * run.size
     ) {
-      line.text += (gap > 0.1 * run.size && !/\s$/u.test(line.text) ? " " : "") + run.text;
+      line.pieces.push({ text: run.text, gap: gap / run.size });
       line.box = union(line.box, box);
       line.runs.push(run);
-    } else lines.push({ runs: [run], text: run.text, box, size: run.size, up, across, along });
+    } else {
+      const pieces = [{ text: run.text, gap: 0 }];
+      lines.push({ runs: [run], text: "", pieces, box, size: run.size, up, across, along });
+    }
   }
+  for (const line of lines) line.text = joinPieces(line.pieces);
   const credits: Credit[] = [];
   let last: (typeof lines)[number] | undefined;
   for (const line of lines) {

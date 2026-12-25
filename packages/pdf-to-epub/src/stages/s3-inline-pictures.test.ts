@@ -40,6 +40,37 @@ describe("W-1782 inline formula pictures", () => {
     expect(pictureMarksAsText(text)).toBe("so that x y holds");
   });
 
+  it("leaves a note's number after a word as text (W-2026)", () => {
+    const got = (before: string, raised: string) => {
+      const l = lines([
+        item(before, 50, 100, { width: 60 }),
+        item(raised, 110, 96, { width: 4, height: 6, fontSize: 6 } as Partial<RawItem>),
+        item("\uFFFC", 114, 100, { width: 12, font: "m" }),
+        item(" goes on", 126, 100, { width: 40 }),
+      ])[0] as Line;
+      // Whatever the line builder made of the sizes, the number is a raised run of its own.
+      l.runs = l.runs.map((r) => (r.text === raised ? { ...r, script: "sup" as const } : r));
+      markInlinePictures([l], 0, 0);
+      return l.text.replace(PICTURE_MARK, "[$2]");
+    };
+    expect(got("a fine goal", "3")).toBe("a fine goal3[symbol] goes on");
+    expect(got("a fine goal.", "12")).toBe("a fine goal.12[symbol] goes on");
+    // A power, and a raised sign, are the formula's (should not fire).
+    expect(got("so 10", "3")).not.toContain("3[symbol]");
+    expect(got("a fine goal", "+")).not.toContain("+[symbol]");
+  });
+
+  it("a mark cut in two leaves its words and no sign or id (W-2028)", () => {
+    const whole = "\uFFF9m90-1\uFFFA3 x\uFFFB";
+    for (let k = 0; k <= whole.length; k++) {
+      const text = [`goal ${whole.slice(0, k)}`, `${whole.slice(k)} then`]
+        .map((t) => renderInlines([{ kind: "text", text: t }], { images: {} } as never))
+        .join("");
+      expect(text.replace(/^goal /, "").replace(/ then$/, "")).toMatch(/^(3 x)?$/);
+      if (k <= 6 || k === whole.length) expect(text).toContain("3 x");
+    }
+  });
+
   it("leaves a page with no unread glyph alone", () => {
     const got = lines([item("plain text", 50, 100)]);
     expect(markInlinePictures(got, 0, 0)).toEqual([]);

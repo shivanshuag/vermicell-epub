@@ -259,10 +259,51 @@ const paragraph = (id: string, pageIndex: number, box: Box, lines: Line[]): Para
   content: linesToInlines(lines),
 });
 
-/** W-1850: the first place at or after `at` that is not inside a sentence. */
+/** W-2025: a line this near (em) its paragraph's right edge fills the column. */
+const FULL_LINE_EM = 2;
+
+/** W-2025: running text (two lines or more) that stops at the end of a full line. */
+function runsOn(b: Block | undefined): boolean {
+  if (b?.kind !== "paragraph" || b.align === "center") return false;
+  const last = b.lines?.at(-1);
+  if (!last || (b.lines?.length ?? 0) < 2) return false;
+  // The column's edge where the paragraph ends: that of its lines around the last one.
+  const near = (b.lines ?? []).filter(
+    (l) =>
+      l.pageIndex === last.pageIndex &&
+      l.box.x < last.box.x + last.box.width &&
+      last.box.x < l.box.x + l.box.width,
+  );
+  const edge = Math.max(...near.map((l) => l.box.x + l.box.width));
+  return near.length > 1 && last.box.x + last.box.width >= edge - FULL_LINE_EM * last.size;
+}
+
+/**
+ * W-1850: the first place at or after `at` that is not inside a sentence. W-2025: running text
+ * that stops with no full stop at the end of a full line goes on, whatever comes next: a heading,
+ * the caption of the picture across the page, or a noun's capital. The place is then after the
+ * first paragraph that ends its sentence, on that page or the next; with none, before the text.
+ */
 export function afterSentence(blocks: Block[], at: number): number {
   const text = (b: Block | undefined) =>
     b?.kind === "paragraph" ? inlinesText(b.content).trim() : "";
+  const closed = (b: Block | undefined) => {
+    const t = text(b).replace(/[”’"'»)\]}\s\p{So}]+$/u, "");
+    return /[.!?…:;。！？।؟]$/u.test(t);
+  };
+  let from = at - 1;
+  while (from >= 0 && blocks[from]?.kind === "figure") from--;
+  const cut = blocks[from];
+  if (cut && !closed(cut) && runsOn(cut)) {
+    const page = ("lines" in cut && cut.lines?.at(-1)?.pageIndex) || cut.pageIndex;
+    for (let i = at; i < blocks.length; i++) {
+      const b = blocks[i] as Block;
+      if (b.kind !== "note" && b.pageIndex > page + 1) break;
+      if (closed(b)) return i + 1;
+    }
+    while (from > 0 && blocks[from - 1]?.kind === "heading") from--;
+    return from;
+  }
   for (let i = at; i < blocks.length; i++) {
     let before = i - 1;
     while (before >= 0 && blocks[before]?.kind === "figure") before--;

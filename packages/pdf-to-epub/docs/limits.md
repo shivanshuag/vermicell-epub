@@ -2372,6 +2372,10 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `CREDIT_PAGE_EDGE` | 0.06 | src/stages/s16-photo-credits.ts | …or stands in this outer share of the page | page width | W-1852 | inside a page's margin |
 | `CREDIT_PICTURE_EM` | 10 | src/stages/s16-photo-credits.ts | a picture it stands at, at least, both ways | × its size | W-1852 | less is an icon or a logo |
 | `CREDIT_REPEATS` | 3 | src/stages/s16-photo-credits.ts | a line on this many pages is a running line | pages | W-1852 | as furniture repeats |
+| `WORD_GAP_EM` (WP-HF; WP-GM's value, named) | 0.1 | src/stages/s16-photo-credits.ts | a gap in a turned line that parts two words | × its size | W-1775 | wider than kerning |
+| `SPACED_WORD_GAP_EM` (WP-HF) | 0.25 | src/stages/s16-photo-credits.ts | …and in a letter-spaced line | × its size | W-2029 | tracking is under it, a word's space and its tracking over it |
+| `SPACED_MIN_GAPS`, `SPACED_PIECE_LETTERS` (WP-HF) | 4, 3 | src/stages/s16-photo-credits.ts | letter gaps a letter-spaced line has at least, and letters to a piece at most | gaps, letters | W-2029 | a line drawn word by word has longer pieces |
+| `FULL_LINE_EM` (WP-HF) | 2 | src/stages/s16-sideways.ts | a paragraph's last line this near its column's edge fills it | × its size | W-2025 | ragged lines end within a short word of the edge |
 | `TURNED_SPACE_EM` | 0.15 | src/stages/s19-ledger.ts | a gap between runs of a turned line that is a space | × its size | W-1853 | under a word space (about 0.25) |
 | `CELL_RULE_COVER` | 0.9 | src/stages/s16-diagrams.ts | a cell's rules run along this share of its text's sides | share | W-1778 | pieces of a rule meet within a hair; a rule under part of a line is no cell's |
 | `HEAD_MAX_ROWS` | 3 | src/stages/s16-tables.ts | rows of names under a group's label | rows | W-1779 | the most header rows a ruled table is given (W-130) |

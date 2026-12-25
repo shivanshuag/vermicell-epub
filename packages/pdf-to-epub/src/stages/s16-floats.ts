@@ -80,7 +80,15 @@ import { mathReading, plainScripts, termText } from "./s3-scripts.ts";
 import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
 import { runsOn } from "./s6-flow.ts";
 import { isSmallType, smallTypeCut } from "./s7-statistics.ts";
-import { boxDiagrams, GRID_MIN_ROWS, inRuledCell, textGrid } from "./s16-diagrams.ts";
+import {
+  boxDiagrams,
+  closedGrid,
+  closedRows,
+  GRID_MIN_ROWS,
+  inRuledCell,
+  textGrid,
+  writes,
+} from "./s16-diagrams.ts";
 import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
 import { photoTable } from "./s16-photo-tables.ts";
@@ -971,6 +979,8 @@ interface Candidate {
   guessed?: boolean;
   /** W-139: found by its geometry alone (no caption, no rules). */
   geometric?: boolean;
+  /** W-601: closed by rules on every side of every cell: `closedRows` found its last row. */
+  whole?: boolean;
   /** W-872: rules over rows of text cells with nothing of a chart's among them. */
   plain?: boolean;
   /** W-1590: the verified cell grid of a compact unruled table. */
@@ -4425,18 +4435,33 @@ export function detectPageFloats(
     if (!cap && c.images > 0 && inside.length === 0 && c.paths.length < FLOAT_MIN_PATHS) continue; // a plain picture: S16 places the image itself (W-80)
     let kind: FloatRegion["kind"] = photoGrid ? "table" : cap ? cap.kind : "figure";
     let guessed = false;
-    if (!cap && (grid || (onlyRules && cellRows(inside) >= TABLE_MIN_CELL_ROWS))) {
+    // W-601 (changed in WP-HF): a head row over one row of cells, all closed by rules, is a table too.
+    const seen = grid || (onlyRules && cellRows(inside) >= TABLE_MIN_CELL_ROWS);
+    const whole =
+      !cap && !seen && onlyRules && closedGrid(c.paths, inside, c.box, thinRule)
+        ? closedRows(page.paths ?? [], c.box, thinRule)
+        : undefined;
+    const closed =
+      whole !== undefined &&
+      writes(
+        page,
+        lines.filter((l) => !captionLines.has(l) && centreIn(l.box, whole)),
+        whole,
+        B,
+      );
+    if (!cap && (seen || closed)) {
       kind = "table";
       guessed = true;
     }
     cands.push({
       kind,
-      box: c.box,
+      box: closed ? whole : c.box,
       caption: cap,
       drawn: true,
       raster: c.images > 0,
       ...(photoGrid ? { compactGrid: photoGrid } : {}),
       ...(guessed ? { guessed } : {}),
+      ...(closed ? { whole: true } : {}),
     });
     if (cap) cap.used = true;
   }
@@ -4583,7 +4608,7 @@ export function detectPageFloats(
   }
 
   // W-140 (new in WP-T): a table takes in the rest of its rows.
-  for (const c of cands) if (c.kind === "table") growTable(c, lines, captionLines, m);
+  for (const c of cands) if (c.kind === "table" && !c.whole) growTable(c, lines, captionLines, m);
   merge(
     cands,
     lines.filter((l) => !captionLines.has(l)),

@@ -664,3 +664,38 @@ describe("W-1930 links whose place is easily missed", () => {
     expect(content[0]).toEqual({ kind: "text", text: `${text} ` });
   });
 });
+
+describe("W-2027 a link and an inline picture's mark", () => {
+  const mark = "\uFFF9m9-1\uFFFA3 x\uFFFB";
+  const words = "the goal ";
+  const place = (from: number, to: number, content = `${words}${mark} holds`) => {
+    const l = line(content, 60, 150, {
+      pageIndex: 0,
+      runs: [
+        { ...run(words, 60, 150), width: 45 },
+        { ...run(mark, 105, 150), width: 20, gapBefore: "none" },
+        { ...run(" holds", 125, 150), width: 30, gapBefore: "none" },
+      ],
+    });
+    const box = { x: from, y: 140, width: to - from, height: 12 };
+    const out = placeLinks({
+      blocks: [para(content), refs],
+      pages: [{ index: 0, lines: [l], links: [{ box, target: { pageIndex: 1 } }] }],
+    });
+    return linked((out.blocks[0] as ParagraphBlock).content);
+  };
+  it("takes the picture whole when it covers it, or leaves it", () => {
+    expect(place(105, 125)).toEqual([mark]);
+    expect(place(105, 122)).toEqual([mark]);
+    expect(place(105, 109)).toEqual([]);
+    expect(place(122, 155)).toEqual(["holds"]);
+  });
+  it("never lands on the words inside a mark", () => {
+    const l = line("3", 60, 150, { pageIndex: 0 });
+    const out = placeLinks({
+      blocks: [para(`goal ${mark}`), refs],
+      pages: [{ index: 0, lines: [l], links: [{ box: l.box, target: { pageIndex: 1 } }] }],
+    });
+    expect(linked((out.blocks[0] as ParagraphBlock).content)).toEqual([]);
+  });
+});

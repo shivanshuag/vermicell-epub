@@ -8,6 +8,7 @@
 
 import { FRONT_MATTER_PAGES, LINK_RECT_OVERLAP, NOTE_MATCH_MIN } from "../constants.ts";
 import type { Block, Box, Inline, Line, NoteBlock, ParagraphBlock, PdfLink } from "../types.ts";
+import { cutsPictureMark } from "./s3-inline-pictures.ts";
 import { isByline } from "./s16-title.ts";
 import { blockPages, inlineLists, inlineText, linesToInlines } from "./s18-inlines.ts";
 
@@ -251,6 +252,8 @@ function findMarker(
             candidates.push([m.index, m.index + m[0].length]);
         }
         for (const [start, end] of candidates) {
+          // W-2027: a digit of a picture's mark is no note number of the text.
+          if (cutsPictureMark(inline.text, start, end)) continue;
           const spot = { block: b, list: l, inline: i, start, end };
           if (!used.has(spotKey(spot))) return spot;
         }

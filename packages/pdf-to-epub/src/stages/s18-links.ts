@@ -5,6 +5,7 @@
 
 import { LINK_DEST_Y_TOL, LINK_RECT_OVERLAP } from "../constants.ts";
 import type { Block, Box, Destination, Inline, Line, PdfLink } from "../types.ts";
+import { cutsPictureMark, PICTURE_MARK, pictureMarksAsText } from "./s3-inline-pictures.ts";
 import { namesAddress, openableUrl, repairAddresses } from "./s18-addresses.ts";
 import { blockPages, blockText, gridLists, inlineLists, inlineText } from "./s18-inlines.ts";
 
@@ -367,6 +368,13 @@ export function charWeight(c: string): number {
   return 1;
 }
 
+/** W-2027: the pieces of a run's text a link takes whole: a picture's mark, or a character. */
+const PIECES = new RegExp(`${PICTURE_MARK.source}|[\\s\\S]`, "gu");
+const pieceWeight = (piece: string) =>
+  piece.startsWith("\uFFF9") && piece.length > 1
+    ? [...pictureMarksAsText(piece)].reduce((a, c) => a + charWeight(c), 0)
+    : charWeight(piece);
+
 export interface Anchor {
   /** The link's text, snapped to whole words and balanced brackets. */
   text: string;
@@ -424,11 +432,12 @@ export function anchorInBox(lines: Line[], box: Box): Anchor | undefined {
         str += " ";
         xs.push([Number.NaN, Number.NaN]);
       }
-      const chars = [...run.text];
-      const total = chars.reduce((a, c) => a + charWeight(c), 0) || 1;
+      // W-2027: a picture's mark is one piece: a rectangle takes all of it or none.
+      const chars = run.text.match(PIECES) ?? [];
+      const total = chars.reduce((a, c) => a + pieceWeight(c), 0) || 1;
       let x = run.x;
       for (const c of chars) {
-        const w = (run.width * charWeight(c)) / total;
+        const w = (run.width * pieceWeight(c)) / total;
         str += c;
         // One entry per UTF-16 unit, so indices into `str` index `xs`.
         for (let u = 0; u < c.length; u++) xs.push(onLine ? [x, x + w] : [Number.NaN, Number.NaN]);
@@ -1230,6 +1239,7 @@ function wrapAt(
         let s1 = at + target.length;
         while (s0 > 0 && !edge(s0)) s0--;
         while (s1 < chars.length && !edge(s1)) s1++;
+        if (cutsPictureMark(flat, s0, s1)) continue;
         const start = chars[s0] as { i: number; o: number };
         const end = chars[s1 - 1] as { i: number; o: number };
         const range = list.slice(start.i, end.i + 1);

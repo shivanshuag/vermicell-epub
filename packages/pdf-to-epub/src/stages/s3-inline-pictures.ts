@@ -45,6 +45,8 @@ const PICTURE_MAX_CHARS = 24;
 /** W-1863: a word of three letters or more joined to a picture's glyph by a hyphen. */
 const HYPHEN_WORD_AFTER = /^[-‐]\p{L}{3}/u;
 const HYPHEN_WORD_BEFORE = /\p{L}{3}[-‐]$/u;
+/** W-2026: a word, or its closing punctuation: a raised number after it is a note's, not a power. */
+const WORD_BEFORE_NOTE = /\p{L}{3}[.,;:!?)\]”’"'»]*$/u;
 
 /** W-1782: a formula to draw: where it is on its page, and how it sits on the line. */
 export interface InlinePicture {
@@ -78,9 +80,16 @@ export const unreadAsOwn = (text: string) =>
     c === "￼" ? "�" : (LATIN_SUSPECTS[c.charCodeAt(0) - UNREAD_LATIN] ?? "�"),
   );
 
-/** W-1782: the text with each picture mark as its alt text (where no picture can be drawn). */
+/** W-2028: what a mark cut in two leaves beside its alt text: its signs, and its id or the part of
+ * it on either side of the cut (what stands before a middle sign with no opening one is an id's end). */
+const PART_MARK = /￹[^￹-￻]*(?:￺|$)|^[^￹-￻]*￺|[￹-￻]/gu;
+
+/** W-1782: the text with each picture mark as its alt text (where no picture can be drawn).
+ * W-2028: a part of a mark is never text of the book; its words are. */
 export const pictureMarksAsText = (text: string) => {
-  const t = text.includes(OPEN) ? text.replace(PICTURE_MARK, (_, _id, alt) => alt) : text;
+  const t = /[￹-￻]/u.test(text)
+    ? text.replace(PICTURE_MARK, (_, _id, alt) => alt).replace(PART_MARK, "")
+    : text;
   return hasUnread(t) ? unreadAsOwn(t) : t;
 };
 
@@ -115,7 +124,8 @@ export function markInlinePictures(
         a > 0 &&
         (runs[a] as LineRun).gapBefore === "none" &&
         !/\s/u.test((runs[a - 1] as LineRun).text) &&
-        !HYPHEN_WORD_BEFORE.test((runs[a - 1] as LineRun).text)
+        !HYPHEN_WORD_BEFORE.test((runs[a - 1] as LineRun).text) &&
+        !noteNumber(runs, a - 1)
       )
         a--;
       let b = i;
@@ -201,6 +211,28 @@ export function markInlinePictures(
     line.text = lineText(next);
   }
   return out;
+}
+
+/** W-2026: the run is a raised number right after a word: a note's number. */
+function noteNumber(runs: LineRun[], at: number): boolean {
+  const run = runs[at] as LineRun;
+  return (
+    run.script === "sup" &&
+    /^\p{Nd}{1,3}$/u.test(run.text) &&
+    run.gapBefore === "none" &&
+    WORD_BEFORE_NOTE.test(runs[at - 1]?.text ?? "")
+  );
+}
+
+/** W-2027: whether the stretch from `start` to `end` of a text takes a part of a picture mark. */
+export function cutsPictureMark(text: string, start: number, end: number): boolean {
+  if (!text.includes(OPEN)) return false;
+  for (const m of text.matchAll(PICTURE_MARK)) {
+    const to = m.index + m[0].length;
+    const inside = (at: number) => at > m.index && at < to;
+    if (inside(start) || inside(end)) return true;
+  }
+  return false;
 }
 
 /**

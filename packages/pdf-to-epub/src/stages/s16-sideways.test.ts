@@ -131,6 +131,53 @@ describe("W-1850 a table printed sideways on a page of upright text", () => {
     expect(afterSentence(cut, 3)).toBe(3);
     expect(afterSentence([p("It was"), p("a long road")], 1)).toBe(2);
   });
+
+  describe("W-2025 text that stops at the end of a full line goes on", () => {
+    const block = (kind: string, pageIndex: number, text: string, widths = [200, 200]) =>
+      ({
+        kind,
+        id: text,
+        pageIndex,
+        content: [{ kind: "text", text }],
+        lines: widths.map((width, i) => ({
+          ...line(text, 50, 100 + 12 * i, { size: 10, pageIndex }),
+          box: { x: 50, y: 100 + 12 * i, width, height: 10 },
+        })),
+      }) as unknown as Block;
+    const p = (page: number, text: string, widths?: number[]) =>
+      block("paragraph", page, text, widths);
+    const open = p(0, "Die Wellen laufen durch die");
+
+    it("past a heading and a caption, to the first sentence that ends", () => {
+      const rest = [
+        block("heading", 1, "Aus der Forschung"),
+        p(1, "Zwei Sterne"),
+        p(1, "kreisen (Bild)."),
+        p(2, "Raumzeit fort."),
+      ];
+      expect(afterSentence([open, ...rest], 1)).toBe(4);
+      const hyphen = p(0, "Die Mitarbeitenden er-");
+      expect(afterSentence([hyphen, p(1, "Das Schloss."), p(2, "kunden es.")], 1)).toBe(2);
+    });
+    it("with no such place on the next page, before the text and its heading", () => {
+      const blocks = [
+        p(0, "Ein Satz."),
+        block("heading", 0, "Wellen"),
+        open,
+        p(1, "Zwei Sterne"),
+        p(2, "Raumzeit fort."),
+      ];
+      expect(afterSentence(blocks, 3)).toBe(1);
+    });
+    it("not after a short last line, one line, or an end sign (should not fire)", () => {
+      for (const last of [
+        p(0, "Photo by the Example Agency", [200, 90]),
+        p(0, "Example Agency", [200]),
+        p(0, "So it stays.” ■"),
+      ])
+        expect(afterSentence([last, p(1, "The next story."), p(1, "More.")], 1)).toBe(1);
+    });
+  });
 });
 
 describe("W-1851 a figure's caption printed sideways", () => {

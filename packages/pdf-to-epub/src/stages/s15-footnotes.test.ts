@@ -50,6 +50,16 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(refs(out.blocks.find((b) => b.id === "p1") as Block)).toHaveLength(1);
   });
 
+  it("no digit of an inline picture's mark is a note's number (W-2027)", () => {
+    const mark = "\uFFF9m9-1\uFFFA1 x\uFFFB";
+    const zones = [{ pageIndex: 0, lines: [noteLine(0, 500, "1", "First note.")] }];
+    const alone = linkFootnotes({ blocks: [para("p1", 0, "A claim", `^${mark}`)], zones });
+    expect(alone.linked).toBe(0);
+    const out = linkFootnotes({ blocks: [para("p1", 0, "A claim", `^${mark}`, "^1")], zones });
+    expect(out.linked).toBe(1);
+    expect(JSON.stringify(out.blocks[0])).toContain(mark);
+  });
+
   it("links two superscript markers to two notes, after the reference block (W-72, W-75)", () => {
     const blocks = [
       para("p1", 0, "A claim", "^1", " and another", "^2", "."),

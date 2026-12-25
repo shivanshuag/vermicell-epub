@@ -474,6 +474,68 @@ export function inRuledCell(
 }
 
 /**
+ * W-601 (changed in WP-HF): a small ruled table: a row of heads and one row under it or more, every cell closed by
+ * drawn rules. W-601 asks for three rows with words on both sides of a column rule, so a table of
+ * a head row and one row of sentences, or one with an empty cell, was a drawing. Each column rule
+ * and row rule is drawn over the whole box; the first row has words in all its cells.
+ */
+export function closedGrid(paths: PathBox[], lines: Line[], box: Box, thin: number): boolean {
+  const rules = (upright: boolean) => {
+    const [lo, hi] = upright ? [box.y, bottom(box)] : [box.x, right(box)];
+    const at = new Map<number, Array<[number, number]>>();
+    for (const { box: b } of paths) {
+      if (upright ? b.width > thin || b.height <= thin : b.height > thin || b.width <= thin)
+        continue;
+      const v = upright ? b.x + b.width / 2 : b.y + b.height / 2;
+      const key = [...at.keys()].find((k) => Math.abs(k - v) < 1) ?? v;
+      at.set(key, [...(at.get(key) ?? []), upright ? [b.y, bottom(b)] : [b.x, right(b)]]);
+    }
+    const whole = [...at].every(([, s]) => covered(s, lo, hi) >= CELL_RULE_COVER * (hi - lo));
+    return whole ? [...at.keys()].sort((a, b) => a - b) : [];
+  };
+  const xs = rules(true);
+  const ys = rules(false);
+  if (xs.length < 3 || ys.length < 3) return false;
+  const runs = lines.flatMap((l) => (l.runs.length ? l.runs : [l.box]));
+  if (runs.some((r) => xs.some((x) => r.x < x - 1 && r.x + r.width > x + 1))) return false;
+  const head = lines.filter((l) =>
+    centreYIn(l.box, { ...box, y: ys[0] ?? 0, height: (ys[1] ?? 0) - (ys[0] ?? 0) }),
+  );
+  const inHead = head.flatMap((l) => (l.runs.length ? l.runs : [l.box]));
+  return xs
+    .slice(1)
+    .every((x, i) =>
+      inHead.some((r) => r.x + r.width / 2 > (xs[i] as number) && r.x + r.width / 2 < x),
+    );
+}
+
+/** W-601 (changed in WP-HF): `box` run down over each further row closed by the same side rules. */
+export function closedRows(paths: PathBox[], box: Box, thin: number): Box {
+  const drawn = paths.map((p) => p.box);
+  const levels = drawn.filter((b) => b.height <= thin && b.width > thin);
+  let end = bottom(box);
+  for (const l of [...levels].sort((a, b) => a.y - b.y)) {
+    if (l.y <= end + 1) continue;
+    // The closing rule may be drawn a cell at a time, and runs no further than the table.
+    const rule = levels.filter((b) => Math.abs(b.y - l.y) < 1);
+    const spans = rule.map((b): [number, number] => [b.x, right(b)]);
+    const whole =
+      covered(spans, box.x, right(box)) >= CELL_RULE_COVER * box.width &&
+      rule.every((b) => b.x >= box.x - 1 && right(b) <= right(box) + 1);
+    const sides = [box.x, right(box)].every((x) => {
+      const side = drawn.filter(
+        (b) => b.width <= thin && b.height > thin && Math.abs(b.x + b.width / 2 - x) < 1,
+      );
+      const spans = side.map((b): [number, number] => [b.y, bottom(b)]);
+      return covered(spans, end, l.y) >= CELL_RULE_COVER * (l.y - end);
+    });
+    if (!whole || !sides) break;
+    end = bottom(l);
+  }
+  return { ...box, height: end - box.y };
+}
+
+/**
  * W-601: a ruled grid that W-130 can write as a table of text. A grid whose cells it cannot
  * part (cells spanning rows, bulleted lists in a cell) would be drawn as a picture of a table;
  * it is left to the older tests, which keep its words as text.
@@ -488,6 +550,11 @@ export function textGrid(
   B: number,
 ): boolean {
   if (!cellGrid(paths, lines, box, thin) && !columnRuledGrid(paths, lines, box, thin)) return false;
+  return writes(page, lines, box, B);
+}
+
+/** Can W-130 write these lines as a table of text? */
+export function writes(page: PageLines, lines: Line[], box: Box, B: number): boolean {
   const probe = { ...page, lines: lines.map((l) => ({ ...l, float: "grid-probe" })) };
   return tableGrid(probe, "grid-probe", box, B) !== undefined;
 }

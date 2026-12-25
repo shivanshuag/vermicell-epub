@@ -19,7 +19,7 @@ import { sideBoxes } from "./s6-boxes.ts";
 import { columnGrid, orderPage, ownEdges } from "./s6-reading-order.ts";
 import { joinPages } from "./s12-joins.ts";
 import { inlinesText, settleHeadings } from "./s14-headings.ts";
-import { inRuledCell } from "./s16-diagrams.ts";
+import { closedRows, inRuledCell } from "./s16-diagrams.ts";
 import { detectPageFloats, floatMetrics } from "./s16-floats.ts";
 import { photoTable } from "./s16-photo-tables.ts";
 import { tableGrid } from "./s16-tables.ts";
@@ -967,6 +967,55 @@ describe("W-1778 a ruled table's cell of running text", () => {
     expect(f?.kind).toBe("figure");
     const of = (l: Line) => p.lines.find((x) => x.text === l.text)?.float;
     expect(block.map(of)).toEqual(block.map(() => f?.id));
+  });
+});
+
+describe("small ruled tables one above the other (W-601, changed in WP-HF)", () => {
+  // Each has a row of heads and one row of cells; the first one's second cell is empty. The
+  // second runs down the page, so the rules are no single table's.
+  const upright = (x: number, y: number, height: number) => path(x, y, 0.5, height);
+  // The book's body is larger than the cells' type.
+  const floats = (p: PageLines) =>
+    detectPageFloats(p, floatMetrics([p, page(1, prose(0, 20, 60))]));
+  const cell = { size: 8.5 };
+  const grid = (y: number, height: number) => [
+    // each rule drawn a cell at a time
+    ...[y, y + 15, y + 15 + height].flatMap((v) => [rule(v, 50, 200), rule(v, 250, 120)]),
+    ...[50, 250, 370].map((x) => upright(x, y, 15 + height)),
+  ];
+  const heads = (y: number) => [
+    line("Work to do", 55, y + 11, { ...cell, width: 60 }),
+    line("Reasons for it", 255, y + 11, { ...cell, width: 70 }),
+  ];
+  const upper = [
+    line("The player learns to run and to shoot in a game", 55, 126, { ...cell, width: 190 }),
+    line("and to choose among the shots he knows, whatever", 55, 136, { ...cell, width: 190 }),
+    line("the others on the floor do.", 55, 146, { ...cell, width: 120 }),
+  ];
+  const lower = [
+    line("1. Run and shoot", 55, 191, { ...cell, width: 80 }),
+    line("Every one of them has a ball of any kind, and the", 55, 201, { ...cell, width: 190 }),
+    line("hall has two baskets at its short ends, or more.", 55, 211, { ...cell, width: 190 }),
+    line("They run from one basket to the other and shoot.", 55, 221, { ...cell, width: 190 }),
+    line("After a shot each of them takes his own ball again.", 55, 231, { ...cell, width: 185 }),
+    line("At first nothing is", 255, 191, { ...cell, width: 85 }),
+    line("known of the way to", 255, 201, { ...cell, width: 90 }),
+    line("play.", 255, 211, { ...cell, width: 25 }),
+  ];
+  const build = () =>
+    page(0, [...heads(100), ...upper, ...heads(165), ...lower, ...prose(0, 20, 7)], {
+      paths: [...grid(100, 35), ...grid(165, 380)],
+    });
+  it("the first is a table, closed by its own rules", () => {
+    const first = floats(build())[0];
+    expect(first?.kind).toBe("table");
+    expect((first?.box.y ?? 0) + (first?.box.height ?? 0)).toBeLessThan(155);
+  });
+  it("a closed table runs on over the rows closed by the same side rules, and no further", () => {
+    const paths = [...grid(100, 35), upright(50, 150, 14), upright(370, 150, 14), ...grid(164, 40)];
+    const box = { x: 50, y: 100, width: 320, height: 35 };
+    expect(closedRows(paths, box, 2).height).toBeCloseTo(119.5, 0);
+    expect(closedRows(grid(100, 35).concat(grid(170, 40)), box, 2).height).toBeCloseTo(50.5, 0);
   });
 });
 

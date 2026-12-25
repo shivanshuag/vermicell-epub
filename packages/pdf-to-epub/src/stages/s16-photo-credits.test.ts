@@ -193,6 +193,59 @@ describe("W-1852 credits known by their shape, and credits with no picture", () 
     expect(r.drops).toEqual([]);
     expect(r.runs.size).toBe(1);
   });
+  it("W-2025: never between the halves of a sentence, but after the facing page's caption", () => {
+    const cut = {
+      ...words("p1", 0, "Umkreisen sie sich, laufen Wellen durch die"),
+      lines: [0, 1].map((i) => ({
+        pageIndex: 0,
+        size: 10,
+        box: { x: 50, y: 100 + 12 * i, width: 300, height: 10 },
+      })),
+    } as unknown as Block;
+    const head = { ...words("h", 1, "Aus der Forschung"), kind: "heading", level: 3 } as Block;
+    const blocks = [
+      cut,
+      head,
+      words("p2", 1, "Zwei Sterne umkreisen sich (Mitte)."),
+      words("p3", 2, "Raumzeit fort."),
+    ];
+    const r = placePhotoCredits(blocks, [pageOf(0, [turned("Bild: Ann Example", 412, 500)])], 10);
+    expect(r.blocks.map((b) => (b.id.startsWith("credit") ? "credit" : b.id))).toEqual([
+      "p1",
+      "h",
+      "p2",
+      "credit",
+      "p3",
+    ]);
+  });
+  it("W-2029: a letter-spaced credit is read in words, and an ordinary one keeps its spaces", () => {
+    const set = (parts: Array<[string, number]>) => {
+      let along = 400;
+      const runs = parts.map(([text, gap]) => {
+        along -= gap * 7;
+        const r = turned(text, 412, along);
+        along -= r.width;
+        return r;
+      });
+      const r = placePhotoCredits([], [pageOf(0, runs, [photo])], 10);
+      return texts(r.blocks)[0];
+    };
+    const spaced: Array<[string, number]> = [
+      ["Fo", 0],
+      ["t", 0.16],
+      ["o:", 0.16],
+      ["An", 0.42],
+    ];
+    spaced.push(["n", 0.16], ["E", 0.42], ["xa", 0.17], ["mple", 0.16]);
+    expect(set(spaced)).toBe("Foto: Ann Example");
+    const words: Array<[string, number]> = [
+      ["Photo:", 0],
+      ["Ann", 0.2],
+      ["Example", 0.2],
+    ];
+    words.push(["for", 0.2], ["Example", 0.2], ["Agency", 0.3]);
+    expect(set(words)).toBe("Photo: Ann Example for Example Agency");
+  });
   it("a credit set in several runs accounts for each of them", () => {
     const runs = [turned("Photo: Ann ", 247, 190), turned("Example", 247, 140)];
     const width = (runs[0] as Run).width;

@@ -257,6 +257,24 @@ sentence; one up the page's edge that opens with © is a licence line and stays 
 *Why:* photographers' names were in the ledger only, or nowhere. *Could go wrong:* a sideways
 "word: name" that is no credit is read as one; it is a short line and nothing is lost.
 
+**W-2025 Text that stops at the end of a full line goes on.** *(New in WP-HF; S16
+`s16-sideways.ts` `afterSentence`, with W-1850 and W-1852.)* A credit with no picture in the book,
+and a sideways table, are written after the sentence they stand in. The sentence counted as
+unfinished only when the next text opened with a small letter. Running text of two lines or more
+that stops with no full stop at the end of a full line (within 2 em of its column's edge) now
+counts as unfinished whatever comes next: a heading, the caption of a picture across the page, or
+a noun with a capital. The place is then after the first paragraph that ends its sentence, on that
+page or the next, which is as a rule the caption of the facing picture; with none, before the
+text and its heading. *Origin:* new. *Why:* in magazines the credit up the edge of a page stood
+between the two halves of a sentence that runs on past a full-page picture.
+
+**W-2029 A letter-spaced credit is read in words.** *(New in WP-HF; S16 `joinPieces`, with W-1775.)*
+A turned line drawn in short pieces with small, even gaps between them, and wider ones too, is
+letter-spaced: only the wider gaps part words. *Origin:* new. *Why:* small capitals set wide came
+out as "Gr AF i K : GU i D o". A font that calls some of its capitals small letters still gives
+mixed case; the letters are the file's own. *Could go wrong:* a space the file draws inside a
+piece stays.
+
 **W-1853 Turned text left out is named in the ledger.** *(New in WP-GM; S19 `turnedTextDrops`;
 changes W-04, W-1600.)* Each turned run that no rule wrote, no picture shows and W-1600 did not
 name is a drop (W-150), the runs of one line together: `sideways-text` at a quarter turn (running
@@ -726,6 +744,21 @@ U+FFF0 to U+FFF6 for this), or U+FFFD when the font gave none: without a picture
 as it did before. *Origin:* new. *Why:* a symbol must never be dropped
 silently; a picture keeps it readable. *Could go wrong:* a picture is larger than its text in
 the file, and on a dark screen it shows the page's colours (KOReader inverts it with the page).
+
+**W-2026 A note's number beside an unread glyph stays text.** *(New in WP-HF; S3, with W-1782.)*
+The stretch drawn as a picture does not take a raised number of one to three digits that follows a
+word of three letters or more, or its closing punctuation: it is a note's number and is linked to
+its note. After a digit or a single letter it is a power, and is drawn. *Origin:* new.
+
+**W-2027 A picture's mark is one piece.** *(New in WP-HF; S15 and S18.)* Between its stages an inline
+picture is a mark in the text (W-1782). A link takes the whole mark, when its rectangle covers
+enough of it (W-103), or none of it, and never lands on the words inside one; a note's number is
+never looked for inside one (W-72). *Origin:* new. *Why:* a link over part of the picture cut the
+mark in two: the picture was lost, and its signs (U+FFF9 to U+FFFB) and id stood in the text.
+
+**W-2028 No part of a mark is written.** *(New in WP-HF; the writer.)* Should a mark still be cut, its
+signs and its id are left out of the pages, the contents and the metadata, and its alternative
+text is kept. *Origin:* new.
 
 **W-1783 A page gains at most so many inline pictures.** *(New in WP-GD, S3, with W-1782.)*
 After `INLINE_PICTURES_PER_PAGE` pictures, a page's further unread glyphs keep their font's
@@ -6596,6 +6629,12 @@ every cell framed, rows shaded in turn, often a whole page tall with no caption)
 prose cell by cell. W-114 dropped the frame as an aside's, or cut it into bands at each
 description line; S6 then read all the names before all the descriptions, or joined a name's
 row into the middle of its description ("Values If checked, symbol values will be updated").
+*Changed in WP-HF (S16 `closedGrid`):* a table with fewer such bands (a row of heads over one row
+of sentences, or with an empty cell) that would be drawn as an uncaptioned figure is a table too
+when every column rule and row rule runs over `CELL_RULE_COVER` of the box, there are two columns
+and two rows or more, no text crosses a column rule, each cell of the first row has words and
+`tableGrid` can write it. It is closed on all sides, so it takes in only further rows
+closed by the same side rules (`closedRows`), not loose lines under it (W-140). *Why:* its sentences were only in a picture with no description.
 
 **W-602 A first row of sentences is no header.** *(New in WP-AD; S16 `tableGrid`, changes
 W-130.)* W-130's one-row header is taken off when a first-row cell holds `HEAD_MAX_WORDS`
