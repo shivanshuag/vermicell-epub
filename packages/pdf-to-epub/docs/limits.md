@@ -2689,3 +2689,4 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `LEVEL_EM` (WP-IE) | 0.05 | src/extract/narrow-letters.ts | how far the next letter's baseline may differ | × em (relative) | W-2200 | |
 | `RING_GAP_MIN_EM`, `RING_GAP_MAX_EM` (WP-IB) | 0.45, 4 | src/stages/s2-glyphs.ts | space between a ring drawn as "o" and its text | × type size (relative) | W-2160 | a word space is 0.25, 0.4 when stretched; a list's tab is 0.9 to 2 |
 | `RING_TAB_EM` (WP-IB) | 1 | src/stages/s2-glyphs.ts | the same when both are in one font | × type size (relative) | W-2160 | justified text seldom stretches a space so far, and never at the same place on two rows |
+| `CAPTION_HANG_EM` (WP-IC) | 0.5 | src/stages/s16-floats.ts | how far a hanging caption's lines start from the words after its label | × caption size | W-2166 | one left edge |

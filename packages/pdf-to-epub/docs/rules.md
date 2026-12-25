@@ -6081,6 +6081,19 @@ two-line centred captions came out as loose centred text after their figure; onc
 caption on to its "Source" line, a caption that had been one line (and a paragraph) became two,
 and its figure lost it.
 
+**W-2166 A caption that hangs from its label.** *(New in WP-IC; S16 `findCaptions`, `labelHang`.)*
+Some papers set a caption's second and later lines under the words after the label, not under the
+label, and space them more widely than W-114 follows. A line that starts within `CAPTION_HANG_EM` of
+where the words after the label start, is the caption's next line up to `CAPTION_RUN_ON_STEP` times the
+size below it, where the line above it runs on (`wrapsInto`): it ends no sentence, had no room left
+in its column for the first word of the next, and that next line is alone on its row, which the
+header of a table under its caption is not. The words after the label must be a piece of their
+own that starts more than one em right of the label. A line with a mark drawn in one of its gaps
+(`drawnMark`: a filled shape as large as a letter, as the dot of a legend) is not taken: the
+caption's text would lose the mark, and set apart the line can be a picture. *Why:* such captions ended after their first
+line, and the rest stood as a paragraph after the figure. *Could go wrong:* a caption of one full
+line over text that is indented by exactly its label's width and set less than two ems below.
+
 **W-980 A caption label alone over its title.** *(New in WP-AX; S16, `findCaptions`, `labelTitle`.)*
 A caption that is only its label ("Chart 3.8", "Graphique 3.7", "Abbildung 4", "Figura 1.") takes
 the first line under it as its title when that line lies within `LABEL_TITLE_STEP` × the larger

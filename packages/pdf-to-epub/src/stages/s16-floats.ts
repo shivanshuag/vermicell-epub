@@ -144,6 +144,8 @@ const COLUMN_START_TOL = 2;
 const CAPTION_GRID_SLACK = 1.05;
 /** W-1457: a caption's run-on line (lower case after a mid-sentence end) within this many sizes. */
 const CAPTION_RUN_ON_STEP = 2;
+/** W-2166: a hanging caption's lines start within this many ems of the text after its label. */
+const CAPTION_HANG_EM = 0.5;
 /** W-940: only a caption in type at most this share of the body size runs on at the body's pitch. */
 const CAPTION_GRID_SMALL = 0.9;
 /** W-941: tiled cell fills cover at least this share of their grid's area. */
@@ -661,11 +663,57 @@ function labelTitle(l: Line, sorted: Line[], rules: Box[], B: number): Line | un
 
 const boldLine = (l: Line) => l.runs.some((r) => r.text.trim() && r.style.bold);
 
+/** W-2166: where the text after a caption's label starts, when a run of its own starts there. */
+function labelHang(l: Line): number | undefined {
+  const label = l.text.trimStart().match(CAPTION_START)?.[0].replace(/\s/g, "").length;
+  if (!label) return undefined;
+  let seen = 0;
+  for (const r of l.runs) {
+    if (!r.text.trim()) continue;
+    if (seen >= label) return seen === label ? r.x : undefined;
+    seen += r.text.replace(/\s/g, "").length;
+  }
+  return undefined;
+}
+
+/**
+ * W-2166: `last` runs on into `n`: it ends no sentence, there was no room in its column for the
+ * first word of `n`, and `n` is alone on its row (a table's header has cells beside it).
+ */
+function wrapsInto(last: Line, n: Line, lines: Line[]): boolean {
+  if (sentenceEnd(last.text)) return false;
+  const text = n.text.trim();
+  const word = (n.box.width * (text.split(/\s+/)[0] ?? "").length) / Math.max(1, text.length);
+  const others = lines.filter((o) => o !== n);
+  const edge = Math.max(
+    ...others.filter((o) => xOverlap(o.box, last.box) > 0).map((o) => right(o.box)),
+  );
+  return (
+    right(last.box) + word > edge - 0.5 * last.size &&
+    !others.some(
+      (o) => Math.abs(o.baseline - n.baseline) < 0.5 * n.size && xOverlap(o.box, last.box) > 0,
+    )
+  );
+}
+
+/** W-2166: `b` is a mark drawn in a gap of the line, as large as a letter: the text has no word of it. */
+function drawnMark(l: Line, b: Box): boolean {
+  const x = b.x + b.width / 2;
+  const letter = (side: number) => side > 0.4 * l.size && side < 1.2 * l.size;
+  return (
+    letter(b.width) &&
+    letter(b.height) &&
+    centreIn(b, l.box, 0) &&
+    !l.runs.some((r) => r.text.trim() && x > r.x && x < r.x + r.width)
+  );
+}
+
 function findCaptions(
   lines: Line[],
   m: FloatMetrics,
   rules: Box[] = [],
   bands: Box[] = [],
+  fills: Box[] = [],
 ): Caption[] {
   const out: Caption[] = [];
   const sorted = [...lines].sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x);
@@ -703,6 +751,7 @@ function findCaptions(
       taken.add(title);
       last = ref = title;
     }
+    const hang = labelHang(l);
     for (const n of inBand?.lines ?? []) if (n !== l) caption.push(n);
     for (const n of inBand?.lines ?? []) taken.add(n);
     for (const n of inBand ? [] : sorted) {
@@ -726,7 +775,17 @@ function findCaptions(
         Math.abs(n.box.x - ref.box.x) < 0.5 * ref.size
           ? CAPTION_RUN_ON_STEP * Math.max(last.size, n.size)
           : 0;
-      if (step > Math.max(1.6 * Math.max(last.size, n.size), grid, runOn)) break;
+      // W-2166: a caption set with its lines hanging from the text after its label, and widely
+      // spaced: a line that starts there, under a line that is full, is the caption's next.
+      const hanging =
+        hang !== undefined &&
+        hang - l.box.x > ref.size &&
+        Math.abs(n.box.x - hang) <= CAPTION_HANG_EM * ref.size &&
+        wrapsInto(last, n, sorted) &&
+        !fills.some((b) => drawnMark(n, b))
+          ? CAPTION_RUN_ON_STEP * Math.max(last.size, n.size)
+          : 0;
+      if (step > Math.max(1.6 * Math.max(last.size, n.size), grid, runOn, hanging)) break;
       if (
         Math.abs(n.size - ref.size) > 0.6 ||
         xOverlap(n.box, ref.box) < 0.3 * Math.min(n.box.width, ref.box.width)
@@ -4578,6 +4637,7 @@ export function detectPageFloats(
     m,
     (page.paths ?? []).filter((p) => isHRule(p, m)).map((p) => p.box),
     fillBands(page.paths ?? [], m.bodySize),
+    (page.paths ?? []).filter((p) => p.fill && !p.furniture).map((p) => p.box),
   );
   const captionLines = new Set(captions.flatMap((c) => c.lines));
   const cands: Candidate[] = ruleStacks(page, lines, captions, m, repeated);
