@@ -183,6 +183,31 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(refs(blocks[0] as Block)).toEqual([]);
   });
 
+  it("counts the notes the file links from a picture's mark among those found (W-73, W-103)", () => {
+    const blocks = [para("p1", 0, "A claim", "^1", ".")];
+    const lines = ["1", "2", "3"].map((m, i) => noteLine(0, 500 + 10 * i, m, "A note."));
+    const zones = [{ pageIndex: 0, lines }];
+    const page = (targets: number[], index = 0) => ({
+      index,
+      lines: [],
+      links: targets.map((y) => ({
+        box: { x: 100, y: 100, width: 5, height: 5 },
+        target: { pageIndex: 0, y },
+      })),
+    });
+    const y = (i: number) => (lines[i] as Line).box.y + 1;
+    expect(linkFootnotes({ blocks, zones }).trusted).toBe(false);
+    const out = linkFootnotes({ blocks, zones, pages: [page([y(1), y(2)])] } as Parameters<
+      typeof linkFootnotes
+    >[0]);
+    expect(out.trusted).toBe(true);
+    expect(out.linked).toBe(1);
+    expect(notes(out.blocks).map((n) => n.marker)).toEqual(["1"]);
+    // Notes at a chapter's end, with their marks on other pages, stay together there.
+    const away = { blocks, zones, pages: [page([y(1), y(2)], 3)] };
+    expect(linkFootnotes(away as Parameters<typeof linkFootnotes>[0]).trusted).toBe(false);
+  });
+
   it("continues a note that runs onto the next page as one aside (W-74)", () => {
     const blocks = [para("p1", 0, "Body", "^1", " text."), para("p2", 1, "Next page body.")];
     const zones = [

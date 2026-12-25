@@ -561,6 +561,8 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
   const blocks = input.blocks;
 
   // W-103 → W-72: a link from a body marker to a note's first line pairs them first.
+  // W-73: the notes whose mark the file links on their own page.
+  const markedHere = new Set<RawNote>();
   const zoneLines = new Map<number, Line[]>();
   for (const z of input.zones) zoneLines.set(z.pageIndex, z.lines);
   for (const page of input.pages ?? []) {
@@ -588,6 +590,7 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
       const anchor = textInBox(page.lines, link.box).replace(/[\s.)]/g, "");
       if (anchor === note.marker || anchor === "") {
         note.linked = true;
+        if (page.index === note.pageIndex) markedHere.add(note);
         usedLinks.add(link);
       }
     }
@@ -682,7 +685,10 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
   const found = notes.filter((n) => n.marker && !affiliation(n)).length;
   const linked = matches.size;
   // W-73: trust the zones only when most notes found their reference.
-  const trusted = found > 0 && linked / found >= NOTE_MATCH_MIN;
+  // A note the file itself links its mark to (W-103) is one, though the mark is in a picture. Notes
+  // whose marks are on other pages stand at a chapter's end, and stay together.
+  const known = notes.filter((n) => matches.has(n) || (markedHere.has(n) && !affiliation(n)));
+  const trusted = found > 0 && known.length / found >= NOTE_MATCH_MIN;
   if (found > 0 && !trusted) {
     warnings.push(
       `notes-unlinked: only ${linked} of ${found} notes found a reference; kept as small text`,

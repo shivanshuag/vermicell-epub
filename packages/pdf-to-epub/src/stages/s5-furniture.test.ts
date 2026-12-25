@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { corpusPath, hasCorpus } from "../../test/corpus.ts";
 import { bodyText, line, page, run } from "../../test/lines.ts";
 import { extractor } from "../../test/pdf.ts";
-import type { Line, PageLines, PageNumbering } from "../types.ts";
+import type { Line, PageLayout, PageLines, PageNumbering } from "../types.ts";
 import { cleanRuns } from "./s2-characters.ts";
 import { buildLines } from "./s3-lines.ts";
 import {
@@ -13,6 +13,7 @@ import {
   noteLike,
   oldPageMarkers,
   sentenceLike,
+  textEdges,
   unlistRepeats,
 } from "./s5-furniture.ts";
 
@@ -1144,6 +1145,164 @@ describe("S5 a footnote at the page's foot (W-1360, new in WP-DK)", () => {
   });
 });
 
+describe("S5 the last notes of a page (W-1840)", () => {
+  /** A book page, its folio at the head, whose foot holds the given rows in small type. */
+  const footPage = (i: number, rows: Line[]) =>
+    page(i, [...bookPage(i, String(i + 1), undefined).lines, ...rows]);
+  const small = (text: string, y: number) => line(text, 60, y, { size: 8 });
+  const raised = (mark: string, text: string, y: number) => ({
+    ...line("", 60, y, {
+      runs: [run(mark, 60, y - 3, { size: 5, script: "sup" }), run(text, 70, y, { size: 8 })],
+    }),
+    size: 8,
+  });
+  const left = (pages: PageLines[], y: number) =>
+    detectFurniture(pages).pages.map((p) => p.lines.find((l) => l.baseline === y)?.furniture);
+
+  it("puts a kept note's number, set apart, on the note's own line", () => {
+    const apart = (i: number, x: number, shift: number, size: number) =>
+      footPage(i, [
+        ...[3 * i + 1, 3 * i + 2, 3 * i + 3].flatMap((n, k) => {
+          const y = 372 + 12 * k;
+          const number = { ...line(String(n), x, y - shift, { size, row: 900 + k }) };
+          const text = `www.example.org/act/${i}/${n}`;
+          return [number, { ...line(text, 80, y, { size: 8, row: 900 + k }), tabBefore: true }];
+        }),
+      ]);
+    for (const [shift, size] of [
+      [0, 8],
+      [4, 5],
+    ] as const) {
+      const r = detectFurniture(Array.from({ length: 8 }, (_, i) => apart(i, 60, shift, size)));
+      r.pages.forEach((p, i) => {
+        const last = p.lines.find((l) => l.baseline === 396);
+        expect(last?.text).toBe(`${3 * i + 3} www.example.org/act/${i}/${3 * i + 3}`);
+        expect(last?.box.x).toBe(60);
+        expect(last?.runs[0]?.script).toBe(shift ? "sup" : undefined);
+        expect(p.lines.filter((l) => l.furniture === undefined && /^\d+$/.test(l.text))).toEqual(
+          [],
+        );
+      });
+      // Two numbers make no column: they stay where they are.
+      const two = Array.from({ length: 8 }, (_, i) => {
+        const p = apart(i, 60, shift, size);
+        return { ...p, lines: p.lines.filter((l) => l.row !== 900) };
+      });
+      detectFurniture(two).pages.forEach((p, i) => {
+        const text = p.lines.find((l) => l.baseline === 396 && l.box.x === 80)?.text;
+        expect(text).toBe(`www.example.org/act/${i}/${3 * i + 3}`);
+      });
+    }
+  });
+
+  it("drops a folio that counts the pages where the page cites its number", () => {
+    const pages = Array.from({ length: 9 }, (_, i) => {
+      const p = footPage(i, [small(`${i + 1} of 9`, 400), small("Tenth Meeting on Scales", 420)]);
+      const body = p.lines[0] as Line;
+      body.runs.push(run(String(i + 1), 330, body.baseline - 4, { size: 5, script: "sup" }));
+      return p;
+    });
+    expect(left(pages, 400)).toEqual(Array(9).fill("page-number"));
+  });
+
+  it("leaves the numbers of notes set across two columns of text where they are", () => {
+    const foot = (i: number, columns: boolean) => {
+      const notes = [1, 2, 3].flatMap((k) => {
+        const y = 360 + 12 * k;
+        const text = `www.example.org/act/${i}/${3 * i + k}`;
+        return [
+          line(String(3 * i + k), 60, y, { size: 8, row: 900 + k, width: 8 }),
+          { ...line(text, 80, y, { size: 8, row: 900 + k, width: 280 }), tabBefore: true },
+        ];
+      });
+      const body = Array.from({ length: 6 }, (_, k) =>
+        (columns ? [60, 220] : [60]).map((x) =>
+          line(`${String.fromCodePoint(97 + i, 97 + k, 110)} runs on here`, x, 100 + 14 * k, {
+            row: k,
+            width: 140,
+          }),
+        ),
+      ).flat();
+      return page(i, [...body, ...notes]);
+    };
+    const alone = (columns: boolean) =>
+      detectFurniture(Array.from({ length: 8 }, (_, i) => foot(i, columns))).pages.map(
+        (p) => p.lines.filter((l) => l.size === 8 && /^\d+$/.test(l.text)).length,
+      );
+    expect(alone(true)).toEqual(Array(8).fill(3));
+    expect(alone(false)).toEqual(Array(8).fill(0));
+  });
+
+  it("does not take a fraction's raised numerator for a note's mark", () => {
+    const pages = Array.from({ length: 8 }, (_, i) =>
+      footPage(i, [raised("7", "\u2044 8 ounce target load", 400)]),
+    );
+    expect(left(pages, 400)).toEqual(Array(8).fill("running-head"));
+  });
+
+  it("keeps a short last note after a raised mark, of any script", () => {
+    for (const digits of [
+      (n: number) => String(n),
+      (n: number) => String.fromCodePoint(0x966 + (n % 10)),
+    ]) {
+      const pages = Array.from({ length: 8 }, (_, i) =>
+        footPage(i, [raised(digits(1200 + i), "Ibid.", 400)]),
+      );
+      expect(left(pages, 400)).toEqual(Array(8).fill(undefined));
+    }
+  });
+
+  it("keeps a last note that carries on the number above", () => {
+    const pages = Array.from({ length: 8 }, (_, i) =>
+      footPage(i, [
+        small(`${11 + 2 * i}. The minutes of ${NAMES8[i]} say so in full.`, 389),
+        small(`${12 + 2 * i}. Ibid.`, 400),
+      ]),
+    );
+    expect(left(pages, 400)).toEqual(Array(8).fill(undefined));
+  });
+
+  it("keeps a last note's wrapped line", () => {
+    const pages = Array.from({ length: 8 }, (_, i) =>
+      footPage(i, [
+        raised(String(5 + 3 * i), `${NAMES8[i]} and the council it reports to, published in`, 389),
+        small(`York, 20${10 + i}, p. ${40 + i}.`, 400),
+      ]),
+    );
+    expect(left(pages, 400)).toEqual(Array(8).fill(undefined));
+  });
+
+  it("still removes a folio and a name on one line, though the page cites its number", () => {
+    const pages = Array.from({ length: 8 }, (_, i) =>
+      footPage(i, [
+        raised(String(i + 11), "The minutes say so.", 389),
+        small(`${i + 11} ${NAMES8[i >> 2]} Author`, 430),
+      ]),
+    );
+    expect(left(pages, 430)).not.toContain(undefined);
+    expect(left(pages, 389)).toEqual(Array(8).fill(undefined));
+  });
+
+  it("still removes a running foot and folio under the notes", () => {
+    // A row's distance below the notes, and right under them with its number set apart. Each
+    // foot runs over too few pages to be a watermark.
+    for (const y of [420, 398]) {
+      const pages = Array.from({ length: 12 }, (_, i) =>
+        footPage(i, [
+          raised(String(5 + 3 * i), `${NAMES8[i % 8]} and the council it reports to.`, 389),
+          line(`The ${NAMES8[Math.floor(i / 3)]} years`, 60, y, { size: 8, row: y }),
+          { ...line(String(i + 1), 340, y, { size: 8, row: y }), tabBefore: true },
+        ]),
+      );
+      for (const p of detectFurniture(pages).pages) {
+        const foot = p.lines.filter((l) => l.baseline === y);
+        expect(foot.every((l) => l.furniture !== undefined)).toBe(true);
+        expect(p.lines.find((l) => l.baseline === 389)?.furniture).toBeUndefined();
+      }
+    }
+  });
+});
+
 it("keeps repeated endings under numbered footnote leads at the foot of the page", () => {
   const pages = Array.from({ length: 6 }, (_, i) => {
     const p = bookPage(i, undefined, undefined);
@@ -1164,4 +1323,37 @@ it("keeps repeated endings under numbered footnote leads at the foot of the page
     return p;
   });
   expect(detectFurniture(pages).pages.every((p) => !p.lines.at(-2)?.furniture)).toBe(true);
+});
+
+it("leaves kept notes out of the statistics only where they alone set the text's left edge (W-1840)", () => {
+  const boxed = [1, 2, 3].map((k) => line(bodyText(k, 40), 86, 100 + 15 * k));
+  const notes = [1, 2, 3, 4].map((k) => line(`${k} A source.`, 72, 300 + 12 * k, { size: 9 }));
+  const layout = (lines: Line[]): PageLayout => ({
+    pageIndex: 0,
+    regions: [
+      {
+        pageIndex: 0,
+        kind: "column",
+        band: 0,
+        column: 0,
+        box: { x: 72, y: 100, width: 460, height: 300 },
+        lines,
+      },
+    ],
+    columns: 1,
+    gutters: [],
+  });
+  const seen = (lines: Line[]) => textEdges([layout(lines)], new Set(notes))[0]?.regions[0]?.lines;
+  expect(seen([...boxed, ...notes])).toEqual(boxed);
+  // Text at the notes' own margin, more of it than of them, or notes alone.
+  const plain = boxed.map((l) => ({ ...l, box: { ...l.box, x: 72 } }));
+  expect(seen([...plain, ...notes])).toHaveLength(7);
+  expect(seen([...boxed, ...notes.slice(0, 2)])).toHaveLength(5);
+  expect(seen(notes)).toHaveLength(4);
+  // Notes set further right than the text.
+  const outside = boxed.map((l) => ({ ...l, box: { ...l.box, x: 60 } }));
+  expect(seen([...outside, ...notes])).toHaveLength(7);
+  // Two notes at the margin of a page whose text stands there too, beside as much set-in text.
+  const both = [...plain, ...boxed, line(bodyText(9, 40), 86, 160)];
+  expect(seen([...both, ...notes.slice(0, 2)])).toHaveLength(9);
 });

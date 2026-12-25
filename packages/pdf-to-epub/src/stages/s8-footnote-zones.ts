@@ -3,8 +3,11 @@
 
 import { NOTE_GAP_LP, NOTE_STEP_LP, RULE_ASPECT, SAME_SIZE_TOL } from "../constants.ts";
 import type { BookStats, Line, PageLayout, PageZones, RawImage, Region } from "../types.ts";
+import { lineText } from "./s2-characters.ts";
+import { leftToRightRuns } from "./s3-lines.ts";
 import { isSmallType } from "./s7-statistics.ts";
 import { endsSentence } from "./s9-paragraphs.ts";
+import { digitValue } from "./s15-footnotes.ts";
 import { REFERENCE_HEADING } from "./s16-references.ts";
 
 /**
@@ -22,6 +25,8 @@ export interface NoteZoneContext {
   previousHadNotes?: boolean;
   /** W-1210: the book's note size (`bookNoteSize`). */
   noteSize?: number;
+  /** W-1840: the lines of the page's captions (W-81). */
+  captions?: ReadonlySet<Line>;
   /** The page's images, for a thin rule above the zone (W-33, W-79). */
   images?: RawImage[];
 }
@@ -198,13 +203,90 @@ function entryNumber(line: Line): number | undefined {
   return number ? Number(number) : undefined;
 }
 
+/** The number a note line opens with, or undefined for another mark or none. */
+function noteNumber(line: Line): number | undefined {
+  const m = markerText(line);
+  return m && /^\p{Nd}+$/u.test(m) ? digitValue(m) : undefined;
+}
+
+/**
+ * W-1840: a page's notes that S6 cut into bands (short notes under each column, then one as wide
+ * as the page, then a short one again): the last band with a note zone of its own (W-33) and the
+ * regions below it, when each is wholly in small type and opens with the number that comes after
+ * the last note's above it. A table or a caption under the notes, or a mark that is no number,
+ * leaves the page as it was.
+ */
+function splitFoot(regions: Region[], stats: BookStats, ctx: NoteZoneContext) {
+  // (0 for a page without regions)
+  const last = Math.max(0, ...regions.map((r) => r.band));
+  const inBand = (band: number) => regions.flatMap((r, i) => (r.band === band ? [i] : []));
+  const smallOnly = (i: number) =>
+    regions[i]?.lines.length !== 0 && regions[i]?.lines.every((l) => isSmallType(l.size, stats));
+  let band = last;
+  while (band > 0 && inBand(band).every(smallOnly)) band--;
+  // One band under the text's own is looked at already (`footRegions`).
+  if (last - band < 2) return undefined;
+  const notes: Line[] = [];
+  const cut = new Map<number, number>();
+  let continues = false;
+  let open = ctx.previousNoteOpen === true;
+  for (const ri of inBand(band)) {
+    const zone = zoneIn(regions, ri, stats, ctx, open);
+    if (!zone) continue;
+    if (notes.length === 0) continues = zone.continues;
+    notes.push(...zone.notes);
+    cut.set(ri, zone.at);
+    open = !endsSentence(zone.notes.at(-1) as Line);
+  }
+  let number = notes.map(noteNumber).findLast((n) => n !== undefined);
+  for (let b = band + 1; b <= last; b++)
+    for (const ri of inBand(b)) {
+      const lines = regions[ri]?.lines ?? [];
+      if (number === undefined || noteNumber(lines[0] as Line) !== number + 1) return undefined;
+      number = lines.map(noteNumber).findLast((n) => n !== undefined);
+      notes.push(...lines);
+      cut.set(ri, 0);
+    }
+  return { notes, cut, continues };
+}
+
+const RTL_LETTER =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+
+/**
+ * W-1840: a note of a right-to-left page with more Latin letters than its own (a web address) was
+ * read from the left (W-13), which leaves its raised number at its end. It is read from the right.
+ */
+function readFromMark(line: Line): Line {
+  const mark = line.runs.at(-1);
+  if (line.dir !== "ltr" || line.runs.length < 2 || !mark) return line;
+  if (mark.script !== "sup" || !/^\p{Nd}{1,4}$/u.test(mark.text.trim())) return line;
+  if (!RTL_LETTER.test(line.text)) return line;
+  // The space before a run stands after it from the other side.
+  const back = line.runs
+    .map((run, i) => ({ ...run, gapBefore: line.runs[i + 1]?.gapBefore ?? "none" }))
+    .reverse();
+  const runs = [back[0] as Line["runs"][number], ...leftToRightRuns(back.slice(1))];
+  return { ...line, runs, text: lineText(runs), dir: "rtl" };
+}
+
+function rightToLeftFeet(regions: Region[], stats: BookStats): Region[] {
+  const lines = regions.flatMap((r) => r.lines);
+  if (2 * lines.filter((l) => l.dir === "rtl").length <= lines.length) return regions;
+  return regions.map((r) => ({
+    ...r,
+    lines: r.lines.map((l) => (isSmallType(l.size, stats) ? readFromMark(l) : l)),
+  }));
+}
+
 /** S8 for one page. Regions are in reading order (S6); stats come from S7. */
 export function findNoteZone(
   pageIndex: number,
-  regions: Region[],
+  pageRegions: Region[],
   stats: BookStats,
   ctx: NoteZoneContext = {},
 ): PageZones {
+  const regions = rightToLeftFeet(pageRegions, stats);
   const notes: Line[] = [];
   let continuesNote = false;
   let open = ctx.previousNoteOpen === true;
@@ -212,7 +294,7 @@ export function findNoteZone(
   let entry = 0;
   for (const ri of footRegions(regions)) {
     const zone =
-      zoneIn(regions, ri, stats, ctx.images ?? [], open) ??
+      zoneIn(regions, ri, stats, ctx, open) ??
       closeZone(regions, ri, ctx, notes.length === 0 && ctx.previousHadNotes === true);
     if (!zone) continue;
     const first = entryNumber(zone.notes[0] as Line);
@@ -225,6 +307,14 @@ export function findNoteZone(
     notes.push(...zone.notes);
     cut.set(ri, zone.at);
     open = !endsSentence(zone.notes.at(-1) as Line);
+  }
+  // W-1840: a foot cut into bands is read whole, or as before.
+  const split = entry ? undefined : splitFoot(regions, stats, ctx);
+  if (split) {
+    notes.splice(0, notes.length, ...split.notes);
+    continuesNote = split.continues;
+    cut.clear();
+    for (const [ri, at] of split.cut) cut.set(ri, at);
   }
   if (notes.length === 0) return { pageIndex, regions, notes: [], continuesNote: false };
   return {
@@ -288,7 +378,7 @@ function zoneIn(
   regions: Region[],
   ri: number,
   stats: BookStats,
-  images: RawImage[],
+  ctx: NoteZoneContext,
   previousNoteOpen: boolean,
 ): { at: number; notes: Line[]; continues: boolean } | undefined {
   const region = regions[ri];
@@ -306,7 +396,7 @@ function zoneIn(
     .flatMap((r) => r.lines)
     .sort((a, b) => b.box.y + b.box.height - (a.box.y + a.box.height))[0];
   if (top === 0 && !aboveRegion) return undefined;
-  const rules = images.filter((im) => im.box.width >= RULE_ASPECT * im.box.height);
+  const rules = (ctx.images ?? []).filter((im) => im.box.width >= RULE_ASPECT * im.box.height);
   // The largest qualifying zone: the topmost small line that is separated from the line above
   // and starts with a marker (or continues the previous page's note at the zone's top).
   for (let k = top; k < lines.length; k++) {
@@ -321,7 +411,9 @@ function zoneIn(
     const step = line.baseline - above.baseline;
     if (gap < NOTE_GAP_LP * stats.linePitch && step < NOTE_STEP_LP * stats.linePitch && !ruled)
       continue;
-    const continues = k === top && !startsWithNoteMarker(line) && previousNoteOpen;
+    // W-1840: a caption set in small type runs no note on, whatever the note before it ends with.
+    const continues =
+      k === top && !startsWithNoteMarker(line) && previousNoteOpen && !ctx.captions?.has(line);
     if (!startsWithNoteMarker(line) && !continues) continue;
     // W-642: a note running over from the last page is set smaller than the page's other text.
     if (continues && !smallerThanPage(lines.slice(k), regions, ri, lines.slice(0, k))) continue;

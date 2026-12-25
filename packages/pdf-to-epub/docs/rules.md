@@ -4422,6 +4422,12 @@ notes find a reference. Otherwise put the zone text back in place as `class="sma
 that never join across pages. *Origin:* new. *Why:* this protects against small-print captions or
 epigraphs at a page foot being taken for notes.
 
+*(Changed in WP-GL.)* A note that the file itself links its mark to (W-103) counts as found here,
+when the link stands on the note's own page, though the mark is in a drawn table or box and no text
+holds it. *Why:* with the short notes back (W-1840) a book with many marks in drawn boxes fell under
+the limit, and all its notes lost their links. Notes linked from other pages stand at a chapter's
+end: counted here, they took the first note of each chapter out of its list.
+
 **W-74 Notes running over a page.** If the top of a page's note zone has no marker, and the
 previous page's last note did not end a sentence, the text continues that note. *Origin:* new.
 
@@ -11780,6 +11786,45 @@ a page that cites no such number is untouched. Top rows are never asked: notes g
 and a paper's running head ("2 ⇥ A. AUTHOR AND B. AUTHOR") on a page whose mathematics has an
 exponent 2 would pass as a note. A kept note is placed as S8 and S15 find it: where
 S8 does not take it into the page's note zone, it stays as small text in place.
+*(Changed in WP-GL, W-1840.)* The mark may have four digits, in any script, and the rule asks more
+rows than these (below).
+
+**W-1840 The last note of a page, however short.** *(New in WP-GL; S5, `noteLead` and `noteRows` in
+`src/stages/s5-furniture.ts`; widens W-1360.)* W-1360 saw only a number set apart from a text of two
+words or more. A bottom row is a note too when it (a) opens with a raised mark (a number, a letter
+or a reference sign, S3's `script` "sup") with text after it, in type smaller than the body, but not
+with a fraction's numerator ("⁷⁄₈" at the start of a table's row); (b)
+opens with a number in the note's own size, with or without a full stop or bracket, that the page
+cites as a superscript, with two words after it (a tab, full stop or bracket between, or another row below it), or any text
+when it is small type right under a line of its size: "18 A. Author" alone at the foot of a page
+that cites note 18 is a folio and a running foot; (c) opens with the number that follows the note's right above it ("12. …", "13. Ibid.");
+or (d) goes on from a note's row: small type of its size, within `HEAD_WRAP_GAP` × size below it.
+A folio that counts the pages ("3 of 13" in a book of 13) is no note, whatever the page cites. A row
+with a bare number set apart in it is a running foot, not (d); a bare number at the end of a
+note's row can still be a folio (W-18), never a running head. When the notes at
+a page's foot have `COLUMN_MIN_ROWS` numbers or more that stand apart from their text, each goes on
+its text's line (`joinNoteNumbers`): S6 took them for a narrow column and read it before the notes. Not when a
+note runs across the gutter of a text set in columns: S8 does not see such notes whole. With its last note kept, a page may end in short notes
+under the columns, then a note as wide as the page, then a short one again. S6 cuts such a foot into
+bands, and S8 looked only at the last, so the notes above it stood in the text and took the end of a
+sentence that ran over the page. The regions under a band that has a note zone (W-33) are therefore
+notes too (S8 `splitFoot`) when every one is wholly in small type and opens with the number that
+comes after the last note's above it; if one does not, S8 reads the page as before. A caption
+(W-81) set in small type under a page's text never runs the last page's open note on: S8 took it and
+its table's title into the note, and the table lost it, or stood where the note was. And on a
+right-to-left page, a small line read from the left (W-13: more Latin letters than its own, as with a
+web address) that ends with a raised number is a note: S8 reads it from the right (`readFromMark`),
+so its number opens it. The kept notes do not set the left edge of the text above them: where a
+region's most common left is mostly theirs and further left (text in a box over notes at the margin),
+S7 reads the region without them (`textEdges`), or the box's lines count as indented. *Origin:* new.
+*Why:* in books that print no folio under their notes the last note stands at one place on every page, and "13. Ibid."
+or a short source repeats once its digits are "#" (W-19), or its number counts with the pages
+(W-18). Books by five publishers lost up to 145 lines each, and with them the notes' links.
+*Could go wrong:* a running foot in the notes' size, set right under them with no number apart,
+stays as the last note's text. A note that goes on from the page before with no note opening above
+it is not seen, and its last line can still be dropped. A small table under the notes whose first
+cell is the next number reads as a note.
+
 **W-1845 A number wrapped alone onto a line is its note's end.** *(New in WP-GL; S15
 `wrappedNumber`; changes W-71.)* "… London, 2019, p." / "157." read as a note 157 with no text,
 which stood in the page as a paragraph. A number alone on its row under a numbered note goes on

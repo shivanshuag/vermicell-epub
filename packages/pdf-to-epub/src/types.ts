@@ -700,6 +700,8 @@ export interface FurnitureResult {
   /** Lines tagged, and how often each rule fired. */
   removed: number;
   rules: Record<string, number>;
+  /** W-1840: the lines of the notes kept at the pages' feet. */
+  notes: ReadonlySet<Line>;
 }
 
 // ---------------------------------------------------------------------------------------------

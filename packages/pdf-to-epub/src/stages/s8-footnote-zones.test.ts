@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hasCorpus, realPages, truth } from "../../test/corpus.ts";
 import { full, line, region, short, stack, stats, words } from "../../test/synthetic-lines.ts";
+import type { Line } from "../types.ts";
 import { bookNoteSize, findNoteZone, noteOpen, startsWithNoteMarker } from "./s8-footnote-zones.ts";
 
 const body = () => stack([full(words(60)), full(words(60)), short("ends here.")]);
@@ -72,6 +73,66 @@ describe("S8 note zones", () => {
     // A foot that does not count on is a note, and so is a small list under other words.
     expect(page("References", "1.")).toBe(1);
     expect(page("He agreed.", "3.")).toBe(3);
+  });
+  it("runs no note on into a small caption (W-1840)", () => {
+    const [caption, marked] = note([
+      { c: "Table 7: Costs in the first year", s: { size: 8 } },
+      { c: "31 An estimate.", s: { size: 8 } },
+    ]);
+    const lines = [...body(), caption, marked] as Line[];
+    const page = [region(lines)];
+    expect(findNoteZone(0, page, s, { previousNoteOpen: true }).notes).toHaveLength(2);
+    const ctx = { previousNoteOpen: true, captions: new Set([caption as Line]) };
+    expect(findNoteZone(0, page, s, ctx).notes).toEqual([]);
+    const apart = {
+      ...(marked as Line),
+      ...note([{ c: "31 An estimate.", s: { size: 8 } }], 200)[0],
+    };
+    const z = findNoteZone(0, [region([...body(), caption as Line, apart as Line])], s, ctx);
+    expect(z.notes.map((l) => l.text)).toEqual(["31 An estimate."]);
+  });
+  it("reads a note with a Latin address from the right on a right-to-left page (W-1840)", () => {
+    const text = body().map((l) => ({ ...l, dir: "rtl" as const }));
+    const foot = line(
+      [
+        { text: "(בתאריך" },
+        { text: "www.example.org" },
+        { text: "48", script: "sup", size: 5, gap: "none" },
+      ],
+      { size: 8, y: 160 },
+    );
+    const z = findNoteZone(0, [region([...text, foot])], s);
+    expect(z.notes.map((l) => [l.text, l.dir])).toEqual([["48www.example.org (בתאריך", "rtl"]]);
+    // On a page read from the left the raised number at the end is a reference.
+    expect(findNoteZone(0, [region([...body(), foot])], s).notes).toEqual([]);
+  });
+  it("takes the bands under a foot that short and wide notes cut up (W-1840)", () => {
+    const small = (c: string, y: number) => note([{ c, s: { size: 8 } }], y);
+    const at = (band: number, lines: ReturnType<typeof stack>) => ({ ...region(lines), band });
+    const page = (last: string) => [
+      at(0, [...body(), ...small("7 A short note.", 160)]),
+      at(1, small("8 A note as wide as the page.", 172)),
+      at(2, small(last, 184)),
+    ];
+    const z = findNoteZone(0, page("9 Another short one."), s);
+    expect(z.notes.map((l) => l.text.slice(0, 1))).toEqual(["7", "8", "9"]);
+    // The text keeps its sentence: no note is left between it and the next page's.
+    expect(z.regions.map((r) => r.lines.length)).toEqual([body().length]);
+    // A credit, a table or its notes, a caption and a list with numbers of its own are not.
+    for (const other of [
+      "Printed on plain paper.",
+      "12 340 5 100",
+      "a) Per head.",
+      "* p < 0.05",
+      "1. A source.",
+    ])
+      expect(findNoteZone(0, page(other), s).notes).toHaveLength(0);
+    // Nor are marked lines under a page that has no note of its own above them.
+    const bare = [at(0, body()), ...page("9 Another short one.").slice(1)];
+    expect(findNoteZone(0, bare, s).notes).toHaveLength(0);
+  });
+  it("reads a blank page, which has no bands (W-1840)", () => {
+    expect(findNoteZone(0, [], s)).toMatchObject({ regions: [], notes: [], continuesNote: false });
   });
   it("leaves a page of all small text alone", () => {
     const lines = stack([

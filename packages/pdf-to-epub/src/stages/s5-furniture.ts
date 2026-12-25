@@ -6,6 +6,7 @@ import { sceneImage } from "./parallel-text.ts";
 import {
   CAPTION_MAX_GAP_LP,
   COLUMN_MIN_GUTTER_EM,
+  COLUMN_MIN_ROWS,
   COLUMN_NARROW_GUTTER_EM,
   DISPLAY_TYPE_RATIO,
   FURNITURE_GAP_LP,
@@ -22,6 +23,7 @@ import {
   RUNNING_HEAD_MAX_WORDS,
   RUNNING_HEAD_MIN_REPEAT,
   RUNNING_HEAD_MIN_WINDOW,
+  SAME_LEFT_TOL,
   SAME_SIZE_TOL,
   WATERMARK_MIN_FRACTION,
 } from "../constants.ts";
@@ -30,6 +32,7 @@ import type {
   FurnitureResult,
   Line,
   LineRun,
+  PageLayout,
   PageLines,
   PageNumbering,
   RawImage,
@@ -115,6 +118,8 @@ interface Candidate {
   line: Line;
   page: number;
   edge: "top" | "bottom" | "side";
+  /** W-1840: a bare number on a note's row: a page number (W-18) or the note's, never a head. */
+  noteRow?: boolean;
 }
 
 export function detectFurniture(
@@ -252,7 +257,8 @@ export function detectFurniture(
     for (const line of marginLineNumbers(page, shape.size)) tag(line, "line-number", "W-160");
 
   for (const line of typedRules(pages)) tag(line, "running-head", "W-1913");
-  const candidates = findCandidates(pages);
+  const loose: Line[][] = [];
+  const candidates = findCandidates(pages, loose);
 
   // W-18: page numbers, by a constant offset between the printed number and the page index.
   // (Changed in WP-K) A folio is never display type: a cover's "Key stage 2" in 50 pt counted
@@ -347,6 +353,7 @@ export function detectFurniture(
   const open = candidates.filter(
     (c) =>
       !c.line.furniture &&
+      !c.noteRow &&
       !labels.has(c.line) &&
       wordCount(c.line.text) > 0 &&
       !headingRows.has(c.line) &&
@@ -624,6 +631,8 @@ export function detectFurniture(
   for (const ids of Object.values(images)) for (const _ of ids) fire("W-21");
   for (const line of bandHeads(pages, images)) tag(line, "running-head", "W-823");
 
+  joinNoteNumbers(pages, loose);
+
   let removed = 0;
   for (const page of pages) for (const line of page.lines) if (line.furniture) removed++;
   return {
@@ -632,7 +641,43 @@ export function detectFurniture(
     images,
     removed,
     rules,
+    notes: new Set(loose.flat()),
   };
+}
+
+/**
+ * W-1840: the pages as the book's statistics (S7) read them. The notes kept at a page's foot do not
+ * set the left edge of the text above them: where a region's most common left is mostly theirs and
+ * further left (text in a box over notes at the margin), they are left out, or the box's lines
+ * count as indented. Notes set further right than the text leave its edge alone.
+ */
+export function textEdges(layouts: PageLayout[], notes: ReadonlySet<Line>): PageLayout[] {
+  if (!notes.size) return layouts;
+  return layouts.map((layout) => {
+    let changed = false;
+    const regions = layout.regions.map((region) => {
+      const text = region.lines.filter((l) => !notes.has(l));
+      if (!text.length || text.length === region.lines.length) return region;
+      const edge = commonLeft(region.lines);
+      if (commonLeft(text) - edge <= SAME_LEFT_TOL) return region;
+      // The text's own edge, which a few notes made the more common of two.
+      const at = (lines: Line[]) => lines.filter((l) => Math.round(l.box.x) === edge).length;
+      if (at(text) * 2 >= at(region.lines)) return region;
+      changed = true;
+      return { ...region, lines: text };
+    });
+    return changed ? { ...layout, regions } : layout;
+  });
+}
+
+/** The left edge most lines start at, to the nearest unit; of two, the one further left. */
+function commonLeft(lines: Line[]): number {
+  const counts = new Map<number, number>();
+  for (const l of lines) {
+    const x = Math.round(l.box.x);
+    counts.set(x, (counts.get(x) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -968,7 +1013,8 @@ function typedRules(pages: PageLines[]): Line[] {
   );
 }
 
-function findCandidates(pages: PageLines[]): Candidate[] {
+/** `loose` takes the rows of the notes at each page's foot that W-1840 keeps. */
+function findCandidates(pages: PageLines[], loose: Line[][]): Candidate[] {
   const rowsByPage = pages.map((p) => rowsOf(p.lines.filter((l) => !l.furniture)));
   const book = bookShape(pages);
   const info = rowsByPage.map((rows, i) => pageShape(rows, pages[i] as PageLines, book));
@@ -997,7 +1043,7 @@ function findCandidates(pages: PageLines[]): Candidate[] {
     const bodyBottom = bottom(i);
     const n = rows.length;
     const seen = new Set<Row>();
-    const cited = citedMarks(pages[i] as PageLines);
+    const notes = noteRows(rows, citedMarks(pages[i] as PageLines), shape.size, pages.length);
     for (let k = 0; k < edgeRows(rows, "top"); k++) {
       const row = rows[k] as Row;
       if (bodyTop === undefined || row.baseline >= bodyTop) break;
@@ -1005,13 +1051,27 @@ function findCandidates(pages: PageLines[]): Candidate[] {
       seen.add(row);
       for (const line of row.lines) out.push({ line, page: i, edge: "top" });
     }
+    let lowest = -1;
     for (let k = n - 1; k >= n - edgeRows(rows, "bottom"); k--) {
       const row = rows[k] as Row;
       if (seen.has(row)) continue;
       if (bodyBottom === undefined || row.top <= bodyBottom) break;
       if (!separated(shape, k, "bottom")) continue;
-      if (noteRow(row, cited)) continue;
-      for (const line of row.lines) out.push({ line, page: i, edge: "bottom" });
+      // A folio on a note's row is still one; the note is the page's text.
+      const kept = notes.get(row);
+      for (const line of row.lines)
+        if (!kept?.has(line)) out.push({ line, page: i, edge: "bottom", noteRow: !!kept });
+      if (kept) lowest = Math.max(lowest, k);
+    }
+    // The notes above a kept one, up to the page's text; the first is known by the number after it.
+    let below: number | undefined;
+    for (let k = lowest; k >= 0; k--) {
+      const row = rows[k] as Row;
+      const value = noteLead(row)?.value;
+      const first = below !== undefined && value === below - 1;
+      if (!notes.has(row) && !first) break;
+      loose.push([...(notes.get(row) ?? row.lines)]);
+      below = value ?? below;
     }
   });
   return out;
@@ -1021,15 +1081,28 @@ function findCandidates(pages: PageLines[]): Candidate[] {
  * W-1360 (new in WP-DK): the note numbers a page cites in its text, as superscripts ("… in the
  * local newspapers.⁹").
  */
-function citedMarks(page: PageLines): Set<string> {
-  const out = new Set<string>();
+function citedMarks(page: PageLines): Set<number> {
+  const out = new Set<number>();
   for (const l of page.lines)
     for (const r of l.runs) {
       const t = r.text.trim();
-      if (r.script === "sup" && /^\d{1,3}$/.test(t)) out.add(t);
+      if (r.script === "sup" && NOTE_NUMBER.test(t)) out.add(digitsValue(t));
     }
   return out;
 }
+
+/** W-1360, W-1840: a note's number: up to four digits (a thesis numbers its notes to the end). */
+const NOTE_NUMBER = /^\p{Nd}{1,4}$/u;
+/** W-1840: a raised note mark at the start of a line: a number, a letter or a reference sign. */
+const RAISED_MARK = /^[([]?(?:\p{Nd}{1,4}|\p{L}|[*∗†‡§¶‖#]{1,4})[)\].]?$/u;
+/** W-1840: a number that opens a line, with or without a full stop or bracket, and its text. */
+const NUMBER_LEAD = /^[([]?(\p{Nd}{1,4})([)\].:]?)(?:\s+(\S.*))?$/u;
+
+/** W-1840: what follows a raised number that is a fraction's numerator ("⁷⁄₈"). */
+const FRACTION_REST = /^\s*[\u2044\u2215/]\s*\p{N}/u;
+
+/** W-1840: a number, a word and the number of the book's pages ("3 of 13"): a folio, not a note. */
+const COUNTED_FOLIO = /^\s*\p{Nd}{1,4}\s+\p{L}+\s+(\p{Nd}{1,4})\s*$/u;
 
 /** The value of a number in the digits of any script. */
 function digitsValue(text: string): number {
@@ -1049,21 +1122,174 @@ function digitsValue(text: string): number {
   return value;
 }
 
+/** W-1840: how a row opens a note: by a raised mark, or by a number in the note's own size. */
+function noteLead(
+  row: Row,
+): { raised: boolean; apart: boolean; value?: number; words: number; line: Line } | undefined {
+  const pieces = [...row.lines].sort((a, b) =>
+    a.dir === "rtl" ? b.box.x + b.box.width - a.box.x - a.box.width : a.box.x - b.box.x,
+  );
+  const first = pieces[0] as Line;
+  const after = pieces[1]?.text.trim() ?? "";
+  const mark = first.runs[0];
+  if (mark?.script === "sup" && RAISED_MARK.test(mark.text.trim())) {
+    const t = mark.text.trim().replace(/[^\p{Nd}]/gu, "");
+    const rest =
+      first.runs.length > 1
+        ? first.runs
+            .slice(1)
+            .map((r) => r.text)
+            .join("")
+        : after;
+    if (!/[\p{L}\p{N}]/u.test(rest) || FRACTION_REST.test(rest)) return undefined;
+    return {
+      raised: true,
+      apart: true,
+      value: t ? digitsValue(t) : undefined,
+      words: wordCount(rest),
+      line: first,
+    };
+  }
+  const m = NUMBER_LEAD.exec(first.text.trim());
+  if (!m) return undefined;
+  const rest = m[3] ?? after;
+  if (!/^[^\p{L}\p{N}]{0,2}\p{L}/u.test(rest)) return undefined;
+  const apart = m[3] === undefined || m[2] !== "";
+  return {
+    raised: false,
+    apart,
+    value: digitsValue(m[1] as string),
+    words: wordCount(rest),
+    line: first,
+  };
+}
+
 /**
- * W-1360 (new in WP-DK): a footnote set at a page's foot, its number in the note's own size a tab
- * before its text ("9 ⇥ This monograph includes …"), where the page's text cites that number as a
- * superscript. Its number is no folio and its text no running head, though bare numbers at one
- * slot repeat from page to page and a note that cites a source again ("Minutes, 15 May 2008")
- * repeats with its digits; such rows were dropped as furniture. Only bottom rows are asked: a
- * folio a tab before the authors' names at the top ("2 ⇥ A. AUTHOR AND B. AUTHOR") is a running
- * head even on a page whose mathematics has an exponent 2.
+ * W-1360 (new in WP-DK, widened by W-1840): the rows of a page that are footnotes, with their
+ * lines. A row opens a note when it starts with a raised mark and is set smaller than the body, or
+ * with a number in its own size that the page's text cites as a superscript ("9 ⇥ This monograph
+ * includes …"; one word after it is enough right under another small line, "13. Ibid.") or that
+ * carries on, a line below, the number of the note above ("12. …", "13. Ibid."). A row in small
+ * type a line below a note's row, in its size and without a number set apart (a running foot's),
+ * is that note's next line. Such rows repeat from page to page
+ * (bare numbers at one slot, a source cited again with other digits) and were dropped as folios
+ * and running heads. Only bottom rows are asked: a folio a tab before the authors' names at the
+ * top ("2 ⇥ A. AUTHOR AND B. AUTHOR") is a running head even on a page whose mathematics has an
+ * exponent 2. A bare number at the far end of a note's row is not the note's.
  */
-function noteRow(row: Row, cited: Set<string>): boolean {
-  if (!cited.size || row.lines.length < 2) return false;
-  const pieces = [...row.lines].sort((a, b) => a.box.x - b.box.x);
-  const mark = (pieces[0] as Line).text.trim();
-  const text = (pieces[1] as Line).text.trim();
-  return cited.has(mark) && /^\p{L}/u.test(text) && wordCount(text) >= 2;
+function noteRows(
+  rows: Row[],
+  cited: Set<number>,
+  bodySize: number,
+  pageCount: number,
+): Map<Row, Set<Line>> {
+  const out = new Map<Row, Set<Line>>();
+  let last: { row: Row; value?: number } | undefined;
+  rows.forEach((row, k) => {
+    const alike = (o: Row) => Math.abs(o.size - row.size) <= SAME_SIZE_TOL * row.size;
+    const above = rows[k - 1];
+    const under =
+      above !== undefined &&
+      alike(above) &&
+      row.baseline - above.baseline <= HEAD_WRAP_GAP * row.size;
+    const small = row.size < (1 - SAME_SIZE_TOL) * bodySize;
+    // "3 of 13" in a book of 13 pages counts them, though the page cites a note 3.
+    const total = COUNTED_FOLIO.exec(row.lines.length === 1 ? (row.lines[0]?.text ?? "") : "")?.[1];
+    const counted = total !== undefined && digitsValue(total) === pageCount;
+    const lead = counted ? undefined : noteLead(row);
+    const opens =
+      lead !== undefined &&
+      ((lead.raised && small) ||
+        (lead.value !== undefined &&
+          ((cited.has(lead.value) &&
+            (((lead.apart || k < rows.length - 1) && lead.words >= 2) || (small && under))) ||
+            (under &&
+              last?.value !== undefined &&
+              alike(last.row) &&
+              lead.value === last.value + 1))));
+    const number = (l: Line) => /^\p{Nd}{1,4}$/u.test(l.text.trim());
+    if (opens || (small && lead?.value !== undefined)) last = { row, value: lead?.value };
+    if (!opens && !(small && under && out.has(above) && !row.lines.some(number))) return;
+    out.set(row, new Set(row.lines.filter((l) => l === lead?.line || !number(l))));
+  });
+  return out;
+}
+
+/** A kept note's row whose number is a line of its own: the number and the text beside it. */
+function numberApart(row: Line[]): { number: Line; text: Line } | undefined {
+  const [number, text] = [...row].sort((a, b) =>
+    a.dir === "rtl" ? b.box.x + b.box.width - a.box.x - a.box.width : a.box.x - b.box.x,
+  );
+  if (!number || !text || number.runs.length !== 1 || !text.runs[0]) return undefined;
+  if (number.furniture || text.furniture || !NOTE_NUMBER.test(number.text.trim())) return undefined;
+  return { number, text };
+}
+
+/**
+ * W-1840: a kept note's number that stands apart from its text ("110 ⇥ Draft Protocol …") goes on
+ * the text's line on a page with enough of them for a column (`COLUMN_MIN_ROWS`). S6 read such a
+ * column of numbers before the notes. Fewer make none, and are left as they were, as are the
+ * numbers of notes set across the text's columns (`acrossColumns`).
+ */
+function joinNoteNumbers(pages: PageLines[], rows: Line[][]): void {
+  const byPage = new Map<number, { number: Line; text: Line }[]>();
+  for (const row of rows) {
+    const apart = numberApart(row);
+    if (!apart) continue;
+    const page = apart.number.pageIndex;
+    byPage.set(page, [...(byPage.get(page) ?? []), apart]);
+  }
+  for (const [page, found] of byPage)
+    if (
+      found.length >= COLUMN_MIN_ROWS &&
+      !acrossColumns(
+        pages[page]?.lines ?? [],
+        found.flatMap((f) => [f.number, f.text]),
+      )
+    )
+      for (const { number, text } of found) joinNoteNumber(pages, number, text);
+}
+
+/**
+ * W-1840: a note runs across the gutter of a text set in columns: `COLUMN_MIN_ROWS` rows or more
+ * have a line of three words on either side of a gap that the note covers. S6 cuts such notes into
+ * bands, and S8 reads only the last of them, so a joined number would put them in the text.
+ */
+function acrossColumns(lines: Line[], notes: Line[]): boolean {
+  const right = (l: Line) => l.box.x + l.box.width;
+  const prose = lines.filter((l) => !l.furniture && !notes.includes(l) && wordCount(l.text) >= 3);
+  const rows = prose.filter((a) =>
+    prose.some(
+      (b) =>
+        Math.abs(a.baseline - b.baseline) < a.size &&
+        right(a) < b.box.x &&
+        notes.some((n) => n.box.x < right(a) && right(n) > b.box.x),
+    ),
+  );
+  return rows.length >= COLUMN_MIN_ROWS;
+}
+
+function joinNoteNumber(pages: PageLines[], number: Line, text: Line): void {
+  const mark = number.runs[0] as Line["runs"][number];
+  const first = text.runs[0] as Line["runs"][number];
+  const raised = mark.size < (1 - SAME_SIZE_TOL) * text.size && mark.baseline < text.baseline;
+  text.runs = [
+    raised ? { ...mark, script: "sup" } : mark,
+    { ...first, gapBefore: "space" },
+    ...text.runs.slice(1),
+  ];
+  text.text = `${number.text.trim()} ${text.text}`;
+  const x = Math.min(number.box.x, text.box.x);
+  const y = Math.min(number.box.y, text.box.y);
+  text.box = {
+    x,
+    y,
+    width: Math.max(number.box.x + number.box.width, text.box.x + text.box.width) - x,
+    height: Math.max(number.box.y + number.box.height, text.box.y + text.box.height) - y,
+  };
+  text.tabBefore = number.tabBefore;
+  const page = pages[number.pageIndex];
+  if (page) page.lines = page.lines.filter((l) => l !== number);
 }
 
 /**

@@ -49,7 +49,7 @@ import {
   slidePage,
   triageBook,
 } from "./stages/s4-book-triage.ts";
-import { detectFurniture, giveBackHeads } from "./stages/s5-furniture.ts";
+import { detectFurniture, giveBackHeads, textEdges } from "./stages/s5-furniture.ts";
 import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
 import { computeBookStats } from "./stages/s7-statistics.ts";
 import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
@@ -854,7 +854,10 @@ async function convertOnce(
           ? orderPage({ ...page, lines }, { grid, back: page.index >= (2 / 3) * pages.length })
           : layout;
       });
-      return computeBookStats(layouts, printed);
+      return computeBookStats(
+        textEdges(layouts, furniture.notes),
+        textEdges(printed, furniture.notes),
+      );
     });
     // W-2085: a book that opens its speech with dashes.
     if (timed("s9", () => speechDashes(layouts, stats))) stats.speech = true;
@@ -883,6 +886,7 @@ async function convertOnce(
           previousNoteOpen,
           previousHadNotes: notesPage === page.index - 1,
           noteSize,
+          captions: new Set(page.floats?.flatMap((f) => f.caption ?? [])),
           images: page.images,
         }),
       );
