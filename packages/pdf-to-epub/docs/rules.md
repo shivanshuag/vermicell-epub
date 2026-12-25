@@ -765,6 +765,26 @@ another code: its Greek letters with no text and the "," and "." its map gives a
 come out right. *Could go wrong:* a font renamed after another's layout; an outline at odds
 with the layout stops it.
 
+**W-2117 TeX symbol fonts read by their published layouts.** *(New in WP-HC, extractor,
+`math-fonts.ts` and `pageGlyphs` in `pdfjs.ts`.)* A TeX symbol font often reaches the PDF with
+a Unicode map that leaves out some of its codes, or with none, and a reader then gives each such
+code the character of the standard encoding: "≠" reads as ",", "∉" as "<", "∈" as "2", and "≅"
+is a control code and is lost. A statement then says something else, or the opposite. Fonts
+whose family name is that of a symbol font with a published layout are read by that layout:
+the TX and PX fonts' symbol fonts (`txsy`, `txsys`, `pxsy`, `pxsys`) by OMS, and their third
+symbol fonts (`txsyc`, `pxsyc`) by a table of the sign at each code. The table's facts were
+checked against two published sources: the symbol declarations of the fonts' TeX packages
+(`txfonts.sty` and `pxfonts.sty`, GNU GPL, which agree with each other; only the facts of which
+sign sits at which code are used) and the glyph names in the fonts'
+metrics (`txsyc.afm`). The two sources disagree on two codes (55 and 56), which are shown as
+pictures. Each sign is written as its Unicode character; a crossed-out relation that Unicode has no
+character for is the relation followed by U+0338. Only a
+glyph whose text is just the character of its own code is read this way. Any other text is the
+producer's map and is kept, and so are letters (W-1510 reads the capitals). A code that Unicode
+cannot write, or one past the table, reads as the object replacement character, so its formula is
+shown as a picture (W-1782). *Could go wrong:* a font of another layout under one of these
+names; a producer whose map gives the code's own character on purpose.
+
 **W-1787 Only a maths font is read.** *(New in WP-GD, extractor, with W-1793.)* W-1793 and
 W-1782 touch a font only when it shows it is a maths font: it follows OMS or OML (W-1794), or
 its outlines read at least `MATHS_MIN_SIGNS` different signs ("=", "−", "+", "±", "×", "′")

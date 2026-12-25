@@ -523,6 +523,61 @@ export const OML: readonly string[] = [
   "",
 ];
 
+/**
+ * W-2117: the sign at each code, 0 to 127, of the third maths symbol font of the TX and PX
+ * fonts (txsyc, pxsyc). Facts gathered from two published sources: the symbol declarations of the
+ * fonts' own TeX packages, and the glyph names in the fonts' metrics. Where the two disagree
+ * (codes 55 and 56) the glyph reads as `UNREAD_GLYPH`. Each sign is given as its Unicode
+ * character; a crossed-out relation that Unicode has no character for is the relation followed
+ * by U+0338. "" marks a code that is only part of a sign (the stems of the maps-to arrows, the
+ * extension of the squiggle arrow). `UNREAD_GLYPH` also marks a sign Unicode cannot write, so
+ * that its formula is shown as a picture (W-1782).
+ */
+const U = UNREAD_GLYPH;
+const N = "\u0338";
+// biome-ignore format: the table, about sixteen codes a row
+export const TX_SYMBOLS_C: readonly string[] = [
+  ...["", "", "", "", "", "", ""],
+  "⚪", "⚫", "⫽", U, U, U,
+  ":≈", ":∼", "∷≈", "∷∼", "≐", "⟜", "⧟", U, U, U, U, U, "⊫", "⊪", "≅", "⪳", "⪴",
+  `≾${N}`, `≿${N}`, "≴", "≵", `⪅${N}`, `⪆${N}`, "⋠", "⋡", "≹", "≸", `≏${N}`, `≎${N}`,
+  `∽${N}`, `⋍${N}`, "≠", "≭", "≢", "≁", "≉", "⊄", "⊅", `≪${N}`, `≫${N}`, "≉", `≊${N}`,
+  U, U, `⪳${N}`, `⪴${N}`, "≄", "∉", "∌", `⋐${N}`, `⋑${N}`, "⋢", "⋣",
+  "≔", "≕", ":−", "−:", "∷=", "=∷", "∷−", "−∷", "⥽", "⥼", U, "⅋", "⟅", "⟆", U, U,
+  "⧀", "⧁", U, U, "⦶", "⦸", "⋉", "⋊", "⨝", U, U, U, "◇", "◆", U, `⊏${N}`, `⊐${N}`,
+  "⇠", "⇢", U, "⇜", "⤀", "⬴", "⧆", "⧅", "◫", "⧄", U, "ƛ", "ƛ", "♧", "♦", "♥", "♤",
+  "⇗", "⇘", "⇖", "⇙", "⫪", "⫫", "", "⤳", U, U, "⟦", "⟧",
+];
+
+/** W-2117: the TeX symbol fonts whose layout is published, by family name (subset prefix and
+ * all): the TX and PX symbol fonts follow OMS (`txfonts.sty`: `\DeclareSymbolFont{symbols}
+ * {OMS}{txsy}`), their third symbol fonts `TX_SYMBOLS_C`. */
+const LAYOUT_FONTS: ReadonlyArray<[RegExp, readonly string[]]> = [
+  [/(?:^|\+)[tp]xsys?$/u, OMS],
+  [/(?:^|\+)[tp]xsyc$/u, TX_SYMBOLS_C],
+];
+
+/** W-2117: the layout a symbol font follows by its family name, if it is one of `LAYOUT_FONTS`. */
+export const fontLayout = (fontName: string) => LAYOUT_FONTS.find(([re]) => re.test(fontName))?.[1];
+
+/**
+ * W-2117 (new in WP-HC): the sign a glyph of a TeX symbol font with a published layout
+ * (`fontLayout`) draws, when the text layer gives only the character of its code, as a reader
+ * with no Unicode map for the font reads it through the standard encoding ("," for "≠", "<" for
+ * "∉", "2" for "∈", code 27 for "≅"); otherwise undefined. A text that says anything else is the
+ * producer's own reading and is kept, and so are letters (W-1510 reads the capitals).
+ */
+export function layoutSign(
+  layout: readonly string[],
+  code: number,
+  text: string,
+): string | undefined {
+  if (text !== String.fromCharCode(code)) return undefined;
+  const sign = code <= 127 ? layout[code] : UNREAD_GLYPH;
+  if (!sign || /^\p{L}$/u.test(sign)) return undefined;
+  return sign;
+}
+
 /** W-1794: the names Computer Modern's maths italic font is embedded under (its family's own
  * name, as TeX's font files and their Type 1 versions give it). */
 const OML_FONT = /(?:^|\+)(?:CMMIB?\d+|TeX_CM_Maths_Italic)$/u;

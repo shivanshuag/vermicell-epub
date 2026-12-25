@@ -64,6 +64,8 @@ import type {
 import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
 import { type Cover, paintedOver } from "./covered.ts";
 import {
+  fontLayout,
+  layoutSign,
   MASK_MIN_CODES,
   readFontGlyphs,
   readLetterFont,
@@ -2080,6 +2082,8 @@ export function pageGlyphs(
   const read = new Map<string, Set<string>>();
   const objects = new Map<number, object>();
   const legacyFonts = new Map<string, string>();
+  // W-2117: the fonts on the page with a published layout, by font id
+  const layouts = new Map<string, readonly string[]>();
   const tables = new Map<string, Map<number, string> | undefined>();
   // W-1793: per font, the glyphs whose text may be wrong (no text, or a letter for a sign)
   const suspects = new Map<
@@ -2135,12 +2139,15 @@ export function pageGlyphs(
           /(?:^|\+)(?:PI_chars_2|TeX_CM_Maths_Symbols)$/.test(face.name)
         )
           legacyFonts.set(font, face.name);
+        const layout = face && !face.composite ? fontLayout(face.name ?? "") : undefined;
+        if (layout) layouts.set(font, layout);
         if (hasLegacyName(face?.name ?? "")) maybeLegacy = true;
         factsOf.set(font, new Map());
       }
       const known = factsOf.get(font) as Map<object, GlyphFacts>;
       const table = tables.get(font);
       const legacy = legacyFonts.get(font);
+      const layout = layouts.get(font);
       if (!composite.has(font)) composite.set(font, compositeTrueType(page, font) !== undefined);
       const twoByte = composite.get(font);
       let run = 0;
@@ -2160,7 +2167,9 @@ export function pageGlyphs(
                 originalCharCode !== undefined &&
                 (unicode === "�" || unicode === "a" || unicode === "b")
               ? legacyMathSlot(legacy, originalCharCode, unicode, width as number)
-              : undefined;
+              : layout && originalCharCode !== undefined
+                ? layoutSign(layout, originalCharCode, unicode)
+                : undefined;
           if (unicode !== "\uFFFD") {
             let set = read.get(font);
             if (!set) {

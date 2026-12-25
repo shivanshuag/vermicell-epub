@@ -3,6 +3,8 @@ import type { PDFPageProxy } from "pdfjs-dist/types/src/display/api";
 import { describe, expect, it } from "vitest";
 import type { ShapedFont } from "./actual-text.ts";
 import {
+  fontLayout,
+  layoutSign,
   OML,
   OMS,
   outlineDenies,
@@ -11,6 +13,7 @@ import {
   readLetterFont,
   readMasked,
   signAtLetter,
+  TX_SYMBOLS_C,
   UNREAD_GLYPH,
 } from "./math-fonts.ts";
 import { pageGlyphs, readShapedGlyphs } from "./pdfjs.ts";
@@ -705,5 +708,49 @@ describe("W-1869 a font that draws words in the text layer", () => {
       UNREAD_GLYPH,
       "μ",
     ]);
+  });
+});
+
+describe("W-2117: a TeX symbol font read by its published layout", () => {
+  const { OPS } = pdfjs;
+  const draw = (fontName: string, ...shown: Array<[string, number]>) => {
+    const page = {
+      commonObjs: {
+        has: (id: string) => id === "f1",
+        get: () => ({ name: fontName, composite: false, type: "Type1", differences: new Map() }),
+      },
+    } as unknown as PDFPageProxy;
+    return pageGlyphs(pdfjs, page, {
+      fnArray: [OPS.beginText, OPS.setFont, OPS.showText],
+      argsArray: [
+        null,
+        ["f1", 10],
+        [shown.map(([unicode, originalCharCode]) => ({ unicode, originalCharCode, width: 600 }))],
+      ],
+    }).glyphs.map((g) => g.named ?? g.text);
+  };
+
+  it("reads the third symbol font's codes as its signs, not as the characters of the codes", () => {
+    expect(draw("ABCDEF+txsyc", [",", 44], ["<", 60], ["\u001b", 27])).toEqual(["≠", "∉", "≅"]);
+    expect(draw("pxsyc", [",", 44])).toEqual(["≠"]);
+  });
+
+  it("reads the OMS symbol font's codes the same way, and leaves its capitals to W-1510", () => {
+    expect(draw("ABCDEF+txsys", ["2", 50], ["N", 78])).toEqual(["∈", "N"]);
+  });
+
+  it("keeps what a Unicode map says, and leaves fonts of other families alone", () => {
+    expect(draw("ABCDEF+txsyc", ["≠", 44], ["⟨", 60])).toEqual(["≠", "⟨"]);
+    expect(draw("ABCDEF+txsys", ["⟨", 104])).toEqual(["⟨"]);
+    expect(draw("ABCDEF+Times-Roman", [",", 44], ["<", 60], ["2", 50])).toEqual([",", "<", "2"]);
+    expect(draw("ABCDEF+txsycx", [",", 44])).toEqual([","]);
+  });
+
+  it("has a sign or a mark for each code, and a picture for a code past the table", () => {
+    expect(TX_SYMBOLS_C).toHaveLength(128);
+    expect(fontLayout("XYZABC+txsy")).toBe(OMS);
+    expect(fontLayout("XYZABC+cmsy10")).toBeUndefined();
+    expect(layoutSign(TX_SYMBOLS_C, 200, String.fromCharCode(200))).toBe(UNREAD_GLYPH);
+    expect(layoutSign(TX_SYMBOLS_C, 0, "\u0000")).toBeUndefined();
   });
 });
