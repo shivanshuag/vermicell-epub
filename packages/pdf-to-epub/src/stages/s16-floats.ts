@@ -1155,7 +1155,13 @@ const underlines = (rule: Box, lines: Line[]) =>
  */
 function tableType(l: Line, between: Line[]): boolean {
   const same = between.filter((o) => Math.abs(o.size - l.size) < 0.5).length;
-  return same > 2 && 2 * same > between.length;
+  // W-2039: where no line has a cell beside it, the lines are paragraphs, not rows.
+  const paired = between.some((o) =>
+    between.some(
+      (q) => Math.abs(q.baseline - o.baseline) < 0.5 * o.size && xOverlap(q.box, o.box) <= 0,
+    ),
+  );
+  return paired && same > 2 && 2 * same > between.length;
 }
 
 /** W-114 step 1: stacks of rules with the same extent (booktabs tables, algorithm boxes). */
@@ -1241,7 +1247,12 @@ function ruleStacks(
         // nor upright, over a rule gap tall and CHART_LINE_MIN_EM wide) are a chart's
         // gridlines, not a table's: the graphics clusters take each chart, with its tick labels.
         const chart = !cap && chartLines(page, box, group, m) > 0;
-        if (inside.length && (cap || tableLike) && !bare && !chart) {
+        // W-2039: rules round a photograph and its own caption, with no other line, are its
+        // frame: as a table's they took the caption of the table under them.
+        const photoFrame = captions.some(
+          (c) => underPhoto(c) && inside.length > 0 && inside.every((l) => c.lines.includes(l)),
+        );
+        if (inside.length && (cap || tableLike) && !bare && !chart && !photoFrame) {
           // A rule stack with an "Algorithm" caption inside its first gap is an algorithm box.
           // W-872 (new in WP-AQ): rules over rows of text cells are a table whatever its caption
           // calls it (a report may number its tables among its figures), when nothing drawn
@@ -2170,6 +2181,16 @@ function ownTitle(box: Box, lines: Line[], m: FloatMetrics): boolean {
   });
 }
 
+/** W-2039: a line that opens with one small letter, the raised label of a note. */
+const raisedLabel = (l: Line) => {
+  const first = l.runs[0];
+  return !!first && first.size < 0.85 * l.size && /^\s*\p{L}\s*$/u.test(first.text);
+};
+
+/** W-2039: a line that opens a note of its own: a number, a sign or a raised letter, then words. */
+const opensNote = (l: Line) =>
+  /^\s*(?:\d{1,3}\s*\p{L}|[*†‡§¶#]+\s?\p{L}{2})/u.test(l.text) || raisedLabel(l);
+
 function growOverLabels(
   box: Box,
   lines: Line[],
@@ -2261,6 +2282,45 @@ function growOverLabels(
             o.baseline < l.baseline &&
             l.baseline - o.baseline <= 1.6 * m.linePitch &&
             o.box.width >= 12 * m.bodySize,
+        )
+      )
+        return false;
+      // W-2039: a table's note of several lines stays whole, as text under the table: the lines
+      // after its first are refused above, so the first would be cut from its sentence. The first
+      // may be set in from the others, and it runs on: it is as wide as the next. One that opens
+      // with a number is left alone: it may be the page's footnote.
+      const under = (o: Line, x: number, from: Line) =>
+        !opensNote(o) &&
+        !captionLines.has(o) &&
+        !centreIn(o.box, b) &&
+        Math.abs(o.box.x - x) < 1 &&
+        Math.abs(o.size - from.size) < 0.5 &&
+        o.baseline > from.baseline &&
+        o.baseline - from.baseline <= 1.6 * m.linePitch;
+      if (
+        notes &&
+        l.box.width >= 12 * m.bodySize &&
+        !/^\s*\d{1,3}\s*\p{L}/u.test(l.text) &&
+        !raisedLabel(l) &&
+        // Nor from the middle of a note: the line above it is the same note's.
+        !lines.some((o) => under(l, raisedLabel(o) ? l.box.x : o.box.x, o)) &&
+        // A cell beside the table, over the note's end: the table is as wide as its note, which
+        // draws that column in.
+        !lines.some(
+          (o) =>
+            o.box.x > right(b) &&
+            right(o.box) <= right(l.box) + l.size &&
+            o.box.y >= b.y &&
+            bottom(o.box) <= bottom(b),
+        ) &&
+        lines.some(
+          (o) =>
+            right(l.box) >= right(o.box) - 3 * l.size &&
+            (under(o, l.box.x, l) ||
+              (l.box.x > o.box.x &&
+                l.box.x - o.box.x <= 3 * l.size &&
+                under(o, o.box.x, l) &&
+                lines.some((q) => under(q, o.box.x, o)))),
         )
       )
         return false;

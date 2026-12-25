@@ -3780,6 +3780,49 @@ own, so the running header above the heading has one letter more. W-2010 then di
 same title, and W-2012 made it a heading of a level the outline leaves out. Two lines on one page, the
 smaller right above the larger, that open with the same number and differ by at most
 `AGAIN_MAX_LETTERS` letters left out are one title: the first goes, as furniture. *Origin:* new.
+**W-2039 Tables that were pictures though they can be read.** *(New in WP-HI; S16 `gridOf`,
+`ruleStacks`.)* Four causes. (1) A group's label that runs over the columns ("Section A. Signs of
+exposure") closed the white gaps the columns are read from. When no gap is left, a line is such a
+label if it is one phrase alone on its level, starts at the table's left edge, has at most
+`GROUP_LABEL_MAX_WORDS` words with no closing punctuation, and stands right over a row of two pieces
+or more; there must be `TABLE_MIN_ROWS` such rows and more rows than labels. The gaps are then read
+without the labels, down to `PAIRED_GUTTER_EM` where the next column's cells share one left edge on
+`TABLE_MIN_ROWS` rows; each label is a row of its own, one cell across the table though a wide space
+parts its words, unless a piece of it is set as two cells of its column are (one left edge, right
+edge or middle): then it is a row whose cells stand close together. A line that opens in lower case or with a bracket is the rest of a wrapped cell, no
+label. Nor is one nearer to the line above it, at its own left edge, than to the row below. Half of
+the labels at least have two rows or more under them; a line over one row alone, time and again, is
+a wrapped cell's rest. The table stays a picture where a quarter of the rows would still have two
+parted pieces in one column, where most rows open with a code line's number, where a line opens with
+the arrow of a wrapped listing, where raised stars would stand in a row alone, and where rows of
+figures stand under its last rule: they would leave it as a heap.
+(2) Rules round a photograph
+and its own caption are its frame; as a table's they took the caption of the table below. (3) W-1762
+applies only where some line between the rules has a cell beside it: paragraphs are no rows. The
+lines set over such a table are read row by row. (4) A note under a table (12 em wide or more) whose
+first line runs on into a second that is not taken into the table is not taken at all: its first line
+was cut from the rest. The first line may be set in; one that opens with a number or a
+raised letter is left to the footnotes' rules, as is one whose next line opens a note of its own (a
+number, a raised letter, or a sign and a word) or that is the middle of a note. Where a cell stands
+beside the box found, over the note's end, the note is taken as before: it draws that column in.
+*Origin:* new. *Could go wrong:* a table whose group labels are full sentences stays a picture.
+
+**W-2142 The columns' numbers are heads where the names repeat, and a wrapped name is no label.**
+*(New in WP-HI; S16 `gridOf`, `numbersColumns`.)* The row "(1)", "(2)", "(3)" under headings of which
+two say the same ("All", "All") joins the heads: a narrow screen writes a value as "All (2)", where
+"All" alone no longer told its column. The numbers must count from 1 over every column after the
+first, whose cell is empty. Headings that differ keep the numbers as a row. In a table with group
+labels (W-2039), a label whose words run on in small letters in the first cell under it is that
+cell's first line, when no other row begins with a small letter and the label does not end in a
+colon or a full stop. *Origin:* new. *Could go wrong:* one row named in small letters under its
+group's label takes the label into its name.
+
+**W-2143 A unit in brackets under its label is no row.** *(New in WP-HI; S16 `gridOf`, `unitUnder`.)*
+In a ruled table whose rows have two lines in the first cell ("RW uplift" over "(%)"), the second
+line began a row with nothing in it. It ends the label where it is one bracket alone and all values
+between the two rules stand on the label's line: they are one row. A number or a letter in brackets
+("(2)", "(b)", "(iv)") may name an item, so it stays a row. *Origin:* new. *Could go wrong:* a row
+in brackets without any value, alone with the row above between two rules, joins that row's label.
 
 *(Changed in WP-EV.)* W-22 keeps a repeated continuation of a numbered footnote
 when it sits immediately below the opening line at the same size and indent.
