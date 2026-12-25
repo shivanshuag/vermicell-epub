@@ -52,7 +52,7 @@ describe("cards of other stories", () => {
       const doc = await parseHtml(page(body));
       markOtherStories(doc, url);
       const removed: string[] = [];
-      dropOtherParts(doc.querySelector("main") as Element, url, removed);
+      dropOtherParts(doc.querySelector("main") as Element, removed);
       return { text: doc.querySelector("main")?.textContent ?? "", removed: removed.length };
     };
     const cards = `<section>${[1, 2, 3].map(whole).join("")}</section>`;
@@ -71,9 +71,14 @@ describe("cards of other stories", () => {
     expect(x).toContain("Another story of the coast 1");
   });
 
-  it("go as bare lines of links, with their label", async () => {
-    const link = (n: number) => `<a href="/2026/other-${n}">Another story of the coast ${n}</a>`;
-    const x = await text(page(`<p>Related stories:</p><p>${link(1)}</p><p>${link(2)}</p>`));
+  it("go as a list in a box of its own, with their label", async () => {
+    const li = (n: number) =>
+      `<li><a href="/2026/other-${n}">Another story of the coast ${n}</a></li>`;
+    const x = await text(
+      page(
+        `<div class="tag"><p>Related stories:</p><ul>${[1, 2, 3, 4, 5].map(li).join("")}</ul></div>`,
+      ),
+    );
     expect(x).not.toContain("Another story");
     expect(x).not.toContain("Related stories");
   });
@@ -94,6 +99,20 @@ describe("lists of the author's own", () => {
       `<p><a href="/2026/other-${n}">Another story of the coast ${n}</a></p>`;
     const x = await text(page(`<p>The best guides:</p>${link(1)}${link(2)}`));
     expect(x).toContain("Another story of the coast 2");
+  });
+
+  it("stay: links among the paragraphs, under a label that names them as related", async () => {
+    const link = (n: number) => `<a href="/2026/other-${n}">Another story of the coast ${n}</a>`;
+    const lines = await text(
+      page(`<p><b>Related Posts and Recipes</b></p><p>${link(1)}</p><p>${link(2)}</p>`),
+    );
+    expect(lines).toMatch(/Related Posts and Recipes.*coast 1.*coast 2/s);
+    const list = await text(
+      page(`<p>More trips to the harbour:</p><ul><li>${link(1)}</li><li>${link(2)}</li></ul>`),
+    );
+    expect(list).toMatch(/More trips.*coast 1.*coast 2/s);
+    const bare = await text(page(`<p>${link(1)}</p><p>${link(2)}</p>`));
+    expect(bare).toContain("Another story of the coast 2");
   });
 
   it("stay: a plain list after the text, and any list on a wiki", async () => {

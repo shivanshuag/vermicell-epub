@@ -2530,11 +2530,11 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `QUOTE_TEXT_CHARS` (WP-GZ; html-to-epub) | 300 | ../html-to-epub/src/text-boxes.ts | unlinked text round a quote | characters | W-1981 | two or three sentences |
 | `PROSE_CHARS` (WP-HB; html-to-epub) | 80 | ../html-to-epub/src/other-stories.ts | shortest paragraph that counts as the page's prose | characters | W-2000 | as in W-1980; a dek on a card has fewer |
 | `BODY_SHARE` (WP-HB; html-to-epub) | 0.7 | ../html-to-epub/src/other-stories.ts | share of the page's prose in the text's box | share | W-2000 | most of it, with room for a teaser or two |
-| `BODY_WORDS` (WP-HB; html-to-epub) | 100 | ../html-to-epub/src/other-stories.ts | fewest words of the text's box, and that must stay when boxes go | words | W-2000, W-2004 | below it the page is no article to clean |
+| `BODY_WORDS` (WP-HB; html-to-epub) | 100 | ../html-to-epub/src/other-stories.ts | fewest words of the text's box, and that must stay when boxes go | words | W-2000 | below it the page is no article to clean |
 | `BODY_LEAD` (WP-HB; html-to-epub) | 1.5 | ../html-to-epub/src/other-stories.ts | prose of an `article` box over the next box's | ratio | W-2000 | clearly the larger |
 | `CARD_WORDS` (WP-HB; html-to-epub) | 60 | ../html-to-epub/src/other-stories.ts | longest card | words | W-2000 | title, a line of dek, name, date; a round-up's item has more |
-| `TITLE_WORDS` (WP-HB; html-to-epub) | 3 | ../html-to-epub/src/other-stories.ts | shortest story title | words | W-2000, W-2004 | topics and buttons have one or two |
-| `LABEL_WORDS` (WP-HB; html-to-epub) | 8 | ../html-to-epub/src/other-stories.ts | words of a card box outside its cards | words | W-2000, W-2004 | a label and "show more" |
+| `TITLE_WORDS` (WP-HB; html-to-epub) | 3 | ../html-to-epub/src/other-stories.ts | shortest story title | words | W-2000 | topics and buttons have one or two |
+| `LABEL_WORDS` (WP-HB; html-to-epub) | 8 | ../html-to-epub/src/other-stories.ts | words of a card box outside its cards | words | W-2000 | a label and "show more" |
 | `CARDS_SHARE` (WP-HB; html-to-epub) | 0.6 | ../html-to-epub/src/other-stories.ts | most words of the cards over the text's | share | W-2000 | more is an index page, whose cards are its matter |
 | `LINKED_SHARE` (WP-HB; html-to-epub) | 0.85 | ../html-to-epub/src/other-stories.ts | share of a card box inside the text that is links | share | W-2000 | leaves room for dates |
 | `SIGN_UP_WORDS` (WP-HB; html-to-epub) | 70 | ../html-to-epub/src/other-stories.ts | longest sign-up box | words | W-2001 | a heading, two sentences and the small print |

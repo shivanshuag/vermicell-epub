@@ -737,7 +737,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
 
   // The headline again as the body's first line (after the length check, which counts it, as
   // the sanitiser's own title heading drop always did).
-  if (!thread && !wiki) dropOtherParts(article, pageUrl, report.removed);
+  if (!thread && !wiki) dropOtherParts(article, report.removed);
   if (!thread) dropTitleEcho(article, metadata.title, report.removed);
   dropViewerWords(article);
   const s = sanitise(article, {

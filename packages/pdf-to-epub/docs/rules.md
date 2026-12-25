@@ -10139,14 +10139,10 @@ keeps such a word, unless a colon follows it or the page is in its language and 
 before, but only the first: "By Von Miller" is Von Miller. *Origin:* new. *How it could go wrong:* a German page
 whose data gives "Von" as a first name with two more names.
 
-**W-2004 Links and controls that close the page.** *(New in WP-HB; html-to-epub, `dropOtherParts` and
-`dropEndRun` in `packages/html-to-epub/src/other-stories.ts`.)* The article's last lines go when they are two or more paragraphs that are
-each only a link to another page of the site, or any lines of such links under a label that names
-them as related stories (the label goes too, and up to two lines may follow, the author's). Links under other words of the
-author ("The best guides:") stay. So do lists without such a label. Then a last line that only names a control goes ("Loading", "Show more", "62
-likes"). Pages of a wiki are left alone: their closing lists are matter. *Origin:* new.
-*How it could go wrong:* an article that ends in links to its own site as its
-matter, without a word before them.
+**W-2004 Controls that close the page.** *(New in WP-HB, narrowed in WP-HG by W-2055; html-to-epub, `dropOtherParts` in
+`packages/html-to-epub/src/other-stories.ts`.)* A last line of the article that only names a control goes ("Loading",
+"Show more", "62 likes"), and so do the marked cards that close it (W-2000). Pages of a wiki are left alone:
+their closing lists are matter. *Origin:* new. *How it could go wrong:* a poem that ends in the word "Top".
 
 **W-2030 Units and signs beside numbers.** *(New in WP-HG; html-to-epub, `keepUnits` in
 `packages/html-to-epub/src/kept-parts.ts`, `removeBoilerplate` in `packages/html-to-epub/src/preclean.ts`, `insideWords` in
@@ -10184,6 +10180,14 @@ it is the picture's own description (`alt`) word for word, two words or more, or
 characters (a credit). *Origin:* new. *Why:* W-1963 keeps the page's own picture in place, where before a
 copy had carried the caption; the line then read as a sentence of the story. Many pages set captions
 so. *How it could go wrong:* a paragraph that is only the description again.
+
+**W-2055 Links among the paragraphs are the author's.** *(New in WP-HG; html-to-epub, `dropOtherParts` in
+`packages/html-to-epub/src/other-stories.ts`.)* Takes back a part of W-2004: links to other pages of the site that close the
+article as plain paragraphs, or as a list between its paragraphs, stay with their label, also when the
+label calls them related. A list with its label in a box of its own goes as before (W-2000). *Origin:* corrects
+W-2004. *Why:* authors end their texts with such lists ("More trips to the fun room:"), and nothing in the page
+tells them from a site's own when they stand in the text's box; lost text is worse than a few links
+too many. *How it could go wrong:* a site that writes its teasers as plain paragraphs keeps them.
 
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In

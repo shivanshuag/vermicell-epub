@@ -266,7 +266,7 @@ function blocksOf(article: Element): Element[] {
 const clip = (t: string) => (t.length > 60 ? `${t.slice(0, 60)}…` : t);
 
 /** Takes the marked boxes out of the article: those after the text, and cards that close it. */
-export function dropOtherParts(article: Element, url: string, removed: string[]): void {
+export function dropOtherParts(article: Element, removed: string[]): void {
   const all_ = words(textOf(article));
   const outer = (name: string) =>
     all(article, `[${name}]`).filter((e) => !e.parentElement?.closest(`[${name}]`));
@@ -279,7 +279,8 @@ export function dropOtherParts(article: Element, url: string, removed: string[])
       remove(e);
       if (t || n) removed.push(`outside the text "${t ? clip(t) : `${n} pictures`}"`);
     }
-  dropEndRun(article, url, removed);
+  // Links set as plain lines among the paragraphs stay, a label "Related" too: the author wrote
+  // them (W-2055). A list of them in a box of its own is marked.
   for (;;) {
     const last = blocksOf(article).at(-1);
     if (!last) return;
@@ -289,48 +290,4 @@ export function dropOtherParts(article: Element, url: string, removed: string[])
     remove(last);
     removed.push(`${within ? "card" : "control"} at the end "${clip(t)}"`);
   }
-}
-
-/**
- * Links to other stories set as the article's last lines: two or more paragraphs that are each
- * only a link to another page of the site, or a list of such links under a label that names
- * them as related. The label goes with them. A list of links under words of the author's own
- * stays.
- */
-function dropEndRun(article: Element, url: string, removed: string[]): void {
-  let page: URL;
-  try {
-    page = new URL(url);
-  } catch {
-    return;
-  }
-  const story = (b: Element) => {
-    const links = all(b, "a[href]");
-    const t = textOf(b);
-    return (
-      links.length > 0 &&
-      !b.querySelector("img, picture") &&
-      linkedLength(b) >= 0.95 * t.length &&
-      new Set(links.map((a) => storyAddress(a, page) ?? "")).size === 1 &&
-      links.every((a) => storyAddress(a, page))
-    );
-  };
-  const blocks = blocksOf(article);
-  let end = blocks.length;
-  // The author's line may close the page below them.
-  for (let k = 0; k < 2 && end > 0 && !story(blocks[end - 1] as Element); k++) end--;
-  let from = end;
-  while (from > 0 && story(blocks[from - 1] as Element)) from--;
-  const run = blocks.slice(from, end);
-  if (run.filter((b) => isTitle(plain(b))).length < 2) return;
-  const before = blocks[from - 1];
-  const name = before ? plain(before) : "";
-  const related = !!before && words(name) <= LABEL_WORDS && RELATED.test(name);
-  // Lines that the author introduces ("The best guides:") are the author's.
-  if (!related && (/[:：]$/.test(name) || end < blocks.length || run.some((b) => tag(b) !== "p")))
-    return;
-  const out = related ? [before as Element, ...run] : run;
-  if (words(textOf(article)) - out.reduce((n, b) => n + words(textOf(b)), 0) < BODY_WORDS) return;
-  for (const b of out) remove(b);
-  removed.push(`other stories at the end "${clip(out.map((b) => textOf(b)).join(" · "))}"`);
 }

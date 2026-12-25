@@ -737,8 +737,8 @@ Hindi, Arabic, Chinese and European languages), link menus, inline "Related:" an
 links, live-blog key-event menus and "23h ago" stamps, the author's bio at the end, a byline
 and date list repeated above the first paragraph, and a closing "Why trust us?" box. It also
 removes what stands round the text by its structure: boxes of cards about other pages of the site (W-2000), short
-boxes round an e-mail field (W-2001), and links to other stories or words of controls that
-close the page (W-2004). Each is listed in `report.removed`. A picture
+boxes round an e-mail field (W-2001), and words of controls that close the page (W-2004). Links
+that the author set among the paragraphs stay, "Related" or not (W-2055). Each is listed in `report.removed`. A picture
 whose caption sits outside a `<figure>` is made into one (with the caption, also when the
 box around both has a class naming a caption); a list of five or more product
 cards is flattened into headings, pictures and paragraphs. Pictures are at most 60% of the
