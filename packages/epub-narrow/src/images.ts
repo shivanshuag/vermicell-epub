@@ -31,12 +31,13 @@ export interface ImageStats {
   /** Equations whose text comes out too small (for splitting later). */
   wideEquations: Array<{ where: string; src: string; widthPx: number; textPt: number }>;
   details: Array<{ where: string; src: string; uprightPt: number; turnedPt: number }>;
-  /** Every figure image: what each turnFigures mode makes of it, and what was done. */
+  /** Every figure image: what each turnFigures mode makes of it, and what was done. "dense" is
+   * rated only when it is the mode asked for: it reads the figure's pixels. */
   figures: Array<{
     where: string;
     src: string;
     turned: boolean;
-    modes: Record<TurnFigures, "upright" | "turned">;
+    modes: { never: "upright"; wide: "upright" | "turned"; dense?: "upright" | "turned" };
     why: string;
     uprightPt: number;
     turnedPt: number;
@@ -248,9 +249,9 @@ export function narrowImages(body: El, ctx: ImageContext, stats: ImageStats): bo
     }
     // What each turnFigures mode makes of this figure; only the chosen one is applied.
     const wide = wideRule(img, info, m, ctx.screen);
-    const dense = denseRule(img, info, bytes, ctx.screen);
-    const want =
-      ctx.turnFigures === "wide" ? wide.turn : ctx.turnFigures === "dense" ? dense.turn : false;
+    const dense = ctx.turnFigures === "dense" ? denseRule(img, info, bytes, ctx.screen) : undefined;
+    const rule = dense ?? wide;
+    const want = ctx.turnFigures !== "never" && rule.turn;
     const turned = !want
       ? undefined
       : info.format === "png"
@@ -261,9 +262,9 @@ export function narrowImages(body: El, ctx: ImageContext, stats: ImageStats): bo
     const why = !want
       ? ctx.turnFigures === "never"
         ? "turnFigures: never"
-        : (ctx.turnFigures === "dense" ? dense : wide).why
+        : rule.why
       : turned
-        ? (ctx.turnFigures === "dense" ? dense : wide).why
+        ? rule.why
         : `unreadable ${info.format}`;
     stats.figures.push({
       where,
@@ -271,13 +272,13 @@ export function narrowImages(body: El, ctx: ImageContext, stats: ImageStats): bo
       turned: !!turned,
       modes: {
         never: "upright",
-        dense: dense.turn ? "turned" : "upright",
         wide: wide.turn ? "turned" : "upright",
+        ...(dense ? { dense: dense.turn ? "turned" : "upright" } : {}),
       },
       why,
-      uprightPt: round(dense.uprightPt ?? m.uprightPt),
-      turnedPt: round(dense.turnedPt ?? m.turnedPt),
-      ...(dense.glyphs !== undefined ? { glyphs: dense.glyphs } : {}),
+      uprightPt: round(dense?.uprightPt ?? m.uprightPt),
+      turnedPt: round(dense?.turnedPt ?? m.turnedPt),
+      ...(dense?.glyphs !== undefined ? { glyphs: dense.glyphs } : {}),
     });
     if (!turned) {
       if (m.uprightPt < ctx.screen.minTextPt && wide.small) {

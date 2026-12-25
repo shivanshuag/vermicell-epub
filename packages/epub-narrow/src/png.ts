@@ -152,26 +152,29 @@ function unfilter(raw: Uint8Array, height: number, stride: number, bpp: number):
     const up = dst - stride;
     // One loop per filter type (a test per byte made reading large pictures slow).
     if (type === 0 || (type === 2 && !y)) out.set(raw.subarray(src, src + stride), dst);
-    else if (type === 1)
+    else if (type === 1) {
+      out.set(raw.subarray(src, src + bpp), dst);
+      for (let x = bpp; x < stride; x++)
+        out[dst + x] = (raw[src + x] as number) + (out[dst + x - bpp] as number);
+    } else if (type === 2)
       for (let x = 0; x < stride; x++)
-        out[dst + x] =
-          ((raw[src + x] as number) + (x >= bpp ? (out[dst + x - bpp] as number) : 0)) & 0xff;
-    else if (type === 2)
-      for (let x = 0; x < stride; x++)
-        out[dst + x] = ((raw[src + x] as number) + (out[up + x] as number)) & 0xff;
+        out[dst + x] = (raw[src + x] as number) + (out[up + x] as number);
     else if (type === 3)
       for (let x = 0; x < stride; x++) {
         const a = x >= bpp ? (out[dst + x - bpp] as number) : 0;
         const b = y ? (out[up + x] as number) : 0;
-        out[dst + x] = ((raw[src + x] as number) + ((a + b) >> 1)) & 0xff;
+        out[dst + x] = (raw[src + x] as number) + ((a + b) >> 1);
       }
-    else if (type === 4)
-      for (let x = 0; x < stride; x++) {
-        const a = x >= bpp ? (out[dst + x - bpp] as number) : 0;
-        const b = y ? (out[up + x] as number) : 0;
-        const c = y && x >= bpp ? (out[up + x - bpp] as number) : 0;
-        out[dst + x] = ((raw[src + x] as number) + paeth(a, b, c)) & 0xff;
-      }
+    else if (type === 4 && y) {
+      for (let x = 0; x < bpp && x < stride; x++)
+        out[dst + x] = (raw[src + x] as number) + (out[up + x] as number);
+      for (let x = bpp; x < stride; x++)
+        out[dst + x] =
+          (raw[src + x] as number) +
+          paeth(out[dst + x - bpp] as number, out[up + x] as number, out[up + x - bpp] as number);
+    } else if (type === 4)
+      for (let x = 0; x < stride; x++)
+        out[dst + x] = (raw[src + x] as number) + (x >= bpp ? (out[dst + x - bpp] as number) : 0);
     else out.set(raw.subarray(src, src + stride), dst);
   }
   return out;
@@ -180,47 +183,75 @@ function unfilter(raw: Uint8Array, height: number, stride: number, bpp: number):
 /** Filters each row with whichever filter gives the smallest sum (a common heuristic). */
 function filter(px: Uint8Array, height: number, stride: number, bpp: number): Uint8Array {
   const out = new Uint8Array(height * (stride + 1));
-  const row = new Uint8Array(stride);
+  // The row and the one above it, each after bpp zeros: what is left of the picture reads as 0.
+  const end = bpp + stride;
+  let cur = new Uint8Array(end);
+  let up = new Uint8Array(end);
   for (let y = 0; y < height; y++) {
-    const cur = y * stride;
-    let best = -1;
+    [cur, up] = [up, cur];
+    cur.set(px.subarray(y * stride, (y + 1) * stride), bpp);
+    let best = 0;
     let bestSum = Number.POSITIVE_INFINITY;
     for (let t = 0; t < 5; t++) {
-      let sum = 0;
-      for (let x = 0; x < stride; x++) {
-        const a = x >= bpp ? (px[cur + x - bpp] as number) : 0;
-        const b = y ? (px[cur - stride + x] as number) : 0;
-        const c = y && x >= bpp ? (px[cur - stride + x - bpp] as number) : 0;
-        const p = t === 1 ? a : t === 2 ? b : t === 3 ? (a + b) >> 1 : t === 4 ? paeth(a, b, c) : 0;
-        const v = ((px[cur + x] as number) - p) & 0xff;
-        sum += v < 128 ? v : 256 - v;
-        if (sum >= bestSum) break;
-      }
+      const sum = filterSum(t, cur, up, bpp, end, bestSum);
       if (sum < bestSum) {
         bestSum = sum;
         best = t;
       }
     }
-    out[y * (stride + 1)] = best;
-    for (let x = 0; x < stride; x++) {
-      const a = x >= bpp ? (px[cur + x - bpp] as number) : 0;
-      const b = y ? (px[cur - stride + x] as number) : 0;
-      const c = y && x >= bpp ? (px[cur - stride + x - bpp] as number) : 0;
-      const p =
-        best === 1
-          ? a
-          : best === 2
-            ? b
-            : best === 3
-              ? (a + b) >> 1
-              : best === 4
-                ? paeth(a, b, c)
-                : 0;
-      row[x] = ((px[cur + x] as number) - p) & 0xff;
+    const at = y * (stride + 1) + 1 - bpp;
+    out[at + bpp - 1] = best;
+    for (let x = bpp; x < end; x++) {
+      const a = cur[x - bpp] as number;
+      const b = up[x] as number;
+      out[at + x] =
+        (cur[x] as number) -
+        (best === 0
+          ? 0
+          : best === 1
+            ? a
+            : best === 2
+              ? b
+              : best === 3
+                ? (a + b) >> 1
+                : paeth(a, b, up[x - bpp] as number));
     }
-    out.set(row, y * (stride + 1) + 1);
   }
   return out;
+}
+
+/** The sum of a row's bytes (as distances from 0) under filter `t`; it stops once past `most`.
+ * One loop per filter: a test per byte made writing large pictures slow. */
+function filterSum(
+  t: number,
+  cur: Uint8Array,
+  up: Uint8Array,
+  bpp: number,
+  end: number,
+  most: number,
+): number {
+  let sum = 0;
+  const add = (v: number) => (v < 128 ? v : 256 - v);
+  if (t === 0) for (let x = bpp; x < end && sum < most; x++) sum += add(cur[x] as number);
+  else if (t === 1)
+    for (let x = bpp; x < end && sum < most; x++)
+      sum += add(((cur[x] as number) - (cur[x - bpp] as number)) & 0xff);
+  else if (t === 2)
+    for (let x = bpp; x < end && sum < most; x++)
+      sum += add(((cur[x] as number) - (up[x] as number)) & 0xff);
+  else if (t === 3)
+    for (let x = bpp; x < end && sum < most; x++)
+      sum += add(
+        ((cur[x] as number) - (((cur[x - bpp] as number) + (up[x] as number)) >> 1)) & 0xff,
+      );
+  else
+    for (let x = bpp; x < end && sum < most; x++)
+      sum += add(
+        ((cur[x] as number) -
+          paeth(cur[x - bpp] as number, up[x] as number, up[x - bpp] as number)) &
+          0xff,
+      );
+  return sum;
 }
 
 export interface Pixels {

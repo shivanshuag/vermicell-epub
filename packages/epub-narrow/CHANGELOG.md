@@ -5,6 +5,8 @@
 - Tables as row blocks: the values of columns under one heading are divided by " · ", a value
   that spans columns names all their headings, and pictures set side by side are written one
   after the other, each with its notes (W-2015 to W-2017).
+- Books with pictures convert in about 40% less time, with the same bytes. The report's
+  `figures[].modes` rates `dense` only when that is the `turnFigures` mode asked for.
 
 - Line-art pictures (equations, diagrams, charts) wider than the text column are shrunk to it,
   keeping every thin stroke two pixels thick, so a reader's own shrink no longer drops minus

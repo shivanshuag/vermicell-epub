@@ -190,10 +190,22 @@ export function normalizeTitle(text: string): string {
     .trim();
 }
 
+/** The words of the titles compared last: each is compared with many others in turn. */
+const titleWordsKept = new Map<string, string[]>();
+function titleWords(text: string): string[] {
+  let words = titleWordsKept.get(text);
+  if (!words) {
+    words = normalizeTitle(text).split(" ").filter(Boolean);
+    if (titleWordsKept.size >= 2000) titleWordsKept.clear();
+    titleWordsKept.set(text, words);
+  }
+  return words;
+}
+
 /** Token-overlap similarity (Dice coefficient on word tokens), 0–1 (the W-54 matcher). */
 export function titleSimilarity(a: string, b: string): number {
-  const ta = normalizeTitle(a).split(" ").filter(Boolean);
-  const tb = normalizeTitle(b).split(" ").filter(Boolean);
+  const ta = titleWords(a);
+  const tb = titleWords(b);
   if (!ta.length || !tb.length) return 0;
   const counts = new Map<string, number>();
   for (const t of tb) counts.set(t, (counts.get(t) ?? 0) + 1);

@@ -341,13 +341,19 @@ function isIndexPage(
         l.text.trim(),
       ) || INDEX_TURNOVER_END.test(l.text.trim()),
   ).length;
-  const short = lines.filter((l) => {
-    const region = zones.regions[paragraphs.find((p) => p.lines.includes(l))?.region ?? 0];
-    const width = region ? regionFrame(region, stats).right - regionFrame(region, stats).left : 0;
-    // W-844 (WP-AP): a line that is all page numbers is an index's turnover, however long.
-    return l.box.width < 0.75 * width || PAGE_LIST_LINE.test(l.text.trim());
-  }).length;
-  return numbered > lines.length / 2 && short > lines.length / 2;
+  if (numbered <= lines.length / 2) return false;
+  // Each line's region is that of the first paragraph that holds it.
+  const regionOf = new Map<Line, number>();
+  for (const p of paragraphs)
+    for (const l of p.lines) if (!regionOf.has(l)) regionOf.set(l, p.region);
+  const widths = lineFrame(zones, stats).map((f) => f.right - f.left);
+  const short = lines.filter(
+    (l) =>
+      // W-844 (WP-AP): a line that is all page numbers is an index's turnover, however long.
+      l.box.width < 0.75 * (widths[regionOf.get(l) ?? 0] ?? 0) ||
+      PAGE_LIST_LINE.test(l.text.trim()),
+  ).length;
+  return short > lines.length / 2;
 }
 
 function lineFrame(zones: PageZones, stats: BookStats) {

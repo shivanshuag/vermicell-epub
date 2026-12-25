@@ -1319,17 +1319,20 @@ function findGutters(
   if (width <= 0) return [];
   // How many rows cover each 1 pt column of the text area.
   const cover = new Int32Array(width);
-  for (const row of rows) {
-    const mark = new Uint8Array(width);
+  const lastRow = new Int32Array(width);
+  rows.forEach((row, i) => {
     for (const line of row) {
       for (const [x0, x1] of spans(line, em, minEm)) {
         const from = Math.max(0, Math.floor(x0 - left));
         const to = Math.min(width, Math.ceil(x1 - left));
-        for (let x = from; x < to; x++) mark[x] = 1;
+        for (let x = from; x < to; x++) {
+          if (lastRow[x] === i + 1) continue;
+          lastRow[x] = i + 1;
+          cover[x] = (cover[x] as number) + 1;
+        }
       }
     }
-    for (let x = 0; x < width; x++) cover[x] = (cover[x] as number) + (mark[x] as number);
-  }
+  });
   const allowed = Math.max(1, Math.round(COLUMN_CROSS_FACTOR * rows.length));
   const tol = COLUMN_GRID_TOL_EM * em;
   const gaps: Array<Gutter & { width: number; real: number }> = [];

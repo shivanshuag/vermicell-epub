@@ -83,10 +83,12 @@ const lineRight = (l: Line) => l.box.x + l.box.width;
  * trailing punctuation, at its run's average character width.
  */
 const HANGING_END = /[-‐‑–.,:;'’"”»›)\]]+$/u;
+const HANGING_CHAR = /[-‐‑–.,:;'’"”»›)\]]/u;
 export function hangWidth(line: Line): number {
   const run = line.runs.filter((r) => r.text.trim()).at(-1);
   if (!run) return 0;
   const text = run.text.trimEnd();
+  if (!HANGING_CHAR.test(text.at(-1) as string)) return 0;
   const m = HANGING_END.exec(text);
   if (!m) return 0;
   const chars = [...text].length;
@@ -111,8 +113,12 @@ export function measureEdge(
 ): { right: number; hi: number; count: number; plain: number } {
   const ends = lines.map((l) => ({ right: lineRight(l), hang: hangWidth(l) }));
   let best = { right: 0, hi: 0, count: 0, plain: 0 };
+  // An edge looked at before has the same lines again, no more than the best.
+  const seen = new Set<number>();
   for (const e of ends) {
     for (const edge of [e.right, e.right - e.hang]) {
+      if (seen.has(edge)) continue;
+      seen.add(edge);
       const at = ends.filter((m) => m.right + tol >= edge && m.right - m.hang - tol <= edge);
       if (at.length <= best.count) continue;
       const plain = at.filter((m) => m.hang === 0);

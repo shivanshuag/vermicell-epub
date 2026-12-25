@@ -840,8 +840,9 @@ export function cleanText(text: string, fragment = false): string {
  */
 function removeOverprints(runs: Run[], dropped: Run[] = []): Run[] {
   const cell = 4;
-  const grid = new Map<string, Run[]>();
-  const key = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+  // One number for a cell: two cells far apart that share it cost a look, no more.
+  const grid = new Map<number, Run[]>();
+  const key = (x: number, y: number) => Math.floor(x / cell) * 65536 + Math.floor(y / cell);
   const kept: Run[] = [];
   let last: Run | undefined;
 
@@ -855,8 +856,8 @@ function removeOverprints(runs: Run[], dropped: Run[] = []): Run[] {
     let shadow = false;
     for (let dx = -span; dx <= span && !duplicate; dx++) {
       for (let dy = -span; dy <= span && !duplicate; dy++) {
-        const near = grid.get(key(run.x + dx * cell, run.baseline + dy * cell)) ?? [];
-        duplicate = near.find(
+        const near = grid.get(key(run.x + dx * cell, run.baseline + dy * cell));
+        duplicate = near?.find(
           (r) =>
             r.text === run.text &&
             ((Math.abs(r.x - run.x) <= tol && Math.abs(r.baseline - run.baseline) <= tol) ||

@@ -666,7 +666,7 @@ describe("turnFigures", () => {
       files: { "images/dense.png": figure(180), "images/sparse.png": figure(8) },
     });
 
-  it("never (the default): every figure stays upright, and the report says what each mode would do", () => {
+  it("never (the default): every figure stays upright, and the report says what each mode would do; dense is rated when asked for", () => {
     const { epub, report } = narrowEpub(book());
     expect(report.turnFigures).toBe("never");
     expect(report.images.turned).toBe(0);
@@ -674,13 +674,17 @@ describe("turnFigures", () => {
     const [dense, sparse] = report.images.figures;
     expect(dense).toMatchObject({
       turned: false,
-      modes: { never: "upright", dense: "turned", wide: "turned" },
+      modes: { never: "upright", wide: "turned" },
     });
     expect(sparse).toMatchObject({
       turned: false,
-      modes: { never: "upright", dense: "upright", wide: "turned" },
+      modes: { never: "upright", wide: "turned" },
     });
-    expect(sparse?.glyphs).toBeLessThan(40);
+    // The default does not read the pixels to rate a mode nobody asked for.
+    expect(dense?.modes.dense).toBeUndefined();
+    const rated = narrowEpub(book(), { turnFigures: "dense" }).report.images.figures;
+    expect(rated.map((f) => f.modes.dense)).toEqual(["turned", "upright"]);
+    expect(rated[1]?.glyphs).toBeLessThan(40);
   });
 
   it("dense: turns only the figure full of text it cannot show upright", () => {

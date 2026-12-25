@@ -2077,7 +2077,9 @@ export function pageGlyphs(
             set = new Set();
             read.set(font, set);
           }
-          for (const c of `${unicode}${unicode.normalize("NFKD")}`) set.add(c);
+          // A character there is there with its parts.
+          if (!set.has(unicode))
+            for (const c of `${unicode}${unicode.normalize("NFKD")}`) set.add(c);
         }
         const at: Pick<NamedGlyph, "moved" | "near" | "originalCharCode" | "code"> = moved
           ? { moved }
@@ -2152,7 +2154,8 @@ function textPen(OPS: Pdfjs["OPS"]) {
     tm = line = multiply(line, [1, 0, 0, 1, x, y]);
   };
   const advance = (x: number) => {
-    tm = multiply(tm, [1, 0, 0, 1, x * st.th, 0]);
+    const by = x * st.th;
+    tm = [tm[0], tm[1], tm[2], tm[3], tm[0] * by + tm[4], tm[1] * by + tm[5]];
   };
   const near = (from: typeof end, to: { ctm: Matrix; tm: Matrix }, before: string) => {
     const [a, b, c, d, e, f] = multiply(to.ctm, to.tm);
@@ -3729,21 +3732,28 @@ function dropPaperText(
   if (!origins.some((o) => o.paper)) return dropped;
   // A white mark can start where the next formula does: only runs in the item's font count.
   // An inked run of the same item may sit above or below it by a script's offset.
-  const near = (x: number, y: number, width: number, size: number, font: string) => {
-    const on = origins.filter((o) => o.font === undefined || o.font === font);
+  const byFont = new Map<string, TextOrigin[]>();
+  const of = (font: string) => {
+    let on = byFont.get(font);
+    if (!on) {
+      on = origins.filter((o) => o.font === undefined || o.font === font);
+      byFont.set(font, on);
+    }
+    return on;
+  };
+  const startsAt = (x: number, y: number, font: string) =>
+    of(font).filter((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1);
+  const firstInked = (x: number, y: number, width: number, size: number, font: string) => {
     const shift = Math.max(1, size * PAPER_SHIFT_EM);
-    return {
-      at: on.filter((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1),
-      inked: on
-        .filter(
-          (o) =>
-            !o.paper &&
-            o.x >= x - 1 &&
-            o.x < x + Math.max(width - 1, 1) &&
-            Math.abs(o.y - y) <= shift,
-        )
-        .sort((a, b) => a.x - b.x)[0],
-    };
+    return of(font)
+      .filter(
+        (o) =>
+          !o.paper &&
+          o.x >= x - 1 &&
+          o.x < x + Math.max(width - 1, 1) &&
+          Math.abs(o.y - y) <= shift,
+      )
+      .sort((a, b) => a.x - b.x)[0];
   };
   // Text in ink is ground too: a dark glyph (a filled circle or box from a symbol font) with
   // white digits on it. It counts when it is at least as big as the white text and covers its
@@ -3753,7 +3763,7 @@ function dropPaperText(
     if ("type" in e || !e.str.trim()) continue;
     const m = multiply(vt, e.transform as Matrix);
     const size = Math.hypot(m[2], m[3]);
-    const at = near(m[4], m[5], e.width, size, e.fontName).at;
+    const at = startsAt(m[4], m[5], e.fontName);
     if (at.length > 0 && at.every((o) => o.paper)) continue;
     glyphs.push({ x: m[4], y: m[5] - size, width: e.width, height: size * 1.2, size });
   }
@@ -3762,8 +3772,9 @@ function dropPaperText(
     const m = multiply(vt, e.transform as Matrix);
     const [, , , , x, y] = m;
     const size = Math.hypot(m[2], m[3]);
-    const { at, inked } = near(x, y, e.width, size, e.fontName);
+    const at = startsAt(x, y, e.fontName);
     if (at.length === 0 || !at.every((o) => o.paper)) return true;
+    const inked = firstInked(x, y, e.width, size, e.fontName);
     const box = { x, y: y - size, width: Math.max(e.width, 0.1), height: size * 1.2 };
     const [cx, cy] = [x + box.width / 2, y - size / 2];
     const onGlyph = glyphs.some(

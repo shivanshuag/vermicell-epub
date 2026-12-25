@@ -88,9 +88,12 @@ export function drawnText(glyphs: readonly GlyphOrMove[]): string {
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const oneLetter = (t: string) => {
+  if (!/^\p{L}/u.test(t)) return false;
+  // Two plain ASCII characters are never one letter: no need to ask the (slow) segmenter.
+  if (t.length === 1 || /^[!-~]{2}/.test(t)) return t.length === 1;
   const it = GRAPHEMES.segment(t)[Symbol.iterator]();
   const first = it.next();
-  return !first.done && /^\p{L}/u.test(first.value.segment) && it.next().done === true;
+  return !first.done && it.next().done === true;
 };
 
 /**
@@ -99,6 +102,7 @@ const oneLetter = (t: string) => {
  */
 export function letterSpaced(text: string): boolean {
   const pieces = text.trim().split(/\s+/u);
+  if (pieces.length < 3) return false;
   const single = pieces.filter(oneLetter).length;
   return single >= 3 && 2 * single >= pieces.length;
 }

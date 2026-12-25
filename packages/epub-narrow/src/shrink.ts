@@ -42,11 +42,13 @@ const lumAt = (p: Rgb, i: number) =>
   p.grey
     ? (p.rgb[i] as number)
     : lum(p.rgb[i * 3] as number, p.rgb[i * 3 + 1] as number, p.rgb[i * 3 + 2] as number);
-/** The grey of every pixel. */
+/** The grey of every pixel of a colour picture. */
 function lumOf(p: Rgb): Float64Array {
   const n = p.width * p.height;
+  const { rgb } = p;
   const out = new Float64Array(n);
-  for (let i = 0; i < n; i++) out[i] = lumAt(p, i);
+  for (let i = 0, j = 0; i < n; i++, j += 3)
+    out[i] = lum(rgb[j] as number, rgb[j + 1] as number, rgb[j + 2] as number);
   return out;
 }
 
@@ -152,36 +154,44 @@ export function shrinkLineArt(src: Rgb, width: number): Rgb {
   const C = ch(src);
   const W = Math.max(1, Math.min(w, Math.round(width)));
   const H = Math.max(1, Math.round((h * W) / w));
-  // Average: across, then down.
+  // Average: across, then down (row by row, so that the memory is read in order).
   const ax = areaWeights(w, W);
   const ay = areaWeights(h, H);
   const across = new Float64Array(h * W * C);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < W; x++) {
-      const s0 = ax.start[x] as number;
       const o = ax.offset[x] as number;
       const n = ax.count[x] as number;
+      let i = (y * w + (ax.start[x] as number)) * C;
       const j = (y * W + x) * C;
-      for (let c = 0; c < C; c++) {
+      if (C === 1) {
         let v = 0;
-        for (let k = 0; k < n; k++)
-          v += (ax.weights[o + k] as number) * (rgb[(y * w + s0 + k) * C + c] as number);
-        across[j + c] = v;
+        for (let k = o; k < o + n; k++) v += (ax.weights[k] as number) * (rgb[i++] as number);
+        across[j] = v;
+        continue;
       }
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let k = o; k < o + n; k++, i += 3) {
+        const t = ax.weights[k] as number;
+        r += t * (rgb[i] as number);
+        g += t * (rgb[i + 1] as number);
+        b += t * (rgb[i + 2] as number);
+      }
+      across[j] = r;
+      across[j + 1] = g;
+      across[j + 2] = b;
     }
   const mean = new Float64Array(H * W * C);
   for (let y = 0; y < H; y++) {
     const s0 = ay.start[y] as number;
-    const o = ay.offset[y] as number;
-    const n = ay.count[y] as number;
-    for (let x = 0; x < W; x++) {
-      const j = (y * W + x) * C;
-      for (let c = 0; c < C; c++) {
-        let v = 0;
-        for (let k = 0; k < n; k++)
-          v += (ay.weights[o + k] as number) * (across[((s0 + k) * W + x) * C + c] as number);
-        mean[j + c] = v;
-      }
+    const to = y * W * C;
+    for (let k = 0; k < (ay.count[y] as number); k++) {
+      const t = ay.weights[(ay.offset[y] as number) + k] as number;
+      const from = (s0 + k) * W * C;
+      for (let j = 0; j < W * C; j++)
+        mean[to + j] = (mean[to + j] as number) + t * (across[from + j] as number);
     }
   }
   const meanLum = (j: number) =>
@@ -192,33 +202,23 @@ export function shrinkLineArt(src: Rgb, width: number): Rgb {
   const L = src.grey ? rgb : lumOf(src);
   const cx = centreSpans(w, W);
   const cy = centreSpans(h, H);
-  const darkAcross = new Int32Array(h * W);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < W; x++) {
-      let best = -1;
-      let bestLum = 256;
-      for (let i = cx.start[x] as number; i <= (cx.end[x] as number); i++) {
-        const l = L[y * w + i] as number;
-        if (l < bestLum) {
-          bestLum = l;
-          best = y * w + i;
-        }
+  const darkest = new Int32Array(H * W).fill(-1);
+  const darkestLum = new Float64Array(H * W).fill(256);
+  for (let y = 0; y < H; y++)
+    for (let i = cy.start[y] as number; i <= (cy.end[y] as number); i++)
+      for (let x = 0, j = y * W; x < W; x++, j++) {
+        const to = i * w + (cx.end[x] as number);
+        for (let p = i * w + (cx.start[x] as number); p <= to; p++)
+          if ((L[p] as number) < (darkestLum[j] as number)) {
+            darkestLum[j] = L[p] as number;
+            darkest[j] = p;
+          }
       }
-      darkAcross[y * W + x] = best;
-    }
   const out = new Float64Array(H * W * C);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      let best = -1;
-      let bestLum = 256;
-      for (let i = cy.start[y] as number; i <= (cy.end[y] as number); i++) {
-        const p = darkAcross[i * W + x] as number;
-        const l = L[p] as number;
-        if (l < bestLum) {
-          bestLum = l;
-          best = p;
-        }
-      }
+      const best = darkest[y * W + x] as number;
+      const bestLum = darkestLum[y * W + x] as number;
       const j = (y * W + x) * C;
       const dMean = 1 - meanLum(j) / 255;
       const dMax = 1 - bestLum / 255;
