@@ -1067,7 +1067,6 @@ class Sanitiser {
       const cap = own ? this.captionHtml(own) : "";
       return `${idAttr ? `<div${idAttr}></div>` : ""}${out}${cap ? `<p class="caption">${cap}</p>\n` : ""}`;
     }
-    const imgs = all(el, "img").filter((i) => i.getAttribute("src") && !this.skip(i));
     // The figure's own caption before one inside a figure nested in it (a before-and-after
     // slider repeats its pictures in a screen-reader figure captioned "Before and after
     // images"; the outer caption says what they show).
@@ -1077,6 +1076,10 @@ class Sanitiser {
       el.querySelector("figcaption") ??
       all(el, "*").find((c) => CAPTION.test(classAndId(c)) && textOf(c)) ??
       undefined;
+    // (A formula set as a picture in the caption's sentence stays there, W-2033.)
+    const imgs = all(el, "img").filter(
+      (i) => i.getAttribute("src") && !this.skip(i) && !(caption?.contains(i) && formulaPicture(i)),
+    );
     if (!imgs.length) {
       // A figure around a table, a code sample or a quote.
       let inner = "";

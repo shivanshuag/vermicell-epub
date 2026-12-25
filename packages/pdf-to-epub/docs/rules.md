@@ -10160,6 +10160,11 @@ list's number, so the notes read 2, 2.1, 2.2, 3. *Origin:* corrects W-1808 and W
 paragraphs twice, and a wiki article all its sub-notes. *How it could go wrong:* a paragraph that the author
 repeats word for word beside such a list is said once.
 
+**W-2033 A formula in a caption.** *(New in WP-HG; html-to-epub, `figure` in
+`packages/html-to-epub/src/sanitize.ts`.)* A formula set as a small picture in a figure's caption stays in the caption's sentence and is not
+counted among the figure's pictures. *Origin:* corrects WP-GF, which kept such formulas in place but left
+them in the figure too. *Why:* papers showed each of them twice, once as a figure. *How it could go wrong:* none known.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

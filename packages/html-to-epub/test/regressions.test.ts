@@ -74,4 +74,15 @@ describe("pieces that a rule for another page took", () => {
       /1 Harbour.*2 A\. Mason: The Quays\. 2\.1 Page 112\. 2\.2 Page 38\. 3 Uncited/,
     );
   });
+
+  it("leaves a formula picture in its caption's sentence", async () => {
+    const x = await convert(
+      page(
+        `${paras(1, 4)}<figure><img src="/photo.jpg" alt="The pier"><figcaption>Growth of <span class="inline-formula"><img src="/e1.png" alt=""></span> over ten years.</figcaption></figure>${paras(5, 2)}`,
+      ),
+    );
+    const figure = /<figure[\s\S]*?<\/figure>/.exec(x)?.[0] ?? "";
+    expect(figure.match(/<img/g)).toHaveLength(2);
+    expect(figure).toMatch(/Growth of <img[^>]*> over/);
+  });
 });

@@ -91,3 +91,4 @@
 - A section heading named by its own word ("Community") stays when only a short sentence follows it.
 - A list put back into the text no longer repeats paragraphs that had stayed, and sub-notes ("2.1") are
   written once, after their note.
+- Formulas set as pictures in a caption are no longer shown a second time above it.
