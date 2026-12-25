@@ -8611,6 +8611,27 @@ thinks the pen is (no step back) would now be set too far right; an item of righ
 whose first character is not its first glyph is not matched and stays where it was; an accent
 over an accented letter ("w˜⃗") stays after the inner accent.
 
+**W-2138 A centred formula keeps the text under it out of its block.** *(New in WP-HC; S9
+`segmentEnd`.)* A line set in from the margin, centred in its column and carrying a relation
+between spaces (or a definition's ":="), followed by a line back at the margin, ends its
+segment: the display is a paragraph of its own and the text under it ("where F is …") starts
+the next, even where the sentence runs on into it (W-740) or the second line would set a second
+left (W-36 (h)). *Why:* a display read as one line (a big operator with its limits beside it)
+made, with the "where" lines under it, a block of three lines that read as verse, and the
+sentence under the display broke at its line end. *Could go wrong:* a centred line of prose
+with " = " in it over text at the margin is set apart from that text.
+
+**W-2280 A numbered display set flush with its column is a display.** *(New in WP-HC; S16
+`equations`, W-92.)* A row whose last piece is an equation number, mostly maths (half its
+characters or more), with no word of prose (a word in the maths alphabets, "𝛾𝑝𝑎", is none) and
+set more than two ems short of its number, is a display even when it starts at its column's left
+edge, as some journals set every display. *Why:* W-92 asked a numbered row to be set in from its
+column by half an em; a display that starts at the margin then stayed text, and its number was
+left as a line of its own above it. W-2139 showed it: once the formula's first glyphs were read
+with their marks, the row's first piece started at the margin, where a misread piece before had
+stood a little in. *Could go wrong:* a flush row of numbers or signs with a number in
+parentheses far to its right (a row of a table not ruled as one) is drawn as a display.
+
 **W-769 An outline that nests the chapters under the first is lifted.** *(New in WP-AL; S14
 `seriesLift`.)* A child entry whose leading number continues its parent's series (the same
 numerals, roman or arabic, and the same stop, one more: "II." under "I.") is the parent's next

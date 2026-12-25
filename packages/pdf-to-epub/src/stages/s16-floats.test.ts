@@ -66,6 +66,22 @@ describe("W-114 float regions (changed in paper round)", () => {
     expect(e?.box.x).toBeLessThanOrEqual(180);
   });
 
+  describe("W-2280 (WP-HC) a numbered display set flush with its column", () => {
+    const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+    const build = (text: string, style?: typeof maths) => {
+      const eq = line(text, 50, 250, { row: 250, ...(style ? { style } : {}) });
+      const no = line("(11)", 350, 250, { row: 250 });
+      const p = page(0, [...prose(0, 0, 14, 60), eq, no, ...prose(0, 20, 14, 270)]);
+      return detectPageFloats(p, metrics(p)).find((f) => f.kind === "equation");
+    };
+    it("is a display with its number (should fire)", () => {
+      expect(build("𝑣 + 𝛿𝜔 𝑣 + 𝜔2𝑣 + 𝛾𝑝𝑎 = 𝑎𝑣2 + 𝑏", maths)?.number).toBe("11");
+    });
+    it("leaves a flush line of prose ending in a number as text (should not fire)", () => {
+      expect(build("as was shown in the derivation of")).toBeUndefined();
+    });
+  });
+
   it("takes a number set level with a fraction bar, on its own row, as the display's", () => {
     const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
     const top = line("∂ρ + ∂σ + ∂τ", 180, 246, { row: 246, style: maths });

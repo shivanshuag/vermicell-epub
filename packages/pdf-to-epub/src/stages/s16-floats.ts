@@ -3320,6 +3320,10 @@ const HANG_PAD_EM = 1.2;
 const SET_OFF_LP = 1.35;
 /** W-1420: the least share of a set-off row's characters in maths fonts or signs. */
 const SET_OFF_MATH_SHARE = 0.5;
+/** W-2280: the least room, × B, between a flush numbered display and its number. */
+const FLUSH_NUMBER_GAP_EM = 2;
+/** W-2280: a word with a letter of the Mathematical Alphanumeric Symbols block. */
+const MATH_ALPHANUMERIC_WORD = /\S*[\u{1D400}-\u{1D7FF}]\S*/gu;
 /** W-1420: the fewest characters of a set-off row (shorter ones are W-92's to judge). */
 const SET_OFF_MIN_CHARS = 8;
 /**
@@ -3727,6 +3731,16 @@ function equations(
       right(box) <= f.right + B
     )
       return true;
+    // W-2280 (new in WP-HC): a numbered row set flush with its column's left edge, as some
+    // journals set their displays, is a display when it is mostly maths with no word of prose
+    // and its number stands apart from it by more than two ems: a justified line of prose never
+    // leaves such a gap before a number at its end. A word in the maths alphabets ("𝛾𝑝𝑎") is no
+    // word of prose.
+    const flushNumbered = (seg: Segment, b: Box, share: number) =>
+      !!seg.number &&
+      share >= SET_OFF_MATH_SHARE &&
+      seg.body.every((l) => plainWordCount(l.text.replace(MATH_ALPHANUMERIC_WORD, ""), 3) === 0) &&
+      seg.number.box.x - right(b) > FLUSH_NUMBER_GAP_EM * B;
     const byW92 = (f: { left: number; right: number }) => {
       const width = f.right - f.left;
       if (width <= 0) return false;
@@ -3748,7 +3762,7 @@ function equations(
             l.box.y + l.box.height / 2 <= bottom(box) + 0.5 * B,
         );
       if (numbered && (share >= 0.1 || /[=<>≤≥∈]/.test(s.body.map((l) => l.text).join(" "))))
-        return inset || box.x >= f.left + 0.5 * B;
+        return inset || box.x >= f.left + 0.5 * B || flushNumbered(s, box, share);
       if (s.body.length === 1 && paragraphEnd(s.body[0] as Line, f.right)) return false;
       return (
         inset && share > EQUATION_MATH_FRACTION && words(s.body.map((l) => l.text).join(" ")) <= 25

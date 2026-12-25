@@ -1543,6 +1543,18 @@ function segmentEnd(
       continue;
     }
     if (underRow(a, b, stats)) continue;
+    // W-2138 (new in WP-HC): a centred formula (a relation between spaces, or ":=") over a line
+    // back at the margin is a display and the text under it: the sentence goes on there
+    // ("…, (3)" / "where F is …"), but in a paragraph of its own: the display is not text
+    // wrapped onto the margin (W-740), nor its first line a second left (h).
+    if (
+      !item &&
+      a.left > frame.left + SAME_LEFT_TOL &&
+      centredLine(a, frame) &&
+      CENTRED_FORMULA.test(a.line.text) &&
+      near(b.left, frame.left)
+    )
+      break;
     // W-1383 (new in WP-DS): a line set a hair in from a left of the segment (TeX puts a null
     // delimiter's space, 1.2 pt, before a fraction opening the line) after a line that ran
     // out of room ending no sentence goes on: a paragraph's indent is an em or more.
@@ -2380,6 +2392,8 @@ const RIGHT_LONE_SHARE = 2 / 3;
 const WRAP_MIN_WORDS = 4;
 /** W-1103: a relation sign set between spaces, as an equation has it ("y = a + b"). */
 const DISPLAY_RELATION = /\s[=<>≤≥≈≠≡]\s/u;
+/** W-2138: a relation between spaces, or a definition's ":=", as a displayed formula sets it. */
+const CENTRED_FORMULA = /\s(?::=|[=<>≤≥≈≠≡])\s/u;
 
 function unionBox(lines: Line[]): Box {
   const x = Math.min(...lines.map((l) => l.box.x));

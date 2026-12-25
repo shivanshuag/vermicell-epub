@@ -553,6 +553,37 @@ describe("W-1452 lines with formulas are not verse", () => {
   });
 });
 
+describe("W-2138 (WP-HC) a centred formula keeps the text under it out of its block", () => {
+  const build = (rel: string) =>
+    buildParagraphs(
+      zonesOf(
+        stack([
+          first(words(60)),
+          short(`${words(30)} unsatisfiable:`),
+          { c: `F(x, y) ${rel} G(x) and H(y),`, s: { x: 140, y: 126 } },
+          full(`where G and H are those of the theorem above, whereas the last one is`, {
+            y: 140,
+          }),
+          short("the relaxation of the condition."),
+          first(words(60), { y: 190 }),
+          short(`${words(30)}.`),
+        ]),
+      ),
+      stats(),
+    ).map((p) => p.lines.map((l) => l.text).join(" / "));
+  it("sets the sentence under a display whole, apart from it (should fire)", () => {
+    const out = build(":=");
+    expect(out.some((t) => t.includes(":=") && t.includes("where"))).toBe(false);
+    expect(out).toContain(
+      "where G and H are those of the theorem above, whereas the last one is / the relaxation of the condition.",
+    );
+  });
+  it("leaves a centred line with no relation alone (should not fire)", () => {
+    const out = build("of");
+    expect(out.some((t) => t.includes("F(x, y) of") && t.includes("where"))).toBe(true);
+  });
+});
+
 describe("W-1453 a display's first row is not a quotation", () => {
   const build = (end: string) =>
     buildParagraphs(
