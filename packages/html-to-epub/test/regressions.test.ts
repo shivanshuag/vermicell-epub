@@ -46,4 +46,32 @@ describe("pieces that a rule for another page took", () => {
     );
     expect(x).toMatch(/<h2[^>]*>Community<\/h2>/);
   });
+
+  it("says the paragraphs of a list once when they also stood loose", async () => {
+    const say = (k: string, n: number) => `<p>For ${k}, ${words(n, k)}, and then.</p>`;
+    const item = (k: string, i: number, n: number) =>
+      `<li>${i % 2 ? `<p><b>Title ${k}</b></p>` : ""}${Array.from({ length: n }, (_, j) => say(`${k}${j}`, 78)).join("\n")}</li>`;
+    const list = (k: string, n: number, each: number) =>
+      Array.from({ length: n }, (_, i) => item(`${k}${i}`, i, each)).join("\n");
+    const fog = ["foga", "fogb"].map((k) => `<li><b>Title ${k}</b>${say(k, 78)}</li>`).join("");
+    const html = `<html><head><title>When to sail</title></head><body><p>The harbour does not compete with the river. It is old.</p><ul>${list("sun", 6, 2)}</ul><ul>${fog}</ul><ol>${list("ice", 4, 1)}</ol></body></html>`;
+    const x = plain(await convert(html));
+    for (const k of ["sun00", "sun51", "foga", "fogb", "ice00", "ice30"])
+      expect(x.split(`For ${k},`)).toHaveLength(2);
+  });
+
+  it("writes sub-notes once, after the note they belong to", async () => {
+    const ref = (n: number, l: string) =>
+      `<sup class="reference"><a href="#cite_note-${n}">[${l}]</a></sup>`;
+    const x = await convert(
+      page(
+        `${paras(1, 3)}<p>The quay is old${ref(1, "1")} and long${ref(3, "2.1")} and low${ref(4, "2.2")}, and ${words(30)}.</p>${paras(4, 2)}<h2>References</h2><ol class="references"><li id="cite_note-1">Harbour office, 1901.</li><li id="cite_note-2">A. Mason: The Quays.<ol><li id="cite_note-3">Page 112.</li><li id="cite_note-4">Page 38.</li></ol></li><li id="cite_note-5">Uncited.</li></ol>`,
+      ),
+    );
+    const notes = plain(x.slice(x.indexOf('class="notes"')));
+    expect(notes.match(/Page 112/g)).toHaveLength(1);
+    expect(notes).toMatch(
+      /1 Harbour.*2 A\. Mason: The Quays\. 2\.1 Page 112\. 2\.2 Page 38\. 3 Uncited/,
+    );
+  });
 });

@@ -10152,6 +10152,14 @@ less than 30% of it links; before, only longer prose counted. Names that sites g
 heading and its text ran on under the one before. *How it could go wrong:* a site's box with such a heading
 and a sentence of its own keeps its heading.
 
+**W-2032 Nothing said twice by a list put back.** *(New in WP-HG; html-to-epub, `restoreRows` in
+`packages/html-to-epub/src/index.ts`, `dropSubNotes` in `packages/html-to-epub/src/footnotes.ts`.)* When W-1808 puts back a list or a table
+whose paragraphs Readability had kept loose, the loose copies go. And sub-notes set as a list inside their
+note ("2.1", "2.2" under 2) are written after it as notes of their own, not in its entry too; they share its
+list's number, so the notes read 2, 2.1, 2.2, 3. *Origin:* corrects W-1808 and W-1801. *Why:* a page said five
+paragraphs twice, and a wiki article all its sub-notes. *How it could go wrong:* a paragraph that the author
+repeats word for word beside such a list is said once.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

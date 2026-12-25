@@ -377,7 +377,7 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    Empty brackets left by the clean-up go only when no word follows them at once: "a []T" is
    a type.
    Headings, lists and lines that Readability left out between kept blocks go back to their
-   places (W-1808), and so does the first part of an article in two parts (W-1809).
+   places (W-1808), without a second copy of paragraphs that had stayed loose (W-2032), and so does the first part of an article in two parts (W-1809).
 3. **Metadata** from JSON-LD (with `@id` references), OpenGraph, `<meta>` tags and the page:
    title, authors, site, published date, language, description, canonical URL, lead image.
    The report says which source gave each field. Each field takes the first source in that

@@ -2405,8 +2405,18 @@ function restoreRows(article: Element, rows: Slot[][]): void {
           waiting.push(slot);
         continue;
       }
-      for (const s of waiting)
-        at.before(article.ownerDocument.importNode(s.clone as Element, true));
+      for (const s of waiting) {
+        const back = article.ownerDocument.importNode(s.clone as Element, true);
+        // Its own paragraphs that the reader kept loose, without the list or table round them,
+        // are not said twice (W-2032).
+        for (const p of all(back, "p")) {
+          const key = slotKey(p);
+          const kid = key.length >= SLOT_KEY / 2 ? kids.get(key.slice(0, SLOT_KEY)) : undefined;
+          if (kid?.length === key.length && tag(kid.el) === "p" && !kept.includes(kid.el))
+            kid.el.remove();
+        }
+        at.before(back);
+      }
       waiting = [];
       begun = true;
     }

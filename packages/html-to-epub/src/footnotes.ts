@@ -288,6 +288,14 @@ export function findFootnotes(doc: Document): Notes {
     keys.set(entry, b.getAttribute("data-h2e-note") ?? "");
     groups.set(p, [...(groups.get(p) ?? []), entry]);
   }
+  // A list inside another's entry (sub-notes "2.1", "2.2" under note 2) goes with that list.
+  const numbers = new Map<Element, number>();
+  const outermost = (p: Element) => [...groups.keys()].find((g) => g !== p && g.contains(p)) ?? p;
+  for (const p of groups.keys()) {
+    const top = outermost(p);
+    if (!numbers.has(top)) numbers.set(top, ++lists);
+    numbers.set(p, numbers.get(top) as number);
+  }
   for (const [parent, list] of groups) {
     let container: Element | null = parent;
     const listed = noteList(parent);
@@ -299,7 +307,11 @@ export function findFootnotes(doc: Document): Notes {
         if (!e.hasAttribute("data-h2e-note")) e.setAttribute("data-h2e-notes", "1");
       continue;
     }
-    wholeList(parent, list, keys, notes, ++lists, order);
+    wholeList(parent, list, keys, notes, numbers.get(parent) ?? 0, order);
+    dropSubNotes(
+      list.map((e) => notes.get(keys.get(e) ?? "")),
+      [...groups.keys()].filter((p) => p !== parent && parent.contains(p) && noteList(p)),
+    );
     // Words between the notes that are none of them (a line on the sources over the list, an
     // entry nothing cites among runs of text) stay in the text: only the notes are taken out.
     if (besideNotes(parent, keys) >= BESIDE_WORDS) {
@@ -447,6 +459,25 @@ function wholeList(
     }
     note.list = list;
     note.listAt = order.get(e) ?? 0;
+  }
+}
+
+/**
+ * Sub-notes ("2.1", "2.2") that a page sets as a list inside the entry of the note they belong
+ * to are notes of their own, with their labels and links: the entry does not say them again
+ * (W-2032). `lists`: such lists, each written whole.
+ */
+function dropSubNotes(entries: (Note | undefined)[], lists: Element[]): void {
+  const ids = new Set(lists.flatMap((l) => all(l, "li[id]").map((li) => li.getAttribute("id"))));
+  if (!ids.size) return;
+  for (const note of entries) {
+    if (!note) continue;
+    for (const li of all(note.content, "li[id]")) {
+      const list = li.parentElement;
+      if (!list || li === note.content || !ids.has(li.getAttribute("id"))) continue;
+      li.remove();
+      if (!textOf(list).trim() && list !== note.content) list.remove();
+    }
   }
 }
 
