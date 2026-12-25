@@ -760,6 +760,12 @@ mark in two: the picture was lost, and its signs (U+FFF9 to U+FFFB) and id stood
 signs and its id are left out of the pages, the contents and the metadata, and its alternative
 text is kept. *Origin:* new.
 
+**W-2036 An object's place in the text is no glyph.** *(New in WP-HI; extractor.)* U+FFFC in the
+document's own text (or a bookmark's title) marks where a word processor kept an embedded object,
+such as a comment's anchor. It is left out before the glyphs are read, so only our own unread
+glyphs (W-1782) carry that character. *Origin:* new. *Why:* each was taken for an unread glyph and
+drawn, with the words set against it, as a small picture; before that, readers showed a box.
+
 **W-1783 A page gains at most so many inline pictures.** *(New in WP-GD, S3, with W-1782.)*
 After `INLINE_PICTURES_PER_PAGE` pictures, a page's further unread glyphs keep their font's
 text, or U+FFFD (W-1782). *Why:* a font whose glyphs are all unread would make a page of pictures.

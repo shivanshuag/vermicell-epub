@@ -851,6 +851,8 @@ async function readPage(
   // read turned back, so its text is upright like any other page's.
   const turn = pageTurn(text, page.getViewport({ scale: 1 }).transform as Matrix);
   if (turn) turns?.set(index, turn);
+  // W-2036: before U+FFFC is given to glyphs of our own (W-1793).
+  for (const e of text.items) if (!isMarker(e)) e.str = withoutObjectMarks(e.str);
   const viewport = page.getViewport({ scale: 1, rotation: page.rotate + turn });
   const vt = viewport.transform as Matrix;
   // The operator list gives image positions, and loads each font's real name into commonObjs
@@ -1013,6 +1015,13 @@ function pageTurn(text: TextContent, vt: Matrix): number {
 
 type TextEntry = TextContent["items"][number];
 type GlyphEntry = Extract<TextEntry, { str: string }>;
+/**
+ * W-2036: the object replacement character in the document's own text: where a word processor
+ * or a layout program keeps an embedded object (a picture, a comment's anchor), written into the
+ * text or a bookmark's title when the file was made. It says nothing and is no glyph to read.
+ */
+const OBJECT_MARK = "\uFFFC";
+export const withoutObjectMarks = (text: string): string => text.replaceAll(OBJECT_MARK, "");
 const isMarker = (e: TextEntry): e is Exclude<TextEntry, GlyphEntry> => "type" in e;
 
 /**
@@ -2132,7 +2141,7 @@ export function pageGlyphs(
         const near = pen.show(g);
         if (!g || typeof g !== "object") continue;
         const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
-        if (!unicode) continue;
+        if (!unicode || unicode === OBJECT_MARK) continue; // W-2036: as in the items
         let facts = known.get(g);
         if (!facts) {
           const { width } = g as { width?: number };
@@ -4413,7 +4422,10 @@ async function readOutline(
   if (!outline) return [];
   type Node = (typeof outline)[number];
   const convert = async (node: Node): Promise<OutlineEntry> => ({
-    title: node.title.trim(),
+    // W-2036: a bookmark made from a heading keeps the marks of the pictures in it.
+    title: withoutObjectMarks(node.title)
+      .replace(/ +(?=[,;])/gu, "")
+      .trim(),
     target: node.dest ? await resolve(node.dest) : undefined,
     url: node.url ?? undefined,
     bold: node.bold || undefined,
