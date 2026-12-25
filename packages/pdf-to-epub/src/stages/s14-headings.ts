@@ -209,6 +209,22 @@ const normTokens = (text: string): string[] =>
     .split(" ")
     .filter((t) => t !== "");
 
+/** Remembers what `work` made of the texts seen last: a title is compared with many in turn. */
+function remembered<T>(work: (text: string) => T): (text: string) => T {
+  const known = new Map<string, T>();
+  return (text) => {
+    let made = known.get(text);
+    if (made === undefined) {
+      made = work(text);
+      if (known.size >= 5000) known.clear();
+      known.set(text, made);
+    }
+    return made;
+  };
+}
+
+const wordsOfTitle = remembered((text): ReadonlySet<string> => new Set(normTokens(text)));
+
 /** W-502: the shortest word that a one-letter slip still names. */
 const SPELLING_MIN_LETTERS = 6;
 
@@ -228,8 +244,8 @@ export function oneSlip(a: string, b: string): boolean {
 
 /** W-54: token-overlap (Dice) similarity, case- and punctuation-insensitive. */
 export function titleSimilarity(a: string, b: string): number {
-  const x = new Set(normTokens(a));
-  const y = new Set(normTokens(b));
+  const x = wordsOfTitle(a);
+  const y = wordsOfTitle(b);
   if (x.size === 0 || y.size === 0) return 0;
   let both = 0;
   const rest: string[] = [];
@@ -3037,6 +3053,7 @@ const solid = (text: string) =>
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
+const solidTitle = remembered(solid);
 
 /**
  * W-54 title match (changed in WP-H round): the token overlap, or 1 when both read the same with
@@ -3044,8 +3061,8 @@ const solid = (text: string) =>
  * "1 | I NTRO D U C TI O N" for "1|INTRODUCTION": a heading S2 could not close up).
  */
 function titleScore(text: string, title: string): number {
-  const a = solid(text);
-  if (a.length >= 4 && a === solid(title)) return 1;
+  const a = solidTitle(text);
+  if (a.length >= 4 && a === solidTitle(title)) return 1;
   return titleSimilarity(text, title);
 }
 
