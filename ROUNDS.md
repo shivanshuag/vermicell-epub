@@ -304,3 +304,4 @@ out.
 | WP-HX | 2026-12-25 | PDF, scans painted over their own text. Pages of old journals whose recognised text is in Courier are prose with paragraphs, no longer one block of program code (W-2127). The report warns that such text may miss parts of the print. |
 | WP-HS | 2026-12-25 | PDF, citations. A citation of an entry at the top of a page, with a heading under it, goes to the entry and not to the heading; so does one whose list is set in from the margin (W-2092). |
 | WP-HK | 2026-12-25 | PDF, columns read in the wrong order. A picture that reaches a little into the gutter does not cut two columns that read on past it (W-2042); nor do a hung quotation mark (W-2043) and a line set too long that runs into the next column's line (W-2044). |
+| WP-HS | 2026-12-25 | PDF, notes in magazines. The notes of an article that stand together on its last page, counting from 1 in each article, are linked with their numbers in the text (W-2091). |

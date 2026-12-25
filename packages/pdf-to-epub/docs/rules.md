@@ -8701,6 +8701,22 @@ ordinary link and is placed as in the text (W-103, W-1935). *Why:* the table a n
 thirty pages on, and the reader had to look for it. *Could go wrong:* a way back set on words at the
 note's end ("back to text") becomes a link on those words, to the place it names.
 
+**W-2091 An article's notes stand together on its last page.** *(New in WP-HS; S15
+`linkFootnotes`; changes W-72.)* In a magazine each article's notes count from 1 and stand at its end,
+pages after the numbers they belong to. The search on earlier pages began at the page of the note
+before, which for every note but the first is the same page, so only note 1 of an article was found;
+too few were, and the whole issue lost its note links (W-73). In a book whose notes count up, two or
+more notes that count up on one page, with the first one's number not on that page, are now looked for
+as one run: raised numbers only, each after the one before, from the page of the notes before up to
+their own. All of them are found or none is linked this way, as a run with a gap is something else
+(powers, the marks after authors' names). A run under a reference list's heading is left alone: its
+entries stay in their list. So are notes that the PDF's own links lead to, which work as they are, and
+a run that is only part of a list: one that opens with another number than 1 or the next after the run
+before, or whose next number opens a paragraph or a table's line there or on the next page. An article's numbers are the
+nearest ones before its notes. *Why:* the notes of an issue were loose small text, with no way from the
+number to the note. *Could go wrong:* raised numbers 1, 2, 3 in this order that are no notes, before a
+list of small print with as many entries.
+
 **W-2092 A heading beside the cited entry is not the answer.** *(New in WP-HS; S18 `landedEntry`;
 changes W-1932.)* The last entries of a reference list often open a page, with the next heading under
 them. The list has its box on the page where it began, so the height found the heading, and W-1932

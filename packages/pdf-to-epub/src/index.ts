@@ -1055,7 +1055,11 @@ async function convertOnce(
             lines: pb.notes,
             continues: pb.continuesNote,
           })),
-        pages: linkPages,
+        // W-2091: a list of notes may go on in a table.
+        pages: linkPages.map((p, i) => ({
+          ...p,
+          floatLines: pages[i]?.lines.filter((l) => l.float),
+        })),
       }),
     );
     blocks = notes.blocks;

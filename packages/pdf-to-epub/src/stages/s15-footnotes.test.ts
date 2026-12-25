@@ -50,6 +50,83 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(refs(out.blocks.find((b) => b.id === "p1") as Block)).toHaveLength(1);
   });
 
+  it("links an article's notes that stand together on its last page (W-2091)", () => {
+    const article = (id: string, page: number) => [
+      para(`${id}1`, page, "One", "^1", " and two", "^2", " of 5 km", "^1", "."),
+      para(`${id}2`, page + 1, "Three", "^3", "."),
+      para(`${id}3`, page + 2, "The end of ALFA2."),
+    ];
+    const zone = (page: number) => ({
+      pageIndex: page,
+      lines: ["1", "2", "3"].map((n, i) => noteLine(page, 500 + 10 * i, n, `${page} note ${n}.`)),
+    });
+    const blocks = [...article("a", 0), ...article("b", 3)];
+    const out = linkFootnotes({ blocks, zones: [zone(2), zone(5)] });
+    expect(out.linked).toBe(6);
+    const first = out.blocks.find((b) => b.id === "a1") as Block;
+    const second = out.blocks.find((b) => b.id === "b1") as Block;
+    expect(refs(first).map((r) => r.kind === "noteref" && r.marker)).toEqual(["1", "2"]);
+    expect(refs(second).map((r) => r.kind === "noteref" && r.noteId)).toEqual(["fn-4", "fn-5"]);
+  });
+
+  it("leaves a list whose numbers are not all in the text, or one of sources (W-2091)", () => {
+    const zone = (n: number) => ({
+      pageIndex: 2,
+      lines: Array.from({ length: n }, (_, i) => noteLine(2, 500 + 10 * i, `${i + 1}`, "Source.")),
+    });
+    const text = [
+      para("p1", 0, "Ann Lee", "^1", " and Bo Wu", "^2", " on a grid of 20", "^3", "."),
+      para("p2", 2, "The end."),
+    ];
+    expect(linkFootnotes({ blocks: text, zones: [zone(4)] }).linked).toBeLessThan(3);
+    const head = {
+      kind: "heading",
+      id: "h",
+      pageIndex: 2,
+      level: 1,
+      content: [{ kind: "text", text: "5.0 References" }],
+      box: { x: 60, y: 300, width: 100, height: 12 },
+    } as unknown as Block;
+    const out = linkFootnotes({ blocks: [...text, head], zones: [zone(3)] });
+    expect(out.linked).toBeLessThan(3);
+  });
+
+  it("leaves notes that the PDF links, or that go on in the text (W-2091)", () => {
+    const lines = ["1", "2", "3"].map((n, i) => noteLine(2, 500 + 10 * i, n, `Note ${n}.`));
+    const blocks = [
+      para("p1", 0, "One", "^1", " and two", "^2", " and three", "^3", "."),
+      para("p2", 2, "The end."),
+    ];
+    const zones = [{ pageIndex: 2, lines }];
+    expect(linkFootnotes({ blocks, zones }).linked).toBe(3);
+    const box = { x: 60, y: 100, width: 5, height: 10 };
+    const links = [{ box, target: { pageIndex: 2, x: 60, y: 498 } }];
+    const pages = [{ index: 0, lines: [], links }];
+    expect(linkFootnotes({ blocks, zones, pages }).linked).toBeLessThan(3);
+    const more = [...blocks, para("p3", 3, "4 The next note of the list.")];
+    expect(linkFootnotes({ blocks: more, zones }).linked).toBeLessThan(3);
+    // The rest of the list was read as a table, on the next page.
+    const table = (...cells: string[]) => {
+      const floatLines = cells.map((t, i) => noteLine(3, 60, undefined, t, 61 + 20 * i));
+      return [{ index: 3, lines: [], links: [], floatLines }];
+    };
+    expect(linkFootnotes({ blocks, zones, pages: table("4 Ibid.") }).linked).toBeLessThan(3);
+    expect(linkFootnotes({ blocks, zones, pages: table("4", "Ibid.") }).linked).toBeLessThan(3);
+    expect(linkFootnotes({ blocks, zones, pages: table("9", "Ibid.") }).linked).toBe(3);
+    expect(linkFootnotes({ blocks, zones, pages: table("4", "17.2") }).linked).toBe(3);
+  });
+
+  it("takes the numbers nearest before the notes (W-2091)", () => {
+    const blocks = [
+      para("a1", 0, "Another article", "^1", " and", "^2", "."),
+      para("b1", 1, "One", "^1", " and two", "^2", "."),
+      para("b2", 2, "The end."),
+    ];
+    const lines = ["1", "2"].map((n, i) => noteLine(2, 500 + 10 * i, n, `Note ${n}.`));
+    const out = linkFootnotes({ blocks, zones: [{ pageIndex: 2, lines }] });
+    expect(refs(out.blocks.find((b) => b.id === "b1") as Block)).toHaveLength(2);
+  });
+
   it("no digit of an inline picture's mark is a note's number (W-2027)", () => {
     const mark = "\uFFF9m9-1\uFFFA1 x\uFFFB";
     const zones = [{ pageIndex: 0, lines: [noteLine(0, 500, "1", "First note.")] }];

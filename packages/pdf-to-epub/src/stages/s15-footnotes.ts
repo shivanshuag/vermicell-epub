@@ -9,8 +9,9 @@
 import { FRONT_MATTER_PAGES, LINK_RECT_OVERLAP, NOTE_MATCH_MIN } from "../constants.ts";
 import type { Block, Box, Inline, Line, NoteBlock, ParagraphBlock, PdfLink } from "../types.ts";
 import { cutsPictureMark } from "./s3-inline-pictures.ts";
+import { REFERENCE_HEADING_ANY } from "./s16-references.ts";
 import { isByline } from "./s16-title.ts";
-import { blockPages, inlineLists, inlineText, linesToInlines } from "./s18-inlines.ts";
+import { blockPages, blockText, inlineLists, inlineText, linesToInlines } from "./s18-inlines.ts";
 
 /** W-668: fewest lines off the margin, and their share, for a zone's hanging edge. */
 const HANG_MIN_LINES = 2;
@@ -31,7 +32,13 @@ export interface FootnoteInput {
   blocks: Block[];
   zones: NoteZone[];
   /** Each page's PDF links and body lines, so marker → note links pair first (W-72, W-103). */
-  pages?: Array<{ index: number; links: PdfLink[]; lines: Line[] }>;
+  pages?: Array<{
+    index: number;
+    links: PdfLink[];
+    lines: Line[];
+    /** The lines inside the page's tables and pictures (W-2091). */
+    floatLines?: Line[];
+  }>;
   /** The first note number for `fn-k` ids (W-75). */
   firstNote?: number;
 }
@@ -240,6 +247,10 @@ interface Spot {
 
 const spotKey = (s: Spot) => `${s.block}:${s.list}:${s.inline}:${s.start}`;
 
+/** W-2091: does `a` come after `b` in the block stream? */
+const isAfter = (a: Spot, b: Spot) =>
+  (a.block - b.block || a.list - b.list || a.inline - b.inline || a.start - b.end) >= 0;
+
 /**
  * W-72: candidate places for `marker` in page `page`'s body, in reading order. Superscripts
  * first-class; plain symbols glued to a word; plain numbers glued to a word only when allowed.
@@ -250,11 +261,13 @@ function findMarker(
   marker: string,
   allowPlainNumber: boolean,
   used: Set<string>,
+  /** W-2091: only places after this one, in reading order. */
+  after?: Spot,
 ): Spot | undefined {
   const isSymbol = SYMBOLS.includes(marker[0] ?? "");
   const isNumber = /^\p{Nd}+$/u.test(marker);
   const esc = escapeRegExp(marker);
-  for (let b = 0; b < blocks.length; b++) {
+  for (let b = after?.block ?? 0; b < blocks.length; b++) {
     const block = blocks[b] as Block;
     if (block.kind === "note" || used.has(`block:${b}`)) continue;
     const span = blockPages(block);
@@ -286,6 +299,7 @@ function findMarker(
           // W-2027: a digit of a picture's mark is no note number of the text.
           if (cutsPictureMark(inline.text, start, end)) continue;
           const spot = { block: b, list: l, inline: i, start, end };
+          if (after && !isAfter(spot, after)) continue;
           if (!used.has(spotKey(spot))) return spot;
         }
       }
@@ -293,6 +307,79 @@ function findMarker(
   }
   return undefined;
 }
+
+/** W-2091: does a page's note stand under the heading of a reference list? */
+function underReferences(blocks: Block[], note: RawNote): boolean {
+  const top = note.paragraphs[0]?.[0]?.box.y ?? 0;
+  const head = blocks.findLast(
+    (b) =>
+      b.kind === "heading" &&
+      (b.pageIndex < note.pageIndex || (b.pageIndex === note.pageIndex && (b.box?.y ?? 0) <= top)),
+  );
+  // The heading's own number may have parts ("5.0 References").
+  const title =
+    head &&
+    blockText(head)
+      .trim()
+      .replace(/^\d+(?:\.\d+)+\.?\s+/, "");
+  return !!title && REFERENCE_HEADING_ANY.test(title);
+}
+
+/** W-2091: does a link on an earlier page lead to this note's first line? */
+const linkedByPdf = (pages: NonNullable<FootnoteInput["pages"]>, note: RawNote) => {
+  const line = note.paragraphs[0]?.[0];
+  return pages.some(
+    (p) =>
+      p.index < note.pageIndex &&
+      p.links.some(
+        (l) =>
+          l.target?.pageIndex === note.pageIndex &&
+          l.target.y !== undefined &&
+          !!line &&
+          Math.abs(l.target.y - line.box.y) <= 2 * line.box.height,
+      ),
+  );
+};
+
+/** W-2091: does a row of a table open with this number and go on in words? A cell is a line. */
+const numberedRow = (lines: Line[], value: number) =>
+  lines.some((l) => {
+    const m = /^\s*[[(]?(\p{Nd}{1,3})[\])]?\.?(\s+\p{L}|\s*$)/u.exec(l.text);
+    if (!m || digitValue(m[1] as string) !== value) return false;
+    if (m[2]?.trim()) return true;
+    return lines.some(
+      (r) =>
+        r.box.x > l.box.x &&
+        Math.abs(r.baseline - l.baseline) <= l.box.height / 2 &&
+        /^\s*\P{N}*\p{L}{2}/u.test(r.text),
+    );
+  });
+
+/**
+ * W-2091: does a block of this page or the next open with this number, as a list's entry? A
+ * list read as a table there counts too: its lines are in no block yet.
+ */
+const numberedBlock = (
+  blocks: Block[],
+  pages: NonNullable<FootnoteInput["pages"]>,
+  page: number,
+  value: number,
+) =>
+  pages.some(
+    (p) => (p.index === page || p.index === page + 1) && numberedRow(p.floatLines ?? [], value),
+  ) ||
+  blocks.some((b) => {
+    if (b.pageIndex < page || b.pageIndex > page + 1) return false;
+    const starts =
+      b.kind === "list"
+        ? b.items.map((it) => `${it.marker} ${inlineText(it.content)}`)
+        : b.kind === "paragraph"
+          ? [blockText(b)]
+          : [];
+    return starts.some(
+      (t) => digitValue(/^\s*[[(]?(\p{Nd}{1,3})(?!\p{Nd})/u.exec(t)?.[1] ?? "0") === value,
+    );
+  });
 
 /** W-1304: the most paragraphs of names after a title page's heading. */
 const AUTHOR_MAX_BLOCKS = 3;
@@ -465,15 +552,72 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
     );
   const matches = new Map<RawNote, Spot>();
   let previousPage = -1;
+  // W-2091: the places of the notes that stand together after the text they belong to.
+  let planned = new Map<RawNote, Spot>();
+  let lastPlanned: { value: number; page: number; spot: Spot } | undefined;
+  const numbered = notes.filter((n) => /^\p{Nd}+$/u.test(n.marker) && !affiliation(n));
+  const planRun = (first: RawNote) => {
+    planned = new Map();
+    const run = [first];
+    for (const n of numbered.slice(numbered.indexOf(first) + 1)) {
+      const before = run.at(-1) as RawNote;
+      if (n.pageIndex !== first.pageIndex) break;
+      if (digitValue(n.marker) !== digitValue(before.marker) + 1) break;
+      run.push(n);
+    }
+    if (run.length < 2 || underReferences(blocks, first)) return;
+    // A foot of ordinary notes: the first has its number on the page.
+    if (findMarker(blocks, first.pageIndex, first.marker, true, used)) return;
+    // The PDF links its own numbers to these notes: S18 writes those links.
+    if (linkedByPdf(input.pages ?? [], first)) return;
+    // Part of a list that starts before these notes or goes on after them stays with the rest.
+    const value = digitValue(first.marker);
+    const goesOn = lastPlanned?.value === value - 1 ? lastPlanned : undefined;
+    if (value !== 1 && !goesOn) return;
+    if (numberedBlock(blocks, input.pages ?? [], first.pageIndex, value + run.length)) return;
+    let at = goesOn;
+    // An article's notes belong to the nearest number 1 before them that the others follow.
+    const firstPage = goesOn?.page ?? Math.max(0, previousPage);
+    for (let start = goesOn ? firstPage : first.pageIndex; start >= firstPage; start--) {
+      planned.clear();
+      at = goesOn;
+      let page = start;
+      for (const n of run) {
+        let spot: Spot | undefined;
+        for (; page <= n.pageIndex; page++) {
+          spot = findMarker(blocks, page, n.marker, false, used, at?.spot);
+          if (spot) break;
+        }
+        if (!spot) break;
+        planned.set(n, spot);
+        at = { value: digitValue(n.marker), page, spot };
+      }
+      if (planned.size === run.length) break;
+    }
+    // One number missing, and the raised numbers are something else: powers, author marks.
+    if (planned.size < run.length) return planned.clear();
+    lastPlanned = at;
+  };
+  let previousNote: RawNote | undefined;
   for (const note of notes) {
     if (!note.marker || affiliation(note)) continue;
-    let spot = findMarker(blocks, note.pageIndex, note.marker, allowPlain || !!note.linked, used);
+    const numeric = /^\p{Nd}+$/u.test(note.marker);
+    // W-2091 (new in WP-HS): an article's notes that stand together on its last page.
+    const starts =
+      previousNote?.pageIndex !== note.pageIndex ||
+      digitValue(note.marker) !== digitValue(previousNote.marker) + 1;
+    if (allowPlain && numeric && starts) planRun(note);
+    previousNote = note;
+    let spot =
+      planned.get(note) ??
+      findMarker(blocks, note.pageIndex, note.marker, allowPlain || !!note.linked, used);
     // W-72 (changed in X4 round): notes set at a chapter's end. In a book whose notes count
     // up, a note with no reference on its own page takes the first unused superscript with its
     // marker on the pages since the previous note's page.
-    if (!spot && allowPlain && /^\p{Nd}+$/u.test(note.marker)) {
-      for (let p = Math.max(0, previousPage); p < note.pageIndex && !spot; p++)
+    if (!spot && allowPlain && numeric) {
+      for (let p = Math.max(0, previousPage); p < note.pageIndex && !spot; p++) {
         spot = findMarker(blocks, p, note.marker, false, used);
+      }
     }
     previousPage = note.pageIndex;
     if (!spot) continue;
