@@ -4107,6 +4107,14 @@ the chapter's level ("References"), nor after the last chapter, whose end no num
 goes below `NAV_MAX_DEPTH`, so the contents list loses none. *Why:* sections "II." and "III." stood
 beside "Chapter 1". *Could go wrong:* a series that follows a chapter without belonging to it goes under it.
 
+**W-2192 A chapter named twice in the contents.** *(New in WP-HX; S14, `namedTwice`; with W-54,
+W-2129.)* Two entries in a row stand at the same block. Where W-2129 found the printed title
+("CHAPTER ONE: THE PROBLEM") and the outline names the same chapter by its file ("Smith Ch 1",
+"04_chapter 1 (1)"), the printed title stays. Where one entry says the other's words after a
+chapter's number ("Chapter 1 Introduction", "Introduction"), the longer one stays. "Chapter 2" and its
+title become one entry when the heading prints just the two. Any other entry stays, also one at the same
+place: a part, a chapter's first section. *Why:* every chapter stood twice in the list.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

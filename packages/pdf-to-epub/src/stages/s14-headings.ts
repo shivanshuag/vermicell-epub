@@ -34,7 +34,7 @@ import type {
   VerseBlock,
 } from "../types.ts";
 import { allBold } from "./s9-paragraphs.ts";
-import { chapterSeries } from "./s14-chapter-series.ts";
+import { chapterSeries, numberValue } from "./s14-chapter-series.ts";
 import { evenSeries } from "./s14-series-levels.ts";
 import { isContentsTitle } from "./s16-contents.ts";
 import { CAPTION_OPENS, CAPTION_START } from "./s16-floats.ts";
@@ -485,6 +485,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
         })),
       ].sort((x, y) => pos(x) - pos(y) || x.order - y.order);
     }
+    navFlat = namedTwice(blocks, navFlat, new Set(chapters.map((h) => h.id)), fire);
   } else {
     source = "style";
     // W-1671, W-1672: a centred panel caption or a title following a figure label
@@ -565,6 +566,55 @@ function titlesTwice(blocks: Block[], nav: FlatNav[], fire: Fire): Block[] {
       out.unshift(above);
       blocks.splice(i - 1, 1);
     } else blocks.splice(i - 1, 2, b, above);
+  }
+  return out;
+}
+
+/** W-2192: how an entry named after a file calls its chapter: "Smith Ch 1", "04_chapter 2 (1)". */
+const CHAPTER_NAMED = new RegExp(
+  `(?<!\\p{L})(${CHAPTER_WORDS}|ch|chap|kap|cap)[\\s._-]*(${NUMBER})(?![\\p{L}\\p{N}])`,
+  "iu",
+);
+/** W-2192: a chapter's number with or without its word, spaces and punctuation taken out. */
+const SOLID_LABEL = new RegExp(`^(?:(?:${CHAPTER_WORDS})?${NUMBER})?$`, "iu");
+
+/**
+ * W-2192: one chapter listed twice in a row, both entries at the same block: as the outline names
+ * it and as the page prints it. `printed`: the headings that W-2129 found.
+ */
+export function namedTwice(
+  blocks: Block[],
+  nav: FlatNav[],
+  printed: Set<string>,
+  fire: Fire,
+): FlatNav[] {
+  const says = new Map(blocks.map((b) => [b.id, solid(blockText(b))]));
+  const out: FlatNav[] = [];
+  for (const e of nav) {
+    const above = out.at(-1);
+    const [a, b] = [solid(above?.label ?? ""), solid(e.label)];
+    if (!above || above.target !== e.target || !a || !b) {
+      out.push(e);
+      continue;
+    }
+    const depth = Math.min(above.depth, e.depth);
+    const [word, number] = CHAPTER_START.exec(e.label)?.[0].toLowerCase().split(/\s+/u) ?? [];
+    const named = CHAPTER_NAMED.exec(above.label);
+    const same =
+      printed.has(e.target) &&
+      word?.startsWith((named?.[1] ?? " ").toLowerCase()) &&
+      numberValue(number ?? "") === numberValue(named?.[2] ?? "");
+    if (a.endsWith(b) && SOLID_LABEL.test(a.slice(0, -b.length)))
+      out.splice(-1, 1, { ...above, depth });
+    else if (same) out.splice(-1, 1, { ...e, depth });
+    // "Chapter 1" and "1.1 Aims": its first section, not its title.
+    else if (SOLID_LABEL.test(a) && says.get(e.target) === a + b && !/^\d/u.test(e.label.trim()))
+      out.splice(-1, 1, { ...above, label: `${above.label.trim()}: ${e.label.trim()}`, depth });
+    else {
+      out.push(e);
+      continue;
+    }
+    fire("W-2192");
   }
   return out;
 }

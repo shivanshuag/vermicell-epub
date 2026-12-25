@@ -1020,7 +1020,7 @@ describe("S14 a label heading takes its title from the block below (W-341, WP-P)
 
 describe("S14 a head candidate that opens with the entry's title (W-540, WP-AA)", () => {
   const names = ["The Study", "Findings in brief", "Looking back"];
-  it("takes a label-and-title head for the label's entry; its title's entry lands on it too", () => {
+  it("takes a label-and-title head for the label's entry, which stands for its title's entry too", () => {
     const blocks = [0, 1, 2].flatMap((p) => [
       candidate([
         line(`Chapter ${p + 1}`, 50, 90, { page: p, size: 18 }),
@@ -1035,9 +1035,10 @@ describe("S14 a head candidate that opens with the entry's title (W-540, WP-AA)"
     const hs = headings(out.blocks);
     expect(hs.map((h) => textOf(h))).toEqual(names.map((n, p) => `Chapter ${p + 1} ${n}`));
     expect(hs.every((h) => h.source === "outline")).toBe(true);
-    expect(navShape(out.nav)).toEqual(names.map((n, p) => [`Chapter ${p + 1} ${n}`, [[n]]]));
-    const flat = out.nav.flatMap((e) => [e.target, ...e.children.map((c) => c.target)]);
-    expect(flat).toEqual(hs.flatMap((h) => [h.id, h.id]));
+    expect(out.nav.map((e) => e.label)).toEqual(names.map((n, p) => `Chapter ${p + 1} ${n}`));
+    expect(out.nav.every((e) => e.children.length === 0)).toBe(true);
+    expect(out.nav.map((e) => e.target)).toEqual(hs.map((h) => h.id));
+    expect(out.rules["W-2192"]).toBe(3);
   });
 
   it("takes a numbered head with an aside on its line, keeping the entry's words", () => {
