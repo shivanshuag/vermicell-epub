@@ -720,6 +720,35 @@ an extra font beside "µ" and "β". *Origin:* new.
 wrong:* a unit set in a sign font straight against a word ("µmol" after "per") joins it and
 stays as its text layer says; five letters keep units of four ("µmol") apart from words.
 
+**W-1866 A display's number beside its other rows.** *(New in WP-GJ, floats, the number test of
+`equations`; changed W-92.)* A number set on its own baseline right of a display, level with
+it, is the display's when nothing else shares its row in the column. A row of maths with no
+word of prose that starts left of the display's right edge does not count: it is the display's
+own (a fraction's lower row on the number's baseline, a hat set apart left of the formula), and
+"(8)" was left as a lone line of text beside the fraction it numbers. *Origin:* new. *Why:*
+numbers lost from their displays. *Could go wrong:* a second display left of the first on the
+same row would give the first its number; a number between them is still the nearer one's.
+
+**W-1867 A row with a limit stacked under or over a big sign.** *(New in WP-GJ, floats, the
+display test of `equations`; changed W-92 and W-1420.)* A row with a script that S3 found
+stacked under or over a big sign (`stackedLimit`: the "x" under a sum), with no word of prose
+and within its column, is a display and is drawn whole. Only display style stacks limits; as
+text the limit became an index beside the sign ("∑ₓ"). The maths share tests miss such a row
+when little of it reads as maths: a letter drawn as a picture ("H(χ)" with its letter unread,
+W-1863) or a letter at a Latin code that reads as Latin. *Origin:* new. *Why:* an entropy
+formula went from a clean picture to flat text once its wrongly read "ψ" became a picture.
+*Could go wrong:* a sentence that ends in a display-style sum with no prose word of three letters
+on its own line ("so ∑ᵢ aᵢ = 1.") is drawn as a picture; its text stays in the alt.
+
+**W-1868 A column that starts where a float starts.** *(New in WP-GJ, floats, `insertAt`;
+changed W-80.)* A short line left of a float is in the float's column unless a column starts
+between them; a column whose start lies within `COLUMN_START_TOL` right of the float's left
+edge counts, since a display flush with its column has its ink a hair left of the column's
+text (306.1414 for 306.1417). The display at the right column's top was read in the left
+column before "with", ahead of the displays that come before it. *Origin:* new. *Why:* a
+display out of its column and out of the order of its numbers. *Could go wrong:* a float that
+starts up to 2 points left of a column it does not belong to.
+
 **W-1794 A maths font read by its layout.** *(New in WP-GD, extractor, with W-1793.)* A font
 whose outlines read at least `OMS_MIN_AGREE` signs, each at the code the TeX maths symbol
 layout (OMS, TeX's cmsy fonts) gives it, and none elsewhere, is read by that layout for its

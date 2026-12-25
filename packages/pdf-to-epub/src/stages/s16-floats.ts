@@ -2975,6 +2975,18 @@ function equations(
     const at = frameAt(box.x + box.width / 2, fs, lines);
     const out = box.x < at.left - B || right(box) > at.right + B;
     const f = out ? (frameAround(box, fs, lines) ?? at) : at;
+    // W-1867 (new in WP-GJ): a row with a limit stacked under or over a big sign (S3's
+    // `stackedLimit`: "x" under a sum) and no word of prose is a display, kept whole as a
+    // picture: only display style stacks limits, and as text the limit becomes an index beside
+    // the sign. The maths share tests below miss such a row when a glyph drawn as a picture
+    // carries it ("H(χ)" with its letter unread) or a letter at a Latin code reads as Latin.
+    if (
+      s.body.some((l) => l.runs.some((r) => r.stackedLimit)) &&
+      s.body.every((l) => plainWords(l, 3) === 0) &&
+      box.x >= f.left - B &&
+      right(box) <= f.right + B
+    )
+      return true;
     const byW92 = (f: { left: number; right: number }) => {
       const width = f.right - f.left;
       if (width <= 0) return false;
@@ -3299,6 +3311,8 @@ function equations(
         let num = part.find((s) => s.number)?.number;
         // A number set on its own baseline beside a fraction ("(1)" level with the bar) is the
         // display's number too: alone on its row, to the right, level with the display.
+        // W-1866: a row of maths with no word of prose that starts left of the display's right
+        // edge (the fraction's other row, a hat set apart) leaves the number alone on its row.
         if (!num) {
           const f = frameAt(box.x + box.width / 2, fs, lines);
           num = free.find(
@@ -3314,7 +3328,8 @@ function equations(
                   o.row === l.row &&
                   o.box.x < f.right &&
                   right(o.box) > f.left &&
-                  !centreIn(o.box, box, 0.5),
+                  !centreIn(o.box, box, 0.5) &&
+                  (o.box.x >= right(box) || plainWords(o, 3) > 0),
               ),
           );
         }
@@ -6502,7 +6517,9 @@ export function insertAt(blocks: Block[], f: FloatRegion): number {
         (b.box.width < f.box.x - right(b.box) ||
           b.box.y >= bottom(f.box) ||
           bottom(b.box) <= f.box.y) &&
-        !starts.some((x) => x > right(b.box as Box) && x <= f.box.x)));
+        // W-1868: a column that starts where the float starts, within COLUMN_START_TOL (a
+        // display flush with its column, its ink a hair left of the column's text), lies between.
+        !starts.some((x) => x > right(b.box as Box) && x <= f.box.x + COLUMN_START_TOL)));
   // W-80 (changed in round A): a paragraph that turns the column (W-49) is measured by its lines
   // in the float's column, not its box: the box reached the next column's top, so an equation
   // under the turn's first half was read as above the paragraph and went to the page's end.
