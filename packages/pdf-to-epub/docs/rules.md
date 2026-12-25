@@ -8695,6 +8695,17 @@ ordinary link and is placed as in the text (W-103, W-1935). *Why:* the table a n
 thirty pages on, and the reader had to look for it. *Could go wrong:* a way back set on words at the
 note's end ("back to text") becomes a link on those words, to the place it names.
 
+**W-2092 A heading beside the cited entry is not the answer.** *(New in WP-HS; S18 `landedEntry`;
+changes W-1932.)* The last entries of a reference list often open a page, with the next heading under
+them. The list has its box on the page where it began, so the height found the heading, and W-1932
+left a heading alone: "[117]" went to the appendix after the list. When the link's words do not name
+the heading found, and an entry within a line of the destination carries them (its number, author or
+year), the entry is meant. In some files the destination lies at the page's margin and the list's text
+starts two lines' height further right, so no entry stood there and the "References" heading above it
+was kept: with no entry at the destination's own place, one that starts up to 3 LP right of it is
+taken if the link names it. *Could go wrong:* a link to a heading in other words than its own, with a
+paragraph that shares a name with the link a line away.
+
 **W-1661 Multiple links in a pictured panel.** On a single-page handout
 require distinct vertical rows and at least two different destinations.
 After at most one introductory line, the linked labels must occupy a

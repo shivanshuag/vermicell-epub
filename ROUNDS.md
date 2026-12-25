@@ -302,3 +302,4 @@ out.
 | WP-HC, the summation sign | 2026-12-25 | PDF, maths. A summation sign that a symbol font draws at the code of a letter is read as "∑" from its outline, instead of as that letter ("g 30 kb" for "∑ 30 kb") (W-2119). |
 | WP-HI (running header) | 2026-12-25 | PDF, headings. A running header that says its section's heading but for a letter, as when the raised A of "LaTeX" stands on a line of its own, no longer becomes a second heading (W-2140) |
 | WP-HX | 2026-12-25 | PDF, scans painted over their own text. Pages of old journals whose recognised text is in Courier are prose with paragraphs, no longer one block of program code (W-2127). The report warns that such text may miss parts of the print. |
+| WP-HS | 2026-12-25 | PDF, citations. A citation of an entry at the top of a page, with a heading under it, goes to the entry and not to the heading; so does one whose list is set in from the margin (W-2092). |

@@ -177,6 +177,9 @@ function entryIndex(blocks: Block[]): Map<number, Entry[]> {
   return out;
 }
 
+/** W-2092: how far right of a destination, in LP, the text of an entry it names may start. */
+const INSET_LP = 3;
+
 /**
  * W-1932: the entry whose printed line starts nearest the destination's height. A block's box
  * can't tell: the entries cut from one paragraph all keep that paragraph's box, a list is one
@@ -195,14 +198,22 @@ function landedEntry(
   const { x, y } = dest;
   if (y === undefined) return undefined;
   const old = from ? byId.get(from.slice(1)) : undefined;
-  if (old ? old.kind !== "paragraph" && old.kind !== "list" : !from?.startsWith("#page-"))
+  // W-2092: a heading stands under the entry when the page opens with the end of the list or
+  // over it when the entry is the first: an entry that the link names is meant, not the heading.
+  const heading = old?.kind === "heading" ? old : undefined;
+  if (
+    !heading &&
+    (old ? old.kind !== "paragraph" && old.kind !== "list" : !from?.startsWith("#page-"))
+  )
     return undefined;
+  const names = linkNames(texts);
+  const score = (e: Entry) => nameScore(e.text, names);
   const near: { entry: Entry; line: Line; off: number }[] = [];
-  for (const entry of entries.get(dest.pageIndex) ?? []) {
+  const look = (entry: Entry, left: number) => {
     let best: Line | undefined;
     let off = linePitch;
     for (const l of entry.lines) {
-      if (x !== undefined && (x < l.box.x - linePitch || x > l.box.x + l.box.width)) continue;
+      if (x !== undefined && (x < l.box.x - left || x > l.box.x + l.box.width)) continue;
       const d = Math.abs(l.box.y - y);
       if (d < off || (d === off && !best)) {
         best = l;
@@ -210,20 +221,30 @@ function landedEntry(
       }
     }
     if (best) near.push({ entry, line: best, off });
-  }
+  };
+  const own = entries.get(dest.pageIndex) ?? [];
+  for (const entry of own) look(entry, linePitch);
+  // W-2092: a destination at the page's margin, with the list's text set in from it.
+  if (!near.length)
+    for (const entry of own) if (score(entry) > 0) look(entry, INSET_LP * linePitch);
   // A destination often lies above its entry, on the end of the one before, and in some files
   // further down the page the more: the item of that list with the link's own number is meant.
   const cited = /^[[(]?(\d+)[\])]?$/u.exec(texts[0]?.trim() ?? "")?.[1];
-  const numbered = (entries.get(dest.pageIndex) ?? []).filter(
+  const numbered = own.filter(
     (e) =>
       cited !== undefined &&
       e.number === cited &&
       (e.block.id === old?.id || Math.abs((e.lines[0]?.box.y ?? Number.NaN) - y) <= 2 * linePitch),
   );
+  if (heading) {
+    const headed = nameScore(blockText(heading), names);
+    const named = near
+      .filter((n) => n.entry.block.kind !== "heading" && score(n.entry) > headed)
+      .sort((a, b) => score(b.entry) - score(a.entry) || a.off - b.off)[0];
+    return headed || !named ? undefined : { ...named.entry, from };
+  }
   if (numbered.length === 1 && numbered[0]) return { ...numbered[0], from };
   if (!near.length) return undefined;
-  const names = linkNames(texts);
-  const score = (e: Entry) => nameScore(e.text, names);
   near.sort((a, b) => a.off - b.off);
   let pick = near[0] as (typeof near)[number];
   // With no x to go by, each column has a line at that height: the link's words must choose.

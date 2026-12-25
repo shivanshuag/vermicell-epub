@@ -526,6 +526,62 @@ describe("W-1932 a destination lands on the entry its height names", () => {
   });
 });
 
+describe("W-2092 a heading beside the entry a link names", () => {
+  const cited = "as shown [117].";
+  const source = line(cited, 60, 150);
+  const at = cited.indexOf("[117]") * 5;
+  const cite = { ...para(cited), box: source.box, lines: [source] } as ParagraphBlock;
+  // The last entry of a list begun on the page before, then a heading.
+  const list = {
+    kind: "list",
+    id: "l",
+    pageIndex: 0,
+    ordered: true,
+    items: [
+      { marker: "[116]", content: [], lines: [line("Earlier entry.", 75, 700)] },
+      {
+        marker: "[117]",
+        content: [{ kind: "text", text: "Yuan. Codes." }],
+        lines: [line("Yuan. Codes.", 75, 80, { pageIndex: 1 })],
+      },
+    ],
+  } as unknown as Block;
+  const heading = (text: string): Block =>
+    ({
+      kind: "heading",
+      id: "h",
+      pageIndex: 1,
+      level: 1,
+      content: [{ kind: "text", text }],
+      box: { x: 60, y: 110, width: 200, height: 14 },
+    }) as unknown as Block;
+  const go = (text: string, x = 75) => {
+    const link = {
+      box: { ...source.box, x: source.box.x + at, width: 25 },
+      target: { pageIndex: 1, x, y: 74 },
+    };
+    const out = placeLinks({
+      blocks: [cite, list, heading(text)],
+      pages: [{ index: 0, lines: [source], links: [link] }],
+    });
+    const hit = (out.blocks[0] as ParagraphBlock).content.find((i) => i.kind === "text" && i.href);
+    return hit?.kind === "text" ? hit.href : undefined;
+  };
+
+  it("goes to the entry, not to the heading under it", () => {
+    expect(go("A Circuit notation")).toBe("#l-item-2");
+  });
+
+  it("goes to an entry set in from the margin the link leads to", () => {
+    expect(go("References", 45)).toBe("#l-item-2");
+    expect(go("References", 20)).toBe("#h");
+  });
+
+  it("stays on a heading that the link names", () => {
+    expect(go("117 Circuit notation")).toBe("#h");
+  });
+});
+
 describe("W-1935 a link in a note stays in the note", () => {
   const url = "https://law.example/acts/8";
   const body = line("The Shore Act 2018 set a duty on the towns.37", 60, 100);
