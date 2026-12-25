@@ -31,6 +31,7 @@ import type {
   ItemMarker,
   Line,
   MarginStats,
+  PageLayout,
   PageZones,
   Paragraph,
   ParagraphAttrs,
@@ -691,17 +692,26 @@ function paragraphsOf(
     !!infos[k]?.mono &&
     !!infos[k + 1]?.mono &&
     obstacles.some((o) => between(o, infos[k]?.line, infos[k + 1]?.line));
+  const codeAt = (k: number) =>
+    !bodyMono && !!infos[k]?.mono && (!!infos[k + 1]?.mono || parted(k - 1));
+  // W-2128: where each segment ends, and those of a poem.
+  const ends = new Map<number, number>();
+  for (let k = 0, end = 0; k < infos.length; k = end) {
+    end = codeAt(k) ? k + 1 : segmentEnd(infos, k, frame, st, bodyMono);
+    if (!codeAt(k)) ends.set(k, end);
+  }
+  const poem = poemSegments(infos, ends, frame, !!stats.poems);
   let i = 0;
   while (i < infos.length) {
     // W-41: two or more mono lines in a book whose body is not mono are a code block.
-    if (!bodyMono && infos[i]?.mono && (infos[i + 1]?.mono || parted(i - 1))) {
+    if (codeAt(i)) {
       let j = i;
       while (infos[j + 1]?.mono && !parted(j)) j++;
       out.push(paragraph(infos.slice(i, j + 1), "code", "code", region, index, frame, stats));
       i = j + 1;
       continue;
     }
-    const end = segmentEnd(infos, i, frame, st, bodyMono);
+    const end = ends.get(i) ?? segmentEnd(infos, i, frame, st, bodyMono);
     const segment = infos.slice(i, end);
     const signal = i === 0 ? "start" : boundarySignal(infos, i, frame, st);
     // W-38 (changed in WP-F3): a few lines all in display type are a title broken over
@@ -716,7 +726,10 @@ function paragraphsOf(
         ));
     // W-2112: a line back from the picture beside it changes nothing of how the others are read.
     const seen = segment.filter((s) => !s.line.figureEdge);
-    if (!display && isVerse(seen.length >= VERSE_MIN_LINES ? seen : segment, frame)) {
+    if (
+      !display &&
+      (poem.has(i) || isVerse(seen.length >= VERSE_MIN_LINES ? seen : segment, frame))
+    ) {
       out.push(paragraph(segment, "verse", "verse", region, index, frame, stats));
     } else {
       // Inside a segment only the soft signals (e)–(h) and W-38's single line split prose.
@@ -1796,6 +1809,186 @@ const RELATION_IN_TEXT = /\s[=≤≥≈≠<>]\s/u;
 /** W-1452: an English word that sentences carry and formulas do not. */
 const PROSE_WORD =
   /(?:^|\s)(?:where|that|the|and|of|is|are|we|for|with|on|by|only|since|then|which|so|thus|hence)(?=\s|[,.;:]|$)/iu;
+
+/** W-2128: how many sentences must run on from line to line before a poem is told by them. */
+const POEM_MIN_PAIRS = 6;
+/** W-2128: the least share of the lines that they are: a list's lines are sentences of their own. */
+const POEM_PAIRS_SHARE = 0.3;
+/** W-2128: how many phrase marks they must hold. */
+const POEM_MIN_MARKS = 8;
+/** W-2128: the least share of a poem's lines with room, of its marks at line ends, and their sum. */
+const POEM_MIN_ROOM = 0.45;
+const POEM_MIN_ENDS = 0.5;
+const POEM_MIN_SCORE = 1.2;
+/** W-2128: the share of the line ends that one right edge explains, at most (a paragraph's: all). */
+const POEM_MAX_FIT = 0.7;
+/** W-2128: how far a line may stop off the edge that explains it (em). */
+const EDGE_TOL_EM = 0.15;
+/** W-2128: so many marks, with this share at line ends, need no room (short metres of even lines). */
+const POEM_ENDS_ALONE = 0.8;
+const POEM_ENDS_MARKS = 20;
+/** W-2128: a book of poems has this many poem pages, and this share of its pages. */
+const POEM_BOOK_MIN_PAGES = 8;
+const POEM_BOOK_SHARE = 0.1;
+/** W-2128: in it, fewer lines tell a poem, by the sum of both shares. */
+const POEM_BOOK_MIN_PAIRS = 3;
+const POEM_BOOK_MIN_SCORE = 0.7;
+/** W-2128: segments whose widths differ by more than this factor are not of one poem. */
+const POEM_WIDTH_RATIO = 1.5;
+/** W-2128: a mark that ends a phrase, and one at the end of a line. */
+const PHRASE_MARK = /[,;:.!?](?=[^\p{L}\p{N}\s]*(?:\s|$))/gu;
+const PHRASE_MARK_END = /[,;:.!?][^\p{L}\p{N}]*$/u;
+
+/**
+ * W-2128 (new in WP-HX): the segments, by their first line, of a poem that begins its lines with
+ * small letters unless a sentence begins there (Italian, Finnish and Spanish verse, much modern
+ * verse). One stanza of it looks like wrapped prose; many lines do not. Justified prose has no line
+ * with room for the next word, and ragged prose has its marks anywhere: one in five falls on a
+ * line's end; and one right edge explains where nearly all of its lines stop, each at the last word
+ * that fits. A poem's lines end with their phrases, and the next word would often have fitted in
+ * the poem's own width. Items of a list are never a poem. Measured over neighbouring segments of about one width, on the lines whose
+ * sentence runs on into a small letter. Where many pages are poems, fewer lines tell one.
+ */
+function poemSegments(
+  infos: LineInfo[],
+  ends: Map<number, number>,
+  frame: Frame,
+  poemBook: boolean,
+): Set<number> {
+  const out = new Set<number>();
+  let group: Array<[number, number]> = [];
+  let width = 0;
+  const close = () => {
+    if (
+      isPoem(
+        group.map(([a, b]) => infos.slice(a, b)),
+        frame,
+        poemBook,
+      )
+    )
+      for (const [a, b] of group) if (stanza(infos.slice(a, b))) out.add(a);
+    group = [];
+    width = 0;
+  };
+  for (const [a, b] of ends) {
+    if (group.length && group.at(-1)?.[1] !== a) close();
+    const seg = infos.slice(a, b);
+    const w = Math.max(...seg.map((s) => s.right)) - Math.min(...seg.map((s) => s.left));
+    if (seg.length > 1) {
+      if (width && (w > POEM_WIDTH_RATIO * width || width > POEM_WIDTH_RATIO * w)) close();
+      width = Math.max(width, w);
+    }
+    group.push([a, b]);
+  }
+  close();
+  return out;
+}
+
+/** W-2128: a title's lines have no phrase mark and run on nowhere; a formula's need hold no word. */
+function stanza(seg: LineInfo[]): boolean {
+  if (seg.length < 2 || !seg.every((s) => /\p{L}{2}/u.test(s.line.text))) return false;
+  return seg.some((s, k) => {
+    const next = seg[k + 1];
+    return PHRASE_MARK_END.test(s.line.text) || (!!next && wrapsOnto(s, next));
+  });
+}
+
+function isPoem(segs: LineInfo[][], frame: Frame, poemBook: boolean): boolean {
+  const count = lineEnds();
+  if (!poemBook && segs.some((seg) => seg.some((s) => s.item))) return false;
+  const own = Math.max(...segs.flat().map((s) => s.right));
+  for (const seg of segs)
+    for (let k = 0; k + 1 < seg.length; k++) {
+      const a = seg[k] as LineInfo;
+      const b = seg[k + 1] as LineInfo;
+      const at = frameAt(frame, a);
+      const measure = { ...at, right: Math.min(at.right, own) };
+      if (!countLineEnd(count, a.line, b.line, wrapsOnto(a, b), measure)) return false;
+    }
+  return poemBook
+    ? count.pairs >= POEM_BOOK_MIN_PAIRS && score(count).sum >= POEM_BOOK_MIN_SCORE
+    : poemLines(count);
+}
+
+interface LineEnds {
+  lines: number;
+  /** Lines whose sentence runs on into a small letter, and those of them that had room. */
+  pairs: number;
+  room: number;
+  /** Phrase marks, and those at a line's end. */
+  marks: number;
+  atEnd: number;
+  /** For each line that runs on, the right edges a paragraph could have to stop it there. */
+  edges: Array<[number, number]>;
+}
+
+const lineEnds = (): LineEnds => ({ lines: 0, pairs: 0, room: 0, marks: 0, atEnd: 0, edges: [] });
+
+/** W-2128: counts the end of line `a`; false when a word is broken over it (prose). */
+function countLineEnd(n: LineEnds, a: Line, b: Line, runsOn: boolean, frame: Frame): boolean {
+  if (brokenWord(a, b)) return false;
+  n.lines++;
+  const text = a.text.trimEnd();
+  n.marks += text.match(PHRASE_MARK)?.length ?? 0;
+  if (PHRASE_MARK_END.test(text)) n.atEnd++;
+  if (runsOn) {
+    n.pairs++;
+    if (hadRoom(a, b, frame)) n.room++;
+    const right = lineRight(a);
+    const tol = EDGE_TOL_EM * a.size;
+    n.edges.push([right - tol, right + nextWordWidth(b) + tol]);
+  }
+  return true;
+}
+
+function score(n: LineEnds): { room: number; ends: number; sum: number } {
+  const room = n.room / Math.max(1, n.pairs);
+  const ends = n.atEnd / Math.max(1, n.marks);
+  return { room, ends, sum: room + ends };
+}
+
+/** W-2128: the largest share of the lines that a paragraph of one width would end where they do. */
+function edgeFit(edges: Array<[number, number]>): number {
+  // The best edge is where one of the ranges begins.
+  const at = ([edge]: [number, number]) => edges.filter(([l, h]) => l <= edge && edge <= h).length;
+  return Math.max(0, ...edges.map(at)) / Math.max(1, edges.length);
+}
+
+/** W-2128: the lines tell a poem by themselves, in any book. */
+function poemLines(n: LineEnds): boolean {
+  if (n.pairs < POEM_MIN_PAIRS || n.pairs < POEM_PAIRS_SHARE * n.lines) return false;
+  if (n.marks < POEM_MIN_MARKS) return false;
+  const { room, ends, sum } = score(n);
+  if (n.marks >= POEM_ENDS_MARKS && ends >= POEM_ENDS_ALONE) return true;
+  if (room < POEM_MIN_ROOM || ends < POEM_MIN_ENDS || sum < POEM_MIN_SCORE) return false;
+  return edgeFit(n.edges) <= POEM_MAX_FIT;
+}
+
+/** W-2128: a book of poems: that many of its pages are a poem's by their own lines. */
+export function isPoemBook(layouts: PageLayout[], stats: BookStats): boolean {
+  let pages = 0;
+  let poems = 0;
+  for (const { regions } of layouts) {
+    const n = lineEnds();
+    let whole = true;
+    for (const region of regions) {
+      const lines = region.lines.filter((l) => !l.furniture && l.text.trim());
+      if (!lines.length) continue;
+      const right = Math.max(...lines.map(lineRight));
+      const frame = { ...regionFrame(region, stats, lines), right };
+      for (let k = 0; whole && k + 1 < lines.length; k++) {
+        const a = lines[k] as Line;
+        const b = lines[k + 1] as Line;
+        const end = textWithoutTrailingSup(a).replace(CLOSERS, "");
+        const runsOn = !STRONG_END.test(end) && /^\p{Ll}/u.test(b.text.trimStart());
+        whole = countLineEnd(n, a, b, runsOn, frame);
+      }
+    }
+    if (n.pairs || n.marks) pages++;
+    if (whole && poemLines(n)) poems++;
+  }
+  return poems >= POEM_BOOK_MIN_PAGES && poems >= POEM_BOOK_SHARE * pages;
+}
 
 function isVerse(seg: LineInfo[], frame: Frame): boolean {
   if (seg.length < VERSE_MIN_LINES) return false;

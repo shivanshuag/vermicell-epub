@@ -751,6 +751,8 @@ export interface BookStats {
   bodyBottom: { odd: number; even: number };
   /** W-2085: the book sets its speech with dashes, so a dash opening a line is no bullet. */
   speech?: boolean;
+  /** W-2128: many of the book's pages are poems by their own lines. */
+  poems?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------

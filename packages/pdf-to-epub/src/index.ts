@@ -52,7 +52,7 @@ import { detectFurniture, giveBackHeads } from "./stages/s5-furniture.ts";
 import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
 import { computeBookStats } from "./stages/s7-statistics.ts";
 import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
-import { buildParagraphs, loneStop, signPiecesOnly } from "./stages/s9-paragraphs.ts";
+import { buildParagraphs, isPoemBook, loneStop, signPiecesOnly } from "./stages/s9-paragraphs.ts";
 import { referencePage } from "./stages/s9-reference.ts";
 import {
   findScreenplay,
@@ -846,6 +846,8 @@ async function convertOnce(
     });
     // W-2085: a book that opens its speech with dashes.
     if (timed("s9", () => speechDashes(layouts, stats))) stats.speech = true;
+    // W-2128: a book with many poems.
+    if (timed("s7", () => isPoemBook(layouts, stats))) stats.poems = true;
     inspect?.("pages", pages);
     inspect?.("layouts", layouts);
     inspect?.("stats", stats);

@@ -6120,6 +6120,29 @@ text only.
 (common in German and Italian magazines) lost its visible hyphen and was joined to its second half
 with a word space ("Verord nung", "Grundsiche rung", "unter suchen").
 
+**W-2128 Many lines tell a poem that one stanza does not.** *(New in WP-HX; S9, `poemSegments`,
+`isPoemBook`; with W-38, W-744, W-802.)* Verse that begins its lines with small letters unless a
+sentence begins there (Italian, Finnish, Spanish and much modern verse) looks, three lines at a time,
+like prose wrapped to its own measure. So neighbouring segments of about one width
+(`POEM_WIDTH_RATIO`) are measured together by two shares: of the lines whose sentence runs on into a
+small letter, those that had room for the next word within the segments' own widest line; and of the
+phrase marks (comma, stop, colon), those at a line's end. Justified prose has no line with room, and
+ragged prose has one mark in five or so at a line's end; a poem has both (`POEM_MIN_ROOM`,
+`POEM_MIN_ENDS`, `POEM_MIN_SCORE`) over `POEM_MIN_PAIRS` lines (and `POEM_PAIRS_SHARE` of all)
+and `POEM_MIN_MARKS` marks. A third
+measure keeps ragged captions out: some right edge explains where nearly all lines of a paragraph
+stop, each at the last word that fits; for a poem no edge explains more than `POEM_MAX_FIT` of them.
+A long poem in a short metre of even lines has little room, so `POEM_ENDS_MARKS` marks with nearly
+all at line ends (`POEM_ENDS_ALONE`) do too. Its segments of two lines or more are verse, but not a
+title among them (no phrase mark at a line's end, no sentence that runs on) nor pieces of a formula (a
+line without a word). In a book
+of poems, where `POEM_BOOK_MIN_PAGES` pages and a share of `POEM_BOOK_SHARE` are poems by this test,
+fewer lines do (`POEM_BOOK_MIN_PAIRS`), by the sum of the shares alone (`POEM_BOOK_MIN_SCORE`).
+Outside such a book, lines with a list item among them are no poem. A word broken over a line's end
+makes it prose. *Why:* the Divine Comedy and
+the Kalevala came out as prose, five of six line ends gone. *Could go wrong:* a list of phrases that
+each end in a comma keeps its lines, which is how it is printed.
+
 **W-1103 A deck or caption wrapped to its own measure is no verse.** *(New in WP-BD; S9,
 `wrappedToOwnMeasure`; with W-38, W-961, W-963.)* A segment is not verse when, at every break where
 no sentence ends, the line had no room against the segment's own widest line for the next line's

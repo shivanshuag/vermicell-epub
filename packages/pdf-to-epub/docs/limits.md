@@ -2639,3 +2639,18 @@ checker's own (letter spacing, run-together words, broken text layers).
 | (shares; WP-HV) | 0.25, 0.35, 0.5, 0.8, 0.9 | src/stages/s16-figure-edges.ts | a drawing's edge may reach 0.35 × the size into a line, or 0.5 when it covers a quarter of its width; a rule parts two lines when it covers 0.9 of their shared width; pieces of a tint are in line when one is 0.8 as wide as the other | shares | W-2112 | the capitals stay clear of the drawing's edge |
 | `CELL_GAP` (WP-HU) | 0.6 | src/stages/s16-table-continued.ts | between the cells of a row left outside the table, at least | × type size | W-2158 | a word space is a third of the size, a wide one half |
 | `ROW_REACH` (WP-HU) | 1.35 | src/stages/s16-table-continued.ts | how far over a table's first row a row left outside it stands, at most | × the distance of its first two rows | W-2158 | rows of one table stand evenly |
+| `POEM_MIN_PAIRS` (WP-HX) | 6 | src/stages/s9-paragraphs.ts | sentences that run on from line to line before a poem is told by them | lines | W-2128 | two stanzas of four lines; fewer lines say too little |
+| `POEM_PAIRS_SHARE` (WP-HX) | 0.3 | src/stages/s9-paragraphs.ts | share of the lines that such sentences run on from, at least | share | W-2128 | a contents list and its notes 0.14, poems 0.45 to 0.9 |
+| `POEM_MIN_MARKS` (WP-HX) | 8 | src/stages/s9-paragraphs.ts | phrase marks they must hold | marks | W-2128 | shares of fewer marks are chance (captions, credits) |
+| `POEM_MIN_ROOM` (WP-HX) | 0.45 | src/stages/s9-paragraphs.ts | share of those lines with room for the next word | share | W-2128 | justified prose is near 0; poems in long metres 0.45 to 1 |
+| `POEM_MIN_ENDS` (WP-HX) | 0.5 | src/stages/s9-paragraphs.ts | share of the marks that stand at a line's end | share | W-2128 | ragged captions reach 0.42 to 0.58 with little room; poems in the open sets are at 0.55 to 1 |
+| `POEM_MIN_SCORE` (WP-HX) | 1.2 | src/stages/s9-paragraphs.ts | both shares together | share | W-2128 | ragged captions and lists reach 1.08, the single poems found 1.26 to 1.9 |
+| `POEM_ENDS_ALONE` (WP-HX) | 0.8 | src/stages/s9-paragraphs.ts | share of the marks at line ends from which no room is asked | share | W-2128 | short metres of even lines (the Kalevala is at 1) |
+| `POEM_ENDS_MARKS` (WP-HX) | 20 | src/stages/s9-paragraphs.ts | marks from which `POEM_ENDS_ALONE` counts | marks | W-2128 | a caption of nine lines can end each line with a comma by chance |
+| `POEM_MAX_FIT` (WP-HX) | 0.7 | src/stages/s9-paragraphs.ts | share of the line ends one right edge explains, at most | share | W-2128 | a paragraph's are nearly all explained by its edge; poems are at 0.25 to 0.6 |
+| `EDGE_TOL_EM` (WP-HX) | 0.15 | src/stages/s9-paragraphs.ts | how far a line may stop off the edge that explains it | em | W-2128 | less than a word space |
+| `POEM_BOOK_MIN_PAGES` (WP-HX) | 8 | src/stages/s9-paragraphs.ts | poem pages in a book with many poems | pages | W-2128 | magazines and reports have at most 2 pages that look like it |
+| `POEM_BOOK_SHARE` (WP-HX) | 0.1 | src/stages/s9-paragraphs.ts | share of the pages that are poem pages in it | share | W-2128 | a quarter or more of the pages in books of verse; manuals and reports have none |
+| `POEM_BOOK_MIN_PAIRS` (WP-HX) | 3 | src/stages/s9-paragraphs.ts | as `POEM_MIN_PAIRS`, in such a book | lines | W-2128 | one stanza |
+| `POEM_BOOK_MIN_SCORE` (WP-HX) | 0.7 | src/stages/s9-paragraphs.ts | as `POEM_MIN_SCORE`, in such a book | share | W-2128 | its justified prose is at 0 to 0.3, its poems at 0.7 to 2 |
+| `POEM_WIDTH_RATIO` (WP-HX) | 1.5 | src/stages/s9-paragraphs.ts | how much wider one segment of a poem may be than another | ratio | W-2128 | prose around a poem is set to the full measure |
