@@ -361,9 +361,19 @@ async function readImageBytes(
       cache.last?.page.cleanup();
       cache.last = undefined;
       const page = await doc.getPage(pageIndex + 1);
-      const ops = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
       const inline = new Map<string, unknown>();
-      const ids = readImages(pdfjs, ops, [1, 0, 0, 1, 0, 0], inline).map((image) => image.id);
+      const read = (ops: Drawing) =>
+        readImages(pdfjs, ops, [1, 0, 0, 1, 0, 0], inline).map((image) => image.id);
+      // W-2020: read for drawing first, which the check drawing of the page (W-132) then uses.
+      const drawing = streamedIds && (await openDrawing(doc, page));
+      let ids = drawing ? read(drawing) : [];
+      const whole =
+        ids.length === streamedIds?.length &&
+        ids.every((one) => !one.startsWith("inline-") || inline.has(one));
+      if (!whole) {
+        inline.clear();
+        ids = read(await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE }));
+      }
       const data: unknown[] = [];
       for (const fresh of ids) {
         if (fresh.startsWith("mask-")) data.push(undefined);
@@ -386,6 +396,37 @@ async function readImageBytes(
   } catch {
     return undefined;
   }
+}
+
+type Drawing = { fnArray: number[]; argsArray: unknown[] };
+
+/**
+ * W-2020: a page's operators as pdf.js draws them, on the page until it is cleaned up. A page
+ * read with `getOperatorList` and then drawn has every picture decoded twice; a drawing that
+ * leaves every operator out reads the page once for both. pdf.js joins some operators of a
+ * drawing into one, so the caller checks that every picture is there with its pixels.
+ */
+export async function openDrawing(doc: PDFDocumentProxy, page: PDFPageProxy) {
+  const target = createCanvas(doc, 1, 1);
+  if (!target?.context) return undefined;
+  type Params = Parameters<PDFPageProxy["render"]>[0];
+  try {
+    await page.render({
+      canvas: target.canvas as unknown as Params["canvas"],
+      canvasContext: target.context as unknown as Params["canvasContext"],
+      viewport: page.getViewport({ scale: 1 }),
+      annotationMode: 0,
+      operationsFilter: () => false,
+    } as Params).promise;
+    for (const state of intentStates(page)?.values() ?? [])
+      if (!state.opListReadCapability && state.operatorList?.lastChunk)
+        return state.operatorList as Drawing;
+  } catch {
+    // Read without drawing, as a page that cannot be drawn is.
+  } finally {
+    release(target.canvas);
+  }
+  return undefined;
 }
 
 /** Waits for pdf.js to send an object of the page just drawn (pixels, or null on a failed

@@ -2,7 +2,13 @@
 
 import { describe, expect, it } from "vitest";
 import { extractor, makePdf } from "../../test/pdf.ts";
-import { forgetOperatorLists, intentStates, keepNoPaths, keepWholeRecord } from "./pdfjs.ts";
+import {
+  forgetOperatorLists,
+  intentStates,
+  keepNoPaths,
+  keepWholeRecord,
+  openDrawing,
+} from "./pdfjs.ts";
 
 const words = "A line of body text so that the page reads as a text page with figures.";
 const page = (grey: number) => ({
@@ -99,6 +105,31 @@ describe("W-1290/W-1291 pdf.js keeps no operator list or paths it no longer need
     ]);
     expect(a.some((s) => s.endsWith("none"))).toBe(false);
     expect(b).toEqual(a);
+  });
+});
+
+describe("W-2020 a page's pictures are read from the list pdf.js draws it from", () => {
+  it("the page is read once for its pictures and its drawing", async () => {
+    await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = pdfjs.getDocument({ data: await twoPages(), verbosity: 0 });
+    const doc = await task.promise;
+    try {
+      const p = await doc.getPage(1);
+      const drawing = await openDrawing(doc, p);
+      const read = await p.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
+      const painted = (ops: typeof read | typeof drawing) =>
+        ops?.fnArray.flatMap((fn, i) =>
+          fn === pdfjs.OPS.paintImageXObject ? [(ops.argsArray[i] as unknown[])[1]] : [],
+        );
+      expect(painted(drawing)).toHaveLength(1);
+      expect(painted(drawing)).toEqual(painted(read));
+      // The list stays on the page, so the drawing that follows reads nothing again.
+      const drawn = [...(intentStates(p)?.values() ?? [])].map((state) => state.operatorList);
+      expect(drawn).toContain(drawing);
+    } finally {
+      await task.destroy();
+    }
   });
 });
 

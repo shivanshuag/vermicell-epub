@@ -9170,6 +9170,19 @@ byte by byte was a noticeable share of reading it; the empty `ImageData` was a s
 copy of every photo written as JPEG. *How it could go wrong:* nothing in the output (the same
 bytes in the same order; a test of the extractor's pictures covers it).
 
+**W-2020 A page is read once for its pictures and its drawing.** *(New in WP-HJ; `openDrawing`
+in `src/extract/pdfjs.ts`; changes W-1290.)* When a page's pictures are asked for, the page is
+first opened the way pdf.js draws it, by a drawing that leaves every operator out, and the
+pictures are found in that operator list. The list stays on the page, so the check drawing of
+the page (W-132) uses it and its decoded pictures. pdf.js joins some operators of a drawing into
+one (a run of small inline pictures), so the list counts only when it holds as many pictures as
+the page was first read with, each with its pixels; otherwise the page is read without drawing,
+as before. *Origin:* new. *Why:* pdf.js keeps a page read for its operators apart from a page
+read for drawing, and decoded every picture again for each. *How it could go wrong:* nothing in
+the book, since the pixels come from the same decoder; the list now stays until another page's
+pictures are asked for, one copy of it as with W-1290, and it is found through a pdf.js field
+outside its API (`_intentStates`), which a test checks on the pinned version.
+
 **W-1294 A part of a page is drawn with the operators that reach it.** *(New in WP-DB;
 `renderPage` and `reaching` in `src/extract/pdfjs.ts`, `PARTIAL_DRAW_MARGIN`.)* The first
 drawing of a whole page (S16's check drawing, W-132, or the cover) asks pdf.js to record where
