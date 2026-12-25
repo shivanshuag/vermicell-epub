@@ -10196,6 +10196,42 @@ that is only a sign ("3 – 1"), and not at a cell with lines of its own. *Origi
 together, and names of several words could not be told apart. *How it could go wrong:* a phrase that a page
 spreads over several cells gets a mark inside it.
 
+**W-2045 A box whose label is hidden is not hidden.** *(New in WP-HL; html-to-epub, `JUNK` and
+`shieldPictureBox` in `packages/html-to-epub/src/preclean.ts`.)* "label-hidden" and
+"label-visually_hidden" name a box that shows its content without a label, so they are no longer read as "hidden".
+The article extractor reads such words too, and "media". So a box without words, with one picture, beside
+a paragraph of prose, loses its class names for the extractor when these are its only words of furniture. *Origin:*
+new. *Why:* the screenshots of an article were left out for the name of their box. *How it could go wrong:* a
+picture that is no part of the text, alone in a box so named between its paragraphs.
+
+**W-2046 A caption that the text also says, or that is a link.** *(New in WP-HL; html-to-epub, `restoreFigures` in
+`packages/html-to-epub/src/index.ts`.)* A figure that the extractor left out goes back unless its caption stands in
+the text already. A caption of fewer than eight words without a closing full stop (a speaker's name)
+counts as standing there only as a line of its own, not inside a sentence. A caption that is mostly a link
+no longer marks the figure as a card when the one link goes round picture and caption, to the
+picture's own file or page. *Origin:* new. *How it could go wrong:* a teaser with a short title whose link
+opens a picture.
+
+**W-2047 A picture alone between two paragraphs.** *(New in WP-HL; html-to-epub, `picturesAlone` and
+`restorePictures` in the same file.)* A picture outside a figure, with no words in its boxes up to the box that holds the
+paragraph before it and the one after it, goes back between them when the extractor kept both and left it out. It
+stands before a heading that follows it in the page. Marks, sidebars, and pictures in a link to anything but their
+own file or page don't count. *Origin:* new. *Why:* plots set in a wide box between two text boxes were lost.
+*How it could go wrong:* an advertisement without a link, a label or a name.
+
+**W-2048 Captions hidden from screen readers or set in the figure's footer.** *(New in WP-HL; html-to-epub,
+`figureCaptions` in `packages/html-to-epub/src/preclean.ts`.)* A figure's only caption stays when it is marked
+`aria-hidden`: the picture's description says the same to a screen reader, and the eye reads the caption. With a
+second caption that isn't hidden, the hidden one is a copy and goes as before. Words in the figure's own `<footer>` are its
+caption, or follow the caption it has (the credit), unless they are mostly links, a list or a quotation's source. They are set as
+run-on text, because paragraphs there would weigh in the search for the text's box. *Origin:* new. *How it could go
+wrong:* a footer that holds a control's words.
+
+**W-2049 One lead in two sizes.** *(New in WP-HL; html-to-epub, `pathKey` in `packages/html-to-epub/src/index.ts`.)* The lead
+picture is not put above the text when the text has the same file at another size, told by a size at the end of the
+file's name ("ship-1152x648.jpg", "ship-640x427.jpg"). *Origin:* new. *How it could go wrong:* two different pictures whose names
+differ only in such a size.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

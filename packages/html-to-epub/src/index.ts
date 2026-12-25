@@ -7,11 +7,13 @@ import {
   all,
   linkDensity,
   linkedLength,
+  PICTURE_PAGE_MARK,
   parseHtml,
   spacedText,
   startsBefore,
   TREE_MARK,
   tag,
+  textBeside,
   textOf,
 } from "./dom.ts";
 import { emojiAsText } from "./emoji.ts";
@@ -49,6 +51,7 @@ import {
   dropPromoPictures,
   dropTitleEcho,
   dropTrustBox,
+  figureCaptions,
   figuresFromCaptions,
   fixUrlsAndImages,
   flattenRepeatedItems,
@@ -416,6 +419,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   pictureTables(doc);
   pictureGalleries(doc, pageUrl);
   pictureButtons(doc);
+  figureCaptions(doc);
   captionedBoxes(doc);
   figuresFromCaptions(doc);
   dropIcons(doc);
@@ -469,6 +473,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     d.i = ((last && order.get(last)) ?? -1) + 0.4;
   }
   const loose = heroImgs.map(toBlock);
+  const alone = picturesAlone(doc, loose, blocks);
   const lists = textLists(doc);
   const rows = textRows(blocks);
   // Readability changes the page as it reads it; keep a copy for a second look (below).
@@ -590,6 +595,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       [leadInfo.src, metadata.leadImage].filter((u): u is string => !!u),
     );
     restoreFigures(article, blocks);
+    restorePictures(article, alone);
     restoreProse(article, blocks, decks);
     restoreLists(article, lists);
     restoreRows(article, rows);
@@ -749,8 +755,14 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
   lap("sanitise");
   // No picture in the text but a real lead image (often outside the article element): put it first.
   // Or a hero shown on the page above the text but outside what Readability kept (a news site's hero image).
-  // A picture is known by its source: the same address in another crop of a resizing proxy.
-  const pathKey = (u: string | undefined) => (u ? pictureSource(u).toLowerCase() : "");
+  // A picture is known by its source: the same address in another crop of a resizing proxy, or
+  // the same file saved at another size ("ship-1152x648.jpg" and "ship-640x427.jpg").
+  const pathKey = (u: string | undefined) =>
+    u
+      ? pictureSource(u)
+          .toLowerCase()
+          .replace(/-\d{2,5}x\d{2,5}(?=\.\w+$)/, "")
+      : "";
   // When the picture beside the headline is back already, the lead image is only its stand-in:
   // shown when that picture cannot be (one lead).
   const sameAsLead = (i: ImageRef) =>
@@ -1914,6 +1926,9 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     article.contains(b.el) ? b.el : b.text ? inArticle.get(b.text) : undefined;
   const srcs = new Set(all(article, "img").map((i) => i.getAttribute("src")));
   const text = norm(textOf(article));
+  const lines = new Set(
+    all(article, "p, div, figcaption, li, td, h1, h2, h3, h4, h5, h6").map((e) => norm(textOf(e))),
+  );
   // The page's paragraphs, not a caption's, nor a sidebar's set between the text's boxes (a
   // newsletter box's line before a full-width picture).
   const paras = blocks.filter(
@@ -1930,12 +1945,13 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     // A gallery's thumbnail (pictureGalleries) is known by its picture: its caption may name
     // something the text names too.
     const gallery = f.el.hasAttribute(GALLERY_MARK);
-    if (
-      f.text &&
-      !gallery &&
-      (linkedLength(f.clone) > 0.5 * f.text.length || text.includes(f.text))
-    )
-      continue;
+    if (f.text && !gallery) {
+      if (linkedLength(f.clone) > 0.5 * f.text.length && !opensItself(f.clone)) continue;
+      // A caption of a few words (a speaker's name) may stand in a sentence of the text: it is
+      // there already only as a line of its own.
+      const short = countWords(f.text) < SHORT_CAPTION && !/[.!?。！？]$/u.test(f.text);
+      if (short ? lines.has(f.text) : text.includes(f.text)) continue;
+    }
     // A gallery of buttons may stand below the page's facts, which are no part of the article.
     const opens = f.el.getAttribute(GALLERY_MARK) === "opens";
     const prev = paras.findLast((p) => p.i < f.i && (!opens || !!nodeOf(p)));
@@ -2003,6 +2019,91 @@ function restoreFigures(article: Element, blocks: Block[]): void {
     closing.set(prev, node);
     srcs.add(f.src);
   }
+}
+
+/** A picture outside a figure that stands alone between two paragraphs (picturesAlone). */
+interface AlonePicture {
+  fig: Element;
+  src: string;
+  prev: Block;
+  next: Block;
+  /** A heading stands between the picture and the next paragraph. */
+  headed: boolean;
+}
+/**
+ * Pictures outside figures that stand alone between two paragraphs of the text: no words in
+ * their boxes, up to the box that holds both paragraphs. Not a mark (markPicture), nor one in a
+ * sidebar, in a line of text, or in a link other than to its own file or page.
+ */
+function picturesAlone(doc: Document, loose: Block[], blocks: Block[]): AlonePicture[] {
+  const paras = blocks.filter((b) => b.kind === "p" && b.text && !b.el.closest("figure"));
+  const heads = all(doc, "h2, h3, h4, h5, h6");
+  const out: AlonePicture[] = [];
+  for (const b of loose) {
+    if (!b.src || b.side || GENERIC_IMAGE.test(b.src) || markPicture(b)) continue;
+    const next = paras.find((p) => p.i > b.i);
+    const prev = next && paras[paras.indexOf(next) - 1];
+    if (!prev || prev.side || next.side) continue;
+    let box = b.el;
+    while (box.parentElement && !textBeside(box.parentElement, box)) box = box.parentElement;
+    const flow = box.parentElement;
+    if (!flow?.contains(prev.el) || !flow.contains(next.el)) continue;
+    if (box.contains(prev.el) || box.contains(next.el)) continue;
+    const link = b.el.closest("a[href]");
+    if (link && !opensPicture(link, b.el)) continue;
+    const fig = doc.createElement("figure");
+    fig.append(b.clone);
+    const headed = heads.some((h) => startsBefore(b.el, h) && startsBefore(h, next.el));
+    out.push({ fig, src: b.src, prev, next, headed });
+  }
+  return out;
+}
+
+/** A link to its picture's own file or page, not to another story. */
+function opensPicture(link: Element, img: Element): boolean {
+  const file = /\.(gif|jpe?g|png|webp|avif|svg)([?#]|$)/i.test(link.getAttribute("href") ?? "");
+  return file || img.hasAttribute(PICTURE_PAGE_MARK);
+}
+
+/**
+ * Pictures alone between two paragraphs of the text (picturesAlone) that Readability left out
+ * (it drops a box by its name, "media", and passes over a box with no words beside the text's
+ * own) go back between them, when it kept both.
+ */
+function restorePictures(article: Element, alone: AlonePicture[]): void {
+  if (!alone.length) return;
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const said = new Map(all(article, "p").map((p) => [norm(textOf(p)), p] as const));
+  const nodeOf = (b: Block) => (article.contains(b.el) ? b.el : said.get(b.text));
+  const shown = all(article, "img").map((i) => i.getAttribute("src") ?? "");
+  const srcs = new Set(shown);
+  const stems = new Set(shown.map(pictureStem).filter(Boolean));
+  for (const p of alone) {
+    if (srcs.has(p.src) || stems.has(pictureStem(p.src) ?? "\u0000")) continue;
+    const next = nodeOf(p.next);
+    if (!next || !nodeOf(p.prev)) continue;
+    let at = next;
+    // Before the headings that follow it in the page, not under them.
+    if (p.headed) {
+      const order = all(article, "h1, h2, h3, h4, h5, h6, p, figure, li, table, pre");
+      for (let k = order.indexOf(next) - 1; /^h[1-6]$/.test(tag(order[k] ?? next)); k--)
+        at = order[k] as Element;
+    }
+    at.parentNode?.insertBefore(article.ownerDocument.importNode(p.fig, true), at);
+    srcs.add(p.src);
+  }
+}
+
+/** Fewest words of a caption that is looked up inside the text's sentences (restoreFigures). */
+const SHORT_CAPTION = 8;
+/**
+ * A figure whose one link goes round its picture and its caption, to that picture's own page or
+ * file (largerCopies): not a card for another story.
+ */
+function opensItself(fig: Element): boolean {
+  const [link, more] = all(fig, "a[href]");
+  const img = link?.querySelector("img");
+  return !more && !!link && !!img && opensPicture(link, img);
 }
 
 /** Fewest words of prose that sections must lack to be put back (restoreSections). */

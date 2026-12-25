@@ -738,7 +738,11 @@ links, live-blog key-event menus and "23h ago" stamps, the author's bio at the e
 and date list repeated above the first paragraph, and a closing "Why trust us?" box. It also
 removes what stands round the text by its structure: boxes of cards about other pages of the site (W-2000), short
 boxes round an e-mail field (W-2001), and words of controls that close the page (W-2004). Links
-that the author set among the paragraphs stay, "Related" or not (W-2055). Each is listed in `report.removed`. A picture
+that the author set among the paragraphs stay, "Related" or not (W-2055). Each is listed in `report.removed`. Pictures that
+Readability leaves out go back to their place: in a box named for a hidden label (W-2045), with a caption that the
+text also says or that opens the picture (W-2046), or alone between two paragraphs (W-2047). A
+caption hidden from screen readers or set in the figure's footer is kept (W-2048), and a lead picture that the
+text has at another size is shown once (W-2049). A picture
 whose caption sits outside a `<figure>` is made into one (with the caption, also when the
 box around both has a class naming a caption); a list of five or more product
 cards is flattened into headings, pictures and paragraphs. Pictures are at most 60% of the

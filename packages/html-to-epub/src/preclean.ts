@@ -700,7 +700,7 @@ function inLine(el: Element): boolean {
 }
 
 export const JUNK =
-  /(^|[\s_-])(share|sharing|sharebar|share-tools|social|socials|extras|social-share|newsletter|subscribe|subscription|signup|sign-up|optin|opt-in|related|recommended|recommendations|more-stories|read-next|readnext|promo|promoted|cta|donate|donation|adblock|ad-block|buybox|buy-box|post-actions|entry-actions|article-actions|story-actions|action-bar|actions-bar|sponsor|sponsored|advert|advertisement|ad-slot|ad-container|adslot|ads|dfp|cookie|cookies|consent|gdpr|cmp(?!-(?:text|title|image)(?:[\s_-]|$))|paywall|piano|modal|popup|toolbar|breadcrumbs?|comments?|disqus|author-bio|author-box|tags|tag-list|topics|follow|print-only|skip-link|screen-reader-text|sr-only|visually-?hidden[a-z]*|(?<!overflow-|label-)hidden|jump-link|edit-link|post-navigation|pagination|nav-links|subscribe-widget|button-wrapper|subscription-widget|post-footer|footer|masthead|site-header|header-nav|menu|navbar|mw-editsection|navbox|vertical-navbox|metadata|ambox|sistersitebox|noprint|mw-jump-link|shortdescription|hatnote|infobox|sidebar|toc|mw-toc|catlinks|printfooter|reflist-talk|portal|mw-empty-elt|key-events|liveblog-key-events|no-print|print-button|jump-to-recipe)([\s_-]|$)/i;
+  /(^|[\s_-])(share|sharing|sharebar|share-tools|social|socials|extras|social-share|newsletter|subscribe|subscription|signup|sign-up|optin|opt-in|related|recommended|recommendations|more-stories|read-next|readnext|promo|promoted|cta|donate|donation|adblock|ad-block|buybox|buy-box|post-actions|entry-actions|article-actions|story-actions|action-bar|actions-bar|sponsor|sponsored|advert|advertisement|ad-slot|ad-container|adslot|ads|dfp|cookie|cookies|consent|gdpr|cmp(?!-(?:text|title|image)(?:[\s_-]|$))|paywall|piano|modal|popup|toolbar|breadcrumbs?|comments?|disqus|author-bio|author-box|tags|tag-list|topics|follow|print-only|skip-link|screen-reader-text|sr-only|(?<!label-)visually-?hidden[a-z]*|(?<!overflow-|label-|label-visually[-_])hidden|jump-link|edit-link|post-navigation|pagination|nav-links|subscribe-widget|button-wrapper|subscription-widget|post-footer|footer|masthead|site-header|header-nav|menu|navbar|mw-editsection|navbox|vertical-navbox|metadata|ambox|sistersitebox|noprint|mw-jump-link|shortdescription|hatnote|infobox|sidebar|toc|mw-toc|catlinks|printfooter|reflist-talk|portal|mw-empty-elt|key-events|liveblog-key-events|no-print|print-button|jump-to-recipe)([\s_-]|$)/i;
 // Never removed by the rule above (footnotes and figures often carry "hidden"-ish helper classes).
 const KEEP =
   /(footnote|reference|cite_note|endnote|caption|figure|article-body|post-content|entry-content|story-body)/i;
@@ -3446,6 +3446,38 @@ function besideProse(box: Element): number {
     slot = slot.parentElement;
   const container = slot.parentElement;
   return container ? [...container.children].filter((c) => tag(c) === "p" && prose(c)).length : 0;
+}
+
+/**
+ * A figure's caption that the clean-up would take for something else: one hidden from screen
+ * readers because the picture's description says the same (the eye reads it), and words in the
+ * figure's own `<footer>` (a caption, or the credit after the caption).
+ */
+export function figureCaptions(doc: Document): void {
+  for (const fig of all(doc, "figure")) {
+    if (!fig.querySelector("img")) continue;
+    const said = (e: Element) => !!textOf(e).trim();
+    const caps = all(fig, "figcaption").filter(said);
+    // With a second caption that is not hidden, the hidden one is its copy for other screens.
+    if (caps.length === 1)
+      for (const e of [caps[0] as Element, ...all(caps[0] as Element, "[aria-hidden]")])
+        if (said(e)) e.removeAttribute("aria-hidden");
+    const feet = all(fig, "footer").filter((f) => said(f) && !f.closest("blockquote"));
+    const foot = feet[0];
+    if (!foot || feet.length > 1 || caps.length > 1) continue;
+    if (foot.querySelector("img, ul, ol, table") || linkDensity(foot) > 0.5) continue;
+    const cap = caps[0] ?? doc.createElement("figcaption");
+    // Its paragraphs run on: as paragraphs they would weigh in the search for the text's box.
+    for (const p of all(foot, "p, div").reverse()) {
+      const span = doc.createElement("span");
+      while (p.firstChild) span.appendChild(p.firstChild);
+      p.replaceWith(span, doc.createTextNode(" "));
+    }
+    if (said(cap)) cap.appendChild(doc.createTextNode(" "));
+    while (foot.firstChild) cap.appendChild(foot.firstChild);
+    if (caps[0]) foot.remove();
+    else foot.replaceWith(cap);
+  }
 }
 
 /**
