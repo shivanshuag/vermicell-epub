@@ -362,7 +362,7 @@ const VEDIC: Record<string, string> = {
 };
 
 /** A width, in thousandths of an em, that a sign drawn over or under a letter stays under. */
-const NO_WIDTH = 60;
+export const NO_WIDTH = 60;
 
 /** A layout: keys of vowel signs, keys of letters, and the names its fonts go by. */
 interface Layout {
@@ -441,6 +441,9 @@ export function legacyReading(name: string, widths: Widths): Record<string, stri
   }
   return undefined;
 }
+
+/** Whether a font has the name of one with a layout known here. */
+export const hasLegacyName = (name: string): boolean => LAYOUTS.some((l) => l.name.test(name));
 
 /** Accents, which fonts of Latin letters may draw without a width. */
 const ACCENT = /[\p{M}\p{Sk}\p{Cc}\p{Cf}\s�°'"]/u;

@@ -20,7 +20,14 @@ import {
   reorderByGlyphs,
   unplacedNames,
 } from "../script/glyph-units.ts";
-import { drawsSigns, isVisarga, legacyReading, NUKTA_FIRST } from "../script/legacy-hindi.ts";
+import {
+  drawsSigns,
+  hasLegacyName,
+  isVisarga,
+  legacyReading,
+  NO_WIDTH,
+  NUKTA_FIRST,
+} from "../script/legacy-hindi.ts";
 import {
   agreedNames,
   DRAWN,
@@ -65,7 +72,14 @@ import {
 import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
 import { composeNegations, dropSizeVariants } from "./negation.ts";
-import { closeTracking, type Drawn, drawnOp, type GlyphOrMove, letterSpaced } from "./tracked.ts";
+import {
+  closeTracking,
+  type Drawn,
+  drawnOp,
+  type GlyphOrMove,
+  letterSpaced,
+  TRACKING_MIN_EM,
+} from "./tracked.ts";
 
 export interface PdfjsOptions {
   /**
@@ -2008,6 +2022,19 @@ export interface PageGlyphs {
   unread?: string[];
   /** W-1793: the glyphs read as maths signs, by their fonts. */
   maths?: Map<string, MathRead[]>;
+  /** W-1910, W-1911: a font that may draw Hindi at the codes of Latin letters is on the page. */
+  maybeLegacy?: boolean;
+}
+
+/** What a glyph is by itself, wherever it is drawn: pdf.js gives a font's glyph as one object. */
+interface GlyphFacts {
+  letter: boolean;
+  /** The text of its name, where pdf.js misread it. */
+  text?: string;
+  /** Its code is kept with it. */
+  coded: boolean;
+  /** W-1793, W-1861: its text may stand for a sign, or is one letter or digit. */
+  list?: "suspects" | "letters";
 }
 
 /** W-1793: a glyph read as a maths sign: its place in `PageGlyphs.glyphs`, and its object. */
@@ -2055,6 +2082,8 @@ export function pageGlyphs(
   const composite = new Map<string, boolean>();
   const stack: string[] = [];
   let moved = true;
+  let maybeLegacy = false;
+  const factsOf = new Map<string, Map<object, GlyphFacts>>();
   const pen = textPen(OPS);
   const MOVES = new Set([
     OPS.beginText,
@@ -2090,7 +2119,10 @@ export function pageGlyphs(
           /(?:^|\+)(?:PI_chars_2|TeX_CM_Maths_Symbols)$/.test(face.name)
         )
           legacyFonts.set(font, face.name);
+        if (hasLegacyName(face?.name ?? "")) maybeLegacy = true;
+        factsOf.set(font, new Map());
       }
+      const known = factsOf.get(font) as Map<object, GlyphFacts>;
       const table = tables.get(font);
       const legacy = legacyFonts.get(font);
       if (!composite.has(font)) composite.set(font, compositeTrueType(page, font) !== undefined);
@@ -2101,27 +2133,47 @@ export function pageGlyphs(
         if (!g || typeof g !== "object") continue;
         const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
         if (!unicode) continue;
-        run = LETTER.test(unicode) ? run + 1 : 0;
-        if (run >= WORD_MIN_LETTERS) wordy.add(font);
-        const name =
-          table && originalCharCode !== undefined ? table.get(originalCharCode) : undefined;
-        const text = name
-          ? glyphNameText(name, originalCharCode as number, unicode)
-          : legacy &&
-              originalCharCode !== undefined &&
-              (unicode === "�" || unicode === "a" || unicode === "b")
-            ? legacyMathSlot(legacy, originalCharCode, unicode, (g as { width: number }).width)
-            : undefined;
-        if (unicode !== "\uFFFD") {
-          let set = read.get(font);
-          if (!set) {
-            set = new Set();
-            read.set(font, set);
-          }
-          // A character there is there with its parts.
-          if (!set.has(unicode))
+        let facts = known.get(g);
+        if (!facts) {
+          const { width } = g as { width?: number };
+          const name =
+            table && originalCharCode !== undefined ? table.get(originalCharCode) : undefined;
+          const text = name
+            ? glyphNameText(name, originalCharCode as number, unicode)
+            : legacy &&
+                originalCharCode !== undefined &&
+                (unicode === "�" || unicode === "a" || unicode === "b")
+              ? legacyMathSlot(legacy, originalCharCode, unicode, width as number)
+              : undefined;
+          if (unicode !== "\uFFFD") {
+            let set = read.get(font);
+            if (!set) {
+              set = new Set();
+              read.set(font, set);
+            }
             for (const c of `${unicode}${unicode.normalize("NFKD")}`) set.add(c);
+          }
+          const plain = text === undefined && originalCharCode !== undefined;
+          facts = {
+            letter: LETTER.test(unicode),
+            text,
+            coded:
+              originalCharCode !== undefined &&
+              (/^[A-Zhid:]$/.test(unicode) || unicode.charCodeAt(0) < 0x20),
+            // W-1793: a glyph no name reads whose text says nothing or may stand for a sign
+            list:
+              plain && suspectText(unicode)
+                ? "suspects"
+                : plain && MASKABLE.test(unicode)
+                  ? "letters"
+                  : undefined,
+          };
+          known.set(g, facts);
+          if (width !== undefined && width <= NO_WIDTH) maybeLegacy = true;
         }
+        const { text } = facts;
+        run = facts.letter ? run + 1 : 0;
+        if (run >= WORD_MIN_LETTERS) wordy.add(font);
         const at: Pick<NamedGlyph, "moved" | "near" | "originalCharCode" | "code"> = moved
           ? { moved }
           : {};
@@ -2130,28 +2182,21 @@ export function pageGlyphs(
           at.code = originalCharCode;
           coded.set(glyphs.length, g);
         }
-        if (
-          originalCharCode !== undefined &&
-          (/^[A-Zhid:]$/.test(unicode) || unicode.charCodeAt(0) < 0x20)
-        ) {
-          at.originalCharCode = originalCharCode;
-        }
+        if (facts.coded) at.originalCharCode = originalCharCode;
         moved = false;
-        // W-1793: a glyph no name reads whose text says nothing or may stand for a sign
-        if (text === undefined && originalCharCode !== undefined && suspectText(unicode)) {
-          let list = suspects.get(font);
+        if (facts.list) {
+          const lists = facts.list === "suspects" ? suspects : letters;
+          let list = lists.get(font);
           if (!list) {
             list = [];
-            suspects.set(font, list);
+            lists.set(font, list);
           }
-          list.push({ index: glyphs.length, glyph: g, code: originalCharCode, text: unicode });
-        } else if (text === undefined && originalCharCode !== undefined && MASKABLE.test(unicode)) {
-          let list = letters.get(font);
-          if (!list) {
-            list = [];
-            letters.set(font, list);
-          }
-          list.push({ index: glyphs.length, glyph: g, code: originalCharCode, text: unicode });
+          list.push({
+            index: glyphs.length,
+            glyph: g,
+            code: originalCharCode as number,
+            text: unicode,
+          });
         }
         if (text === undefined) glyphs.push({ text: unicode, font, ...at });
         else {
@@ -2171,8 +2216,18 @@ export function pageGlyphs(
   }
   const maths = readMathGlyphs(page, suspects, glyphs, names);
   readLetterGlyphs(page, suspects, letters, wordy, glyphs, names);
-  return { glyphs, names, objects: coded, ...(maths.size ? { maths } : {}) };
+  return { glyphs, names, objects: coded, ...(maths.size ? { maths } : {}), maybeLegacy };
 }
+
+/** A text matrix moved along its line, as each glyph drawn moves it. */
+const movedAlong = (m: Matrix, by: number): Matrix => [
+  m[0],
+  m[1],
+  m[2],
+  m[3],
+  m[0] * by + m[4],
+  m[1] * by + m[5],
+];
 
 /** W-1740: how far (em) a letter may stand after a word space, justified lines included. */
 const SPACE_GAP = 1;
@@ -2195,8 +2250,7 @@ function textPen(OPS: Pdfjs["OPS"]) {
     tm = line = multiply(line, [1, 0, 0, 1, x, y]);
   };
   const advance = (x: number) => {
-    const by = x * st.th;
-    tm = [tm[0], tm[1], tm[2], tm[3], tm[0] * by + tm[4], tm[1] * by + tm[5]];
+    tm = movedAlong(tm, x * st.th);
   };
   const near = (from: typeof end, to: { ctm: Matrix; tm: Matrix }, before: string) => {
     const [a, b, c, d, e, f] = multiply(to.ctm, to.tm);
@@ -2380,6 +2434,8 @@ export function readLegacyFonts(
   ops: { fnArray: number[]; argsArray: unknown[] },
   drawn: PageGlyphs,
 ): LegacyFonts {
+  // Such a font has the name of a known one, or signs that take no width.
+  if (!drawn.maybeLegacy) return NO_LEGACY;
   const fonts = new Map<string, { widths: Map<string, number>; counts: Map<string, number> }>();
   const objects: object[] = [];
   // The same walk as `pageGlyphs`, so the n-th glyph here is the n-th there.
@@ -2802,8 +2858,7 @@ function trackedItems(
   const words = items.filter((e): e is GlyphEntry => !isMarker(e));
   let state = { size: 0, spacing: 0, font: "" };
   const stack: (typeof state)[] = [];
-  let tracked = false;
-  const drawn: Drawn[] = [];
+  const shown: Array<{ glyphs: GlyphOrMove[]; spacing: number; font: string }> = [];
   for (let i = 0; i < ops.fnArray.length; i++) {
     const fn = ops.fnArray[i];
     const args = (ops.argsArray[i] ?? []) as unknown[];
@@ -2814,18 +2869,22 @@ function trackedItems(
       state.font = String(args[0]);
     } else if (fn === OPS.setCharSpacing) state.spacing = Number(args[0]) || 0;
     else if (fn === OPS.showText && Array.isArray(args[0])) {
-      // W-1181: glyphs read from their names count as the items have them.
-      const list = (args[0] as GlyphOrMove[]).map((g) => {
-        const name = g && typeof g === "object" ? names?.get(g) : undefined;
-        return name === undefined ? g : { ...(g as object), unicode: name };
-      });
-      const d = drawnOp(list, state.size > 0 ? state.spacing / state.size : 0);
-      d.font = state.font;
-      tracked ||= d.tracked;
-      drawn.push(d);
+      const spacing = state.size > 0 ? state.spacing / state.size : 0;
+      shown.push({ glyphs: args[0], spacing, font: state.font });
     }
   }
-  if (!tracked && !words.some((e) => letterSpaced(e.str))) return items;
+  // Most pages set no character spacing wide enough to be tracked, and need no more.
+  const spaced = words.some((e) => letterSpaced(e.str));
+  if (!spaced && !shown.some((s) => s.spacing >= TRACKING_MIN_EM)) return items;
+  const drawn: Drawn[] = shown.map(({ glyphs, spacing, font }) => {
+    // W-1181: glyphs read from their names count as the items have them.
+    const list = glyphs.map((g) => {
+      const name = g && typeof g === "object" ? names?.get(g) : undefined;
+      return name === undefined ? g : { ...(g as object), unicode: name };
+    });
+    return Object.assign(drawnOp(list, spacing), { font });
+  });
+  if (!spaced && !drawn.some((d) => d.tracked)) return items;
   const fixed = closeTracking(words, drawn);
   if (fixed === words) return items;
   let k = 0;
@@ -2868,7 +2927,7 @@ function edgeLetters(
     let settled = false;
     for (const g of glyphs) {
       if (typeof g === "number") {
-        tm = multiply(tm, [1, 0, 0, 1, (-g / 1000) * st.size * st.th, 0]);
+        tm = movedAlong(tm, (-g / 1000) * st.size * st.th);
         continue;
       }
       const glyph = g as { width?: number; unicode?: string; isSpace?: boolean } | null;
@@ -2903,7 +2962,7 @@ function edgeLetters(
         }
       }
       const advance = w + st.tc + (glyph.isSpace ? st.tw : 0);
-      tm = multiply(tm, [1, 0, 0, 1, advance * st.th, 0]);
+      tm = movedAlong(tm, advance * st.th);
     }
   };
   for (let i = 0; i < ops.fnArray.length; i++) {
@@ -3089,7 +3148,7 @@ export function formMarkLag(
   const show = (glyphs: unknown[]) => {
     for (const g of glyphs) {
       if (typeof g === "number") {
-        tm = multiply(tm, [1, 0, 0, 1, (-g / 1000) * st.size * st.th, 0]);
+        tm = movedAlong(tm, (-g / 1000) * st.size * st.th);
         continue;
       }
       const glyph = g as G;
@@ -3155,7 +3214,7 @@ export function formMarkLag(
       white = !!head || !text.trim();
       if (!FORMAT_MARK.test(text)) pending = undefined;
       if (!FORMAT_MARK.test(text) && text.trim()) before = [...text.trim()].at(-1) ?? "";
-      tm = multiply(tm, [1, 0, 0, 1, advance * st.th, 0]);
+      tm = movedAlong(tm, advance * st.th);
     }
   };
   for (let i = 0; i < ops.fnArray.length; i++) {
