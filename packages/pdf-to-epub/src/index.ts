@@ -1369,7 +1369,9 @@ async function convertOnce(
       if (besides.failed.some((x) => x.runs === f.runs) || skipPages.has(f.pageIndex))
         pages[f.pageIndex]?.rotated.push(...f.runs);
       else if (f.pageIndex !== renderedCover)
-        addRules({ [f.region?.kind === "table" ? "W-1850" : "W-1851"]: 1 });
+        addRules({
+          [f.prose ? "W-2061" : f.region?.kind === "table" ? "W-1850" : "W-1851"]: 1,
+        });
     }
 
     // W-1775: credits printed up the side of a picture are text under it.

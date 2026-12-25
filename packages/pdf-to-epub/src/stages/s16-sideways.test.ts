@@ -6,7 +6,13 @@ import { pdfjsExtractor } from "../extract/pdfjs.ts";
 import { convertPdf } from "../index.ts";
 import type { Block, FloatRegion, Run } from "../types.ts";
 import { type QuarterTurn, turnBox, turnBoxBack } from "./s2-sideways.ts";
-import { afterSentence, gridComplete, rowsCut } from "./s16-sideways.ts";
+import {
+  afterSentence,
+  gridComplete,
+  holdsSentence,
+  rowsCut,
+  turnedProse,
+} from "./s16-sideways.ts";
 import { turnedTextDrops } from "./s19-ledger.ts";
 
 const W = 620;
@@ -231,5 +237,73 @@ describe("W-1853 turned text left out is named in the ledger", () => {
     expect(drops([label], { floats: [float] })).toEqual([]);
     expect(drops([label], { floats: [{ ...float, grid: { head: 0, rows: [] } }] })).toHaveLength(1);
     expect(turnedTextDrops([page(0, [], { rotated: [label] })], new Set([label]))).toEqual([]);
+  });
+});
+
+describe("W-2061, W-2062 a whole sentence of running text", () => {
+  it("is long and ends; a sign of Chinese counts for several letters", () => {
+    const long = "The first of the two groups keeps to the north of the plain, and the second one ";
+    expect(holdsSentence(`${long}${long.toLowerCase()}`)).toBe(false);
+    expect(holdsSentence(`${long}${long.toLowerCase()}.`)).toBe(true);
+    expect(holdsSentence(`${long}. Contents. Editorial.`)).toBe(false);
+    expect(holdsSentence(`${"两个牧群在平原上分开居住，".repeat(4)}。`)).toBe(true);
+    expect(holdsSentence("总人口中中度或重度粮食不安全发生率。")).toBe(false);
+  });
+});
+
+describe("W-2061 a paragraph set the other way than most of its page", () => {
+  // The page is read turned: its long table lies on its side, the paragraph stands upright.
+  const words = [
+    "The two groups keep apart on the plain, the first of",
+    "them in the north, the second along the river, where",
+    "their herds have come to drink since the old wells",
+    "failed.",
+  ];
+  const sheet = (y: number, upright = words): PageSpec => ({
+    width: W,
+    height: H,
+    texts: [
+      ...upright.map((text, k) => ({ text, x: 60, y: y + 13 * k, size: 10 })),
+      ...Array.from({ length: 14 }, (_, r) =>
+        ["Parish", "Herds of the first group", "Herds of the second group", "Wells"].map(
+          (text, c) => ({
+            text: r ? `${text.slice(0, 6)} ${r}${c}` : text,
+            x: 150 + 22 * r,
+            y: 700 - 130 * c,
+            size: 9,
+            rotate: 90,
+          }),
+        ),
+      ).flat(),
+    ],
+  });
+
+  it("is written before the page's table when it stands above it", async () => {
+    const { words: out, report } = await book(sheet(60));
+    expect(out).toContain(`${words.join(" ")}`);
+    expect(out.indexOf("The two groups")).toBeLessThan(out.indexOf("Parish"));
+    expect(report.rules["W-2061"]).toBe(1);
+  });
+
+  it("and after it when it stands below", async () => {
+    const { words: out } = await book(sheet(740));
+    expect(out.indexOf("The two groups")).toBeGreaterThan(out.indexOf("Parish"));
+  });
+
+  it("a running head and a stamp stay in the ledger", async () => {
+    const { words: out, report } = await book(sheet(60, words.slice(0, 1)));
+    expect(out).not.toContain("The two groups");
+    expect(report.dropped?.sample.some((d) => d.rule === "W-1853")).toBe(true);
+  });
+
+  it("rows of numbers, small print and ragged labels are no paragraph", () => {
+    const stack = (texts: string[], size = 10) =>
+      texts.map((t, k) => line(t, 60, 60 + 1.3 * size * k, { size }));
+    expect(turnedProse(stack(words), 10)).toHaveLength(1);
+    expect(turnedProse(stack(words, 7), 10)).toHaveLength(0);
+    expect(turnedProse(stack(["North", "The far south of it", "East"]), 10)).toHaveLength(0);
+    expect(turnedProse(stack(["12 14 18 21", "13 15 19 22", "14 16 10 23"]), 10)).toHaveLength(0);
+    const label = ["Share of learners who did not", "reach the second level in both", "subjects."];
+    expect(turnedProse(stack(label), 10)).toHaveLength(0);
   });
 });

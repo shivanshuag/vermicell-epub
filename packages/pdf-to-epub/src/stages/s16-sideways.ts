@@ -38,6 +38,19 @@ const TABLE_MIN_LINES = 4;
 /** W-1850: a picture's padding round what it shows, points. */
 const PAD_PT = 3;
 
+/** W-2061: fewer turned lines than this are a running head, a stamp or a label, not a paragraph. */
+const PROSE_MIN_LINES = 3;
+/** W-2061: a paragraph's lines start at most this far (in their sizes) below one another. */
+const PROSE_PITCH_EM = 2;
+/** W-2061: text smaller than this (× B) is a stamp, a credit or a licence line. */
+const PROSE_MIN_SIZE = 0.85;
+/** W-2061: a line of a paragraph, but for its last, fills this share of the widest one. */
+const PROSE_FILL = 0.7;
+/** W-2061, W-2062: letters of a sentence that only running text has; labels and titles end sooner. */
+const SENTENCE_LETTERS = 120;
+/** W-2061, W-2062: a Han, kana or Hangul sign says as much as this many letters. */
+const LETTERS_PER_SIGN = 3;
+
 const TABLE_CAPTION = /^(?:tab|cuadro|quadro)/iu;
 
 const right = (b: Box) => b.x + b.width;
@@ -61,6 +74,49 @@ export interface SidewaysFloat {
   box: Box;
   /** The page's turned runs it shows. */
   runs: Run[];
+  /** W-2061: a paragraph, and where it stands to the rest of the page as it is printed. */
+  prose?: "before" | "after" | "beside";
+}
+
+/** W-2061, W-2062: whether a text holds a whole sentence of running text. */
+export function holdsSentence(text: string): boolean {
+  return (text.match(/[^.!?。！？؟।]+[.!?。！？؟।]/gu) ?? []).some((s) => {
+    const letters = s.match(/\p{L}/gu)?.length ?? 0;
+    const signs = s.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu)?.length ?? 0;
+    return letters + (LETTERS_PER_SIGN - 1) * signs >= SENTENCE_LETTERS;
+  });
+}
+
+/** W-2061: the paragraphs among lines that no float took. */
+export function turnedProse(lines: Line[], bodySize: number): Line[][] {
+  const stacks: Line[][] = [];
+  for (const l of [...lines].sort((a, b) => a.box.y - b.box.y)) {
+    if (l.size < PROSE_MIN_SIZE * bodySize) continue;
+    const stack = stacks.find((s) => {
+      const last = s.at(-1) as Line;
+      const step = l.box.y - last.box.y;
+      return (
+        Math.abs(l.size - last.size) <= 0.1 * last.size &&
+        step > 0.5 * l.size &&
+        step <= PROSE_PITCH_EM * l.size &&
+        xOverlap(l.box, last.box) >= 0.5 * Math.min(l.box.width, last.box.width)
+      );
+    });
+    if (stack) stack.push(l);
+    else stacks.push([l]);
+  }
+  return stacks.filter((s) => {
+    const text = s.map((l) => l.text).join(" ");
+    const letters = text.match(/[\p{L}\p{M}]/gu)?.length ?? 0;
+    const widest = Math.max(...s.map((l) => l.box.width));
+    return (
+      s.length >= PROSE_MIN_LINES &&
+      s.slice(0, -1).every((l) => l.box.width >= PROSE_FILL * widest) &&
+      // Words, not rows of numbers, and no label or cell set in three lines.
+      2 * letters >= text.replace(/\s/g, "").length &&
+      holdsSentence(text)
+    );
+  });
 }
 
 /** The signs of a text and how often each stands in it, spaces aside. */
@@ -143,7 +199,12 @@ export function findSidewaysFloats(
     };
     const floats = detectPageFloats(view, m);
     const used = new Set<Line>();
-    const put = (region: FloatRegion | undefined, caption: Line[], extra: Line[]) => {
+    const put = (
+      region: FloatRegion | undefined,
+      caption: Line[],
+      extra: Line[],
+      prose?: SidewaysFloat["prose"],
+    ) => {
       const boxes = [...(region ? [region.box] : []), ...caption, ...extra].map((x) =>
         "runs" in x ? x.box : x,
       );
@@ -195,7 +256,7 @@ export function findSidewaysFloats(
       for (const l of [...caption, ...extra]) used.add(l);
       const taken = new Set(mine);
       page.rotated = page.rotated.filter((r) => !taken.has(r));
-      found.push({ turn, region, caption, box, runs: mine });
+      found.push({ turn, region, caption, box, runs: mine, ...(prose ? { prose } : {}) });
     };
 
     for (const f of floats) {
@@ -244,7 +305,21 @@ export function findSidewaysFloats(
         // W-1851: a caption alone is text all the same, with the lines of its own size under it.
         const rest = block.filter((l) => Math.abs(l.size - c.size) <= 0.1 * c.size);
         put(undefined, [c, ...rest], []);
+        for (const l of [c, ...rest]) used.add(l);
       }
+    }
+    // W-2061: running text, set the other way than the rest of the page.
+    const left = lines.filter((l) => !used.has(l) && !l.float);
+    for (const prose of turnedProse(left, m.bodySize)) {
+      const box = union(prose.map((l) => l.box));
+      if (drawn(box)) continue;
+      const others = upright.map((l) => turnBox(l.box, turn, width, height));
+      const place = others.every((o) => bottom(box) <= o.y + 1)
+        ? "before"
+        : others.every((o) => box.y >= bottom(o) - 1)
+          ? "after"
+          : "beside";
+      put(undefined, prose, [], place);
     }
   }
   return found;
@@ -317,6 +392,43 @@ export function afterSentence(blocks: Block[], at: number): number {
   return blocks.length;
 }
 
+/** W-2061: the paragraphs of a stack of lines; a new one starts at an indent after a full stop. */
+function paragraphsOf(lines: Line[]): Line[][] {
+  const edge = Math.min(...lines.map((l) => l.box.x));
+  const out: Line[][] = [];
+  for (const l of lines) {
+    const last = out.at(-1)?.at(-1);
+    const starts =
+      last && l.box.x > edge + l.size && /[.!?…:;。！？।؟][”’"'»)\]]*$/u.test(last.text.trim());
+    if (!last || starts) out.push([l]);
+    else out.at(-1)?.push(l);
+  }
+  return out;
+}
+
+/** W-2061: where text above or below the rest of its page goes among the blocks. */
+function proseAt(blocks: Block[], pageIndex: number, prose: "before" | "after"): number {
+  const at = blocks.findIndex(
+    (b) => b.kind !== "note" && b.pageIndex >= pageIndex + (prose === "after" ? 1 : 0),
+  );
+  if (at >= 0) return at;
+  let end = blocks.length;
+  while (end > 0 && blocks[end - 1]?.kind === "note") end--;
+  return end;
+}
+
+/** W-2061: puts paragraphs at a place, one with the text before it when that breaks off there. */
+function joinProse(blocks: Block[], at: number, made: ParagraphBlock[]): Block[] {
+  const before = blocks[at - 1];
+  const first = made[0];
+  if (before?.kind !== "paragraph" || !first) return blocks.toSpliced(at, 0, ...made);
+  const open = !/[.!?…:;。！？।؟][”’"'»)\]}\s]*$/u.test(inlinesText(before.content));
+  if (!open || !/^\p{Ll}/u.test(inlinesText(first.content)))
+    return blocks.toSpliced(at, 0, ...made);
+  const content = [...before.content, { kind: "text" as const, text: " " }, ...first.content];
+  return blocks.toSpliced(at - 1, 1, { ...before, content }, ...made.slice(1));
+}
+
 /** W-1850/W-1851: writes the floats found into the book, each after the text it stands in. */
 export async function placeSideways(
   blocks: Block[],
@@ -337,7 +449,20 @@ export async function placeSideways(
   let out = blocks;
   let placed = 0;
   for (const [n, s] of found.entries()) {
-    const { pageIndex, region, caption, turn, box } = s;
+    const { pageIndex, region, caption, turn, box, prose } = s;
+    if (prose) {
+      const made = paragraphsOf(caption).map((lines, k) => {
+        const p = paragraph(`sideways-p${pageIndex + 1}-${n + 1}-${k + 1}`, pageIndex, box, lines);
+        return { ...p, lines: undefined };
+      });
+      const place = { id: "", pageIndex, kind: "figure" as const, box, text: "" };
+      out =
+        prose === "beside"
+          ? out.toSpliced(afterSentence(out, insertAt(out, place)), 0, ...made)
+          : joinProse(out, proseAt(out, pageIndex, prose), made);
+      placed++;
+      continue;
+    }
     const words = caption.length
       ? [paragraph(`sideways-p${pageIndex + 1}-${n + 1}`, pageIndex, box, caption)]
       : [];

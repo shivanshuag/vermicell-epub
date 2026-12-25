@@ -244,6 +244,20 @@ the ledger (W-1853).
 figure, and text inside an upright figure stays its label. A sideways caption with no sideways
 figure is text. *Why:* the caption was lost and the figure stood on its side.
 
+**W-2061 A paragraph set the other way than most of its page.** *(New in WP-HN; S16
+`s16-sideways.ts` `turnedProse`, `placeSideways`; changes W-1853.)* W-04 reads a page turned when
+most of its text lies sideways; the upright paragraph above a long sideways table was then the
+sideways text, and went to the ledger. Lines at a quarter turn that no table, figure or caption
+took are a paragraph when there are at least `PROSE_MIN_LINES`, set close (`PROSE_PITCH_EM`) in one
+size not much smaller than the book's text (`PROSE_MIN_SIZE`), each but the last filling
+`PROSE_FILL` of the widest, mostly letters, and with a whole sentence among them (`holdsSentence`:
+`SENTENCE_LETTERS` before a full stop, a Chinese, Japanese or Korean sign counting for
+`LETTERS_PER_SIGN`), which chart labels and table cells set in lines lack. It goes before the page's text when it stands above
+all of it on the page as printed, after it when below, else beside it as a sideways table does; when
+the text before breaks off and it goes on in small letters, they are one paragraph. *Why:* seven
+lines that closed a section were missing. *Could go wrong:* a long stamp in the text's size, up a
+page's edge, is read as text; running heads, tabs and licence lines have fewer lines or small type.
+
 **W-1852 Credits known by their shape, and credits with no picture.** *(New in WP-GM; S16
 `placePhotoCredits`; changes W-1775.)* Words for a picture differ by language, so a line is a credit
 by its place and shape too: turned a quarter, smaller than the text (`CREDIT_SMALL`), at the edge

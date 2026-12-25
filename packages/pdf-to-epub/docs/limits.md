@@ -2553,3 +2553,9 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `SURE_TITLE_RATIO` (WP-HA) | 1.5 | src/stages/book-details.ts | from this size on, lines of one title may differ in weight | × B | W-1990 | nothing but a title is set so large on a first page |
 | side gap (WP-HA, inline) | 0.75 | src/stages/book-details.ts `wholeTitle` | from this gap on, two pieces of one row are two titles | × the title's size | W-1990 | a wide word space is half the size |
 | `SHOWN_LINE_SHARE` (WP-HN) | 0.5 | src/extract/pdfjs.ts | the share of a line's width inside its clip that makes it a line the page shows | share | W-2060 | more of it shows than is hidden; hanging marks show all but a hundredth |
+| `PROSE_MIN_LINES` (WP-HN) | 3 | src/stages/s16-sideways.ts | lines that make turned text a paragraph | lines | W-2061 | running heads, stamps and credits have one or two |
+| `PROSE_PITCH_EM` (WP-HN) | 2 | src/stages/s16-sideways.ts | the largest step between a paragraph's lines | × its size | W-2061 | double-spaced type |
+| `PROSE_MIN_SIZE` (WP-HN) | 0.85 | src/stages/s16-sideways.ts | smaller turned text is no paragraph | × B | W-2061 | notes, credits and licence lines are smaller |
+| `PROSE_FILL` (WP-HN) | 0.7 | src/stages/s16-sideways.ts | the part of the widest line that each line but the last fills | share | W-2061 | ragged text fills more; labels and cells do not |
+| `SENTENCE_LETTERS` (WP-HN) | 120 | src/stages/s16-sideways.ts | letters before a full stop that only running text has | letters | W-2061, W-2062 | about 20 words; labels, titles and credits measured in the open sets have at most 72, passages 170 and more |
+| `LETTERS_PER_SIGN` (WP-HN) | 3 | src/stages/s16-sideways.ts | letters that a Han, kana or Hangul sign counts for | letters | W-2061, W-2062 | a word is about two signs there, and five or six letters here |
