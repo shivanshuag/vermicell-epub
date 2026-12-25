@@ -161,14 +161,16 @@ describe("a wiki article's fact box", () => {
       <tr><td colspan="2">${img("Town_location_map.png")}<table><tr><td>Red: the town</td></tr></table></td></tr>
       ${row("Built", '1874<sup class="reference"><a href="#cite_note-1" id="cite_ref-1">[1]</a></sup>')}
       ${row("Place", '<span class="geo-default">50°N 4°W</span>')}
-      <tr><td>10</td><td>20</td><td>30</td></tr></table>`;
+      <tr><td>10</td><td>20</td><td>30</td></tr>
+      <tr><td>3</td><td>–</td><td>1</td></tr></table>`;
     const notes =
       '<ol class="references"><li id="cite_note-1"><a href="#cite_ref-1">^</a> <span>The harbour book, page 12.</span></li></ol>';
     const { x } = await convert(wiki(cited).replace("</main>", `${notes}</main>`));
     expect(x).toMatch(/pier\.jpg[^\n]*<figcaption>The quay and the pier<\/figcaption>/);
     expect(x).toMatch(/location_map\.png[^\n]*<figcaption>Red: the town<\/figcaption>/);
     expect(x).toContain("50°N 4°W");
-    expect(x).toMatch(/<td colspan="2">10 20 30\s*<\/td>/);
+    expect(x).toMatch(/<td colspan="2">10 · 20 · 30\s*<\/td>/);
+    expect(x).toMatch(/<td colspan="2">3 – 1\s*<\/td>/);
   });
 
   it("leaves a gallery in a plain box of its own in the text", async () => {

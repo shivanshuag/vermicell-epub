@@ -327,6 +327,17 @@ function dropLook(e: Element): void {
     e.removeAttribute("class");
 }
 
+/**
+ * Two cells of a row that is written as one line hold a value each (W-2056): a mark goes between
+ * them, where the page's columns kept them apart. Not beside a sign of its own ("3 – 1"), after
+ * a name's colon, or where a cell holds blocks, which are lines already.
+ */
+function standApart(a: Element, b: Element): boolean {
+  const value = (e: Element) =>
+    /[\p{L}\p{N}]/u.test(line(e)) && !e.querySelector("table, div, p, ul, ol, br");
+  return value(a) && value(b) && !/[:：]$/.test(line(a));
+}
+
 /** A table inside a value (a list set in rows) reads as lines. */
 function setAsLines(cell: Element): void {
   for (const t of all(cell, "table")) {
@@ -417,7 +428,10 @@ function readRows(table: Element, out: FactBox): void {
       for (const c of cells) if (!c.querySelector("table")) pictures(c, out, beside);
       if (bare && out.figures.length === before + cells.length) above = out.figures.slice(before);
       const whole = table.ownerDocument.createElement("td");
-      for (const c of cells) whole.append(...Array.from(c.childNodes), " ");
+      const apart = cells.map((c, i) => i > 0 && standApart(cells[i - 1] as Element, c));
+      cells.forEach((c, i) => {
+        whole.append(apart[i] ? "· " : "", ...Array.from(c.childNodes), " ");
+      });
       setAsLines(whole);
       if (/[\p{L}\p{N}]/u.test(line(whole)) || whole.querySelector("math")) out.rows.push([whole]);
       continue;

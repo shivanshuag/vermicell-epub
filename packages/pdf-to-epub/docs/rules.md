@@ -9863,7 +9863,7 @@ ties to it only in a script still stays out.
 `packages/html-to-epub/src/kept-parts.ts`.)* A box with a class that names an infobox and two or
 more rows of a name and a value stays where the page has it, as a plain table of two columns. Its
 title is the caption, and is left out when it is the article's. A line across the box stays one, a
-row of more cells becomes one, and pictures go before the table as figures with the words of their
+row of more cells becomes one (its values parted by W-2056), and pictures go before the table as figures with the words of their
 cell or of the row under them. A picture under 100 pixels wide is a flag or an icon and stays in its
 line; one of 50 pixels or more that stands beside a wider picture, one a cell, goes with it.
 *(Changed after WP-GU: a coat of arms was left in the table while the flag beside it moved.)* Location maps, coordinates, edit links and the last row of links to
@@ -10188,6 +10188,13 @@ label calls them related. A list with its label in a box of its own goes as befo
 W-2004. *Why:* authors end their texts with such lists ("More trips to the fun room:"), and nothing in the page
 tells them from a site's own when they stand in the text's box; lost text is worse than a few links
 too many. *How it could go wrong:* a site that writes its teasers as plain paragraphs keeps them.
+
+**W-2056 Values of one row stay apart.** *(New in WP-HG; html-to-epub, `standApart` in
+`packages/html-to-epub/src/kept-parts.ts`.)* Where a row of a fact box (W-1871) becomes one line, " · " stands between two
+neighbouring cells that both hold a letter or a digit: "2019 · 2021 · 2022". Not after a colon, not beside a cell
+that is only a sign ("3 – 1"), and not at a cell with lines of its own. *Origin:* corrects W-1871. *Why:* the cells ran
+together, and names of several words could not be told apart. *How it could go wrong:* a phrase that a page
+spreads over several cells gets a mark inside it.
 
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
