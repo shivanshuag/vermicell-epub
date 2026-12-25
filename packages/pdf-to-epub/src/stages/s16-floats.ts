@@ -3389,7 +3389,26 @@ function equations(
         // above its ink.
         // W-1352 (changed in WP-DR, later the same round): so is a big sign known by its box
         // (hangsByBox).
+        // W-92 (changed in WP-HC): a candidate row with a number beside it (level with it, or
+        // under it within an em: a cases brace's rows round its number) counts its
+        // hanging signs from the top of their box (W-1422's inkBox), not 0.76 em over their
+        // baseline: a big bracket in the row under a numbered display hangs from a baseline most
+        // of an em over that row's, and 0.76 em over it reached the display's ink, so the row
+        // joined the display's picture and left its number. A row without a number keeps the
+        // reach (the last row of a long sum run on under the one above stays in its picture),
+        // and so do the display's own signs (an integral's or a brace's foot is under the inkBox
+        // foot), so a matrix or a cases brace stays one picture.
         const hanging = (r: LineRun) => hangingSign(r) || hangsByBox(r);
+        const ownNumber = (l: Line) =>
+          free.some(
+            (n) =>
+              n !== num &&
+              n !== l &&
+              EQ_NUMBER.test(n.text.trim()) &&
+              n.baseline > l.box.y &&
+              n.baseline < bottom(l.box) + l.size &&
+              (n.box.x >= right(l.box) || right(n.box) <= l.box.x),
+          );
         const touches = (l: Line, own: Line[], row = false, text = false) => {
           const a = [
             text
@@ -3405,7 +3424,9 @@ function equations(
                         },
                   ),
                 )
-              : tightBox(l, 0.76, 0.22),
+              : ownNumber(l)
+                ? inkBox(l)
+                : tightBox(l, 0.76, 0.22),
           ];
           const hair = 0.05 * l.size;
           return own.some(

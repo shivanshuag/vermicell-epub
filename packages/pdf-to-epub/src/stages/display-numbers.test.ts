@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyText, line, page } from "../../test/lines.ts";
+import { bodyText, line, page, run } from "../../test/lines.ts";
 import type { Block, FloatRegion } from "../types.ts";
 import { detectPageFloats, floatMetrics, insertAt } from "./s16-floats.ts";
 
@@ -66,5 +66,67 @@ describe("W-1868 a display flush with the next column's start", () => {
     // A display centred in the left column, the short line under it at the margin.
     const left = { ...eq(100), box: { x: 100, y: 284, width: 150, height: 27 } } as FloatRegion;
     expect(insertAt(blocks, left)).toBe(1);
+  });
+});
+
+describe("W-92 a big bracket hanging in the row under a display", () => {
+  // Three numbered rows of a group, 15 pt apart; the last row has a "\\big(" whose box hangs
+  // from a baseline 8 pt over the row's, so 0.76 em over that baseline reaches the row above.
+  const rows = (hanging: boolean) => {
+    const last = [
+      run("ζ̇ = g(y)", 150, 260, { width: 40 }),
+      hanging
+        ? run("(", 191, 252, { width: 3, y: 251.6, height: 6.4 })
+        : run("(", 191, 260, { width: 3 }),
+      run("g′(y) + ν′(y)).", 195, 260, { width: 50 }),
+    ];
+    return page(0, [
+      ...text(42, 14),
+      line("u = k(q, q̇) − ν(y) + ζ,", 150, 230, { width: 90 }),
+      line("(18a)", 345, 230, { row: 230 }),
+      line("η̇ = k(q, q̇),", 150, 245, { width: 50 }),
+      line("(18b)", 345, 245, { row: 245 }),
+      line("ζ̇ = g(y)(g′(y) + ν′(y)).", 150, 260, { runs: last }),
+      line("(18c)", 345, 260, { row: 260 }),
+      ...text(290, 14),
+    ]);
+  };
+  const numbers = (hanging: boolean) => {
+    const p = rows(hanging);
+    return detectPageFloats(p, floatMetrics([p]))
+      .filter((f) => f.kind === "equation")
+      .map((f) => f.number);
+  };
+
+  it("keeps each row's picture with its own number (should fire)", () => {
+    expect(numbers(true)).toEqual(["18a", "18b", "18c"]);
+  });
+
+  it("gives the same rows the same pictures with the bracket on the row's baseline (should not fire)", () => {
+    expect(numbers(false)).toEqual(["18a", "18b", "18c"]);
+  });
+});
+
+describe("W-92 a big bracket hanging in an unnumbered row run on under a display", () => {
+  // A numbered display and, 15 pt under it and right of it, the rest of its sum: no number of
+  // its own, and a "\\big(" hanging from 8 pt over its baseline. The row is the display's.
+  const p = page(0, [
+    ...text(42, 14),
+    line("A = ‖E(ψ) − E‖", 150, 230, { width: 90 }),
+    line("(5)", 345, 230, { row: 230 }),
+    line("+ ‖E(δ)‖.", 236, 245, {
+      runs: [
+        run("+ ‖E", 236, 245, { width: 20 }),
+        run("(", 257, 237, { width: 3, y: 236.6, height: 6.4 }),
+        run("δ)‖.", 261, 245, { width: 20 }),
+      ],
+    }),
+    ...text(290, 14),
+  ]);
+  it("keeps the row in the display's picture (should not fire)", () => {
+    const eqs = detectPageFloats(p, floatMetrics([p])).filter((f) => f.kind === "equation");
+    expect(eqs.map((f) => f.number)).toEqual(["5"]);
+    // The picture reaches down to the run-on row's baseline.
+    expect(Math.max(...eqs.map((f) => f.box.y + f.box.height))).toBeGreaterThan(245);
   });
 });

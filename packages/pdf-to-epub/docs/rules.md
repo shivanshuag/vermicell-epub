@@ -11113,6 +11113,17 @@ The bleed check (`checkBleed` in `test/checks/checks.ts`) measures a run whose b
 than 0.25 em over its baseline, a sign hanging from it, from its box's top, as (2) does: from
 0.85 em over a hanging sum's baseline it took the line under a display for prose inside a
 picture that stops above the line's letters.
+(4) *(Changed in WP-HC.)* W-92's test of which lines touch a display's ink, which draws a line
+into the display's picture, measures a hanging big sign of the line tested by (2)'s ink box as well,
+when that line has an equation number beside it (level with it, or under it within an em, as a cases
+brace's rows stand round their number). A line without one keeps the reach: the last row of a long
+sum, run on under the one above, stays in its picture. The display's own lines keep 0.76 em over and 0.22 em under each baseline: the inkBox foot is a
+descender's depth, and an integral's, a brace's or a matrix bracket's ink reaches further down,
+so measuring them so split matrices, cases and fractions into one picture a row. From 0.76 em over its baseline, a "\big(" in the row
+under a numbered row (hanging from a baseline most of an em over its own row's) reached that
+row's ink: the two rows became one picture with the upper row's number, and the lower row's
+number was left as a line of text before the group. *How it could go wrong:* a hanging sign
+whose ink rises above its box's top no longer draws the line over it into its display.
 
 **W-1423 An end-of-proof square drawn as rules is written.** *(New in WP-DV; changed in WP-DX;
 S2 `drawnProofMarks`.)* A square (sides within `PROOF_MARK_SQUARE` of each other, up to 20 pt)
