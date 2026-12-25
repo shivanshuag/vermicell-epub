@@ -2226,7 +2226,9 @@ em; left edge on the left, right edge on the right). A column is taken when it h
 `LINE_NUMBER_MIN_RUN` (5) numbers or more, they rise strictly by at most `LINE_NUMBER_MAX_STEP`
 (5) from one to the next, and `LINE_NUMBER_ON_TEXT` (80 %) of them sit on a text line's
 baseline (within 0.3 B), from one number to the next the value rises by the number of text
-lines passed (for steps making up 80 % of the whole rise), and the numbers are not printed
+lines passed (for steps making up 80 % of the whole rise; *changed in WP-GL:* between numbers that
+all rise by one a line of one word counts too, since notes with a web address alone on its line lost
+their numbers; glosses beside verse numbered at every fifth line do not), and the numbers are not printed
 again on the same rows elsewhere on the page. A table's number column (inside the text block),
 a column of values that do not rise, a list's or reference list's hanging numbers (one per
 item, not per line), a contents page's page numbers (they jump), numbers at the text's size and

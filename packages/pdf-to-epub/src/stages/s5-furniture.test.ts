@@ -882,6 +882,23 @@ describe("W-104 page list names each number once (check round)", () => {
       line(String(k + 1), 30, 80 + 42 * k, { size: 8 }),
     );
     expect(marginLineNumbers(page(0, [...text, ...items]), 10)).toEqual([]);
+    // Nor do the numbers of notes whose web address, one word, fills the line under each.
+    const notes = Array.from({ length: 12 }, (_, k) =>
+      line(k % 2 ? "https://example.org/a-long-page" : bodyText(1, k), 60, 80 + 14 * k),
+    );
+    const marks = Array.from({ length: 6 }, (_, k) =>
+      line(String(k + 5), 30, 80 + 28 * k, { size: 6 }),
+    );
+    expect(marginLineNumbers(page(0, [...notes, ...marks]), 10)).toEqual([]);
+    // Verse numbered at every fifth line has glosses of one word beside it, off its baselines.
+    const verse = Array.from({ length: 30 }, (_, k) => line(bodyText(1, k), 60, 80 + 14 * k));
+    const gloss = Array.from({ length: 12 }, (_, k) =>
+      line("gloss", 600, 87 + 28 * k, { size: 7 }),
+    );
+    const fifths = Array.from({ length: 6 }, (_, k) =>
+      line(String(5 * (k + 1)), 30, 80 + 14 * (5 * k + 4), { size: 7 }),
+    );
+    expect(marginLineNumbers(page(0, [...verse, ...gloss, ...fifths]), 10)).toHaveLength(6);
     // A contents page's page numbers, one per line but jumping pages, are no line count.
     const refs = Array.from({ length: 20 }, (_, k) =>
       line(String(3 + k + 2 * Math.floor(k / 2)), 700, 80 + 14 * k, { size: 8 }),

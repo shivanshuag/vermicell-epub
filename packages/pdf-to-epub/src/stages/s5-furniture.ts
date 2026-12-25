@@ -869,7 +869,12 @@ export function marginLineNumbers(page: PageLines, bodySize: number): Line[] {
       if (2 * col.filter(twin).length >= col.length) continue;
       // Line numbers count lines: from one number to the next, the value rises by the number
       // of text lines passed (a list's or a reference list's numbers rise by one per item).
-      const baselines = [...new Set(text.map((t) => Math.round(t.baseline / (0.3 * bodySize))))];
+      // (Changed in WP-GL) Numbers that rise by one stand at every line or at every item, so a line
+      // of one word between two of them shows items: notes whose web address stands alone on its
+      // line lost their numbers. Numbers at every fifth line go past glosses of one word.
+      const every = values.every((v, i) => i === 0 || v === (values[i - 1] as number) + 1);
+      const counts = every ? free.filter((l) => /\p{L}{2}/u.test(l.text)) : text;
+      const baselines = [...new Set(counts.map((t) => Math.round(t.baseline / (0.3 * bodySize))))];
       // Weighted by the rise: a contents page's numbers that jump pages count against it.
       let counted = 0;
       const rise = (values[col.length - 1] as number) - (values[0] as number);
