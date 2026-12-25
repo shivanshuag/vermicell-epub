@@ -684,8 +684,8 @@ puts another descending letter at "m", "b" or "l"; every glyph of the font must 
 with the layout, and a legacy face of another script whose letters descend at random fits no
 layout and keeps its text. *(Changed in WP-GJ, with W-1869: "x" and "z" prove nothing either, as "f": italic, script
 and swash faces draw them descending, and an italic "x" read "ξ" in "forallx", its font's "A"
-and "B" drawn. A font with a witness drawn in level and upright strokes only (a floor), its
-stroke ends rounded off in slanted edges no longer than `STROKE_END_SHARE` of its height, or as
+and "B" drawn. A font with a witness drawn in level and upright strokes only (a floor), at
+least `SQUARE_SHARE` of its outline level or upright, the rest its rounded stroke ends, or as
 one straight stroke (a slash), is a maths symbol font and keeps all its text: "⌊β⌋" with "⌊" at
 "b" read "ββ", and a grammar's backslash at "n" read "ξ".)* *(Changed in WP-GJ: the outline
 decides, not the layout. A font may follow one layout but for a letter or two (Symbol's, with
@@ -713,7 +713,9 @@ word that way, and a "z" whose outline descends, as a swash or italic "z" does, 
 "×" ("organi×ations", "forallξ"). Now a font draws words when the page's text layer shows a
 run of `WORD_RUN_LETTERS` letters or more that includes one of its letters, over items that
 touch (no more than `WORD_JOIN_EM` apart) on one baseline at one size, whatever operations or
-fonts drew them; or `WORD_MIN_LETTERS` letters in a row in one item of the font. *Origin:* new.
+fonts drew them; or `WORD_MIN_LETTERS` letters in a row in one item of the font. A ligature drawn as an item by
+itself ("fi", "fl") joins the word but says nothing of its font: producers put the ligatures in
+an extra font beside "µ" and "β". *Origin:* new.
 *Why:* a letter in an ordinary word must never become a sign or a Greek letter. *Could go
 wrong:* a unit set in a sign font straight against a word ("µmol" after "per") joins it and
 stays as its text layer says; five letters keep units of four ("µmol") apart from words.

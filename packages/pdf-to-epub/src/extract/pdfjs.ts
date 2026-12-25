@@ -2648,6 +2648,8 @@ const LETTER = /^\p{L}$/u;
 const WORD_RUN_LETTERS = 5;
 /** W-1869: the most room (em) between two items on one baseline that join them in a word. */
 const WORD_JOIN_EM = 0.15;
+/** W-1869: the text of a ligature glyph drawn as an item by itself. */
+const LIGATURE = /^(?:ff|fi|fl|ffi|ffl|ft|st|[\uFB00-\uFB06])$/u;
 
 /**
  * W-1869: the fonts that draw words in the page's text layer: an item of WORD_MIN_LETTERS
@@ -2657,10 +2659,12 @@ const WORD_JOIN_EM = 0.15;
  */
 function textWordFonts(items: readonly TextEntry[]): Set<string> {
   const out = new Set<string>();
-  let run: string[] = [];
+  // a ligature's letters join the word, but say nothing of their font: producers put "fi" and
+  // "fl" in an extra font beside the signs ("µ", "β")
+  let run: Array<string | undefined> = [];
   let prev: GlyphEntry | undefined;
   const end = () => {
-    if (run.length >= WORD_RUN_LETTERS) for (const f of run) out.add(f);
+    if (run.length >= WORD_RUN_LETTERS) for (const f of run) if (f) out.add(f);
     run = [];
   };
   for (const e of items) {
@@ -2676,9 +2680,10 @@ function textWordFonts(items: readonly TextEntry[]): Set<string> {
       if (!touches) end();
     }
     let own = 0;
+    const font = LIGATURE.test(e.str) ? undefined : e.fontName;
     for (const ch of e.str) {
       if (LETTER.test(ch)) {
-        run.push(e.fontName);
+        run.push(font);
         if (++own >= WORD_MIN_LETTERS) out.add(e.fontName);
       } else {
         own = 0;

@@ -144,8 +144,10 @@ const w = (c: Contour) => c.x1 - c.x0;
 const h = (c: Contour) => c.y1 - c.y0;
 /** W-1793: a straight bar's corners sit on its box's sides within this (em): not slanted. */
 const SQUARE_EM = 0.012;
-/** W-1863: the longest share of a glyph's height that a stroke's rounded end spans, edge by edge. */
-const STROKE_END_SHARE = 0.08;
+/** W-1863: the share of a floor's outline that runs level or upright, past its rounded ends. */
+const SQUARE_SHARE = 0.85;
+/** W-1863: the most an edge that runs level or upright leans, across over along. */
+const SQUARE_SLOPE = 0.02;
 const level = (c: Contour) =>
   h(c) <= BAR_MAX_EM &&
   w(c) >= BAR_MIN_RATIO * h(c) &&
@@ -748,24 +750,25 @@ const LETTER_SPAN_EM = 1.1;
  * `UNREAD_GLYPH` and are drawn. Where no layout fits, the letters keep their text. Only a font
  * that draws no word is read (`readLetterFont`).
  */
-/** W-1863: a glyph drawn only in level and upright strokes: each edge of every contour level or
- * upright within `SQUARE_EM`, but for a stroke's rounded or cut ends, edges no longer than
- * `STROKE_END_SHARE` of the glyph's height. */
+/** W-1863: a glyph drawn only in level and upright strokes: at least `SQUARE_SHARE` of every
+ * contour's outline runs level or upright (leaning no more than `SQUARE_SLOPE`), the rest being
+ * its strokes' rounded or cut ends. */
 function squareOnly(g: FontGlyph): boolean {
   const cs = contours(g.path);
   if (!cs?.length) return false;
-  const end =
-    STROKE_END_SHARE * (Math.max(...cs.map((c) => c.y1)) - Math.min(...cs.map((c) => c.y0)));
   return cs.every((c) => {
     if (c.at.length < 4) return false;
-    return c.at.every(([x, y], i) => {
+    let all = 0;
+    let square = 0;
+    c.at.forEach(([x, y], i) => {
       const [nx, ny] = c.at[(i + 1) % c.at.length] as [number, number];
-      return (
-        Math.abs(nx - x) < SQUARE_EM ||
-        Math.abs(ny - y) < SQUARE_EM ||
-        Math.hypot(nx - x, ny - y) <= end
-      );
+      const length = Math.hypot(nx - x, ny - y);
+      all += length;
+      // level or upright by its slope, whatever its length: a curve flattened into short edges
+      // has edges whose ends lie close in x or y
+      if (Math.min(Math.abs(nx - x), Math.abs(ny - y)) <= SQUARE_SLOPE * length) square += length;
     });
+    return all > 0 && square >= SQUARE_SHARE * all;
   });
 }
 

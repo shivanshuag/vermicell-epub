@@ -605,6 +605,25 @@ describe("W-1863 Greek letters at Latin codes", () => {
     ]);
     expect(floor.size).toBe(0);
   });
+  it("reads a letter whose curves are drawn in many short straight edges", () => {
+    // a producer that flattens curves: a descending "m" of 40 short edges is no floor
+    const corners: Array<[number, number]> = [
+      [0.05, -0.2],
+      [0.45, -0.2],
+      [0.5, 0.3],
+      [0.45, 0.45],
+      [0.05, 0.45],
+    ];
+    const flat: number[] = [];
+    corners.forEach(([x, y], i) => {
+      const [nx, ny] = corners[(i + 1) % corners.length] as [number, number];
+      for (let k = 0; k < 8; k++)
+        flat.push(flat.length ? 1 : 0, x + ((nx - x) * k) / 8, y + ((ny - y) * k) / 8);
+    });
+    flat.push(4);
+    const read = readLetterFont([{ code: 109, text: "m", path: flat }]);
+    expect(read.get(109)).toBe("μ");
+  });
   it("leaves a font whose witness is one straight stroke, a backslash", () => {
     // a grammar's "\\" at "n" reaches under the baseline as a slanted bar
     const slash = [0, 0.05, 0.7, 1, 0.15, 0.7, 1, 0.5, -0.2, 1, 0.4, -0.2, 4];
@@ -664,6 +683,17 @@ describe("W-1869 a font that draws words in the text layer", () => {
     expect(
       read([item("bloo", "f3", 80, 20), item("m", "f2", 100, 5), item("ed", "f3", 105, 10)]),
     ).toEqual([..."zoom"]);
+  });
+
+  it("reads a sign font whose only letters in words are ligatures (should fire)", () => {
+    // f2 also draws the "fi" of "signi" "fi" "cant": a ligature says nothing of its font
+    const out = read([
+      item("signi", "f3", 70, 25),
+      item("fi", "f2", 95, 5),
+      item("cant", "f3", 100, 20),
+      item("m", "f2", 140, 5),
+    ]);
+    expect(out[3]).toBe("μ");
   });
 
   it("still reads a letter that a unit beside it makes no word of (should fire)", () => {
