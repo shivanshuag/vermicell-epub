@@ -820,6 +820,12 @@ U+FFF0 to U+FFF6 for this), or U+FFFD when the font gave none: without a picture
 as it did before. *Origin:* new. *Why:* a symbol must never be dropped
 silently; a picture keeps it readable. *Could go wrong:* a picture is larger than its text in
 the file, and on a dark screen it shows the page's colours (KOReader inverts it with the page).
+*(Changed in WP-HC.)* When the unread glyph's own run holds no word (two letters in a row), the
+stretch takes no run beside it that holds one: "IL-9R" before an unread "α" and a primer's long
+run of letters before its prime ("5′-cgcgg…-3′") stay text, and the sign alone is drawn. *Why:*
+the whole name was one picture, and a prime by a long word came out as U+FFFD (the stretch was too
+long to draw). *Could go wrong:* a function name set against its argument's sign ("log" before an
+unread sign) stays text beside the picture; it reads the same.
 
 **W-2026 A note's number beside an unread glyph stays text.** *(New in WP-HF; S3, with W-1782.)*
 The stretch drawn as a picture does not take a raised number of one to three digits that follows a

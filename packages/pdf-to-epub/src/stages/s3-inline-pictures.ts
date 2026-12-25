@@ -42,6 +42,8 @@ const SIGN_DOWN_EM = 0.5;
 const OVERHANG_EM = 0.15;
 /** W-1782: a formula run longer than this (characters) is never drawn whole: a sentence. */
 const PICTURE_MAX_CHARS = 24;
+/** W-1782: a word: two letters in a row. */
+const WORD = /\p{L}{2}/u;
 /** W-1863: a word of three letters or more joined to a picture's glyph by a hyphen. */
 const HYPHEN_WORD_AFTER = /^[-‐]\p{L}{3}/u;
 const HYPHEN_WORD_BEFORE = /\p{L}{3}[-‐]$/u;
@@ -119,11 +121,15 @@ export function markInlinePictures(
       }
       // the stretch: neighbours joined with no gap and holding no space
       // (W-1863: nor a word joined to it by a hyphen, as in "β-sulfur": the word stays text)
+      // W-1782 (changed in WP-HC): nor, for a glyph whose own run holds no word, a run beside it
+      // that holds one ("IL-9R" before an unread α, a long primer before its prime)
+      const word = (r: LineRun) => !WORD.test(run.text) && WORD.test(r.text);
       let a = i;
       while (
         a > 0 &&
         (runs[a] as LineRun).gapBefore === "none" &&
         !/\s/u.test((runs[a - 1] as LineRun).text) &&
+        !word(runs[a - 1] as LineRun) &&
         !HYPHEN_WORD_BEFORE.test((runs[a - 1] as LineRun).text) &&
         !noteNumber(runs, a - 1)
       )
@@ -133,6 +139,7 @@ export function markInlinePictures(
         b + 1 < runs.length &&
         (runs[b + 1] as LineRun).gapBefore === "none" &&
         !/\s/u.test((runs[b + 1] as LineRun).text) &&
+        !word(runs[b + 1] as LineRun) &&
         !HYPHEN_WORD_AFTER.test((runs[b + 1] as LineRun).text)
       )
         b++;

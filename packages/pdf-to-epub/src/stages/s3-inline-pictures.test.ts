@@ -119,6 +119,36 @@ describe("W-1782 inline formula pictures", () => {
     expect(got[1]?.text).toContain("\uFFFD");
   });
 
+  it("draws an unread sign of its own run alone when its stretch is too long to draw", () => {
+    // a prime between a number and a long run of letters, each its own run
+    const got = lines([
+      item("primers 5", 50, 100, { width: 45 }),
+      item("￼", 95, 100, { width: 3, font: "m" }),
+      item("-cgcggatccaatgagtgacagggacgtgtg-3", 98, 100, { width: 150 }),
+      item("￼", 248, 100, { width: 3, font: "m" }),
+      item(" and", 251, 100, { width: 20 }),
+    ]);
+    const pictures = markInlinePictures(got, 0, 0);
+    expect(pictures).toHaveLength(2);
+    expect(pictures.every((p) => p.box.width < 10)).toBe(true);
+    const text = got[0]?.text ?? "";
+    expect(text).not.toContain("�");
+    expect(text).toContain("-cgcggatccaatgagtgacagggacgtgtg-3");
+  });
+
+  it("draws an unread letter alone after a name in another run", () => {
+    const got = lines([
+      item("Receptor: ", 50, 100, { width: 50 }),
+      item("IL-9R", 100, 100, { width: 23 }),
+      item("\uFFFC", 123, 100, { width: 5, font: "m" }),
+      item(" and", 128, 100, { width: 20 }),
+    ]);
+    const pictures = markInlinePictures(got, 0, 0);
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]?.box.x ?? 0).toBeGreaterThan(120);
+    expect(pictureMarksAsText(got[0]?.text ?? "")).toBe("Receptor: IL-9Rsymbol and");
+  });
+
   it("draws a Greek letter alone and keeps a word joined to it by a hyphen as text (W-1863)", () => {
     const got = lines([
       item("hydrogen bonds, ", 50, 100, { width: 80 }),
