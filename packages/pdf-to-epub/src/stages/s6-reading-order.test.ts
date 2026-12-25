@@ -324,6 +324,31 @@ describe("S6 reading order and columns", () => {
     expect(build(287).length).toBeGreaterThan(2);
   });
 
+  it("W-2118: the numbers of notes, printed in a column of their own, go with their notes", () => {
+    const build = (number: (k: number) => string, every = 3) => {
+      const lines: Line[] = [];
+      for (let i = 0; i < 24; i++) {
+        const y = 100 + 12 * i;
+        if (i % every === 0) lines.push(line(number(i / every), 50, y, { width: 12, row: i }));
+        lines.push(
+          line(`Note text ${i} of a source that is named here`, 80, y, { width: 400, row: i }),
+        );
+      }
+      return orderPage(page(0, lines), {
+        grid: { gutters: [{ left: 62, right: 80, mid: 71 }], pages: [3], eligible: 3 },
+      }).regions;
+    };
+    const notes = build((k) => `${124 + k}`);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.lines[3]?.text).toMatch(/^125\s+Note text 3/);
+    // The paragraph step starts a note at each.
+    expect(notes[0]?.lines.filter((l) => l.entry)).toHaveLength(8);
+    // A listing numbers its every line.
+    expect(build((k) => `${97 + k}`, 1).length).toBeGreaterThan(1);
+    // Numbers that do not count up are a column of a table.
+    expect(build((k) => `${(k * 7) % 5}`).length).toBeGreaterThan(1);
+  });
+
   it("reads a full-width caption set close above two columns as a band (W-23, WP-C)", () => {
     const caption = [0, 1, 2, 3, 4, 5].map((k) =>
       line(`Cap${k} ${bodyText(4, k, 90)}`, 50, 60 + 10 * k, { width: 430, size: 8 }),

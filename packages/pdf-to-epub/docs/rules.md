@@ -12293,6 +12293,18 @@ overlaps too, so the rows around are asked). *How it could go wrong:* a sign pri
 across the page, just at the right column's edge and between two rows of columns, cuts that line
 in two.
 
+**W-2118 The numbers of notes in a column of their own.** *(New in WP-HK; S6 `entryNumbers`, in
+`regionsFor`.)* A column whose lines are nothing but numbers, at least two, each one more than the
+one before and each on the row of a line of the next column, is read with that column, row by
+row, when a line without a number stands between them. Each number then starts a paragraph (S9
+`boundarySignal`, `Line.entry`), and lines under the
+note's text are its own, neither at an indent nor verse. *Origin:* new. *Why:* endnotes with hanging
+numbers and long texts left a clean gap between the numbers and the notes; the numbers were read
+first, all in one line ("124 125 126 …"), and the notes had none, so their markers led nowhere.
+*How it could go wrong:* a table's first column of running numbers joins the second one, which
+is how its rows are read anyway. A listing or a manuscript that numbers its every line is left
+alone; so is a list whose entries take one line each.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

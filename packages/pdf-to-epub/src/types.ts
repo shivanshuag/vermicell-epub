@@ -492,6 +492,8 @@ export interface Line {
   dropcap?: boolean;
   /** Sits beside a drop cap, so its indent is not a paragraph cue (W-107). */
   besideDropcap?: boolean;
+  /** W-2118: opens a note or a list entry with its number, which had a column of its own. */
+  entry?: boolean;
   /** W-2076: a hyphen of the line was read from its outline (`FontInfo.readHyphens`). */
   readHyphen?: boolean;
   /** Set by S5 when the line is page furniture. */

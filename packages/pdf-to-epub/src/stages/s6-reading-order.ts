@@ -2157,6 +2157,32 @@ function readOnPast(pieces: Piece[], gutter: number, y: number): boolean {
   });
 }
 
+/** W-2118: the number of a note or a list entry, alone on its line ("124", "7.", "(3)"). */
+const ENTRY_NUMBER = /^[[(]?(\d{1,4})[\])]?[.:]?$/;
+
+/**
+ * W-2118: whether a column is the numbers of the entries in the column after it: at least two,
+ * each one more than the one before, each on the row of a line there, with a line between them
+ * that has none (a listing or a manuscript numbers its every line).
+ */
+function entryNumbers(col: Line[], next: Line[], em: number): boolean {
+  const tol = 0.25 * em;
+  const sorted = [...col].sort((a, b) => a.baseline - b.baseline);
+  const count = sorted.map((l) => Number(ENTRY_NUMBER.exec(l.text.trim())?.[1] ?? Number.NaN));
+  const [first, last] = [sorted[0], sorted.at(-1)];
+  if (!first || !last || count.length < 2) return false;
+  const span = next.filter(
+    (l) => l.baseline >= first.baseline - tol && l.baseline <= last.baseline + tol,
+  );
+  if (count.length >= groupRows(span).length) return false;
+  return (
+    count.every((n, k) => (k ? n === (count[k - 1] as number) + 1 : n >= 0)) &&
+    sorted.every((l) =>
+      next.some((m) => m.row === l.row && Math.abs(m.baseline - l.baseline) <= tol),
+    )
+  );
+}
+
 function subLine(line: Line, runs: LineRun[]): Line {
   const first = runs[0] as LineRun;
   const own = [{ ...first, gapBefore: "none" as const }, ...runs.slice(1)];
@@ -2233,6 +2259,13 @@ function regionsFor(
   const flushColumns = () => {
     const order = columns.map((_, i) => i);
     if (rtl) order.reverse();
+    // W-2118: the numbers of a list or of notes go with their entries.
+    order.forEach((i, at) => {
+      const next = columns[order[at + 1] ?? -1];
+      if (!next || !entryNumbers(columns[i] ?? [], next, em)) return;
+      next.push(...(columns[i] as Line[]).map((l) => ({ ...l, entry: true })));
+      columns[i] = [];
+    });
     let k = 0;
     let any = false;
     for (const i of order) {

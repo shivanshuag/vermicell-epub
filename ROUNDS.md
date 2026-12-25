@@ -328,3 +328,4 @@ out.
 | WP-ID, fourth part | 2026-12-25 | PDF, reading order. A reference list set in two columns under text that ends in two columns is read after the text; what stood at the top of the second column no longer comes out in the middle of the list (W-2183). |
 | WP-ID, fifth part | 2026-12-25 | PDF, contents. The only heading of a paper ("References" at its end) stays in the menu after "Start", where the menu said only "Start" (W-2184). |
 | WP-IE, 1 | 2026-12-25 | PDF, accented letters. A word is no longer split after an accented letter whose font gives it too small a width: the letter is measured as it is drawn ("espé cies" is "espécies"; W-2200). |
+| WP-HK, second part | 2026-12-25 | PDF, note numbers. The numbers of notes or of a list, printed in a column of their own, go with their notes; they were read as a column of numbers first, and the notes had none (W-2118). |

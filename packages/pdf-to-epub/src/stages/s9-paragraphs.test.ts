@@ -82,6 +82,15 @@ describe("S9 helpers", () => {
 });
 
 describe("S9 paragraphs", () => {
+  it("W-2118: a note whose number had a column of its own starts at the number", () => {
+    // Body text first, so that the notes' text stands at the paragraphs' indent.
+    const body = [first(words(56)), full(words(60)), full(words(60)), short("the end.")];
+    const lines = stack([...body, ...body, full(`71 ${words(57)}`), full(`72 ${words(57)}`)]);
+    const lengths = (ls: typeof lines) =>
+      buildParagraphs(zonesOf(ls), stats()).map((p) => p.lines.length);
+    expect(lengths(lines)).toEqual([4, 4, 2]);
+    expect(lengths(lines.map((l, k) => (k > 7 ? { ...l, entry: true } : l)))).toEqual([4, 4, 1, 1]);
+  });
   it("splits indented paragraphs at the indent", () => {
     const ps = paras([
       first(words(56)),

@@ -728,6 +728,8 @@ function paragraphsOf(
     const seen = segment.filter((s) => !s.line.figureEdge);
     if (
       !display &&
+      // W-2118: a numbered note and the short lines after it are no verse.
+      !segment[0]?.line.entry &&
       (poem.has(i) || isVerse(seen.length >= VERSE_MIN_LINES ? seen : segment, frame))
     ) {
       out.push(paragraph(segment, "verse", "verse", region, index, frame, stats));
@@ -1140,6 +1142,9 @@ function boundarySignal(
   const a = infos[k - 1] as LineInfo;
   const b = infos[k] as LineInfo;
   const first = infos[segStart ?? k - 1] as LineInfo;
+  // W-2118: an entry whose number had a column of its own starts at the number, and its lines
+  // stand under its text, not at a paragraph's indent.
+  if (b.line.entry) return "d";
   // (a) gap
   // W-1359 (new in WP-DR): so does a line ending on a relation or operator sign ("E[L(f̂)] ="),
   // whatever L2 starts with: the expression goes on in L2 ("L(f̂) + O(P⁻¹) as …").
@@ -1209,6 +1214,7 @@ function boundarySignal(
     // has every line at the indent; L2 there continues an L1 there that ended no sentence.
     !(near(a.left, frame.indent) && !a.ends) &&
     !near(b.left, hanging?.hangingIndent, hangTol(b.line)) &&
+    !(first.line.entry && near(b.left, first.line.runs[1]?.x, hangTol(b.line))) &&
     !hangingIndent(infos, k, frame)
   )
     return "b";
