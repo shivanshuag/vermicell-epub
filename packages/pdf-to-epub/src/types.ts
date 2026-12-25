@@ -401,6 +401,11 @@ export interface Run {
   ink?: { top: number; bottom: number };
 }
 
+export interface SpaceBox extends Box {
+  /** W-2097: on a page whose fonts map every Thai sign twice. */
+  doubledSigns?: true;
+}
+
 export interface CleanRuns {
   /** W-1540: raw delimiters for inline reading, separate from measured runs. */
   delimiters?: { order: number; item: RawItem; text: string; baseline: number }[];
@@ -411,7 +416,7 @@ export interface CleanRuns {
    * Space characters the PDF draws itself. They are not runs, but a gap one fills is a word
    * space however wide it is (justified lines), never a tab gap (W-08).
    */
-  spaces: Box[];
+  spaces: SpaceBox[];
   /** W-150: the copies W-06 left out (for the drop ledger). */
   overprints?: Run[];
   /** W-1301: thin level strokes and fills on the page (fraction bars among them). */
@@ -433,6 +438,8 @@ export interface LineRun extends Run {
   movedBracket?: boolean;
   tightBracket?: boolean;
   gapBefore: Gap;
+  /** W-2097: the space before this run stands inside a word: the layout counts it, the book leaves it out. */
+  insideWord?: boolean;
   script?: "sup" | "sub";
   /** W-1530: the source order of the base run this overlapping script belongs to. */
   scriptStack?: number;

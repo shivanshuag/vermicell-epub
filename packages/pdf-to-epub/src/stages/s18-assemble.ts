@@ -24,6 +24,7 @@ import type {
   Inline,
   NoteBlock,
 } from "../types.ts";
+import { withoutWordGaps } from "../word-gap.ts";
 import { deepSectionEntry } from "./s14-headings.ts";
 import { isContentsTitle, isScriptContentsTitle } from "./s16-contents.ts";
 import { checkLinks, type LinkCheck } from "./s17-quality.ts";
@@ -426,7 +427,13 @@ function oneContents(blocks: Block[]): Block[] {
 // ---------------------------------------------------------------------------------------------
 // Assembly
 
-export function assemble(input: AssembleInput): AssembleResult {
+export function assemble(given: AssembleInput): AssembleResult {
+  // W-2097: the spaces inside words have done their part in the layout.
+  const input = {
+    ...given,
+    blocks: withoutWordGaps(given.blocks),
+    nav: withoutWordGaps(given.nav),
+  };
   const warnings: string[] = [];
   const label = (p: number) => input.pageLabels?.[p] || String(p + 1);
   const starts = new Set(

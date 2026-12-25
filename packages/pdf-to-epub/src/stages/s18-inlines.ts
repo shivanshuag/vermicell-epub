@@ -2,6 +2,7 @@
 // plain text, which PDF pages a block spans, and turning line runs into inline content.
 
 import type { Block, Inline, InlineStyle, Line } from "../types.ts";
+import { asSpaces, spaceBefore } from "../word-gap.ts";
 import { pieceStyle, scriptPieces } from "./s3-scripts.ts";
 import { wordStyles } from "./s11-word-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
@@ -156,7 +157,7 @@ export function linesToInlines(lines: Line[], skipRuns = 0, joins = false): Inli
       }
     }
     runs.forEach((run, ri) => {
-      const gap = ri > 0 && run.gapBefore !== "none" ? " " : "";
+      const gap = ri > 0 && run.gapBefore !== "none" ? spaceBefore(run) : "";
       pushText(out, gap, styleOf(run));
       // W-1381: a script held in the run's text between marks becomes a span of its own.
       for (const p of scriptPieces(run.text)) {
@@ -272,7 +273,7 @@ export function joinSignPieces(blocks: Block[]): number {
 // W-1480: the font mapped a vowel or tone sign in pieces. The placeholder
 // follows the complete mark, or separates two copies of the same Hebrew point.
 const MARK_PIECE =
-  /(?<!\S)([\p{Script=Devanagari}\p{Script=Thai}]+ [\p{Script=Devanagari}\p{Script=Thai}]+[\u093e-\u094c\u0962\u0963\u0e31\u0e34-\u0e39\u0e47-\u0e4c])�(?=[\s\p{P}])/gu;
+  /(?<!\S)([\p{Script=Devanagari}\p{Script=Thai}]+[ \u1680][\p{Script=Devanagari}\p{Script=Thai}]+[\u093e-\u094c\u0962\u0963\u0e31\u0e34-\u0e39\u0e47-\u0e4c])�(?=[\s\p{P}])/gu;
 
 // W-1480: a final consonant may be missing. Require the preceding word and
 // the complete word together elsewhere. Look ahead so overlapping pairs count.
@@ -282,7 +283,7 @@ function intactPairs(blocks: Block[]): Set<string> {
     /(?<!\S)(?=([\p{Script=Devanagari}\p{Script=Thai}]+ [\p{Script=Devanagari}\p{Script=Thai}]+)(?=[\s\p{P}]|$))/gu;
   for (const block of blocks) {
     for (const list of [...inlineLists(block), ...gridLists(block)]) {
-      for (const m of inlineText(list).matchAll(pair)) pairs.add(m[1] as string);
+      for (const m of asSpaces(inlineText(list)).matchAll(pair)) pairs.add(m[1] as string);
     }
   }
   // Both the shorter word and a form with one extra character occur. The
@@ -313,7 +314,7 @@ export function repairMarkPieces(blocks: Block[]): Drop[] {
             if (at === 0 && previous && (previous.kind !== "text" || !/\s$/u.test(previous.text)))
               return raw;
             intact ??= intactPairs(blocks);
-            if (!intact.has(phrase)) return raw;
+            if (!intact.has(asSpaces(phrase))) return raw;
             record("�");
             return phrase;
           })

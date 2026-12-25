@@ -450,3 +450,19 @@ describe("S18 heading levels follow the contents (W-500, W-501)", () => {
     expect(levels(out)).toEqual(["c:1", "a:1", "b:1"]);
   });
 });
+
+describe("W-2097: the spaces inside words go when the book is put together", () => {
+  it("leaves none in the text, the headings or the nav", () => {
+    const split = "ขั\u1680บ";
+    const nav = [{ label: split, target: "h1", level: 1, children: [] }];
+    const out = assemble({
+      blocks: [h("h1", 0, split), p("p1", 0, `${split} ที่ ๑`)],
+      metadata: meta,
+      pageCount: 1,
+      nav,
+    });
+    const files = Object.values(unzipSync(out.epub as Uint8Array)).map((b) => strFromU8(b));
+    expect(files.some((t) => t.includes("\u1680"))).toBe(false);
+    expect(files.some((t) => t.includes("ขับ ที่ ๑"))).toBe(true);
+  });
+});

@@ -2007,6 +2007,33 @@ does not end with a hyphen or an opening bracket: some pages draw a space glyph 
 compound's hyphen to mark a place to break the line ("age-standardized"). *How it could go wrong:* a font that draws a space glyph inside a word (a broken
 ligature) now opens a space there, as the PDF's own text layer does.
 
+**W-2097 A space item after a Thai sign given twice.** *(New in WP-HT; S2 `insertSpaces`, W-156;
+`word-gap.ts`.)*
+Thai puts no space between words, only between phrases. Some files map every sign above or below a
+letter twice (W-157), and between two pieces of a word the text layer then has a space item a
+fraction of a point wide, which W-156 took for a word space ("ขั บเคลื่ อน" for "ขับเคลื่อน"). On a
+page whose signs are given twice (`marksDoubled`), a space item between a run that ends on such a
+sign and one that starts in Thai now counts only when the gap is more than `PHRASE_SPACE_MIN_EM`
+wider than the line's own space between letters: the middle gap of its runs that hold no space
+item, 0 with fewer than `LETTER_GAPS_MIN` of them. The space still stands in the line, marked
+`insideWord`, and in the blocks as a white-space character of its own (`WORD_GAP`), and goes when S18
+puts the book together: many stages tell a label, a caption or a table row from running text by its
+words, and in Thai these spaces are the only words they can count. Taken out in S2, captions were
+drawn into their photographs and table rows became pictures. After a letter, and on other pages, nothing
+changes: a squeezed line there prints spaces as narrow as 0.06 em. *Why:* in a yearly report of 150
+pages, gaps after a sign with a space item are within 0.05 em of the letter-spacing 9,000 times,
+nearly all inside words, and more than 0.08 em over it in the 200 places where a space is printed.
+*Could go wrong:* a letter-spaced line with a space item in every gap has nothing to measure by and
+stays spaced out; a line squeezed hard on such a page loses a space after a sign.
+
+**W-2098 A Thai phrase in a table's cell is no single word.** *(New in WP-HT; W-135, epub-narrow
+`longestWord`.)* The fit pass gives a column at least its longest word. It broke Chinese and Japanese
+text beside any character, but took a Thai, Lao, Khmer or Burmese phrase, which has no spaces either,
+for one word: a table of two columns of offices and countries was too wide and came out as row
+blocks. A phrase now breaks between letters, never before a sign on its letter, and a column still
+has the `COLUMN_SOFT_CHARS` every column has. *Could go wrong:* a reader without the words of the
+script parts one at the edge of a narrow cell, as it does in a paragraph.
+
 **W-157 Indic vowel signs mapped twice or with nothing to sit on.** *(New in WP-L3; the
 Devanagari profile's `normalise` and S2's item loop; S1 and S4 for the counts.)*
 - Devanagari: a dependent vowel sign, anusvara or candrabindu given twice in a row (with or
@@ -11702,6 +11729,8 @@ Sizes are in points unless marked "em" (× B unless marked "local", meaning the 
 | COVER_RENDER_PX | 1600 (long side) | W-82 | |
 | COVER_MAX_WORDS | 40 | W-82 | |
 | UNSPACED_WORD_CHARS | 5 | W-82 | WP-G round 2; local to s16-images |
+| PHRASE_SPACE_MIN_EM | 0.07 | W-2097 | over the line's letter-spacing |
+| LETTER_GAPS_MIN | 3 | W-2097 | |
 | SHOWN_RENDER_PX / SHOWN_GRID | 600 px (long side) / 16 cells | W-132 | |
 | SHOWN_CELL_DIFF / SHOWN_MAX_CELLS | 0.25 grey (also the least stretch span) / 0.1 of the content cells | W-132 | content cells, stretch: review round |
 | SHOWN_CHROMA_DIFF | 0.1 colourfulness (max − min channel) | W-132 | review round |

@@ -2,6 +2,8 @@
 
 ## 0.1.0 (unreleased)
 
+- A Thai, Lao, Khmer or Burmese phrase in a table's cell may break between letters when the columns
+  are measured, as Chinese and Japanese text may (W-2098).
 - Tables as row blocks: the values of columns under one heading are divided by " · ", a value
   that spans columns names all their headings, and pictures set side by side are written one
   after the other, each with its notes (W-2015 to W-2017).

@@ -126,11 +126,18 @@ const plain = (n: Node) => norm(textOf(n));
 
 /** Chinese and Japanese characters: a reader may break a line before or after any of them. */
 const CJK = "[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Bopomofo}ー]";
-const BREAK = new RegExp(`[ \\t\\r\\n]+|(?<=[-/–—])|(?<=${CJK})|(?=${CJK})`, "u");
+/** W-2098: scripts with spaces between phrases only: a reader finds the ends of words itself. */
+const PHRASED = "[\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}]";
+const BREAK = new RegExp(
+  `[ \\t\\r\\n]+|(?<=[-/–—])|(?<=${CJK})|(?=${CJK})|(?<=${PHRASED})(?=(?!\\p{M})${PHRASED})`,
+  "u",
+);
 
 /**
  * The longest run a reader cannot break (it may break after a hyphen, dash or slash, and
  * beside a Chinese or Japanese character: a run of them, written without spaces, is no word).
+ * W-2098: a Thai, Lao, Khmer or Burmese phrase is no word either; COLUMN_SOFT_CHARS still gives
+ * its column about the width of one.
  */
 export function longestWord(s: string): number {
   let best = 0;

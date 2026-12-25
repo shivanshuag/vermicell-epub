@@ -15,6 +15,12 @@ describe("W-1480 unmapped pieces of combining signs", () => {
     ]);
   });
 
+  it("reads a space inside a word (W-2097) as the space it stands for", () => {
+    const block = textPara("ชาลีจั\u1680นทร์� มา");
+    expect(repairMarkPieces([block, textPara("ชาลีจั นทร์ มา")])).toHaveLength(1);
+    expect(blockText(block)).toBe("ชาลีจั\u1680นทร์ มา");
+  });
+
   it("keeps a possible lost consonant even with a matching prefix or another context", () => {
     // The last consonant of दिन or กิน may have no mapping.
     const text = "एक दि� और ไป กิ� มา";

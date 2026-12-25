@@ -2,11 +2,14 @@
 // compounds at a line end (W-1220).
 
 import { describe, expect, it } from "vitest";
-import { item } from "../../test/items.ts";
-import { line, para, show, textPara } from "../../test/stream.ts";
-import type { Block } from "../types.ts";
-import { insertSpaces, lineText } from "./s2-characters.ts";
+import { item, itemsPage } from "../../test/items.ts";
+import { line, para, show, stats, textPara } from "../../test/stream.ts";
+import type { Block, LineRun, SpaceBox } from "../types.ts";
+import { withoutWordGaps } from "../word-gap.ts";
+import { cleanRuns, insertSpaces, lineText } from "./s2-characters.ts";
+import { inlineContent } from "./s11-inline-styles.ts";
 import { resolveHyphens } from "./s13-hyphenation.ts";
+import { inlineText, linesToInlines } from "./s18-inlines.ts";
 
 const run = (text: string, x: number, width: number) => ({
   ...item(text, x, 100, { width }),
@@ -61,6 +64,98 @@ describe("W-156: a space character drawn in a narrow gap is a word space, left t
     expect(lineText(insertSpaces([run("generation", 100, 50), raised], false, space))).toBe(
       "generation6,7",
     );
+  });
+});
+
+describe("W-2097: a space item after a Thai sign parts no word", () => {
+  /** Pieces of a line, 10 pt type: each starts `gap` after the one before, a space item between. */
+  const spacedOut = (pieces: [text: string, gap: number, space: boolean][], doubled = true) => {
+    let x = 100;
+    const spaces: SpaceBox[] = [];
+    const runs = pieces.map(([text, gap, space]) => {
+      if (space)
+        spaces.push({
+          x: x + 0.01,
+          y: 95,
+          width: 0.01,
+          height: 0,
+          ...(doubled && { doubledSigns: true as const }),
+        });
+      x += gap;
+      const r = run(text, x, 10);
+      x += 10;
+      return r;
+    });
+    return insertSpaces(runs, false, spaces);
+  };
+  /** The same as the book gives it. */
+  const inBook = (...given: Parameters<typeof spacedOut>) =>
+    inlineText(withoutWordGaps(linesToInlines([asLine(spacedOut(...given))])));
+  const asLine = (runs: LineRun[]) => ({ ...line("", 100, 100), runs, text: lineText(runs) });
+  const word: Parameters<typeof spacedOut>[0] = [
+    ["ขั", 0, false],
+    ["บเคลื่", 0.3, true],
+    ["อน", 0.45, true],
+  ];
+
+  it("joins the pieces of a word that the text layer starts anew after a sign", () => {
+    expect(inBook(word)).toBe("ขับเคลื่อน");
+  });
+
+  it("keeps the space in the line and in the paragraph, where the layout counts words by it", () => {
+    const l = asLine(spacedOut(word));
+    expect(l.text).toBe("ขั บเคลื่ อน");
+    const content = inlineContent([l], stats());
+    expect(inlineText(content).split(/\s+/)).toEqual(["ขั", "บเคลื่", "อน"]);
+    expect(inlineText(withoutWordGaps(content))).toBe("ขับเคลื่อน");
+  });
+
+  it("gives back what has no such space as it was", () => {
+    const content = [{ kind: "text", text: "a b" }];
+    expect(withoutWordGaps(content)).toBe(content);
+  });
+
+  it("keeps the space a tightly set line prints between phrases", () => {
+    // After a sign, wider than the letters stand apart; after a letter, however narrow.
+    expect(
+      inBook([
+        ["ครั้งที่", 0, false],
+        ["๔๓", 1.2, true],
+      ]),
+    ).toBe("ครั้งที่ ๔๓");
+    expect(
+      inBook([
+        ["ราชอาณาจักร", 0, false],
+        ["สหภาพ", 0.4, true],
+      ]),
+    ).toBe("ราชอาณาจักร สหภาพ");
+  });
+
+  it("keeps a squeezed space where the fonts map each sign once", () => {
+    const words: [string, number, boolean][] = [
+      ["วิทยานิพนธ์", 0, false],
+      ["การศึกษา", 0.6, true],
+    ];
+    expect(inBook(words, false)).toBe("วิทยานิพนธ์ การศึกษา");
+    expect(inBook(words)).toBe("วิทยานิพนธ์การศึกษา");
+  });
+
+  it("marks the space items of a page whose fonts map every sign twice", () => {
+    const page = (first: string) =>
+      cleanRuns(itemsPage([item(first, 100, 100), item(" ", 120, 100, { width: 0.1 })])).spaces;
+    expect(page("ที่ดีี")[0]?.doubledSigns).toBe(true);
+    expect(page("ที่ดี")[0]?.doubledSigns).toBeUndefined();
+  });
+
+  it("measures the gap against the space the line sets between its letters", () => {
+    const tracked: [string, number, boolean][] = [
+      ["ก", 0, false],
+      ["ข", 1, false],
+      ["ค", 1, false],
+      ["ง", 1, false],
+    ];
+    expect(inBook([...tracked, ["ที่", 1, false], ["ดี", 1.1, true]])).toBe("กขคงที่ดี");
+    expect(inBook([...tracked, ["ที่", 1, false], ["ดี", 1.9, true]])).toBe("กขคงที่ ดี");
   });
 });
 

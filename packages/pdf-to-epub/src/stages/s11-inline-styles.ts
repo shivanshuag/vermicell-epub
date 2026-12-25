@@ -3,6 +3,7 @@
 // font name (W-59, fonts.ts, read in S2); here they become spans relative to the paragraph.
 
 import type { BookStats, Inline, InlineStyle, Line, LineRun } from "../types.ts";
+import { spaceBefore, WORD_GAP } from "../word-gap.ts";
 import { mathReading, pieceStyle, scriptPieces } from "./s3-scripts.ts";
 import { hasStyle, sameStyle, wordStyles } from "./s11-word-styles.ts";
 import { endsInAddress, lineJoin } from "./s13-hyphenation.ts";
@@ -80,7 +81,7 @@ function piecesOf(line: Line, keep: Policy): Piece[] {
         !base.script &&
         /^\p{L}$/u.test(base.text) &&
         run.x - (base.x + base.width) < MATH_SCRIPT_GAP_EM * base.size;
-      if (!attached) out.push({ text: " ", style: {} });
+      if (!attached) out.push({ text: spaceBefore(run), style: {} });
     }
     if (run.openBracket) out.push({ text: run.openBracket, style: {} });
     let text = mathReading(run);
@@ -127,7 +128,8 @@ function normalise(pieces: Piece[]): Text[] {
     const p = ps[i] as Piece;
     const a = ps[i - 1] as Piece;
     const b = ps[i + 1] as Piece;
-    if (p.text === " " && hasStyle(a.style) && sameStyle(a.style, b.style)) p.style = a.style;
+    if ((p.text === " " || p.text === WORD_GAP) && hasStyle(a.style) && sameStyle(a.style, b.style))
+      p.style = a.style;
   }
   const out: Text[] = [];
   for (const p of ps) {

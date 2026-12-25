@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitTablesXhtml, newFitStats, SIX_INCH_CHARS } from "../src/fit.ts";
+import { longestWord } from "../src/tables.ts";
 
 const table = (head: string[], rows: string[][]) =>
   `<table><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows
@@ -53,6 +54,22 @@ describe("fit pass (6-inch screen)", () => {
     // Five columns of unspaced text, each cell 14 characters: one "word" each, 70 in all.
     const cell = "及查詢平臺中央通訊社工會網站";
     const { stats } = fit(table(["甲", "乙", "丙", "丁", "戊"], [[cell, cell, cell, cell, cell]]));
+    expect(stats).toMatchObject({ tables: 1, wrapped: 1, rows: 0 });
+  });
+
+  it("breaks Thai, Lao, Khmer and Burmese phrases between letters, never before a sign", () => {
+    expect(longestWord("สถานเอกอัครราชทูต")).toBeLessThan(5);
+    expect(longestWord("ที่")).toBe(3);
+    const cell = "สาธารณรัฐเช็กและสาธารณรัฐเฮลเลนิก";
+    const { stats } = fit(
+      table(
+        ["ก", "ข"],
+        [
+          [cell, cell],
+          [cell, cell],
+        ],
+      ),
+    );
     expect(stats).toMatchObject({ tables: 1, wrapped: 1, rows: 0 });
   });
 

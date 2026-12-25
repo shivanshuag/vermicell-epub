@@ -33,6 +33,7 @@ import type {
   LinesPage,
   PathBox,
   Run,
+  SpaceBox,
 } from "../types.ts";
 import { fontStyle } from "./fonts.ts";
 import { normaliseAngle } from "./s1-page-triage.ts";
@@ -45,7 +46,7 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
   const delimiters = inlineDelimiters(page);
   const runs: Run[] = [];
   const rotated: Run[] = [];
-  const spaces: Box[] = [];
+  const spaces: SpaceBox[] = [];
   const styles = new Map<string, Run["style"]>();
   let previous: Run | undefined;
   let pendingAccent: string | undefined;
@@ -150,7 +151,13 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
       text = composeAccents(text);
     if (text.trim() === "") {
       if (text !== "" && Math.abs(normaliseAngle(item.angle)) <= ROTATION_TOL) {
-        spaces.push({ x: item.x, y: item.baseline - item.size / 2, width: item.width, height: 0 });
+        spaces.push({
+          x: item.x,
+          y: item.baseline - item.size / 2,
+          width: item.width,
+          height: 0,
+          ...(thaiPage && doubling && { doubledSigns: true as const }),
+        });
       }
       return;
     }
@@ -1000,12 +1007,18 @@ const UNSPACED = CJK_CHAR;
  * W-08: the gap before each run of a line, in units of the smaller font size. `runs` are in
  * reading order; for RTL lines the gap is measured from the right.
  */
-export function insertSpaces(runs: Run[], rtl = false, spaces: Box[] = []): LineRun[] {
+export function insertSpaces(runs: Run[], rtl = false, spaces: SpaceBox[] = []): LineRun[] {
   const out: LineRun[] = [];
+  let tracking: number | undefined;
+  const letters = () => {
+    tracking ??= letterGap(runs, spaces);
+    return tracking;
+  };
   for (let i = 0; i < runs.length; i++) {
     const run = runs[i] as Run;
     const prev = out[i - 1];
     let gapBefore: Gap = "none";
+    let insideWord = false;
     if (prev) {
       const em = Math.min(prev.size, run.size);
       const gap = gapAfterStack(out, i, run, rtl);
@@ -1063,10 +1076,19 @@ export function insertSpaces(runs: Run[], rtl = false, spaces: Box[] = []): Line
         const spaced =
           !UNSPACED.test(before) && !UNSPACED.test(after) && !FOLLOWING_SIGN.test(after);
         const alreadySpaced = /\s$/.test(prev.text) || /^\s/.test(run.text);
-        if (spaced && !alreadySpaced) gapBefore = "space";
+        if (spaced && !alreadySpaced) {
+          gapBefore = "space";
+          // W-2097: where the fonts map every Thai sign twice, a space item after a sign that
+          // leaves no more than the line's own space between letters stands for the second sign.
+          insideWord =
+            !!spaces[0]?.doubledSigns &&
+            gap < SPACE_MIN_EM * em &&
+            afterSign(prev.text, run.text) &&
+            gap <= (letters() + PHRASE_SPACE_MIN_EM) * em;
+        }
       }
     }
-    out.push({ ...run, gapBefore });
+    out.push({ ...run, gapBefore, ...(insideWord && { insideWord }) });
   }
   return out;
 }
@@ -1096,6 +1118,38 @@ const STACK_DEPTH = 3;
 
 const unspacedPair = (a: string, b: string) =>
   isCjk([...a.trimEnd()].at(-1) ?? "") && isCjk([...b.trimStart()][0] ?? "");
+
+/** W-2097: a space between Thai phrases is at least this much wider than the space between letters. */
+const PHRASE_SPACE_MIN_EM = 0.07;
+/** W-2097: a line with fewer places than this to measure its letter-spacing has none. */
+const LETTER_GAPS_MIN = 3;
+
+/** W-2097: `a` ends on a Thai sign above or below its letter, and `b` starts in Thai. */
+const afterSign = (a: string, b: string) => THAI_SIGN_END.test(a) && THAI_START.test(b);
+const THAI_SIGN_END = /[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]\s*$/u;
+const THAI_START = /^\s*\p{Script=Thai}/u;
+
+/**
+ * W-2097: the space a line sets between letters (justified or tracked type), in ems: the middle
+ * one of the gaps between its runs that hold no space character.
+ */
+function letterGap(runs: Run[], spaces: Box[]): number {
+  const gaps: number[] = [];
+  for (let i = 1; i < runs.length; i++) {
+    const a = runs[i - 1] as Run;
+    const b = runs[i] as Run;
+    const em = Math.min(a.size, b.size);
+    const from = a.x + a.width;
+    const gap = b.x - from;
+    if (!sameSetting(a, b) || Math.abs(gap) >= SPACE_MIN_EM * em) continue;
+    if (/\s$/.test(a.text) || /^\s/.test(b.text)) continue;
+    if (gap > 0 && spaceInGap(spaces, from, gap, b.baseline, em, true)) continue;
+    gaps.push(gap / em);
+  }
+  if (gaps.length < LETTER_GAPS_MIN) return 0;
+  gaps.sort((x, y) => x - y);
+  return Math.max(0, gaps[Math.floor(gaps.length / 2)] as number);
+}
 
 /** W-156: a space character's middle lies in the gap [from, from + gap]. */
 /** W-156 (WP-BW): punctuation that closes what comes before it, never after a word space. */
