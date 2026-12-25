@@ -732,6 +732,8 @@ export interface BookStats {
   /** Most common first-body-line top and last-body-line bottom, odd and even (W-17). */
   bodyTop: { odd: number; even: number };
   bodyBottom: { odd: number; even: number };
+  /** W-2085: the book sets its speech with dashes, so a dash opening a line is no bullet. */
+  speech?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------

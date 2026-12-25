@@ -60,6 +60,7 @@ import {
   mergeScriptBlocks,
   screenplayBlocks,
 } from "./stages/s9-screenplay.ts";
+import { speechDashes } from "./stages/s9-speech.ts";
 import { classifyBlocks, statementBookGaps } from "./stages/s10-block-types.ts";
 import { inlineText } from "./stages/s11-inline-styles.ts";
 import { joinPages } from "./stages/s12-joins.ts";
@@ -812,6 +813,8 @@ async function convertOnce(
     }
     stage("s7");
     const stats = timed("s7", () => computeBookStats(layouts));
+    // W-2085: a book that opens its speech with dashes.
+    if (timed("s9", () => speechDashes(layouts, stats))) stats.speech = true;
     inspect?.("pages", pages);
     inspect?.("layouts", layouts);
     inspect?.("stats", stats);

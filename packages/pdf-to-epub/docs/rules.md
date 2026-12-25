@@ -3241,6 +3241,37 @@ that many spaces if the words still match the line. Use at least two
 similar baseline steps of 1 to 2 em to estimate line pitch. A gap of twice
 that pitch restores a blank line. Allow 1.5 points of rounding error.
 
+**W-2085 Speech set with dashes is no list.** *(New in WP-HR; S9 `speechDashes`, `markSpeech`;
+changes W-62.)* French, Spanish, Italian, Portuguese, Polish, Russian and other books open each
+speech with a dash at the paragraph's indent. The dash was a bullet to W-62, and as the second
+line goes back to the margin and does not hang under the first word, W-63 cut the item there:
+the speech stood as an item of one line and a paragraph with the rest.
+- The book is read first. It sets speech with dashes when `SPEECH_MIN_LINES` lines or more open
+  with a dash (any dash, with or without a space) and a capital, and these are
+  `SPEECH_OPEN_SHARE` of all lines that open with a dash; when at most
+  `SPEECH_HANGING_MAX_SHARE` of those that wrap hang their second line under the first word;
+  when `SPEECH_CLOSED_SHARE` of their paragraphs close as sentences do; and when
+  `SPEECH_MARKS_SHARE` of them ask or exclaim.
+- In such a book a line that opens so is no item, unless its second line hangs. Nor is a dash
+  before a lower-case word when the line above ended a sentence, or when the line stands at the
+  margin of an indented book and the line above does not end in a colon or semicolon.
+- It starts a paragraph at the first-line indent, and at the margin where the book indents no
+  paragraph, when the line above ended a sentence. In an indented book a dash at the margin is a
+  second speaker inside the paragraph, whose line goes on. A quotation set further in than the
+  indent has none of its own: a dash there opens a paragraph as in a book with no indent.
+
+*Origin:* new; the fault was as old as W-62. *Why:* four settings of two novels had 8,207 speeches
+as items, 4,781 of them cut after the first line. A single speech cannot be told from an entry by
+its look, and a book can: no list hangs nothing, closes every entry as a sentence and asks
+questions all through.
+
+**W-2086 An item set as a paragraph is whole.** *(New in WP-HR; S9 `segmentEnd`; changes W-63.)* A
+bullet at the first-line indent, whose sentence is not over and whose next line goes back to the
+margin with no room left above for its first word, takes the lines at the margin. Not when that
+line opens with a capital: it may be the paragraph under a short item with no full stop. *Why:* French
+and Word documents set lists with a first-line indent and no hanging one; each entry was cut
+after its first line.
+
 ### S10 Block types (per page)
 
 **W-2067 A table or a picture parts the listing it stands in.** *(New in WP-HO; S9, with W-41.)*

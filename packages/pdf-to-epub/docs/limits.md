@@ -211,6 +211,11 @@ Inline line numbers can be off by a few lines; the function name is the stable k
 | HYPHEN_BOOK_WORD_EVIDENCE_MIN | 0.25 | constants.ts | share of hyphen decisions with word evidence | share of doc counts | round | W-52 | initial |  |  | 2: language-round(synth), s13-hyphenation(synth) |  |
 | BULLET_MAX_CHARS | 6 | constants.ts | chars in a list bullet | count | round | W-62 | initial | reduced from 10 |  | 2: s10-block-types(real), s9-paragraphs(real) |  |
 | HANGING_INDENT_TOL | 0.5 | constants.ts | hanging-indent alignment, × local size | × local size | round | W-63 | initial |  |  | 1: s10-block-types(real) | F7 |
+| SPEECH_MIN_LINES | 8 | constants.ts | lines that open with a dash and a capital, in a book of speech | count | round | W-2085 | WP-HR |  |  | 1: wphr-round(synth) |  |
+| SPEECH_OPEN_SHARE | 0.7 | constants.ts | their share of all lines that open with a dash | share of doc counts | round | W-2085 | WP-HR |  |  | 1: wphr-round(synth) |  |
+| SPEECH_HANGING_MAX_SHARE | 0.1 | constants.ts | share of the wrapped ones whose second line hangs | share of doc counts | round | W-2085 | WP-HR |  |  | 1: wphr-round(synth) |  |
+| SPEECH_CLOSED_SHARE | 0.7 | constants.ts | share of their paragraphs that close as a sentence | share of doc counts | round | W-2085 | WP-HR |  |  | 1: wphr-round(synth) |  |
+| SPEECH_MARKS_SHARE | 0.1 | constants.ts | share of their paragraphs with ? or ! | share of doc counts | round | W-2085 | WP-HR |  |  | 1: wphr-round(synth) |  |
 | TABLE_MIN_ROWS | 3 | constants.ts | rows in a table | count | round | W-65 | initial |  |  | 2: s10-block-types(real), s16-images(synth) |  |
 | TABLE_ALIGN_TOL | 0.5 | constants.ts | column alignment, × B | × B (body size) | round | W-65 | initial |  |  | 2: s10-block-types(real), s16-images(synth) | F7 |
 | TABLE_MAX_PROSE_FRACTION | 0.3 | constants.ts | share of prose rows in a table | share of doc counts | round | W-65 | initial |  |  | 2: s10-block-types(real), s16-images(synth) |  |

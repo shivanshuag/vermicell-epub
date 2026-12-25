@@ -39,6 +39,7 @@ import type {
 import { baseFontName, fontStyle } from "./fonts.ts";
 import { hangs } from "./s3-lines.ts";
 import { isSmallType } from "./s7-statistics.ts";
+import { hangsUnder, speechOpening } from "./s9-speech.ts";
 import { isUnspaced, joinsWithoutSpace, UNSPACED_CHAR } from "./scripts.ts";
 
 /** W-36 (a) (round A): a region pitch this many times the book's is paragraph spacing. */
@@ -464,6 +465,8 @@ interface LineInfo {
   left: number;
   right: number;
   item?: ItemMarker;
+  /** W-2085: the line opens a paragraph of speech with a dash. */
+  speech?: boolean;
   scene: boolean;
   contents: boolean;
   bold: boolean;
@@ -660,6 +663,7 @@ function paragraphsOf(
 ): Paragraph[] {
   const bodyMono = fontStyle({ id: "", name: stats.bodyFont }).mono;
   const infos = describe(lines, frame, before);
+  if (stats.speech) markSpeech(infos, frame);
   // W-848 (WP-AP): a line in display type (DISPLAY_TYPE_RATIO times the body size or more) is
   // no code line: a title in big capitals of a few letters each ("TEORIA" / "DOS ATOS" / "DE
   // FALA") passes W-59's fixed-pitch test, and W-41 set it as a code block. Code is set near
@@ -915,6 +919,29 @@ function describe(lines: Line[], frame: Frame, before?: Line): LineInfo[] {
   return infos;
 }
 
+/**
+ * W-2085 (new in WP-HR): in a book that sets its speech with dashes (`speechDashes`), a line
+ * that opens with a dash and a capital is no list item, unless its second line hangs under its
+ * first word; nor is one that opens in lower case after a finished sentence, or inside one at
+ * the margin of an indented book: a list follows a colon or another item. It opens a paragraph at the first-line indent,
+ * and also, where the book or a block set further in indents no paragraph, when the line above
+ * ended a sentence. In an indented book a dash at the margin is a second speaker inside the paragraph,
+ * and its line goes on.
+ */
+function markSpeech(infos: LineInfo[], frame: Frame) {
+  infos.forEach((b, k) => {
+    const a = infos[k - 1];
+    const next = infos[k + 1];
+    const inside = frame.indent !== undefined && !near(b.left, frame.indent);
+    const noList = a && !a.item && (a.ends || inside) && !/[:;]$/.test(a.line.text.trimEnd());
+    if (!speechOpening(b.line) && !(b.item && DASH_MARKER.test(b.item.marker) && noList)) return;
+    if (b.item && next && hangsUnder(b.line, next.line)) return;
+    b.item = undefined;
+    b.speech = (!a || a.ends) && (!inside || b.left > (frame.indent ?? 0) + SAME_LEFT_TOL);
+  });
+}
+const DASH_MARKER = /^[-–—]$/u;
+
 const near = (a: number, b: number | undefined, tol = SAME_LEFT_TOL) =>
   b !== undefined && Math.abs(a - b) <= tol;
 
@@ -1133,6 +1160,7 @@ function boundarySignal(
     !a.ends &&
     !hadRoom(a.line, b.line, frameAt(frame, a));
   if (b.item && !midSentence && !numberedParagraph(infos, k, frame)) return "d";
+  if (b.speech) return "d";
   if (a.scene || b.scene || a.contents || b.contents) return "d";
   // W-620 (WP-AE): the next item of a series ("d." after "c.", "Zeile 8:" after "Zeile 7:")
   // starts a paragraph whatever the measure says of the line above.
@@ -1335,6 +1363,22 @@ function segmentEnd(
       centredLine(b, frame) &&
       (centredLine(a, frame) || headingStyled(a, stats));
     if (wrapped || flushRightWrap(a, b, frame, k - 2 >= i ? infos[k - 2] : undefined)) {
+      lefts.push(b.left);
+      continue;
+    }
+    // W-2086 (new in WP-HR): a bullet at the first-line indent whose sentence goes back to the
+    // margin is an item set as a paragraph, and the lines at the margin are the rest of it.
+    // A capital there may open the paragraph under a short item with no full stop.
+    if (
+      k === i + 1 &&
+      item?.family === "bullet" &&
+      !b.item &&
+      !a.ends &&
+      !/^\P{L}*\p{Lu}/u.test(b.line.text) &&
+      first.left > frame.left + SAME_LEFT_TOL &&
+      near(b.left, frame.left) &&
+      !hadRoom(a.line, b.line, frameAt(frame, a))
+    ) {
       lefts.push(b.left);
       continue;
     }

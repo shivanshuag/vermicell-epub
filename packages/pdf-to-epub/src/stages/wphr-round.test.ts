@@ -1,0 +1,123 @@
+// Speech set with dashes is no list (W-2085), and an item whose second line goes back to the
+// margin is whole (W-2086).
+
+import { describe, expect, it } from "vitest";
+import {
+  first,
+  full,
+  type Item,
+  region,
+  short,
+  stack,
+  stats,
+  words,
+} from "../../test/synthetic-lines.ts";
+import type { PageLayout } from "../types.ts";
+import { buildParagraphs } from "./s9-paragraphs.ts";
+import { speechDashes } from "./s9-speech.ts";
+
+const zones = (items: Item[]) => ({
+  pageIndex: 0,
+  regions: [region(stack(items))],
+  notes: [],
+  continuesNote: false,
+});
+const layouts = (items: Item[]) =>
+  [{ pageIndex: 0, regions: [region(stack(items))] }] as unknown as PageLayout[];
+const texts = (items: Item[], speech: boolean) =>
+  buildParagraphs(zones(items), stats(speech ? { speech } : {})).map((p) => ({
+    lines: p.lines.length,
+    item: p.item?.marker,
+  }));
+const times = (n: number, items: Item[]) => Array.from({ length: n }, () => items).flat();
+
+// A speech of two lines, the second at the margin, then a line of telling.
+const spoken: Item[] = [
+  first(`— Vous ${words(50)}`),
+  short("la porte de la maison?"),
+  first(`Il ${words(52)}`),
+  short("dans la chambre."),
+];
+// The same words as entries: the second line hangs under the first word.
+const entries: Item[] = [
+  first(`— Vous ${words(50)}`),
+  { c: "la porte de la maison?", s: { x: 75 } },
+];
+const bare: Item[] = [first(`— la ${words(50)}`), short("la porte de la maison ;")];
+
+describe("W-2085 speech set with dashes is no list", () => {
+  it("knows a book of speech, and a book of lists (should and should not fire)", () => {
+    expect(speechDashes(layouts(times(10, spoken)), stats())).toBe(true);
+    expect(speechDashes(layouts(times(10, entries)), stats())).toBe(false);
+    expect(speechDashes(layouts(times(10, bare)), stats())).toBe(false);
+    expect(speechDashes(layouts(times(3, spoken)), stats())).toBe(false);
+  });
+
+  it("sets each speech as a whole paragraph (should fire)", () => {
+    expect(texts(spoken, true)).toEqual([
+      { lines: 2, item: undefined },
+      { lines: 2, item: undefined },
+    ]);
+  });
+
+  it("reads on over a dash inside a sentence (should fire)", () => {
+    const items = [
+      first(`— Vous ${words(50)}`),
+      full(`— es ${words(52)}`),
+      short("de la maison."),
+      ...spoken,
+    ];
+    expect(texts(items, true).map((p) => p.lines)).toEqual([3, 2, 2]);
+  });
+
+  it("starts a paragraph in a quotation set in, which has no indent of its own (should fire)", () => {
+    const inset = (c: string): Item => ({ c, s: { x: 110 } });
+    const items = [inset(`Il ${words(42)} dit :`), inset(`— Vous ${words(38)}`), inset("non.")];
+    expect(texts([...items, ...spoken], true).map((p) => p.lines)).toEqual([1, 2, 2, 2]);
+  });
+
+  it("starts a paragraph at the margin of a book with no indent (should fire)", () => {
+    const m = { left: 50, right: 350, width: 300 };
+    const items = [full(`— Vous ${words(52)}.`), full(`— Je ${words(52)}.`), short("Oui.")];
+    const got = buildParagraphs(zones(items), stats({ speech: true, odd: m, even: m }));
+    expect(got.map((p) => p.lines.length)).toEqual([1, 2]);
+  });
+
+  it("goes on through a second speaker inside the paragraph (should not fire)", () => {
+    const items = [
+      first(`— Vous ${words(50)}.`),
+      full(`— Oui, dit-il, ${words(40)}`),
+      short("là."),
+    ];
+    expect(texts(items, true)).toEqual([{ lines: 3, item: undefined }]);
+  });
+
+  it("keeps a list with hanging lines in such a book (should not fire)", () => {
+    expect(texts([...entries, ...entries], true).map((p) => p.item)).toEqual(["—", "—"]);
+  });
+});
+
+describe("W-2086 an item set as a paragraph is whole", () => {
+  it("takes the lines at the margin (should fire)", () => {
+    expect(texts([...bare, ...bare], false)).toEqual([
+      { lines: 2, item: "—" },
+      { lines: 2, item: "—" },
+    ]);
+  });
+
+  it("leaves a line that opens with a capital, perhaps a new paragraph (should not fire)", () => {
+    const items = [
+      first(`• Age, gender and ${words(45)}`),
+      full(`Scores ${words(50)}`),
+      short("fin."),
+    ];
+    expect(texts(items, false)[0]).toEqual({ lines: 1, item: "•" });
+  });
+
+  it("ends where the item's line ends a sentence (should not fire)", () => {
+    expect(texts([first(`— la ${words(50)}.`), full(words(55)), short("fin.")], false)[0]).toEqual({
+      lines: 1,
+      item: "—",
+    });
+  });
+});

@@ -135,6 +135,12 @@ export const HYPHEN_BOOK_WORD_EVIDENCE_MIN = 0.25; // W-52 "book that does not h
 // Lists, tables, scene breaks, notes, contents (W-62…W-77)
 export const BULLET_MAX_CHARS = 6;
 export const HANGING_INDENT_TOL = 0.5; // local em
+// W-2085: a book that sets its speech with dashes.
+export const SPEECH_MIN_LINES = 8; // dash lines that open on a capital
+export const SPEECH_OPEN_SHARE = 0.7; // of all dash lines
+export const SPEECH_HANGING_MAX_SHARE = 0.1; // of the dash lines that wrap
+export const SPEECH_CLOSED_SHARE = 0.7; // of the paragraphs, closed as sentences
+export const SPEECH_MARKS_SHARE = 0.1; // of the paragraphs, with a question or an exclamation
 export const TABLE_MIN_ROWS = 3;
 export const TABLE_ALIGN_TOL = 0.5; // em
 export const TABLE_MAX_PROSE_FRACTION = 0.3;
