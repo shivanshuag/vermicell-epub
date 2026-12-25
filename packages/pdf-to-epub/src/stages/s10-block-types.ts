@@ -678,6 +678,11 @@ export function classifyBlocks(
 
   // W-42/W-43: heading candidates (off on a contents page except its title).
   const firstText = blocks.find((b) => b.kind === "paragraph" || b.kind === "verse");
+  // W-2161: under a bulleted list no line opens the page, though it is the first set as a paragraph.
+  const underList = blocks.some(
+    (b, i) => b.kind === "list" && !b.ordered && i < blocks.indexOf(firstText as Block),
+  );
+  const pageCtx = underList ? { ...ctx, previousShort: false } : ctx;
   let previous: Block | undefined;
   for (const b of blocks) {
     const before = previous;
@@ -692,7 +697,7 @@ export function classifyBlocks(
       before?.kind === "paragraph" &&
       isLabel(ph, inlineText(before.content).trim()) &&
       (before.flow?.stepAfter ?? Infinity) <= 2 * Math.max(stats.paraPitch, stats.linePitch);
-    const cand = headingCandidate(p, stats, ctx, b === firstText, afterLabel);
+    const cand = headingCandidate(p, stats, pageCtx, b === firstText, afterLabel);
     if (cand && b.flow) b.flow.heading = cand;
   }
   pairLabels(blocks, stats);

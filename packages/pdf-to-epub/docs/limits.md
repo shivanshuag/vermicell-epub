@@ -2687,3 +2687,5 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `CAPITAL_HIGH_EM` (WP-IE) | 0.68 | src/extract/narrow-letters.ts | the same for where a capital ends | × em (relative) | W-2200 | the top serifs are a capital's widest part |
 | `NEXT_MAX_EM`, `NEXT_BACK_EM` (WP-IE) | 0.1, 0.1 | src/extract/narrow-letters.ts | how far from the drawn end the word's next letter starts | × em (relative) | W-2200 | a word space is 0.2 em or more |
 | `LEVEL_EM` (WP-IE) | 0.05 | src/extract/narrow-letters.ts | how far the next letter's baseline may differ | × em (relative) | W-2200 | |
+| `RING_GAP_MIN_EM`, `RING_GAP_MAX_EM` (WP-IB) | 0.45, 4 | src/stages/s2-glyphs.ts | space between a ring drawn as "o" and its text | × type size (relative) | W-2160 | a word space is 0.25, 0.4 when stretched; a list's tab is 0.9 to 2 |
+| `RING_TAB_EM` (WP-IB) | 1 | src/stages/s2-glyphs.ts | the same when both are in one font | × type size (relative) | W-2160 | justified text seldom stretches a space so far, and never at the same place on two rows |

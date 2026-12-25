@@ -1204,6 +1204,17 @@ function sameWeightAtJoin(a: LineInfo, b: LineInfo, noRoom: boolean): boolean {
   return boldRun(end) === boldRun(start);
 }
 
+/**
+ * W-2160: L2 hangs under the text of a bold item whose bullet alone is regular (the bullet comes
+ * from another font, a symbol's or a typewriter's): the weight has not changed.
+ */
+function boldButBullet(first: LineInfo, b: LineInfo): boolean {
+  if (first.bold || !b.bold || b.item || first.item?.family !== "bullet") return false;
+  if (!near(b.left, first.item.hangingIndent, hangTol(b.line))) return false;
+  const [mark, ...text] = visible(first.line);
+  return mark?.text.trim() === first.item.marker && text.length > 0 && text.every(boldRun);
+}
+
 const boldRun = (r: Line["runs"][number]) => r.style.bold || !!r.fakeBold;
 
 /** W-1335: most words in a run-in head ("Proposition 4.2 (Bounds)." is four). */
@@ -1276,6 +1287,7 @@ function boundarySignal(
     (first.bold !== b.bold &&
       !inEntry &&
       !sameWeightAtJoin(a, b, noRoom) &&
+      !boldButBullet(first, b) &&
       // W-806 (WP-AN): nor where the sentence wraps (L1 had no room, ends no sentence, L2 goes
       // on in lower case, one size): an emphasis in bold that starts a line ("… réside
       // plutôt dans" / "**les retards du système …**") is no new paragraph.
@@ -2154,6 +2166,26 @@ function isVerse(seg: LineInfo[], frame: Frame): boolean {
     head.item.family !== "bullet" &&
     seg.slice(1).every((s) => near(s.left, head.item?.hangingIndent, hangTol(s.line)))
   )
+    return false;
+  // W-2161 (new in WP-IB): nor is a bulleted one, when its first turnover goes on in
+  // mid-sentence, and each other one does or follows a sentence's end. Lines of their own are a
+  // mail or web address under a name, a formula ("0/[j]/x" opens with a letter, not a word), and
+  // an "o" by itself, a ring that starts an item.
+  const goesOn = (s: LineInfo, k: number) =>
+    !s.item &&
+    near(s.left, head.item?.hangingIndent, hangTol(s.line)) &&
+    !/^o\s/u.test(s.line.text.trimStart()) &&
+    ((seg[k - 1] as LineInfo).ends
+      ? k > 1
+      : /^\P{L}*\p{Ll}[\p{L}\p{M}\s'’.-]/u.test(s.line.text) &&
+        !/^\S*(?:@|:\/\/|www\.)/u.test(s.line.text.trimStart()));
+  if (head.item?.family === "bullet" && seg.every((s, k) => k === 0 || goesOn(s, k))) return false;
+  // Nor one with short lines of its own, two or more of which had no room for the next word.
+  const hangs = (s: LineInfo) => !s.item && near(s.left, head.item?.hangingIndent, hangTol(s.line));
+  const full = (s: LineInfo, k: number) =>
+    k > 0 &&
+    !hadRoom((seg[k - 1] as LineInfo).line, s.line, frameAt(frame, seg[k - 1] as LineInfo));
+  if (head.item?.family === "bullet" && seg.slice(1).every(hangs) && seg.filter(full).length >= 2)
     return false;
   // W-810: nor notes numbered with no stop, two or more of them in W-801's series.
   let series = 0;

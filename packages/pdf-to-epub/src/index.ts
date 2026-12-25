@@ -35,6 +35,7 @@ import { finishDropcaps } from "./stages/s2-dropcaps.ts";
 import {
   countLigatures,
   mapDingbatBullets,
+  mapRingBullets,
   mapSymbolEncodings,
   repairSymbolFonts,
 } from "./stages/s2-glyphs.ts";
@@ -448,7 +449,7 @@ async function convertOnce(
           // W-108 symbol-font repair, then W-109 small caps, before lines are built.
           // W-1081: symbol-font bullets first, so they never count as unmapped text.
           const fontName = (id: string) => page.fonts[id]?.name ?? "";
-          const bullets = mapDingbatBullets(c.runs, fontName);
+          const bullets = mapRingBullets(mapDingbatBullets(c.runs, fontName));
           // W-1246: the classic symbol fonts' codes read in their own encodings.
           const repaired = repairSymbolFonts(mapSymbolEncodings(bullets, fontName));
           return {

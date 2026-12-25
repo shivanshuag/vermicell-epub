@@ -295,6 +295,58 @@ export function mapDingbatBullets(runs: Run[], fontName: (id: string) => string)
   });
 }
 
+/** W-2160: the space after a ring drawn as "o", in ems of its size: a list's, not a word's. */
+const RING_GAP_MIN_EM = 0.45;
+const RING_GAP_MAX_EM = 4;
+const RTL_LETTER = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
+/** W-2160: an "o" in the font of the text stands this far from it, on two rows or more. */
+const RING_TAB_EM = 1;
+
+/**
+ * W-2160 (new in WP-IB): a word processor draws the ring of a list's second level, and of answer
+ * options, as the letter "o" of a fixed-pitch font. An "o" alone, with nothing right before it on
+ * its row, is written as "◦" in two cases: it is fixed-pitch and the text a list's space after it is
+ * not (in a program's listing both are); or, whatever the fonts, it is the first thing on its row, a
+ * tab parts it from the text, and another row of the page has an "o" and a text at the same two
+ * places. After other text it may be a word in a table's column: "o" is "or" in Spanish.
+ */
+export function mapRingBullets(runs: Run[]): Run[] {
+  const rings = new Map<Run, { run: Run; after: Run; gap: number; first: boolean }>();
+  for (const r of runs) {
+    if (r.text.trim() !== "o") continue;
+    const row = runs.filter(
+      (o) => o !== r && o.text.trim() && Math.abs(o.baseline - r.baseline) < 0.2 * r.size,
+    );
+    const gap = (a: Run, b: Run) => (b.x - a.x - a.width) / r.size;
+    const left = row.filter((o) => o.x < r.x).sort((a, b) => b.x - a.x)[0];
+    const right = row.filter((o) => o.x > r.x).sort((a, b) => a.x - b.x)[0];
+    // Text that runs from right to left has its ring at the right.
+    const rtl = !!left && RTL_LETTER.test(left.text);
+    const [before, after] = rtl ? [right, left] : [left, right];
+    const space = (o: Run) => (o.x < r.x ? gap(o, r) : gap(r, o));
+    if (!after || (before && space(before) < RING_GAP_MAX_EM)) continue;
+    const g = space(after);
+    if (g >= RING_GAP_MIN_EM && g <= RING_GAP_MAX_EM)
+      rings.set(r, { run: r, after, gap: g, first: !before });
+  }
+  const near = (a: Run, b: Run) => {
+    const end = (o: Run) => (RTL_LETTER.test(o.text) ? o.x + o.width : o.x);
+    return Math.abs(end(a) - end(b)) < 0.1 * a.size;
+  };
+  const drawn = [...rings.values()].filter(
+    (a, _, all) =>
+      (a.run.style.mono && !a.after.style.mono) ||
+      (a.first &&
+        a.gap >= RING_TAB_EM &&
+        all.some((b) => b !== a && near(a.run, b.run) && near(a.after, b.after))),
+  );
+  if (!drawn.length) return runs;
+  const ring = new Set(drawn.map((d) => d.run));
+  return runs.map((r) =>
+    ring.has(r) ? { ...r, text: r.text.replace("o", "◦"), style: { ...r.style, mono: false } } : r,
+  );
+}
+
 /**
  * W-1246 (new in WP-CH): what the codes of the classic symbol fonts draw, as Unicode. A font
  * of this kind that a writer embeds with a "symbol" map gives its text as U+F020–F0FF (the

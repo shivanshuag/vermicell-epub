@@ -2476,6 +2476,8 @@ function joinRows(pieces: Line[]): Line[] {
         ...current,
         runs,
         text: lineText(runs),
+        // W-2160 (S2): a ring bullet does not set the line's type size; its text does.
+        size: current.text.trim() === "◦" ? next.size : current.size,
         box: unionBox([current.box, next.box]),
         dropcap: current.dropcap || next.dropcap || undefined,
       };

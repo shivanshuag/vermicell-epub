@@ -1389,6 +1389,19 @@ room on every line, passed the verse test and came out one line to a line; they 
 only by chance before (a folio in the region changed the line count). A poem's numbered stanza
 turns its lines over to an indent of its own. Nor is a segment that holds two or more of W-801's next bare note numbers.
 
+**W-2161 A bulleted item over several lines is no verse.** *(New in WP-IB; S9 `isVerse`; changes
+W-38.)* A segment whose first line has a bullet is not verse when every other line starts where
+the item's text starts and either opens with a small letter after a line that ended no sentence,
+or, from the third line on, follows a line that ended one. A mail or web address under a name
+keeps its line, and so do a formula (a letter before a bracket or a sign is no word) and a line
+that opens with an "o" by itself, a ring. Nor is it verse when its lines all start there and two or
+more of them follow a line that had no room for their first word: such an item has short lines of
+its own and wrapped ones. *Origin:* new. *Why:* in a list set ragged,
+the next word often had just enough room on the line above, so an item of two or three lines came
+out as a stanza outside its list. W-810 does the same for numbers and letters.
+With the item in its list, the first paragraph of a page may stand under a list: such a line, in the
+body's type, does not take W-42's "after a short page" cue (S10), for it does not open the page.
+
 **W-840 Outline sections on an early page of body text.** *(New in WP-AP; S14 `applyOutline`;
 changes W-55.)* A candidate in a style the outline used counts as past the front matter on a
 page under FRONT_MATTER_PAGES too, when that page carries body text and a heading the outline
@@ -9326,6 +9339,12 @@ nearest ones before its notes. *Why:* the notes of an issue were loose small tex
 number to the note. *Could go wrong:* raised numbers 1, 2, 3 in this order that are no notes, before a
 list of small print with as many entries.
 
+**W-2163 Notes in a list that goes on over the page.** *(New in WP-IB; S15 `findMarker`; changes
+W-72.)* The page that a list's items are looked for on is the one the list has reached, not the
+one it started on. *Origin:* new. *Why:* only the item with the page turn in it carries the page's
+mark, so a note number in any later item was not found: the number stayed plain text, and the note
+stood in the middle of the page's text.
+
 **W-2092 A heading beside the cited entry is not the answer.** *(New in WP-HS; S18 `landedEntry`;
 changes W-1932.)* The last entries of a reference list often open a page, with the next heading under
 them. The list has its box on the page where it began, so the height found the heading, and W-1932
@@ -10035,6 +10054,20 @@ of four cells woven into one), and W-84 kept the page as a picture (W-450). *How
 wrong:* a framed page or box of three columns of running text with column rules between them
 is taken as a three-column table with a row per paragraph gap; one column rule (a framed page
 of two columns, a box with a side gloss) is never enough.
+
+**W-2160 The ring of a list drawn as the letter "o".** *(New in WP-IB; S2 `mapRingBullets`, after
+W-1081.)* Word sets the bullet of a list's second level, and of answer options, as an "o" in
+Courier. An "o" alone, with nothing right before it on its row, becomes "◦" in two cases: it is
+fixed-pitch, and the text that follows 0.45 to 4 em after it is not; or, whatever the fonts, it is
+the first thing on its row, at least 1 em parts it from its text, and another row of the page has an
+"o" and a text at the same two places. A listing, where both are fixed-pitch, keeps its "o", and so
+does a sentence, or a column of a table, with the word "o" ("or" in Spanish and Italian). In Hebrew
+and Arabic the ring is looked for at the right of the text. The bullet's own font says nothing of
+the item's weight: a bold line under the text of a bold item with a regular bullet goes on with it
+(S9 `boldButBullet`; W-36 (c) cut it off). Nor does a ring smaller than the text set the line's type
+size (S6 `joinRows`): the item's next line was cut off as another size. *Origin:* new. *Why:* W-62
+saw no bullet, so the options of a questionnaire came out as one run of text ("o Other o None of the
+above o Don't know") or as a stanza with the question.
 
 **W-1246 The classic symbol fonts' codes read in their own encodings.** *(New in WP-CH; S2
 `mapSymbolEncodings` in s2-glyphs.ts, after W-1081 and before W-108's `repairSymbolFonts`.)* A

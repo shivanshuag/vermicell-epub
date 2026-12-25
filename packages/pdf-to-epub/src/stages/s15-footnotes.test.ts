@@ -68,6 +68,28 @@ describe("S15 footnotes (W-71…W-76)", () => {
     );
   });
 
+  it("links a note in a later item of a list that goes on over the page (W-2163)", () => {
+    const item = (...content: Inline[]) => ({ marker: "•", content });
+    const text = (t: string, sup = false): Inline => ({
+      kind: "text",
+      text: t,
+      ...(sup ? { style: { sup } } : {}),
+    });
+    const list: Block = {
+      kind: "list",
+      id: "l1",
+      pageIndex: 0,
+      items: [
+        item(text("The first")),
+        item({ kind: "page", pageIndex: 1 } as Inline, text("the second")),
+        item(text("the third"), text("4", true)),
+      ],
+    } as Block;
+    const zones = [{ pageIndex: 1, lines: [noteLine(1, 500, "4", " A note.")] }];
+    const out = linkFootnotes({ blocks: [list], zones });
+    expect(out.linked).toBe(1);
+  });
+
   it("links an article's notes that stand together on its last page (W-2091)", () => {
     const article = (id: string, page: number) => [
       para(`${id}1`, page, "One", "^1", " and two", "^2", " of 5 km", "^1", "."),

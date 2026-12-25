@@ -336,8 +336,10 @@ function markerOn(
       if (!block.lines?.some((l) => l.pageIndex === page)) continue;
       if (lists.some((l) => l.some((x) => x.kind === "page" && x.pageIndex === page))) continue;
     } else if (page < span.first || page > span.last) continue;
+    // W-2163 (new in WP-IB): a list that goes on over the page stays on that page: its later
+    // items carry no page mark of their own.
+    let current = block.pageIndex;
     for (let l = 0; l < lists.length; l++) {
-      let current = block.pageIndex;
       const list = lists[l] as Inline[];
       for (let i = 0; i < list.length; i++) {
         const inline = list[i] as Inline;
