@@ -882,9 +882,22 @@ describe("W-1796 a table's numbered caption in a head's style", () => {
     expect(book("Graphique 2 – Les langues des œuvres", true)).toHaveLength(3);
     expect(book("Schaubild 2: Sprachen der Werke", true)).toHaveLength(3);
   });
-  it("needs the number, and a float that claims it (should not fire)", () => {
+  it("needs the number (should not fire)", () => {
     expect(book("Languages of the works", true)).toContain("Languages of the works");
-    expect(book("Table 2 – Languages of the works", false)).toHaveLength(4);
+    expect(book("Plate 2 – Languages of the works", false)).toHaveLength(4);
+  });
+  it("stays out though no float claims it", () => {
+    expect(book("Table 2 – Languages of the works", false)).toHaveLength(3);
+  });
+  it("stays whole where a float claims a part of it", () => {
+    const h = head("Table 2 – Languages of the works", 4, 200, 14) as HeadingBlock;
+    const lines = [...(h.lines ?? []), ...(h.lines ?? []).map((l) => ({ ...l, caption: "t1" }))];
+    const topics = [1, 2, 3].flatMap((p) => [head(`Topic ${"ABC"[p - 1]}`, p, 100, 14), long(p)]);
+    expect(settled([...topics, { ...h, lines } as Block])).toHaveLength(4);
+  });
+  it("is a head in a book of tables", () => {
+    const heads = [1, 2, 3, 4].map((p) => `Table ${p} – Works by ${"ABCD"[p - 1]}`);
+    expect(settled(heads.flatMap((t, i) => [head(t, i + 1, 100, 14), long(i + 1)]))).toEqual(heads);
   });
 });
 

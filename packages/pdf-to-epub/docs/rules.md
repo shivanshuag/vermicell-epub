@@ -8058,6 +8058,11 @@ and which opens with a caption word and a number, goes back to the text, and so 
 is judged after the levels are given, so no other head moves. *Why:* bold captions share a style with
 real heads; with a level free they entered the contents and left their tables. *Could go wrong:* a
 section titled "Table 3 ..." that S16 took for a caption is not in the contents.
+*(Changed in WP-IC.)* So does a head that opens with a figure's or table's word and a number where
+S16 found no float for it (a chart it did not see, a table whose rows it could not tell): the
+contents of reports and articles listed "Figure 4 ..." between the sections. Only where the text
+has more heads of other kinds: a book of tables keeps their names in its contents. Nor where S16
+took only some of its lines for a caption: demoted, the title stood torn in two.
 
 **W-2136 A vector arrow is an accent on the symbol under it.** *(New in WP-HC; extractor
 `math-fonts.ts`, S3 `vectorArrows`, S16 `mathChars`.)* In newtx's maths symbol font (txsys,

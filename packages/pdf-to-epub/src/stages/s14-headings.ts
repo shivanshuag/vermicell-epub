@@ -36,7 +36,7 @@ import type {
 import { allBold } from "./s9-paragraphs.ts";
 import { chapterSeries } from "./s14-chapter-series.ts";
 import { isContentsTitle } from "./s16-contents.ts";
-import { CAPTION_START } from "./s16-floats.ts";
+import { CAPTION_OPENS, CAPTION_START } from "./s16-floats.ts";
 import { isAllCaps, isScriptChapter, isScriptLabel, wordCount } from "./scripts.ts";
 
 export interface HeadingsInput {
@@ -590,19 +590,36 @@ function nearlySays(above: Block, b: Block): boolean {
 /** W-2010: the number a title opens with, and what parts them ("3 | ", "2.1 ", "IV. "). */
 const TITLE_NUMBER = /^\s*(?:\d+(?:\.\d+)*[.)]?|[IVXLC]+\.?)(?:\s*[|:–—-]\s*|\s+)(?=\S)/u;
 
+/** W-1796: a figure's or table's own number, in the languages S16 knows; not "Plate 3", "Scheme 1". */
+const FIGURE_OR_TABLE =
+  /^(?:(?:extended data|supplement(?:ary|al)) )?(?:fig|tab|abb|graphi|gr[aá]fi|cuadro|quadro)/iu;
+
 /**
  * W-1796: a head that is a figure's or table's own numbered caption ("Table 2 – ...", its lines
  * S16's caption lines, in any language S16 knows) is no section. Judged after W-56 gave the levels: no other head moves.
+ * (Changed in WP-IC.) Nor is one whose figure S16 did not find, in a text that has more heads of
+ * other kinds: a book of tables keeps their names in its contents.
  */
 function captionHeads(blocks: Block[], fire: Fire): void {
+  const loose: number[] = [];
+  let others = 0;
   for (const [i, b] of blocks.entries()) {
-    const id = b.kind === "heading" ? b.lines?.[0]?.caption : undefined;
-    if (b.kind !== "heading" || !id || !b.lines?.every((l) => l.caption === id)) continue;
-    const text = (b.lines[0] as Line).text.trim();
-    if (!FLOAT_ENTRY.test(text) && !CAPTION_START.test(text)) continue;
-    blocks[i] = demote(b, undefined);
-    fire("W-1796");
+    if (b.kind !== "heading") continue;
+    const id = b.lines?.[0]?.caption;
+    const text = (b.lines?.[0]?.text ?? "").trim();
+    if (id && b.lines?.every((l) => l.caption === id)) {
+      if (!FLOAT_ENTRY.test(text) && !CAPTION_START.test(text)) continue;
+      blocks[i] = demote(b, undefined);
+      fire("W-1796");
+    } else if (b.lines?.some((l) => l.caption)) {
+      // S16 took a part of it: out of the heads, its lines would stand in two places.
+      others++;
+    } else if (FIGURE_OR_TABLE.test(text) && CAPTION_OPENS.test(text)) loose.push(i);
+    else others++;
   }
+  if (loose.length >= others) return;
+  for (const i of loose) blocks[i] = demote(blocks[i] as HeadingBlock, undefined);
+  if (loose.length) fire("W-1796", loose.length);
 }
 
 /** W-1770: lines set in one stack start at most this many of their sizes below one another. */
