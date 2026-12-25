@@ -46,6 +46,8 @@ export interface TextSpec {
   clip?: { x: number; y: number; width: number; height: number };
   /** Filled in this grey (0 black … 1 white); black without. */
   grey?: number;
+  /** A white rectangle painted once the text is drawn (top-left origin, points). */
+  cover?: { x: number; y: number; width: number; height: number; opacity?: number };
   /** More runs in the same text object, each placed from this run's start by `dx`, `dy` (y
    * down) and filled in its own grey: pdf.js may read them as one item with it. */
   runs?: Array<{ text: string; dx: number; dy: number; grey?: number; size?: number }>;
@@ -180,6 +182,11 @@ export async function makePdf(pages: PageSpec[], info: { title?: string; author?
         ...(t.grey !== undefined ? { color: grayscale(t.grey) } : {}),
       });
       if (t.clip) page.pushOperators(popGraphicsState());
+      if (t.cover) {
+        const { x, y, width: w, height: h, opacity } = t.cover;
+        const box = { x, y: height - y - h, width: w, height: h };
+        page.drawRectangle({ ...box, color: grayscale(1), opacity });
+      }
       if (t.invisible) page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
     }
   }

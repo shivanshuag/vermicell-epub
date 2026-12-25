@@ -41,6 +41,7 @@ import { closeUnjoined, unjoinedItems } from "../script/unjoined.ts";
 import { isMathFont } from "../stages/fonts.ts";
 import { mathAlphabet } from "../stages/s2-characters.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
+import { holdsSentence } from "../stages/s16-sideways.ts";
 import type {
   BlankWidget,
   Box,
@@ -61,6 +62,7 @@ import type {
   RenderOptions,
 } from "../types.ts";
 import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
+import { type Cover, paintedOver } from "./covered.ts";
 import {
   MASK_MIN_CODES,
   readFontGlyphs,
@@ -892,8 +894,12 @@ async function readPage(
   if (withText) text.items = edgeLetters(pdfjs, ops, text.items, page.view, drawn.names);
   const textOrigins: TextOrigin[] = [];
   const draws: ScriptPair[] = [];
-  const images = readImages(pdfjs, ops, vt, undefined, textOrigins, draws);
-  const clipped = dropClippedText(text, vt, textOrigins);
+  const { width, height } = viewport;
+  const painting: Painting = { page: { width, height }, covers: [], shapes: [], pictures: [] };
+  const images = readImages(pdfjs, ops, vt, undefined, textOrigins, draws, painting);
+  const clipped: NonNullable<ItemsPage["dropped"]> = dropClippedText(text, vt, textOrigins);
+  // W-2062: text under an opaque shape shows nothing.
+  clipped.push(...dropCoveredText(text, vt, textOrigins, painting));
   const ground: Box[] = textOrigins.some((o) => o.paper)
     ? await annotationGround(page, viewport)
     : [];
@@ -3450,6 +3456,8 @@ function readImages(
   /** W-133 (text): collects where each run of text starts and whether the clip hides it. */
   textOrigins?: TextOrigin[],
   draws?: ScriptPair[],
+  /** W-2062: collects the opaque shapes painted over text, and what is drawn after them. */
+  painting?: Painting,
 ): RawImage[] {
   const OPS = pdfjs.OPS;
   const images: RawImage[] = [];
@@ -3474,6 +3482,12 @@ function readImages(
   // W-1784: a blend mode, soft mask or transfer function in force: white may not show as white.
   let blend = { mode: false, mask: false, transfer: false };
   const blended = () => blend.mode || blend.mask || blend.transfer;
+  // W-2062: the fill's opacity, whether a group around the drawing is seen through, and the
+  // marked content open (a layer, "OC", may be switched off).
+  let alpha = 1;
+  let veiled = false;
+  const marked: boolean[] = [];
+  let order = 0;
   let previousDraw: ScriptDraw | undefined;
   const spellRun = (glyphs: unknown) => {
     let text = "";
@@ -3501,6 +3515,8 @@ function readImages(
           y,
           top,
           out,
+          order,
+          ...(mode === 3 || mode === 7 ? { unseen: true } : {}),
           ...(out ? { clip } : {}),
           ...(paper ? { paper, paperText: spellRun(glyphs) } : {}),
           ...(font ? { font } : {}),
@@ -3551,6 +3567,8 @@ function readImages(
     blend?: typeof blend;
     font?: string;
     fontSize?: number;
+    alpha?: number;
+    veiled?: boolean;
   }> = [];
   let inline = 0;
   const add = (id: string, m: Matrix, pixelWidth: number, pixelHeight: number, mask?: boolean) => {
@@ -3568,6 +3586,7 @@ function readImages(
     else if (axes) image.orient = axes;
     if (clip) clipImage(image, d, clip);
     images.push(image);
+    if (painting?.covers.length) painting.pictures.push({ box: image.box, order });
   };
   const clipBy = (next: Clip) => {
     clip = clip ? meetClips(clip, next) : next;
@@ -3583,12 +3602,53 @@ function readImages(
     ]);
     if (c) clipBy(c);
   };
+  // W-2062: a filled shape: a cover when it is an opaque rectangle over the page and its text.
+  const FILLS = new Set<number>([
+    OPS.fill,
+    OPS.eoFill,
+    OPS.fillStroke,
+    OPS.eoFillStroke,
+    OPS.closeFillStroke,
+    OPS.closeEOFillStroke,
+  ]);
+  const paint = (args: unknown[] | null, to: Painting, origins: TextOrigin[]) => {
+    if (!FILLS.has(Number(args?.[0]))) return;
+    const solid =
+      alpha === 1 &&
+      !veiled &&
+      !blended() &&
+      !marked.includes(true) &&
+      fill !== PATTERN_COLOUR &&
+      (!clip || clip.rect);
+    if (!solid && !to.covers.length) return;
+    const m = multiply(vt, ctm);
+    const bounds = boundsClip(args?.[2] as ArrayLike<number> | null, m);
+    const c = bounds && (clip ? meetClips(bounds, clip) : bounds);
+    if (!c || c.x1 <= c.x0 || c.y1 <= c.y0) return;
+    const box = { x: c.x0, y: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0 };
+    if (
+      solid &&
+      spansPage(box, to.page) &&
+      pathClip(args, m)?.rect &&
+      origins.some((o) => o.x >= c.x0 - 1 && o.x <= c.x1 && o.y >= c.y0 && o.y <= c.y1 + 1)
+    )
+      to.covers.push({ box, order });
+    else if (to.covers.some((o) => boxesMeet(o.box, box))) to.shapes.push({ box, order });
+  };
   for (let i = 0; i < ops.fnArray.length; i++) {
     const fn = ops.fnArray[i];
     const args = ops.argsArray[i] as unknown[] | null;
+    order = i;
     switch (fn) {
+      case OPS.beginMarkedContent:
+      case OPS.beginMarkedContentProps:
+        marked.push(args?.[0] === "OC");
+        break;
+      case OPS.endMarkedContent:
+        marked.pop();
+        break;
       case OPS.save:
-        stack.push({ ctm, clip, fill, mode, blend, font, fontSize });
+        stack.push({ ctm, clip, fill, mode, blend, font, fontSize, alpha, veiled });
         break;
       case OPS.restore: {
         const top = stack.pop();
@@ -3599,6 +3659,7 @@ function readImages(
         // The font is graphics state too: a form that sets its own leaves the page's in force.
         if (top?.font !== undefined) font = top.font;
         if (top?.fontSize !== undefined) fontSize = top.fontSize;
+        if (top?.alpha !== undefined) alpha = top.alpha;
         clipNext = false;
         break;
       }
@@ -3617,6 +3678,7 @@ function readImages(
           if (key === "BM") blend = { ...blend, mode: value !== "source-over" };
           else if (key === "SMask") blend = { ...blend, mask: value !== false };
           else if (key === "TR") blend = { ...blend, transfer: value != null };
+          else if (key === "ca") alpha = Number(value);
         }
         break;
       case OPS.transform:
@@ -3628,6 +3690,7 @@ function readImages(
         break;
       case OPS.constructPath: {
         // A clip (W n) comes as clip, then the path it applies to.
+        if (painting && textOrigins?.length) paint(args, painting, textOrigins);
         if (!clipNext) break;
         clipNext = false;
         const path = pathClip(args, multiply(vt, ctm));
@@ -3646,7 +3709,10 @@ function readImages(
         // W-280: a form that is a transparency group comes as beginGroup, which carries the
         // form's bounding box (its paintFormXObjectBegin then has none). The box clips the
         // group as it does any form.
-        stack.push({ ctm, clip });
+        stack.push({ ctm, clip, alpha, veiled });
+        // W-2062: what is drawn in the group is seen through as the group is.
+        veiled ||= alpha !== 1 || blended();
+        alpha = 1;
         const group = args?.[0] as
           | { matrix?: ArrayLike<number> | null; bbox?: ArrayLike<number> | null }
           | undefined;
@@ -3658,6 +3724,8 @@ function readImages(
       case OPS.paintFormXObjectEnd: {
         const top = stack.pop();
         if (top) ({ ctm, clip } = top);
+        if (top?.alpha !== undefined) alpha = top.alpha;
+        if (top?.veiled !== undefined) veiled = top.veiled;
         break;
       }
       case OPS.beginText:
@@ -3747,6 +3815,9 @@ interface TextOrigin {
   /** Where the top of its em box lies (y down): the glyphs stand between it and `y`. */
   top: number;
   out: boolean;
+  /** W-2062: its place in the page's drawing, and whether it is drawn unseen (an OCR layer). */
+  order: number;
+  unseen?: boolean;
   /** The clip that hides it. */
   clip?: Clip;
   /** W-1784: filled in white, with no stroke (render mode 0): ink only on a painted ground. */
@@ -3756,6 +3827,64 @@ interface TextOrigin {
   inked?: boolean;
   /** The font it is drawn in (pdf.js's name, as its text items carry). */
   font?: string;
+}
+
+/**
+ * W-2062: the share of the page that a shape covers to begin the page anew. A band or a box may
+ * hide text by accident (a web page's fixed bar, printed over the article), and that text stays.
+ */
+const COVER_PAGE_SHARE = 0.9;
+const spansPage = (b: Box, page: { width: number; height: number }) =>
+  Math.max(0, Math.min(b.x + b.width, page.width) - Math.max(b.x, 0)) *
+    Math.max(0, Math.min(b.y + b.height, page.height) - Math.max(b.y, 0)) >=
+  COVER_PAGE_SHARE * page.width * page.height;
+
+const boxesMeet = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** W-2062: the opaque shapes painted over text, and the shapes and pictures drawn after one. */
+interface Painting {
+  page: { width: number; height: number };
+  covers: Cover[];
+  shapes: Cover[];
+  pictures: Cover[];
+}
+
+/**
+ * W-2062: drops the text an opaque shape hides: a designer's old title under a coloured area. An
+ * OCR layer is unseen anyway and stays, and so does text whose words the page shows by other means.
+ */
+function dropCoveredText(
+  text: TextContent,
+  vt: Matrix,
+  origins: TextOrigin[],
+  painting: Painting,
+): Array<{ rule: string; kind: string; text: string; size?: number }> {
+  const dropped: Array<{ rule: string; kind: string; text: string; size?: number }> = [];
+  const { covers, shapes, pictures } = painting;
+  if (!covers.length) return dropped;
+  const starts = text.items.flatMap((e) => {
+    if ("type" in e || !e.str.trim()) return [];
+    const [, , , , x, y] = multiply(vt, e.transform as Matrix);
+    return [{ x, y }];
+  });
+  const hidden = new Set<unknown>();
+  let next = 0;
+  for (const e of text.items) {
+    if ("type" in e || !e.str) continue;
+    const start = e.str.trim() ? next++ : -1;
+    const m = multiply(vt, e.transform as Matrix);
+    if (m[0] <= 0 || Math.abs(m[1]) + Math.abs(m[2]) > 1e-6 * m[0]) continue;
+    const size = Math.hypot(m[2], m[3]);
+    const at = { x: m[4], y: m[5], width: e.width * Math.abs(vt[0]), size };
+    if (!paintedOver(at, origins, covers, shapes, pictures, starts, start)) continue;
+    hidden.add(e);
+    if (e.str.trim()) dropped.push({ rule: "W-2062", kind: "painted-over", text: e.str, size });
+  }
+  // A passage under a page's artwork is a slip of the layout, and the text is wanted.
+  if (holdsSentence(dropped.map((d) => d.text).join(" "))) return [];
+  text.items = text.items.filter((e) => !hidden.has(e));
+  return dropped;
 }
 
 /** W-133 (changed in WP-D): a run is outside the clip when its start lies left or right of it,

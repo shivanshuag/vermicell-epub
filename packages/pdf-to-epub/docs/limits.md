@@ -2565,3 +2565,11 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `WIDTH_MIN_CHARS` (WP-HO) | 6 | src/stages/s6-listings.ts | shortest run the character width is measured on | characters | W-2066 | the width error of a shorter run, spread over a line, would shift the grid |
 | `CODE_ALIGNED_MAX_CHARS` (WP-HO) | 40 | src/stages/s6-listings.ts | longest row of a listing whose columns are kept in line | characters | W-2066, W-2068 | a 480-pixel screen shows about 43 characters of code |
 | `CODE_COLUMN_GAP` (WP-HO) | 2 | src/stages/s6-listings.ts | blank space left between the columns of a listing | characters | W-2066, W-2068 | the least that shows a column; one space is a word space |
+| `COVER_PAGE_SHARE` (WP-HN) | 0.9 | src/extract/pdfjs.ts | the share of the page an opaque rectangle covers to begin it anew | share | W-2062 | bands and boxes that hide text by accident are far smaller |
+| `COVER_HEIGHT_EM` (WP-HN) | 0.7 | src/extract/covered.ts | how far above the baseline a shape must reach to hide a line | × its size | W-2062 | the height of capitals |
+| `COVER_TOL` (WP-HN) | 0.5 | src/extract/covered.ts | what a shape may fall short of the text by | pt | W-2062 | rounding |
+| `SAME_START` (WP-HN) | 1 | src/extract/covered.ts | runs this near a point start there | pt | W-2062 | rounding, as W-133 |
+| `LEAD_SPACE_EM` (WP-HN) | 0.3 | src/extract/covered.ts | how far after its run's start a piece that opens with a space begins | × its size | W-2062 | the width of a word space |
+| `LETTER_SHAPE_EM` (WP-HN) | 2 | src/extract/covered.ts | taller shapes are no letters of the text | × its size | W-2062 | letters and marks stay below it |
+| `LETTER_SHAPE_SHARE` (WP-HN) | 0.3 | src/extract/covered.ts | the part of the text's width that shapes fill when they may be its letters | share | W-2062 | letters fill most of a line; an ornament does not |
+| `LABEL_RAISE_EM` (WP-HN) | 0.9 | src/stages/s3-lines.ts | how far a label is raised over the title under it, at least | × the title's size | W-2063 | superscripts are raised by about half that |

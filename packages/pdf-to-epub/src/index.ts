@@ -458,7 +458,7 @@ async function convertOnce(
         });
         rotated = clean.rotated;
         for (const d of page.dropped ?? [])
-          drops.push({ ...d, kind: "clipped", pageIndex: page.index });
+          drops.push({ kind: "clipped", ...d, pageIndex: page.index });
         for (const r of clean.overprints ?? [])
           drops.push({
             rule: "W-06",

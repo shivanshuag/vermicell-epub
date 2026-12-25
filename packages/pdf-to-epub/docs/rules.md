@@ -1782,6 +1782,15 @@ wide space cuts a short piece off the line ("67.8%)" and its list), the list has
 and the words became its subscripts and a paragraph of small type. *Could go wrong:* a column of small figures set just after a line's end
 (a table's) joins that line; it must touch a run's end and be raised over it.
 
+**W-2063 A label over a title in huge type is a line of its own.** *(New in WP-HN; S3 `labelOver`,
+W-11.)* On a page of a few words in very different sizes ("PART 1" over "Overview") the title's em box
+reaches the label, which is small beside it, and the label became the title's superscript. A small run
+with a word of three letters, raised by at least `LABEL_RAISE_EM` of the title's size and standing
+wholly over one run of it, now stays out of its row. A superscript stands lower, and after the end of
+its base. *Why:* the divider page lost its title from the contents, and every heading under it moved
+up a level; a running head hidden in the file, read with the page's text, had kept it from showing.
+*Could go wrong:* a word set over a letter as an accent would be a line of its own; none is known.
+
 **W-12 Superscript and subscript marking.** The line's **reference baseline** is the baseline
 carrying the most characters. Mark a run as:
 - **superscript** if it is smaller than the reference size by at least `SUPSUB_SIZE_RATIO` *or*
@@ -5101,6 +5110,21 @@ the middle of a sentence. *Could go wrong:* a pasted page cut down to one part s
 lines that begin outside it, and a narrow table cell the ends of its text; those begin further
 out, or show less than half of their width, and stay out.
 
+**W-2062 Text under a page begun anew is left out.** *(New in WP-HN; extractor `dropCoveredText`,
+`src/extract/covered.ts`.)* A level piece of text is left out, and named in the ledger as
+`painted-over`, when an opaque rectangle over at least `COVER_PAGE_SHARE` of the page is painted
+after it and covers it whole. The rectangle must be plain: no pattern, transparency, blend mode or
+soft mask, in no layer that may be switched off, and not cut to another shape. Text stays when it
+is an OCR layer (never painted), when it is drawn again after the rectangle (another text starting at
+the same place, a new running head over the old one, is not the same text), when a picture lies on
+it later, and when shapes no taller than `LETTER_SHAPE_EM` over `LETTER_SHAPE_SHARE` of its width
+are painted on it later: they may be its own letters. All of a page's covered text stays when it
+holds a whole sentence (`holdsSentence`, W-2061): artwork laid over a chapter's opening hid the
+passage from print, but not from the reader who wants it. *Why:* designers paint over an old page and
+leave its text in the file; the old title stood in pieces inside the sentences of the new page.
+*Could go wrong:* text under a smaller shape is still written, also when print hides it: a web
+page's fixed bar covers lines of the article, and those are wanted.
+
 **W-280 A transparency group's box clips it.** *(New in WP-K3; extractor; extends W-133 and
 W-133b.)* A form XObject that is a transparency group comes from pdf.js as `beginGroup`, which
 carries the form's bounding box (and matrix), followed by a `paintFormXObjectBegin` with no box.
@@ -7495,7 +7519,8 @@ plain text. *Could go wrong:* a book
 whose only centred heads are one word that is also printed as a side head in the same type gives both
 one level.
 
-**W-1796 A float's own numbered caption is no head.** *(New in WP-GC; S14 `captionHeads`, W-56.)*
+**W-1796 A float's own numbered caption is no head.** *(New in WP-GC, changed in WP-HN: caption
+words of every language S16 knows; S14 `captionHeads`, W-56.)*
 Where styles give the levels, a head whose every line is a caption line of one figure or table (S16),
 and which opens with a caption word and a number, goes back to the text, and so under its float. It
 is judged after the levels are given, so no other head moves. *Why:* bold captions share a style with

@@ -878,6 +878,10 @@ describe("W-1796 a table's numbered caption in a head's style", () => {
       "Topic C",
     ]);
   });
+  it("stays out in the other languages of captions", () => {
+    expect(book("Graphique 2 – Les langues des œuvres", true)).toHaveLength(3);
+    expect(book("Schaubild 2: Sprachen der Werke", true)).toHaveLength(3);
+  });
   it("needs the number, and a float that claims it (should not fire)", () => {
     expect(book("Languages of the works", true)).toContain("Languages of the works");
     expect(book("Table 2 – Languages of the works", false)).toHaveLength(4);

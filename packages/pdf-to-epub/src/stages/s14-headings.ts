@@ -35,6 +35,7 @@ import type {
 } from "../types.ts";
 import { allBold } from "./s9-paragraphs.ts";
 import { isContentsTitle } from "./s16-contents.ts";
+import { CAPTION_START } from "./s16-floats.ts";
 import { isAllCaps, isScriptChapter, isScriptLabel, wordCount } from "./scripts.ts";
 
 export interface HeadingsInput {
@@ -545,13 +546,14 @@ const TITLE_NUMBER = /^\s*(?:\d+(?:\.\d+)*[.)]?|[IVXLC]+\.?)(?:\s*[|:–—-]\s*
 
 /**
  * W-1796: a head that is a figure's or table's own numbered caption ("Table 2 – ...", its lines
- * S16's caption lines) is no section. Judged after W-56 gave the levels: no other head moves.
+ * S16's caption lines, in any language S16 knows) is no section. Judged after W-56 gave the levels: no other head moves.
  */
 function captionHeads(blocks: Block[], fire: Fire): void {
   for (const [i, b] of blocks.entries()) {
     const id = b.kind === "heading" ? b.lines?.[0]?.caption : undefined;
     if (b.kind !== "heading" || !id || !b.lines?.every((l) => l.caption === id)) continue;
-    if (!FLOAT_ENTRY.test((b.lines[0] as Line).text.trim())) continue;
+    const text = (b.lines[0] as Line).text.trim();
+    if (!FLOAT_ENTRY.test(text) && !CAPTION_START.test(text)) continue;
     blocks[i] = demote(b, undefined);
     fire("W-1796");
   }

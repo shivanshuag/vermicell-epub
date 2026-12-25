@@ -693,6 +693,25 @@ function outerExponent(c: Cluster, r: Run) {
   );
 }
 
+/** W-2063: how far a label's baseline is raised at least, in the size of the title under it. */
+const LABEL_RAISE_EM = 0.9;
+
+/**
+ * W-2063: a label with a word in it, raised by about the size of one run of the row and standing
+ * wholly over that run ("PART 1" over a divider page's title in huge type), is a line of its own.
+ * A superscript comes after the end of its base, and lower; the title's em box reaches the label.
+ */
+function labelOver(c: Cluster, run: Run): boolean {
+  if (!/\p{L}{3}/u.test(run.text)) return false;
+  return c.runs.some(
+    (r) =>
+      /\p{L}{3}/u.test(r.text) &&
+      r.baseline - run.baseline >= LABEL_RAISE_EM * r.size &&
+      run.x >= r.x &&
+      run.x + run.width <= r.x + r.width,
+  );
+}
+
 function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
   let best: Cluster | undefined;
   let bestScore = 0;
@@ -706,6 +725,7 @@ function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
     const local = localRow(c, run, reach);
     if (!local) continue;
     if (outerExponent(c, run)) return c;
+    if (labelOver(c, run)) continue;
     const overlap = Math.min(local.bottom, run.y + run.height) - Math.max(local.top, run.y);
     const minHeight = Math.min(local.bottom - local.top, run.height);
     const byOverlap = overlap > ROW_OVERLAP * minHeight;

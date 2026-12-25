@@ -48,6 +48,18 @@ describe("S3 lines (W-11)", () => {
     expect(got[0]?.runs[0]).toMatchObject({ text: "12", script: "sup" });
   });
 
+  it("W-2063: a label over a title in huge type is a line of its own", () => {
+    const over = (x: number, y: number) =>
+      lines([
+        item("PART 1", x, y, { size: 32, width: 90 }),
+        // Its font's ascent is taller than the size: the em box reaches the label.
+        item("Overview", 29, 517, { size: 106, width: 390, y: 390, height: 140 }),
+      ]).map((l) => l.text);
+    expect(over(45, 411)).toEqual(["PART 1", "Overview"]);
+    // Lower: raised on it.
+    expect(over(45, 460)).toHaveLength(1);
+  });
+
   it("W-1860: keeps a long list of note numbers on the line it is raised over", () => {
     const got = lines([
       item("a full line of body text set across the whole column", 50, 100, { width: 380 }),
