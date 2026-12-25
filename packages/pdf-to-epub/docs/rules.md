@@ -11072,6 +11072,10 @@ items are set as paragraphs, their marks set in and every later line at the marg
 item has all its lines at the margin; after a full line it may open with a capital or a number.
 (Changed with W-2185) A list whose last number falls back ("26." then "9.") does not go on: the "9." is
 a title set after the list, and the next page's "10." is the next title, after the tables between them.
+(Changed with W-2130) The rest of an item in a right-to-left list is measured from the right edge of
+its own column. The letters have no lower case, so there the item's last line must be full, and it ends
+in no `.`, `؟`, `؛` or other stop. Two right-to-left lists are not measured so: that took a chapter's title
+("2. …") for the next item of the list "3)" on the page before, and moved numbered titles over tables.
 *Origin:* adds to W-47, which
 joined paragraphs only. *Why:* "…As a con-" ended an outline's item at the foot of a column and
 "sequence (Corollary 4.3), …" became a block quote outside the list; a contributions list that

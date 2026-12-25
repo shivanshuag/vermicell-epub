@@ -247,3 +247,86 @@ describe("W-1338 an item set as a paragraph runs on at the top of the next page"
     expect(set(50, 70)).toBe(3);
   });
 });
+
+describe("W-1338 a right-to-left item runs on at the top of the next page", () => {
+  /** An item with its mark set in at the right, then the next page's opening; the paragraphs left. */
+  const set = (last: string, o: { start?: number; end?: number; next?: string } = {}) => {
+    const at = (text: string, left: number, right: number, y: number, page = 0) => ({
+      ...sline(text, left, y, { width: right - left, page }),
+      dir: "rtl" as const,
+    });
+    const lines = [
+      at("- الأمر الرئاسي المؤرخ في", 60, 240, 500),
+      at("المتعلق بقمع مخالفة التشريع", 60, 270, 512),
+      at(last, o.start ?? 60, 270, 524),
+    ];
+    const list = {
+      kind: "list",
+      id: "l0",
+      pageIndex: 0,
+      ordered: false,
+      items: [{ marker: "-", content: [{ kind: "text" as const, text: last }], lines }],
+      box: { x: 60, y: 500, width: 210, height: 36 },
+      lines,
+    } as ListBlock;
+    // The page's first column stands to the right of the item's.
+    const first = spara([at("نص في العمود الأول من الصفحة", 300, 510, 100)]);
+    const edge = o.end ?? 510;
+    const pages: Block[][] = [
+      [first, list],
+      [
+        spara([at(o.next ?? "مخالفة للتشريع والتنظيم", 300, edge, 60, 1)]),
+        spara([at("نص آخر في الصفحة الثانية", 300, 510, 90, 1)]),
+      ],
+    ];
+    return joinPages({
+      pages: pages.map((blocks, index) => ({ index, label: String(index + 1), blocks })),
+      stats: sstats(),
+      targets: [],
+    }).blocks.filter((b) => b.kind === "paragraph").length;
+  };
+
+  it("takes the lines at the right margin into the item (should fire)", () => {
+    expect(set("يعد مخالفة أو محاولة")).toBe(2);
+  });
+
+  it("leaves text after an item that ends its sentence or its line (should not fire)", () => {
+    expect(set("يعد مخالفة أو محاولة.")).toBe(3);
+    expect(set("هل يعد مخالفة؟")).toBe(3);
+    expect(set("يعد مخالفة", { start: 160 })).toBe(3);
+  });
+
+  it("leaves text set in from the right margin (should not fire)", () => {
+    expect(set("يعد مخالفة أو محاولة", { end: 495 })).toBe(3);
+  });
+
+  it("leaves a numbered title on the next page out of the list (should not fire)", () => {
+    const list = (id: string, page: number, marker: string, text: string, left: number) => {
+      const lines = [
+        { ...sline(text, left, 100, { width: 510 - left, page }), dir: "rtl" as const },
+      ];
+      return {
+        kind: "list",
+        id,
+        pageIndex: page,
+        ordered: true,
+        items: [{ marker, content: [{ kind: "text" as const, text }], lines }],
+        box: { x: left, y: 100, width: 510 - left, height: 12 },
+        lines,
+      } as ListBlock;
+    };
+    const wide = (page: number) => ({
+      ...spara([{ ...sline("نص الصفحة", 60, 60, { width: 450, page }), dir: "rtl" as const }]),
+    });
+    const pages: Block[][] = [
+      [wide(0), list("l0", 0, "3)", "صورة الوضع لدى الأهل", 200)],
+      [list("l1", 1, "2.", "استنتاجات عامة", 380), wide(1)],
+    ];
+    const lists = joinPages({
+      pages: pages.map((blocks, index) => ({ index, label: String(index + 1), blocks })),
+      stats: sstats(),
+      targets: [],
+    }).blocks.filter((b) => b.kind === "list");
+    expect(lists).toHaveLength(2);
+  });
+});

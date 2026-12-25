@@ -332,18 +332,39 @@ function sentenceSeen(p: ParagraphBlock, n: ParagraphBlock): boolean {
   );
 }
 
-/** The left edge of a segment's text: its blocks' leftmost start. */
-function blocksLeft(seg: Segment): number | undefined {
-  const xs = seg.blocks.filter((b) => b.box && !skippable(b)).map((b) => (b.box as Box).x);
+/** A box's edges where its lines start and end; from the right, negated, in right-to-left text. */
+const startOf = (b: Box, rtl: boolean): number => (rtl ? -(b.x + b.width) : b.x);
+const endOf = (b: Box, rtl: boolean): number => (rtl ? -b.x : b.x + b.width);
+
+/**
+ * The boxes of a segment's text in the column of `own`. A page's columns are segments of their own
+ * (`splitColumns`) only where they follow from left to right, so from the right they are told apart
+ * by their place.
+ */
+function columnBoxes(seg: Segment, own: Box | undefined, rtl: boolean): Box[] {
+  const boxes = seg.blocks.flatMap((b) => (b.box && !skippable(b) ? [b.box] : []));
+  if (!rtl || !own) return boxes;
+  return boxes.filter((b) => b.x < own.x + own.width && b.x + b.width > own.x);
+}
+
+/** The edge a segment's text starts at, in the column of `own`: its blocks' outermost start. */
+function blocksStart(seg: Segment, own: Box | undefined, rtl: boolean): number | undefined {
+  const xs = columnBoxes(seg, own, rtl).map((b) => startOf(b, rtl));
   return xs.length ? Math.min(...xs) : undefined;
 }
+
+/** Whether most of a block's lines run from the right. */
+const fromRight = (b: Block): boolean =>
+  2 * (b.lines ?? []).filter((l) => l.dir === "rtl").length > (b.lines?.length ?? 0);
 
 /**
  * W-1338: N, opening the next segment in lower case, continues the open list's last item: the
  * item stops short of a sentence's end, the item's later lines sit indented past its mark, and
  * N's lines all start at that same indent from their own column's left. (Changed with W-2086) In
  * a list set as paragraphs the later lines, and N's, start at the margin instead, and after a full
- * line N may open with a capital or a number.
+ * line N may open with a capital or a number. (Changed with W-2130) Right-to-left lists are
+ * measured from the right. Hebrew and Arabic letters have no lower case, so there the item's last
+ * line has to be full.
  */
 function itemRunsOn(
   list: ListBlock,
@@ -355,34 +376,43 @@ function itemRunsOn(
   const item = list.items.at(-1);
   if (!item || item.children || n.align === "center" || !n.lines?.length || !list.lines?.length)
     return false;
-  if (/[.!?:;]["”’)]*\s*$/u.test(inlineText(item.content))) return false;
-  const lower = /^\p{Ll}/u.test(inlineText(n.content).trimStart());
-  const markX = Math.min(...list.lines.map((l) => l.box.x));
-  const textX = Math.max(...list.lines.map((l) => l.box.x));
-  const listLeft = blocksLeft(listSeg);
-  const nLeft = blocksLeft(seg);
+  if (/[.!?:;؟؛۔]["”’)»]*\s*$/u.test(inlineText(item.content))) return false;
+  const rtl = fromRight(list);
+  if (rtl !== fromRight(n)) return false;
+  const opening = inlineText(n.content).trimStart();
+  const starts = list.lines.map((l) => startOf(l.box, rtl));
+  const markX = Math.min(...starts);
+  const textX = Math.max(...starts);
+  const listLeft = blocksStart(listSeg, list.box, rtl);
+  const nLeft = blocksStart(seg, n.box, rtl);
   if (listLeft === undefined || nLeft === undefined) return false;
+  const ends = rtl
+    ? columnBoxes(listSeg, list.box, rtl)
+    : listSeg.blocks.flatMap((b) => (b.box ? [b.box] : []));
+  const right = Math.max(...ends.map((b) => endOf(b, rtl)));
+  const full = right - endOf((list.lines.at(-1) as Line).box, rtl) <= B;
+  const lower =
+    /^\p{Ll}/u.test(opening) ||
+    (rtl && full && /^[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(opening));
   // W-2086: a list whose items are set as paragraphs goes back to the margin, and so does N.
   // There a full last line runs on into a capital or a number too ("the full … / License."), but
   // not into a rule set as "____".
-  if (setAsParagraphs(list, listLeft) && /[\p{L}\p{N}]/u.test(inlineText(n.content))) {
-    const edge = (l: Line) => l.box.x + l.box.width;
-    const right = Math.max(
-      ...listSeg.blocks.flatMap((b) => (b.box ? [b.box.x + b.box.width] : [])),
-    );
-    const full = right - edge(list.lines.at(-1) as Line) <= B;
-    if ((lower || full) && n.lines.every((l) => Math.abs(l.box.x - nLeft) <= SAME_LEFT_TOL))
+  if (setAsParagraphs(list, listLeft, rtl) && /[\p{L}\p{N}]/u.test(inlineText(n.content))) {
+    if (
+      (lower || full) &&
+      n.lines.every((l) => Math.abs(startOf(l.box, rtl) - nLeft) <= SAME_LEFT_TOL)
+    )
       return true;
   }
   if (!lower) return false;
   if (textX - markX < 0.5 * B) return false;
   const indent = textX - listLeft;
-  return n.lines.every((l) => Math.abs(l.box.x - nLeft - indent) <= SAME_LEFT_TOL);
+  return n.lines.every((l) => Math.abs(startOf(l.box, rtl) - nLeft - indent) <= SAME_LEFT_TOL);
 }
 
 /** W-2086: marks set in from the margin, and every later line of an item at the margin. */
-function setAsParagraphs(list: ListBlock, left: number): boolean {
-  const near = (l: Line) => Math.abs(l.box.x - left) <= SAME_LEFT_TOL;
+function setAsParagraphs(list: ListBlock, left: number, rtl: boolean): boolean {
+  const near = (l: Line) => Math.abs(startOf(l.box, rtl) - left) <= SAME_LEFT_TOL;
   const later = list.items.flatMap((i) => i.lines?.slice(1) ?? []);
   return (
     later.length > 0 &&
@@ -393,8 +423,8 @@ function setAsParagraphs(list: ListBlock, left: number): boolean {
 
 /** W-1338: the next list's marks sit at the open list's indent from their own column's left. */
 function listRunsOn(list: ListBlock, listSeg: Segment, n: ListBlock, seg: Segment): boolean {
-  const a = blocksLeft(listSeg);
-  const b = blocksLeft(seg);
+  const a = blocksStart(listSeg, list.box, false);
+  const b = blocksStart(seg, n.box, false);
   if (a === undefined || b === undefined || !list.box || !n.box) return false;
   // (Changed in WP-HR) A number that falls back ("26." then "9.") is a title's, set after the list,
   // and the next page's "10." is the next title.
