@@ -189,6 +189,21 @@ describe("S15 footnotes (W-71…W-76)", () => {
       });
     const out = linked(noteLine(0, 500, "2", " Second.", 320));
     expect(notes(out.blocks).map(noteText)).toEqual(["First note.", "Second."]);
+    // Plain numbers in the next column are at no set-in place of the first one's notes (W-2177).
+    const plain = linkFootnotes({
+      blocks: [text],
+      zones: [
+        {
+          pageIndex: 0,
+          lines: [
+            noteLine(0, 500, undefined, "1 First note."),
+            noteLine(0, 500, undefined, "2 Second.", 320),
+            noteLine(0, 510, undefined, "3 Third.", 320),
+          ],
+        },
+      ],
+    });
+    expect(notes(plain.blocks).map(noteText)[0]).toMatch(/^First note\./);
     // Under the note it is a raised number of that note's text.
     expect(linked(noteLine(0, 510, "2", " Second.", 110)).linked).toBe(1);
   });
@@ -309,6 +324,151 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(link("157.", "Ibid.", undefined, mirrored).found).toBe(4);
   });
 
+  it("reads notes whose first lines are set in far from the margin (W-2177)", () => {
+    const far = (y: number, marker: string, text: string) => {
+      const l = noteLine(0, y, undefined, `${marker} ${text}`, 101);
+      return l;
+    };
+    const link = (lines: Line[], text = ["^95", "^96", "^97"]) =>
+      linkFootnotes({
+        blocks: [para("p1", 0, ...text.flatMap((t) => ["A claim", t]), ".")],
+        zones: [{ pageIndex: 0, lines }],
+      });
+    const zone = [
+      far(490, "95", "A source with a long title, 347-351; another source, in"),
+      noteLine(0, 500, undefined, "13 (January 2013), 202-210."),
+      far(510, "96", "Ibid., 265-298."),
+      far(520, "97", "A third source, 344-361; a history of the same place, 274-"),
+      noteLine(0, 530, undefined, "300."),
+    ];
+    const out = link(zone);
+    expect([out.found, out.linked]).toEqual([3, 3]);
+    expect(notes(out.blocks).map((n) => noteText(n))).toEqual([
+      expect.stringMatching(/in 13 \(January 2013\), 202-210\.$/),
+      expect.stringContaining("Ibid., 265-298."),
+      expect.stringMatching(/274- ?300\.$/),
+    ]);
+    // One such number that opens the zone is a note; one inside a note, out of turn, is not.
+    expect(link([far(490, "95", "A source.")], ["^95"]).linked).toBe(1);
+    const inside = [noteLine(0, 490, "95", " He said that"), far(500, "300", "people came.")];
+    expect(link(inside, ["^95"]).found).toBe(1);
+    const lone = [
+      far(490, "95", "Sayings of comfort: Dan 6 (Interviews 5 and"),
+      noteLine(
+        0,
+        500,
+        undefined,
+        "13), Matt 16 (Interview 3), Rom 8 (Interview 19), Rom 9 (Interview",
+      ),
+      noteLine(0, 510, undefined, "30 (Interview 21), 1 Pet 1 (Interview 4)."),
+    ];
+    expect(link(lone, ["^95"])).toMatchObject({ found: 1, linked: 1 });
+    // Where notes start at the margin, a paragraph set in is no note though its number is next.
+    const margin = [
+      noteLine(0, 490, undefined, "95 One."),
+      far(500, "96", "people came."),
+      noteLine(0, 510, undefined, "96 Two."),
+    ];
+    expect(link(margin).found).toBe(2);
+    // Nor when the book's next number stands at the margin, below lines set in (a table's notes).
+    const under = linkFootnotes({
+      blocks: [para("p1", 0, "One", "^94", "."), para("p2", 1, "Two", "^95", ".")],
+      zones: [
+        { pageIndex: 0, lines: [noteLine(0, 490, "94", " A source.")] },
+        {
+          pageIndex: 1,
+          lines: [
+            noteLine(1, 490, undefined, "1 Two regions.", 101),
+            noteLine(1, 500, undefined, "2 No change.", 101),
+            noteLine(1, 510, "95", " Another source."),
+          ],
+        },
+      ],
+    });
+    expect(notes(under.blocks).at(-1)?.marker).toBe("95");
+    // Numbers of one column that end at one place: the wider one starts before the others.
+    const wide = [
+      far(490, "9", "A source that goes on in the"),
+      noteLine(0, 500, undefined, "next line."),
+      noteLine(0, 510, "10", "Another.", 97),
+    ];
+    expect(link(wide, ["^9", "^10"])).toMatchObject({ found: 2, linked: 2 });
+  });
+
+  it("ends an open note with a date before the next number (W-2177)", () => {
+    const zone = (pageIndex: number, lines: Line[]) => ({ pageIndex, lines });
+    const plain = (page: number, y: number, text: string) => noteLine(page, y, undefined, text);
+    const out = linkFootnotes({
+      blocks: [para("p1", 0, "One", "^7", " two", "^8", "."), para("p2", 1, "Three", "^9", ".")],
+      zones: [
+        zone(0, [plain(0, 490, "7 A source."), plain(0, 500, "8 A page of the web, accessed")]),
+        zone(1, [plain(1, 490, "10 July 2023."), plain(1, 500, "9 See above.")]),
+      ],
+    });
+    expect([out.found, out.linked]).toEqual([3, 3]);
+    expect(notes(out.blocks).map(noteText)[1]).toMatch(/accessed 10 July 2023\.$/);
+    // The date ends its page, and the next number opens the page after.
+    const foot = linkFootnotes({
+      blocks: [para("p1", 0, "One", "^8", "."), para("p2", 1, "Two", "^9", ".")],
+      zones: [
+        zone(0, [plain(0, 490, "8 A page of the web, accessed"), plain(0, 500, "10 July 2023.")]),
+        zone(1, [plain(1, 490, "9 See above.")]),
+      ],
+    });
+    expect([foot.found, foot.linked]).toEqual([2, 2]);
+    expect(notes(foot.blocks).map(noteText)[0]).toMatch(/accessed 10 July 2023\.$/);
+    // Not after a whole sentence, nor when the note's next number does not follow.
+    const found = (first: string, last: string) =>
+      linkFootnotes({
+        blocks: [para("p1", 0, "One", "^7", ".")],
+        zones: [zone(0, [plain(0, 490, first), plain(0, 500, "10 July."), plain(0, 510, last)])],
+      }).found;
+    expect(found("7 A source.", "8 See.")).toBe(3);
+    expect(found("7 A page, accessed", "11 See.")).toBe(3);
+  });
+
+  it("reads right-to-left notes on mostly Latin sources, and a number beside its text (W-2179)", () => {
+    const rtl = (l: Line, x: number, width: number): Line => ({
+      ...l,
+      dir: "rtl",
+      box: { ...l.box, x, width },
+    });
+    const latin = (y: number, text: string) => noteLine(0, y, undefined, text, 56);
+    const number = rtl(line("35", 532, 540, { pageIndex: 0, size: 6.5 }), 532, 7);
+    const lines = [
+      rtl(noteLine(0, 490, "33", " انظر:"), 510, 29),
+      latin(500, "A source in English with a long title, and another source, 2022."),
+      latin(510, "Its second line."),
+      rtl(noteLine(0, 520, "34", " انظر:"), 510, 29),
+      latin(530, "One more source in English with a long title, 2023."),
+      number,
+      rtl(noteLine(0, 540, undefined, "منظمة العمل الدولية."), 400, 128),
+    ];
+    const out = linkFootnotes({
+      blocks: [para("p1", 0, "نص", "^33", " نص", "^34", " نص", "^35", ".")],
+      zones: [{ pageIndex: 0, lines }],
+    });
+    expect([out.found, out.linked]).toEqual([3, 3]);
+    const all = notes(out.blocks);
+    expect(all.map((n) => n.more ?? [])).toEqual([[], [], []]);
+    expect(noteText(all[2] as NoteBlock)).toContain("منظمة العمل الدولية.");
+    // "And 35" is written as one word: its number is no reference.
+    const joined = linkFootnotes({
+      blocks: [para("p1", 0, "نص", "^33", " نص", "^34", " بين 15 و35 نص", "^35", ".")],
+      zones: [{ pageIndex: 0, lines }],
+    });
+    const body = joined.blocks[0] as ParagraphBlock;
+    expect(body.content.map((i) => (i.kind === "text" ? i.text : "")).join("")).toContain("و35");
+    // A number on a row of its own stays as it was.
+    const alone = lines.map((l) => (l === number ? { ...l, box: { ...l.box, y: 580 } } : l));
+    expect(
+      linkFootnotes({
+        blocks: [para("p1", 0, "نص", "^33", " نص", "^34", ".")],
+        zones: [{ pageIndex: 0, lines: alone }],
+      }).found,
+    ).toBe(2);
+  });
+
   it("puts small text of a page's foot after a sentence that goes on overleaf (W-1846)", () => {
     const zones = [{ pageIndex: 0, lines: [noteLine(0, 500, "35", "Testori 1954, 45.")] }];
     const order = (...texts: string[]) =>
@@ -324,6 +484,13 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(order("The sentence ends.", "then more.")).toEqual(["p0", "fnz", "p1"]);
     expect(order("Dobamo testifies,", "The word came.")).toEqual(["p0", "p1", "fnz"]);
     expect(order("aged 16, 17 and", "18 years old.")).toEqual(["p0", "p1", "fnz"]);
+    // A colon ends the paragraph: a quotation follows.
+    expect(order("In his interview he", "remembers that:", "We were young.")).toEqual([
+      "p0",
+      "p1",
+      "fnz",
+      "p2",
+    ]);
     // The next paragraph runs on too: no place near is outside a sentence.
     expect(order("subordina-", "ta di un", "contesto.")).toEqual(["p0", "fnz", "p1", "p2"]);
     expect(order("sull’isola", "di uno e di", "Graziano.")).toEqual(["p0", "fnz", "p1", "p2"]);

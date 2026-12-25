@@ -242,15 +242,38 @@ function splitFoot(regions: Region[], stats: BookStats, ctx: NoteZoneContext) {
     open = !endsSentence(zone.notes.at(-1) as Line);
   }
   let number = notes.map(noteNumber).findLast((n) => n !== undefined);
+  const page = regions.flatMap((r) => r.lines);
   for (let b = band + 1; b <= last; b++)
     for (const ri of inBand(b)) {
       const lines = regions[ri]?.lines ?? [];
-      if (number === undefined || noteNumber(lines[0] as Line) !== number + 1) return undefined;
-      number = lines.map(noteNumber).findLast((n) => n !== undefined);
+      const next = number !== undefined && noteNumber(lines[0] as Line) === number + 1;
+      if (!next && !wraps(notes, lines[0] as Line, page)) return undefined;
+      number = lines.map(noteNumber).findLast((n) => n !== undefined) ?? number;
       notes.push(...lines);
       cut.set(ri, 0);
     }
   return { notes, cut, continues };
+}
+
+/**
+ * W-2178: the last note's sentence goes on in `line`, which has no mark: it is set right under it in
+ * the same size, and the line above is full (`page`, the page's lines).
+ */
+function wraps(notes: Line[], line: Line, page: Line[]): boolean {
+  const above = notes.at(-1);
+  if (!above || endsSentence(above)) return false;
+  // An author's initial ("A. Editor") is no mark.
+  if (startsWithNoteMarker(line) && !/^\p{Lu}\.\s/u.test(line.text)) return false;
+  const step = line.baseline - above.baseline;
+  if (!sameSize(above.size, line.size) || step < 0.5 * line.size || step > 1.5 * line.size)
+    return false;
+  const right = (l: Line) => l.box.x + l.box.width;
+  const over = page.filter((l) => l.box.x < right(above) && right(l) > above.box.x);
+  const spare =
+    above.dir === "rtl"
+      ? above.box.x - Math.min(...over.map((l) => l.box.x))
+      : Math.max(...over.map(right)) - right(above);
+  return spare <= 2 * line.size;
 }
 
 const RTL_LETTER =
@@ -259,17 +282,22 @@ const RTL_LETTER =
 /**
  * W-1840: a note of a right-to-left page with more Latin letters than its own (a web address) was
  * read from the left (W-13), which leaves its raised number at its end. It is read from the right.
+ * W-2179: so is one whose number is only smaller than the right-to-left word beside it, not raised.
  */
 function readFromMark(line: Line): Line {
   const mark = line.runs.at(-1);
-  if (line.dir !== "ltr" || line.runs.length < 2 || !mark) return line;
-  if (mark.script !== "sup" || !/^\p{Nd}{1,4}$/u.test(mark.text.trim())) return line;
+  const beside = line.runs.at(-2);
+  if (line.dir !== "ltr" || !beside || !mark) return line;
+  if (!/^\p{Nd}{1,4}$/u.test(mark.text.trim())) return line;
+  const small = RTL_LETTER.test(beside.text) && mark.size < 0.8 * beside.size;
+  if (mark.script !== "sup" && !small) return line;
   if (!RTL_LETTER.test(line.text)) return line;
   // The space before a run stands after it from the other side.
   const back = line.runs
     .map((run, i) => ({ ...run, gapBefore: line.runs[i + 1]?.gapBefore ?? "none" }))
     .reverse();
-  const runs = [back[0] as Line["runs"][number], ...leftToRightRuns(back.slice(1))];
+  const first = { ...(back[0] as Line["runs"][number]), script: "sup" as const };
+  const runs = [first, ...leftToRightRuns(back.slice(1))];
   return { ...line, runs, text: lineText(runs), dir: "rtl" };
 }
 

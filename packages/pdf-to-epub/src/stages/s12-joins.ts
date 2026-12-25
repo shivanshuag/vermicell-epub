@@ -789,7 +789,8 @@ function shouldJoin(
     if (
       !/^\p{Ll}/u.test(nStart) &&
       !(
-        capitalRunsOn(p, n, nSeg, stats) &&
+        (capitalRunsOn(p, n, nSeg, stats) ||
+          (fullLineRunsOn(p, pSeg, n, stats) && !cross.before.some(runningText))) &&
         ![...cross.after, ...cross.before].some((b) => displayType(b, stats))
       )
     )
@@ -797,7 +798,8 @@ function shouldJoin(
     if (ps === undefined || ns === undefined || !sameSize(ps, ns)) return undefined;
     // P is running text that stops mid-sentence: not a one-line title or label over a chart,
     // and no full stop (the "no room" reading of W-34 is too weak past other blocks).
-    if ((p.lines?.length ?? 0) < 2 || endsSentence(inlineText(p.content))) return undefined;
+    if (endsSentence(inlineText(p.content))) return undefined;
+    if ((p.lines?.length ?? 0) < 2 && !fullLine(p, pSeg, n, stats)) return undefined;
   }
   // W-80 (changed in round A): a display equation below the paragraph's last line, in its
   // column, comes between it and the next column; the text after the equation starts anew.
@@ -909,6 +911,45 @@ function indentedStart(n: ParagraphBlock, nl: Line, nSeg: Segment, nm: MarginSta
   if (nm.indent === undefined) return false;
   const indentAt = segmentLeft(nSeg, nm, nl) + nm.indent - nm.left;
   return n.indented ?? Math.abs(nl.box.x - indentAt) <= SAME_LEFT_TOL;
+}
+
+/**
+ * W-2176: a paragraph of one line is running text when the line is full and stops in a word with a
+ * small first letter, which a title or a label over a chart does not.
+ */
+function fullLine(p: ParagraphBlock, pSeg: Segment, n: ParagraphBlock, stats: BookStats): boolean {
+  const [pl, nl] = [lastLine(p), firstLine(n)];
+  if (!pl || !nl || !/\s\p{Ll}[\p{L}\p{M}]*,?$/u.test(inlineText(p.content).trimEnd()))
+    return false;
+  // Full to the page's margin: a title is the widest line over a chart's labels. A column's own
+  // margin is not known from a page that holds one line of text in it.
+  return !pSeg.column && !hadRoom(pl, nl, margins(stats, pl.pageIndex).right, stats.bodySize);
+}
+
+/**
+ * W-2176: in a book that does not indent its paragraphs, the full last line is the evidence that
+ * the sentence runs on into a capital, when N is running text too (more than one line, no label).
+ */
+function fullLineRunsOn(
+  p: ParagraphBlock,
+  pSeg: Segment,
+  n: ParagraphBlock,
+  stats: BookStats,
+): boolean {
+  const nl = firstLine(n);
+  if (!nl || margins(stats, nl.pageIndex).indent !== undefined) return false;
+  const nText = inlineText(n.content).trimStart();
+  if (!/^[“‘"«„‚(]?[\p{Lu}\p{N}]/u.test(nText) || NUMBERED_START.test(nText)) return false;
+  return (n.lines?.length ?? 0) > 1 && !n.dropcap && fullLine(p, pSeg, n, stats);
+}
+
+/**
+ * W-2176: text of more than one line that is no caption: the sentence may go on there, set in a
+ * slightly different size, and not in the paragraph after it.
+ */
+function runningText(b: Block): boolean {
+  if (b.kind !== "paragraph" || b.className || b.flow?.captionOf || b.flow?.noJoin) return false;
+  return (b.lines?.length ?? 0) > 1;
 }
 
 /**

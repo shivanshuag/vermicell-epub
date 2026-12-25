@@ -130,6 +130,47 @@ describe("W-960 a sentence runs on into a capital over a page break (WP-AW)", ()
     expect(join([[left(), box(8), right(225)]]).rules["W-640"]).toBeUndefined();
   });
 
+  it("joins past a caption when the page ends in a paragraph of one full line (W-2176)", () => {
+    const caption = para([line("Figure 4: The groups.", 50, 60, { size: 8, page: 1 })], {
+      flow: { captionOf: "f4" },
+    } as Partial<ParagraphBlock>);
+    const go = (
+      last: string,
+      width: number,
+      start = "Mary Smith, who read it.",
+      over: Partial<BookStats> = {},
+    ) => {
+      const p = para([line(last, 50, 536, { width })]);
+      return join([[p], [caption, opening(1, start, { y: 84 })]], over).rules["W-640"];
+    };
+    const open = "and so the book was written with the help of";
+    expect(go(open, 300)).toBe(1);
+    expect(go(open, 300, "all who read it.")).toBe(1);
+    // Not a short line, a title's words or a full sentence, nor before a label.
+    expect(go(open, 200)).toBeUndefined();
+    expect(go("The Book of Mary and Anna", 300)).toBeUndefined();
+    expect(go("and so the book was written.", 300)).toBeUndefined();
+    expect(go(open, 300, "Figure 5 The rest.")).toBeUndefined();
+    // The full line is evidence enough in a book that does not indent its paragraphs.
+    const plain = { odd: flat, even: flat };
+    expect(go(open, 300, undefined, plain)).toBe(1);
+    expect(go(open, 200, undefined, plain)).toBeUndefined();
+    expect(go(open, 300, "Figure 5 The rest.", plain)).toBeUndefined();
+  });
+
+  it("keeps a capital apart past running text in another size (W-2176, should not fire)", () => {
+    // The sentence goes on in the text between, not in the paragraph under it.
+    const between = para([
+      line("the people who were there. And", 50, 60, { size: 8, page: 1 }),
+      line("others came as well.", 50, 72, { size: 8, page: 1 }),
+    ]);
+    const p = para([line("and so the book was written with the help of", 50, 536, { width: 300 })]);
+    const n = opening(1, "Mary Smith, who read it.", { y: 96 });
+    const r = join([[p], [between, n]], { odd: flat, even: flat });
+    expect(r.rules["W-640"]).toBeUndefined();
+    expect(show((r.blocks.at(-1) as ParagraphBlock).content)).toMatch(/^Mary Smith/);
+  });
+
   it("keeps a capital apart past display type or at a drop cap (should not fire)", () => {
     // A title or pull quote in large type may open a new article; so does a drop cap.
     expect(join([[left(), box(16), right(210)]]).rules["W-640"]).toBeUndefined();

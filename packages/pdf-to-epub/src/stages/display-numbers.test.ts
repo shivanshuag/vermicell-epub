@@ -69,6 +69,34 @@ describe("W-1868 a display flush with the next column's start", () => {
   });
 });
 
+describe("W-2176 a float after a sentence that runs past the page before's figure", () => {
+  const block = (kind: string, pageIndex: number): Block =>
+    ({ kind, id: `${kind}${pageIndex}`, pageIndex, content: [] }) as unknown as Block;
+  const table = {
+    id: "t",
+    pageIndex: 1,
+    kind: "table",
+    box: { x: 50, y: 300, width: 300, height: 90 },
+    text: "",
+  } as FloatRegion;
+
+  it("goes after the earlier page's figure, not before it (should fire)", () => {
+    // The sentence is whole on page 0, its note is on page 1, and page 0's figure follows both.
+    const blocks = [
+      block("paragraph", 0),
+      block("note", 1),
+      block("figure", 0),
+      block("paragraph", 2),
+    ];
+    expect(insertAt(blocks, table)).toBe(3);
+  });
+
+  it("goes before a later page's figure (should not fire)", () => {
+    const blocks = [block("paragraph", 0), block("note", 1), block("figure", 2)];
+    expect(insertAt(blocks, table)).toBe(2);
+  });
+});
+
 describe("W-92 a big bracket hanging in the row under a display", () => {
   // Three numbered rows of a group, 15 pt apart; the last row has a "\\big(" whose box hangs
   // from a baseline 8 pt over the row's, so 0.76 em over that baseline reaches the row above.

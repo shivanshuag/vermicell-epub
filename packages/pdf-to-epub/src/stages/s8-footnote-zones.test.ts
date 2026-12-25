@@ -145,6 +145,20 @@ describe("S8 note zones", () => {
     );
     const z = findNoteZone(0, [region([...text, foot])], s);
     expect(z.notes.map((l) => [l.text, l.dir])).toEqual([["48www.example.org (בתאריך", "rtl"]]);
+    // W-2179: a number that is only smaller than the word beside it is one too; a year is not.
+    const last = (size: number) =>
+      line(
+        [
+          { text: "A Report, 2023." },
+          { text: "انظر:", size: 10 },
+          { text: "12", size, gap: "none" },
+        ],
+        { size: 8, y: 160 },
+      );
+    const texts = (l: Line) =>
+      findNoteZone(0, [region([...text, l])], s).notes.map((n) => [n.text, n.dir]);
+    expect(texts(last(6.5))).toEqual([["12انظر: A Report, 2023.", "rtl"]]);
+    expect(texts(last(10))).toEqual([]);
     // On a page read from the left the raised number at the end is a reference.
     expect(findNoteZone(0, [region([...body(), foot])], s).notes).toEqual([]);
   });
@@ -172,6 +186,27 @@ describe("S8 note zones", () => {
     // Nor are marked lines under a page that has no note of its own above them.
     const bare = [at(0, body()), ...page("9 Another short one.").slice(1)];
     expect(findNoteZone(0, bare, s).notes).toHaveLength(0);
+  });
+  it("takes a band that ends the sentence of the full line above it (W-2178)", () => {
+    const small = (c: string, y: number) => note([{ c, s: { size: 8 } }], y);
+    const at = (band: number, lines: ReturnType<typeof stack>) => ({ ...region(lines), band });
+    const wide = (l: Line): Line => ({ ...l, box: { ...l.box, width: 400 } });
+    const first = small("7 A long title that goes on to the end of the line, edited by", 160);
+    const page = (above: Line[], below: Line[]) => [
+      at(0, [...body(), ...above]),
+      at(1, below),
+      at(2, small("8 Another note.", 182)),
+    ];
+    const end = small("A. Editor, pp. 5-7.", 171);
+    const read = (above: Line[], below: Line[]) =>
+      findNoteZone(0, page(above, below), s).notes.map((l) => l.text.slice(0, 2));
+    expect(read(first.map(wide), end)).toEqual(["7 ", "A.", "8 "]);
+    // Not under a line that ends short or ends its sentence, nor further down.
+    expect(read(first, end)).not.toContain("A.");
+    const whole = small("7 A long title that ends with the line, 2019.", 160).map(wide);
+    expect(read(whole, end)).not.toContain("A.");
+    const apart = small("A. Editor, pp. 5-7.", 176);
+    expect(read(first.map(wide), apart)).not.toContain("A.");
   });
   it("reads a blank page, which has no bands (W-1840)", () => {
     expect(findNoteZone(0, [], s)).toMatchObject({ regions: [], notes: [], continuesNote: false });

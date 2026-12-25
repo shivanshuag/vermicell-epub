@@ -111,6 +111,10 @@ function lineMarker(line: Line): Pick<RawNote, "marker" | "skipRuns" | "stripPre
   };
 }
 
+/** W-2179: a word of one right-to-left letter, which is written onto the number after it. */
+const JOINED_WORD =
+  /(?<![\p{L}\p{M}\p{N}])[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]$/u;
+
 const endsSentence = (text: string) => /[.!?…][”’"')\]]*\s*$/.test(text);
 
 /**
@@ -138,7 +142,9 @@ export function hangingEdge(
  * start at either edge.
  */
 function lineStarts(lines: Line[]): (l: Line) => number {
-  const rtl = lines.filter((l) => l.dir === "rtl").length * 2 > lines.length;
+  // W-2179: or most of its notes open from the right, whatever script their sources are in.
+  const mostly = (some: Line[]) => some.filter((l) => l.dir === "rtl").length * 2 > some.length;
+  const rtl = mostly(lines) || mostly(lines.filter((l) => lineMarker(l)));
   if (!rtl) return (l) => l.box.x;
   const left = Math.min(...lines.map((l) => l.box.x));
   const edge = Math.max(...lines.map((l) => l.box.x + l.box.width));
@@ -190,12 +196,135 @@ function inNextColumn(line: Line, note: RawNote): boolean {
   );
 }
 
+/**
+ * W-2177: does line `i` open with a number that is no note's ("… accessed" / "10 July 2023." / "9 …")?
+ * The note above, on this page or the one before, is open, and its next number comes further down
+ * or among the notes of the next page (`overleaf`).
+ */
+function goesOnWithNumber(
+  lines: Line[],
+  i: number,
+  above: RawNote | undefined,
+  startOf: (l: Line) => number,
+  overleaf: Line[],
+): boolean {
+  const line = lines[i] as Line;
+  const mark = lineMarker(line);
+  const [value, before] = [noteValue(mark), noteValue(above)];
+  if (!mark || mark.skipRuns > 0 || value === undefined || before === undefined) return false;
+  if (value === before + 1 || endsSentence(above?.paragraphs.at(-1)?.at(-1)?.text ?? ""))
+    return false;
+  const next = (l: Line) => noteValue(lineMarker(l)) === before + 1;
+  return (
+    lines.slice(i + 1).some((l) => next(l) && Math.abs(startOf(l) - startOf(line)) <= line.size) ||
+    overleaf.some(next)
+  );
+}
+
+/** A note number at a line's start, when its marker is one. */
+function noteValue(mark: Pick<RawNote, "marker"> | undefined): number | undefined {
+  return mark && /^\p{Nd}+$/u.test(mark.marker) ? digitValue(mark.marker) : undefined;
+}
+
+const xOverlaps = (a: Line, b: Line) =>
+  a.box.x < b.box.x + b.box.width && b.box.x < a.box.x + a.box.width;
+
+/**
+ * W-2177: where the notes of a zone start when their first lines are set in from the other lines:
+ * plain numbers at one place right of the margin that count up, or one alone that opens the zone or
+ * comes after the last note (`last`). Not when a number at the margin comes next as well.
+ */
+function notesSetIn(
+  lines: Line[],
+  startOf: (l: Line) => number,
+  left: number,
+  tol: number,
+  last: number | undefined,
+): number | undefined {
+  const marks = lines.flatMap((l, i) => {
+    const value = noteValue(lineMarker(l));
+    return value === undefined ? [] : [{ i, x: startOf(l), value }];
+  });
+  const turn = (value: number, before: number | undefined) =>
+    before !== undefined && value === before + 1;
+  for (const a of marks) {
+    if (a.x <= left + tol) continue;
+    // At the head of the next column, beside all the lines before it (W-2114), is not set in.
+    if (a.i > 0 && lines.slice(0, a.i).every((l) => !xOverlaps(l, lines[a.i] as Line))) continue;
+    const inTurn = [a];
+    for (const b of marks)
+      if (b.i > a.i && Math.abs(b.x - a.x) <= tol && turn(b.value, inTurn.at(-1)?.value))
+        inTurn.push(b);
+    if (inTurn.length < 2 && a.i > 0 && !turn(a.value, last)) continue;
+    const atMargin = marks.filter((b) => b.x <= left + tol);
+    if (
+      atMargin.some(
+        (b, k) =>
+          (turn(b.value, last) && !turn(a.value, last)) ||
+          turn(b.value, atMargin[k - 1]?.value) ||
+          turn(b.value, inTurn.findLast((c) => c.i < b.i)?.value ?? last),
+      )
+    )
+      return undefined;
+    return a.x;
+  }
+  return undefined;
+}
+
+/**
+ * W-2179: a note's number read as a line of its own beside its text ("28 | …", one row) goes on the
+ * text's line, before it in the text's direction.
+ */
+function numbersOnRows(lines: Line[]): Line[] {
+  const out: Line[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const number = lines[i] as Line;
+    const text = lines[i + 1];
+    const mark = number.runs[0];
+    const first = text?.runs[0];
+    const end = (l: Line) => l.box.x + l.box.width;
+    const gap = text && (text.dir === "rtl" ? number.box.x - end(text) : text.box.x - end(number));
+    if (
+      !text ||
+      !mark ||
+      !first ||
+      gap === undefined ||
+      number.runs.length !== 1 ||
+      !/^\s*\p{Nd}{1,4}\s*$/u.test(number.text) ||
+      lineMarker(text) ||
+      gap < -1 ||
+      gap > 3 * text.size ||
+      Math.min(number.box.y + number.box.height, text.box.y + text.box.height) -
+        Math.max(number.box.y, text.box.y) <
+        0.5 * number.box.height
+    ) {
+      out.push(number);
+      continue;
+    }
+    const x = Math.min(number.box.x, text.box.x);
+    const y = Math.min(number.box.y, text.box.y);
+    out.push({
+      ...text,
+      runs: [{ ...mark, script: "sup" }, { ...first, gapBefore: "space" }, ...text.runs.slice(1)],
+      text: `${number.text.trim()} ${text.text}`,
+      box: {
+        x,
+        y,
+        width: Math.max(end(number), end(text)) - x,
+        height: Math.max(number.box.y + number.box.height, text.box.y + text.box.height) - y,
+      },
+    });
+    i++;
+  }
+  return out;
+}
+
 /** W-71 and W-74: split every zone into notes, carrying unfinished notes over the page break. */
 function splitZones(zones: NoteZone[]): RawNote[] {
   const notes: RawNote[] = [];
   let open: RawNote | undefined; // the last note of the previous page with notes
   const geometry = (zone: NoteZone) => {
-    const lines = zone.lines.filter((l) => l.text.trim() !== "");
+    const lines = numbersOnRows(zone.lines.filter((l) => l.text.trim() !== ""));
     const startOf = lineStarts(lines);
     const left = lines.length ? Math.min(...lines.map(startOf)) : 0;
     const em = median(lines.map((l) => l.size)) || 10;
@@ -222,7 +351,10 @@ function splitZones(zones: NoteZone[]): RawNote[] {
     if (!lines.length) continue;
     // The first-line indent: where marker lines start, if not at the margin.
     const markerXs = lines.filter((l) => lineMarker(l)).map(startOf);
-    const indent = markerXs.length ? Math.min(...markerXs) : left;
+    const before = notes.map(noteValue).findLast((n) => n !== undefined);
+    const setIn = notesSetIn(lines, startOf, left, tol, before);
+    const indent = setIn ?? (markerXs.length ? Math.min(...markerXs) : left);
+    let number: number | undefined;
     const borrowed = own === undefined && bookOffset !== undefined ? left + bookOffset : undefined;
     const hang =
       own ??
@@ -236,17 +368,41 @@ function splitZones(zones: NoteZone[]): RawNote[] {
     // W-1846: a note that reached the page before from an earlier one runs on from there.
     const reached =
       open?.paragraphs.at(-1)?.at(-1)?.pageIndex === zone.pageIndex - 1 ? open : undefined;
+    const overleaf = zones
+      .filter((z) => z.pageIndex === zone.pageIndex + 1)
+      .flatMap((z) => shapes.get(z)?.lines ?? []);
     lines.forEach((line, i) => {
       const marker =
-        current && wrappedNumber(lines, i, current, startOf) ? undefined : lineMarker(line);
+        (current && wrappedNumber(lines, i, current, startOf)) ||
+        goesOnWithNumber(lines, i, current ?? (i === 0 ? reached : undefined), startOf, overleaf)
+          ? undefined
+          : lineMarker(line);
       const atStart =
         Math.abs(startOf(line) - left) <= tol || Math.abs(startOf(line) - indent) <= tol;
+      const value = noteValue(marker);
+      // W-2177: among notes set in, a number at the margin is the end of a sentence above it.
+      const inTurn =
+        setIn !== undefined &&
+        Math.abs(startOf(line) - setIn) <= tol &&
+        (number === undefined || value === number + 1 || startOf(line) <= left + 3 * em);
+      // A wider number of the same column starts a little before the others ("9", "10").
+      const wider =
+        setIn !== undefined &&
+        number !== undefined &&
+        value === number + 1 &&
+        startOf(line) > left + tol &&
+        startOf(line) < setIn;
       if (
         marker &&
-        ((atStart && startOf(line) <= left + 3 * em) || (current && inNextColumn(line, current)))
+        ((current && inNextColumn(line, current)) ||
+          ((atStart || wider) &&
+            (setIn === undefined
+              ? startOf(line) <= left + 3 * em
+              : marker.skipRuns > 0 || value === undefined || inTurn || wider)))
       ) {
         current = { pageIndex: zone.pageIndex, paragraphs: [[line]], ...marker };
         notes.push(current);
+        number = value ?? number;
         return;
       }
       const indented = startOf(line) > left + tol;
@@ -384,8 +540,11 @@ function markerOn(
             candidates.push([m.index, m.index + m[0].length]);
         } else if (isNumber && allowPlainNumber) {
           const re = new RegExp(`(?<=\\p{L}[.,;:!?’”"')]?)${esc}(?=[\\s.,;:!?’”"')]|$)`, "gu");
-          for (const m of inline.text.matchAll(re))
+          for (const m of inline.text.matchAll(re)) {
+            // W-2179: "and 24" of a right-to-left script is one letter and the number (و24).
+            if (JOINED_WORD.test(inline.text.slice(0, m.index))) continue;
             candidates.push([m.index, m.index + m[0].length]);
+          }
         }
         for (const [start, end] of candidates) {
           // W-2027: a digit of a picture's mark is no note number of the text.
@@ -788,12 +947,11 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
     if (open && !/[-‐]$/u.test(textOf(at))) return at;
     const [next, after] = [blocks[at + 1], blocks[at + 2]];
     if (next?.kind !== "paragraph" || after?.kind !== "paragraph") return at + 1;
-    // A note's number may stand after the full stop.
-    const closed = endsSentence(
-      inlineText(next.content)
-        .trimEnd()
-        .replace(/\p{Nd}+$/u, ""),
-    );
+    // A note's number may stand after the full stop. A colon closes it too: a quotation follows.
+    const end = inlineText(next.content)
+      .trimEnd()
+      .replace(/\p{Nd}+$/u, "");
+    const closed = endsSentence(end) || /[:：]$/u.test(end);
     return closed && !runsOn(at + 1) ? at + 1 : at;
   };
 

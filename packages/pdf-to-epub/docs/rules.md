@@ -12363,6 +12363,52 @@ back (W-1840), one more note stood in the middle of a sentence; notes of two pag
 the first, and the end of the last one stood apart, a page on. *Could go wrong:* in a script with no
 small letters the note stands where it did.
 
+*(Changed in WP-GL's second part.)* The paragraph overleaf may also end with a colon: a quotation
+follows it, and the note stood inside the sentence.
+
+**W-2176 One full line before a figure goes on after it.** *(New in WP-GL; S12 `fullLine`,
+`fullLineRunsOn`; changes W-640.)* W-640 joined only paragraphs of two lines or more past a block set apart, since one line
+may be a title. One line will do when it is full to the page's margin (the next word had no room,
+W-34; not in a column) and stops in a word with a small first letter. The same line is the evidence W-960 lacks in a book that does not
+indent its paragraphs: the sentence goes on into a capital, a number or a quote past the block when
+the text there has more than one line and opens with no label and no drop cap, and no running text
+(two lines or more, no caption) stands in between: the sentence goes on there. A figure or table of the page where the
+sentence ends comes after the figure it ran past (S16 `insertAt`). *Origin:* new. *Why:*
+a page whose last paragraph had one line over a figure broke the sentence there. *Could go wrong:* a title as wide as the page that stops in a small
+word over a chart, with text of its size that goes on in a small letter overleaf.
+
+**W-2177 Notes whose first lines are set in far.** *(New in WP-GL; S15 `notesSetIn`; changes W-71.)*
+W-71 took a first-line indent of up to 3 em. When plain numbers stand at one place right of the
+margin and count up, or one alone opens the zone or comes after the last note, that place is where the
+zone's notes start, however far in. A plain number at the margin, or one that does not come next, is
+then the end of the line above ("274-" / "300.", "vol." / "13 (January 2013)"). Not when the numbers
+at the margin count up, or come after the last note, themselves. A wider number that starts a
+little before the others (9, 10) is of their column. The head of the next column (W-2114) is not
+set in. In any zone, a plain number out of
+turn under an open sentence belongs to it when the note's own next number comes further down
+or among the notes of the next page (`goesOnWithNumber`: "… accessed" / "10 July 2023." / "9 See …"). *Origin:*
+new. *Why:* a thesis whose
+notes start 4 em in had most of them run together, and wrapped page numbers opened notes. *Could go
+wrong:* a note's own indented list that counts on from the note's number opens a note at each item.
+
+**W-2178 A band under a page that ends the sentence above it.** *(New in WP-GL; S8 `wraps`; changes
+W-1840.)* A foot of notes cut into bands (W-1840) had to have a mark at the top of each. A band goes
+on too when it opens with none, the last note's sentence is open, its last line reaches the edge of
+the lines over it to within 2 em, and the band stands right under it in its size. *Origin:* new. *Why:*
+a page whose notes have wrapped lines of one or two words had each in a band of its own, and the foot
+stayed in the text. *Could go wrong:* a small line that is no note, right under an open one.
+
+**W-2179 Numbers of notes on a right-to-left page.** *(New in WP-GL; S8 `readFromMark`, S15
+`lineStarts`, `numbersOnRows`, `markerOn`; changes W-1840, W-1918 and W-72.)* (a) A small line read
+from the left on such a page starts with the number at its end also when that is not seen as raised,
+if a right-to-left word stands beside it in type 1.25 times its size or more. (b) A zone is measured
+from the right when most of the lines that open with a mark are right to left, though its sources
+are in Latin letters. (c) In any script, a number that was read as a line of its own goes on the line
+beside it on its row (within 3 em), when that has no mark. (d) A number written onto a word of one
+right-to-left letter ("و24", "and 24") is no plain reference. *Origin:* new. *Why:* in a report with
+English sources one note in three was lost in the note before it or stood in the text. *Could go
+wrong:* a page number in small type, wrapped to the start of a line, opens a note.
+
 **W-1410 A limit moved for reading order is masked and kept where it is drawn.** *(New in WP-DU;
 S3 `stackedLimit`, S16 `tightBox`; changes W-270.)* When W-270 moves a limit stacked under or
 over a big operator to the sign's end, so it reads after the sign, the run keeps where it is

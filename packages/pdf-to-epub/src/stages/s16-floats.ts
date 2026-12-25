@@ -7743,13 +7743,19 @@ export function insertAt(blocks: Block[], f: FloatRegion): number {
   }
   // W-80 (changed in round A): nothing below it in its column (an equation at a column's
   // foot): it follows the column's last block, before the next column, not the page's end.
+  // W-2176: a figure of an earlier page, set after a sentence that ends on this page, comes first.
+  const pastEarlier = (i: number): number => {
+    let to = i;
+    while (blocks[to]?.kind === "figure" && (blocks[to] as Block).pageIndex < f.pageIndex) to++;
+    return to;
+  };
   const inCol = blocks.findLastIndex(inColumn);
-  if (inCol >= 0) return inCol + 1;
+  if (inCol >= 0) return pastEarlier(inCol + 1);
   let at = -1;
   blocks.forEach((b, i) => {
     if (b.pageIndex === f.pageIndex) at = i;
   });
-  if (at >= 0) return at + 1;
+  if (at >= 0) return pastEarlier(at + 1);
   let after = 0;
   blocks.forEach((b, i) => {
     if (b.pageIndex <= f.pageIndex) after = i + 1;
