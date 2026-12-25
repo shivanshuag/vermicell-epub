@@ -8355,7 +8355,9 @@ and one chapter per file gives accurate reading position.
   pointing to its matched heading anchor (W-54). Entries that do not resolve are omitted, and
   their children move up a level.
 - **Otherwise:** build the nav from h1–h3 headings, using the W-44 labels.
-- **Fewer than 2 entries:** build a nav with a single "Start" entry.
+- **Fewer than 2 entries:** build a nav with a single "Start" entry. *(W-2184, new in WP-ID.)* A
+  single heading in a later file than the one the text starts in ("References" at a paper's end)
+  stays in the menu after "Start".
 
 Where entries point, how they nest and the dead-link check are in W-101 and W-110. Landmarks are
 in W-105 and the page list in W-104.

@@ -326,3 +326,4 @@ out.
 | WP-ID, second part | 2026-12-25 | PDF, large signs. A line that opens with a sign drawn larger than its words ("®" at 13 pt before words at 7) keeps the size of its words, so an entry of a reference list is no longer read as a heading (W-2181). |
 | WP-ID, third part | 2026-12-25 | PDF, reference lists. Entries that ran together are parted where the authors have full first names or the author is a body, where a long dash stands for the authors above, and where first lines are the indented ones (W-2182). |
 | WP-ID, fourth part | 2026-12-25 | PDF, reading order. A reference list set in two columns under text that ends in two columns is read after the text; what stood at the top of the second column no longer comes out in the middle of the list (W-2183). |
+| WP-ID, fifth part | 2026-12-25 | PDF, contents. The only heading of a paper ("References" at its end) stays in the menu after "Start", where the menu said only "Start" (W-2184). |

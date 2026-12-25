@@ -601,8 +601,12 @@ export function assemble(given: AssembleInput): AssembleResult {
   const bodyBlock = blocks[body];
   const bodyHref = (bodyBlock && href(bodyBlock.id)) ?? (first ? `${first.id}.xhtml` : undefined);
   if (navCount < 2 && bodyHref) {
-    toc = [{ label: "Start", href: bodyHref.split("#")[0] as string, children: [] }];
-    navCount = 1;
+    const start = bodyHref.split("#")[0] as string;
+    // W-2184: the only heading, further on in the book ("References"), stays after "Start".
+    const at = (h: string) => chapters.findIndex((c) => h.split("#")[0] === `${c.id}.xhtml`);
+    const only = toc.filter((e) => at(e.href) > at(start));
+    toc = [{ label: "Start", href: start, children: [] }, ...only];
+    navCount = toc.length;
   }
 
   const contentsBlock = blocks.find((b) => b.kind === "contents");

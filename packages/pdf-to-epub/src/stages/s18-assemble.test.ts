@@ -215,6 +215,13 @@ describe("S18 assemble", () => {
     expect(out.book.toc).toEqual([{ label: "Start", href: "ch001.xhtml", children: [] }]);
   });
 
+  it("keeps the only heading in the menu where it stands further on (W-2184)", () => {
+    const text = Array.from({ length: 40 }, (_, i) => p(`t${i}`, 0, "Some words. ".repeat(60)));
+    const only = { blocks: [...text, h("r", 1, "References"), p("e", 1, "Hill, A. 2001.")] };
+    const out = assemble({ ...only, metadata: meta, pageCount: 2 });
+    expect(out.book.toc.map((e) => e.label)).toEqual(["Start", "References"]);
+  });
+
   it("splits a file over MAX_FILE_KB at a heading near the middle", () => {
     const big = "word ".repeat(2000);
     const blocks: Block[] = [h("h", 0, "Only")];
