@@ -88,7 +88,9 @@ import {
   type ImageRef,
   markPictureParagraphs,
   oncePerFigure,
+  oncePerSlideshow,
   sanitise,
+  saysDescription,
   withoutEmoji,
 } from "./sanitize.ts";
 import { chartBox } from "./svg.ts";
@@ -472,7 +474,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     const last = d.seq.slice(0, d.before).findLast((e) => order.has(e));
     d.i = ((last && order.get(last)) ?? -1) + 0.4;
   }
-  const loose = heroImgs.map(toBlock);
+  const loose = heroImgs.map((e) => ({ ...toBlock(e), caption: captionAfter(e[0]) }));
   const alone = picturesAlone(doc, loose, blocks);
   const lists = textLists(doc);
   const rows = textRows(blocks);
@@ -824,7 +826,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
       if (ref.standIn && headlineShown) return "";
       const got = processed.byUrl.get(ref.url);
       if (got && "href" in got) {
-        if (ref.lead && got.width < 400) return "";
+        if (ref.lead && got.width < LEAD_WIDTH) return "";
         return `<img src="${escapeAttr(got.href)}" alt="${escapeAttr(ref.alt)}"/>`;
       }
       if (ref.lead) return "";
@@ -848,7 +850,13 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     "",
   );
   body = dropRepeatedCaptionLines(oncePerFigure(body, report.removed), report.removed);
-  body = captionLines(body);
+  body = oncePerSlideshow(captionLines(body), report.removed);
+  // The label of the button to report a video's advertisement (W-2074). Taken out only here: it
+  // stands between a video's picture and its headline, which would be read as something else.
+  body = body.replace(/^<p>video ad feedback<\/p>\n/gim, () => {
+    report.removed.push('text "Video Ad Feedback"');
+    return "";
+  });
   lap("images");
   // A multi-page article whose next page was not given: say so at the end, with its address.
   if (nextPage) {
@@ -1370,6 +1378,8 @@ interface Block {
   clone: Element;
   text: string;
   src: string;
+  /** The caption set right after a picture outside a figure (captionAfter). */
+  caption?: string;
   /** The kind (tag and first class) of its parent and grandparent in the page, before Readability. */
   box: string;
   /**
@@ -1772,6 +1782,12 @@ function restoreLead(
       if (b.kind === "img") {
         const fig = article.ownerDocument.createElement("figure");
         fig.appendChild(node);
+        // The caption set beside it on the page (W-2071).
+        if (b.caption) {
+          const line = article.ownerDocument.createElement("figcaption");
+          line.textContent = b.caption;
+          fig.appendChild(line);
+        }
         node = fig;
       }
       for (const img of all(node, "img")) img.setAttribute("data-h2e-lead", "");
@@ -2651,6 +2667,9 @@ function restoreRecipes(article: Element, blocks: Block[]): void {
 const GENERIC_IMAGE =
   /(logo|social[-_]?image|meta[-_]?image|default[-_]?(og|share|image)|og[-_]?default|placeholder|fallback|site[-_]?image|share[-_]?image)[^/]*$/i;
 
+/** Narrowest picture shown as the lead, in pixels. */
+const LEAD_WIDTH = 400;
+
 function leadImageInfo(
   doc: Document,
   url: string | undefined,
@@ -2666,7 +2685,15 @@ function leadImageInfo(
   };
   const want = key(url);
   const imgs = all(doc, "img");
-  let img = imgs.find((i) => key(i.getAttribute("src") ?? "") === want);
+  // The first copy on the page, but not a gallery's thumbnail when the page has a larger one
+  // (W-2070): the thumbnail is too small to be shown as the lead.
+  const width = (i: Element) =>
+    Number(/-(\d+)x\d+\.\w+$/.exec((i.getAttribute("src") ?? "").replace(/[?#].*$/, ""))?.[1]);
+  const copies = imgs.filter((i) => key(i.getAttribute("src") ?? "") === want);
+  let img =
+    copies[0] && width(copies[0]) < LEAD_WIDTH
+      ? (copies.find((i) => !(width(i) < LEAD_WIDTH)) ?? copies[0])
+      : copies[0];
   if (!img) {
     // The same picture in another size or crop (a resizing service puts its settings in the
     // path): the one picture on the page whose file is the lead's. When pictures of several
@@ -2695,36 +2722,54 @@ const isCaption = (e: Element) =>
     (e.getAttribute("class") ?? "").replace(/([a-z])([A-Z])/g, "$1-$2"),
   );
 
+/** A line under a picture that says the picture's description, on a page that calls it no caption (W-2071). */
+const describes = (img: Element, e: Element) =>
+  !e.querySelector("h1, h2, h3, h4, h5, h6, a") &&
+  !/^h[1-6]$/.test(tag(e)) &&
+  saysDescription(img.getAttribute("alt") ?? "", spacedText(e));
+
+/** The label of a list of links ("On this page"), set in a small type named "caption" (W-2073). */
+const labelsLinks = (e: Element) =>
+  !!e.closest("nav") || (!!e.nextElementSibling && tag(e.nextElementSibling) === "nav");
+
+const captionText = (e: Element) => {
+  const t = spacedText(e);
+  return t.length >= 3 && t.length <= 400 ? t : undefined;
+};
+
+/** The caption set right after the box or the link that holds only the picture (W-1953). */
+function captionAfter(img: Element): string | undefined {
+  let box: Element = img;
+  while (box.parentElement && all(box.parentElement, "img").length === 1 && !box.nextElementSibling)
+    box = box.parentElement;
+  const after = box.nextElementSibling;
+  return after &&
+    !spacedText(box) &&
+    !after.querySelector("img, p + p") &&
+    (isCaption(after) || describes(img, after)) &&
+    !labelsLinks(after) &&
+    countWords(textOf(after)) > 1
+    ? captionText(after)
+    : undefined;
+}
+
 /**
  * The caption of a hero image: its figure's figcaption, else a caption-like element (a class
  * naming a caption, or <small>) right after it or beside it within a few levels up.
  */
 function captionNear(img: Element): string | undefined {
-  const clean = (e: Element | null | undefined) => {
-    const t = e ? spacedText(e) : "";
-    return t.length >= 3 && t.length <= 400 ? t : undefined;
-  };
   const fig = img.closest("figure");
   const own = fig?.querySelector("figcaption");
-  if (own) return clean(own);
-  // The caption set right after the box or the link that holds only the picture (W-1953).
-  let box: Element = img;
-  while (box.parentElement && all(box.parentElement, "img").length === 1 && !box.nextElementSibling)
-    box = box.parentElement;
-  const after = box.nextElementSibling;
-  if (
-    after &&
-    !spacedText(box) &&
-    !after.querySelector("img, p + p") &&
-    isCaption(after) &&
-    countWords(textOf(after)) > 1
-  )
-    return clean(after);
+  if (own) return captionText(own);
+  const after = captionAfter(img);
+  if (after) return after;
   if (fig) return undefined;
   let up: Element | null = img.parentElement;
   for (let i = 0; i < 8 && up && all(up, "img").length === 1; i++, up = up.parentElement) {
-    const near = all(up, 'figcaption, [class*="caption" i], small').find((e) => !e.contains(img));
-    if (near) return clean(near);
+    const near = all(up, 'figcaption, [class*="caption" i], small').find(
+      (e) => !e.contains(img) && !labelsLinks(e),
+    );
+    if (near) return captionText(near);
   }
   return undefined;
 }

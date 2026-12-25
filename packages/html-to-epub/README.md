@@ -742,7 +742,9 @@ that the author set among the paragraphs stay, "Related" or not (W-2055). Each i
 Readability leaves out go back to their place: in a box named for a hidden label (W-2045), with a caption that the
 text also says or that opens the picture (W-2046), or alone between two paragraphs (W-2047). A
 caption hidden from screen readers or set in the figure's footer is kept (W-2048), and a lead picture that the
-text has at another size is shown once (W-2049). A picture
+text has at another size is shown once (W-2049). The lead is the page's large copy, not a gallery's
+thumbnail (W-2070), with the caption beside it (W-2071). A slideshow of one picture shows it once (W-2072), the label
+of a list of links is no caption (W-2073), and the "Video Ad Feedback" button goes (W-2074). A picture
 whose caption sits outside a `<figure>` is made into one (with the caption, also when the
 box around both has a class naming a caption); a list of five or more product
 cards is flattened into headings, pictures and paragraphs. Pictures are at most 60% of the

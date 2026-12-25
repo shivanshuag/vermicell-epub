@@ -10232,6 +10232,34 @@ picture is not put above the text when the text has the same file at another siz
 file's name ("ship-1152x648.jpg", "ship-640x427.jpg"). *Origin:* new. *How it could go wrong:* two different pictures whose names
 differ only in such a size.
 
+**W-2070 The lead is the page's large copy.** *(New in WP-HL2; html-to-epub, `leadImageInfo` in
+`packages/html-to-epub/src/index.ts`.)* When the page has the sharing picture several times, the lead is the first copy,
+unless the size at the end of its file's name ("ship-150x84.jpg") is under `LEAD_WIDTH` and another copy's is not.
+*Origin:* new. *Why:* a gallery's thumbnail came first in the page; it is too small to be shown, so the article opened
+without its picture. *How it could go wrong:* a file whose name ends in a size that is not its own.
+
+**W-2071 The caption beside the first picture.** *(New in WP-HL2; html-to-epub, `captionAfter` and `restoreLead` in the
+same file, `saysDescription` in `packages/html-to-epub/src/sanitize.ts`.)* The line right after the lead's box is its
+caption also when no class says so, if it is the picture's description word for word, or that and a short credit
+(the test of W-2034); a heading or a line with a link is not. A bare picture above the headline that goes back into the text takes the
+caption set right after it, looked up in the page before the article extractor changes it. *Origin:* new.
+*How it could go wrong:* a standfirst that repeats the picture's description.
+
+**W-2072 A slideshow of one picture.** *(New in WP-HL2; html-to-epub, `oncePerSlideshow` in
+`packages/html-to-epub/src/sanitize.ts`.)* Two figures in a row with the same single picture and the same caption (its cover and its
+only slide) are shown once. Between them may stand one line of at most four words with a number ("View 1 Images"),
+which goes too. *Origin:* new. *How it could go wrong:* an author who shows one picture twice in a row with one caption.
+
+**W-2073 The label of a list of links is no caption.** *(New in WP-HL2; html-to-epub, `labelsLinks` in
+`packages/html-to-epub/src/index.ts`.)* An element whose class names a caption is not the lead's caption when it stands in a
+`<nav>` or right before one: "caption" is there the name of a small type. *Origin:* new. *How it could go wrong:* a
+real caption right before the page's navigation.
+
+**W-2074 The button to report an advertisement.** *(New in WP-HL2; html-to-epub, `convertPage` in the same file.)* A
+paragraph that is only "Video Ad Feedback" is left out. This is done last, because the line stands between a video's picture
+and its headline; without it, the length of the video was read as the picture's caption. *Origin:* new. *How it could go
+wrong:* an article about that very button.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

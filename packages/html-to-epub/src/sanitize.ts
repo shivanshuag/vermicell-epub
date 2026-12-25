@@ -1749,24 +1749,52 @@ function markContinuations(html: string): string {
       '$1<p class="goes-on"$2>',
     );
 }
-/** Longest text a caption adds to its picture's description: a credit (captionLines). */
+/** Longest text a caption adds to its picture's description: a credit (saysDescription). */
 const CREDIT_CHARS = 60;
 /**
+ * Whether a line is a picture's own description word for word, or that and a short credit. A
+ * single word is no description.
+ */
+export function saysDescription(alt: string, line: string): boolean {
+  const said = norm(alt);
+  const words = norm(line);
+  if (said.length < 8 || !said.includes(" ") || !words.startsWith(said)) return false;
+  if (words.length > said.length && words[said.length] !== " ") return false;
+  return words.length - said.length <= CREDIT_CHARS;
+}
+/**
  * The line right under a picture that has no caption, when it is the picture's own description
- * word for word, or that and a short credit: the caption, on a page that does not call it one
- * (W-2034). A single word is no description.
+ * (saysDescription): the caption, on a page that does not call it one (W-2034).
  */
 export function captionLines(html: string): string {
   return html.replace(
     /(<figure[^>]*><img [^>]*?alt="([^"]+)"[^>]*\/>)<\/figure>\n<p(?: class="caption")?>([^\n]*)<\/p>/g,
-    (all: string, figure: string, alt: string, line: string) => {
-      const said = norm(plain(alt));
-      const text = plain(line);
-      const words = norm(text);
-      if (said.length < 8 || !said.includes(" ") || !words.startsWith(said)) return all;
-      if (words.length > said.length && words[said.length] !== " ") return all;
-      if (words.length - said.length > CREDIT_CHARS) return all;
-      return `${figure}<figcaption>${line}</figcaption></figure>`;
+    (all: string, figure: string, alt: string, line: string) =>
+      saysDescription(plain(alt), plain(line))
+        ? `${figure}<figcaption>${line}</figcaption></figure>`
+        : all,
+  );
+}
+/**
+ * A picture shown twice in a row with the same caption, as a slideshow of one picture is (its
+ * cover, then its only slide), with at most the slideshow's count between ("View 1 Images"):
+ * shown once (W-2072).
+ */
+export function oncePerSlideshow(html: string, removed: string[]): string {
+  return html.replace(
+    /(<figure[^>]*>(?:(?!<\/?figure\b)[\s\S])*<\/figure>)\n(?:<p>([^<\n]*)<\/p>\n)?(<figure[^>]*>(?:(?!<\/?figure\b)[\s\S])*<\/figure>)(?=\n|$)/g,
+    (all: string, first: string, between: string | undefined, second: string) => {
+      const src = (f: string) =>
+        f.match(/<img [^>]*? ?src="[^"]*"/g)?.map((i) => i.replace(/.*src=/, ""));
+      const cap = (f: string) =>
+        norm(plain(/<figcaption>([\s\S]*)<\/figcaption>/.exec(f)?.[1] ?? ""));
+      const [a, b] = [src(first), src(second)];
+      if (a?.length !== 1 || b?.length !== 1 || a[0] !== b[0]) return all;
+      if (!cap(first) || cap(first) !== cap(second)) return all;
+      if (between !== undefined && (!/\d/.test(between) || between.trim().split(/\s+/).length > 4))
+        return all;
+      removed.push(`the same picture again in its slideshow "${cap(first).slice(0, 60)}"`);
+      return first;
     },
   );
 }

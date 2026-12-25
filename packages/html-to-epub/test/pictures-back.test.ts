@@ -12,9 +12,14 @@ const para = (n: number, from = 1) =>
   ).join("");
 
 async function convert(body: string, head = "") {
+  return whole(`<article><h1>A story</h1>${body}</article>`, head);
+}
+
+/** Converts a page given with everything round its article. */
+async function whole(body: string, head: string) {
   const asked: string[] = [];
   const r = await convertHtml({
-    html: `<html><head><title>A story</title>${head}</head><body><article><h1>A story</h1>${body}</article></body></html>`,
+    html: `<html><head><title>A story</title>${head}</head><body>${body}</body></html>`,
     url: "https://news.example/a-story",
     now: new Date("2026-01-01T00:00:00Z"),
     fetchImage: async (u) => {
@@ -124,5 +129,51 @@ describe("pictures left out of the text", () => {
     expect(text.match(/<img/g)).toHaveLength(1);
     expect(asked).toContain("https://cdn.example/ship-640x427.jpg");
     expect(text).toContain("The ship at dawn.</figcaption>");
+  });
+
+  const og = (src: string) => `<meta property="og:image" content="${src}">`;
+
+  it("takes the lead from the page's large copy, not from a gallery's thumbnail", async () => {
+    const { asked, text } = await whole(
+      `<div class="gallery"><img src="https://cdn.example/ship-150x84.jpg" alt="The ship"></div><main><h1>A story</h1><div class="block"><div class="wrap"><img src="https://cdn.example/ship-1287x836.jpg" alt="The old ship"></div><div class="block__description">The old ship | Coast Guard</div></div><div class="text">${para(5)}</div></main>`,
+      og("https://cdn.example/ship-1287x836.jpg"),
+    );
+    expect(asked).toContain("https://cdn.example/ship-1287x836.jpg");
+    expect(asked).not.toContain("https://cdn.example/ship-150x84.jpg");
+    expect(text).toContain("<figcaption>The old ship | Coast Guard</figcaption>");
+  });
+
+  it("keeps the caption beside a picture above the headline", async () => {
+    const { text } = await whole(
+      `<img src="https://cdn.example/header-ship.jpg" alt="" width="2500" height="1201"><div class="post-thumbnail-caption">Illustration by Maria Lindqvist</div><article><header><h1>A story</h1></header>${para(5)}</article>`,
+      og("https://cdn.example/facebook-card.jpg"),
+    );
+    expect(text).toContain("<figcaption>Illustration by Maria Lindqvist</figcaption>");
+  });
+
+  it("does not take the label of a contents list for the lead's caption", async () => {
+    const { text } = await whole(
+      `<div><img src="https://cdn.example/ship.jpg" alt="The ship"></div><div><p class="text-caption">On this page</p><nav><a href="#a">One</a><a href="#b">Two</a></nav></div><article><h1>A story</h1>${para(5)}</article>`,
+      og("https://cdn.example/ship.jpg"),
+    );
+    expect(text).toContain("<img");
+    expect(text).not.toContain("On this page");
+  });
+
+  it("shows the only picture of a slideshow once", async () => {
+    const slide =
+      '<figure><img src="https://cdn.example/house.jpg" alt="The house"><figcaption>The house by the lake in spring</figcaption></figure>';
+    const once = await convert(`${para(2)}${slide}<p>View 1 Images</p>${slide}${para(3, 3)}`);
+    expect(once.text.match(/<img/g)).toHaveLength(1);
+    expect(once.text).not.toContain("View 1 Images");
+    const told = await convert(`${para(2)}${slide}${para(1, 9)}${slide}${para(3, 3)}`);
+    expect(told.text.match(/<img/g)).toHaveLength(2);
+  });
+
+  it("drops the label of a video advertisement's feedback button", async () => {
+    const { text } = await convert(
+      `${para(3)}<div><div>Video Ad Feedback</div></div>${para(3, 4)}`,
+    );
+    expect(text).not.toContain("Ad Feedback");
   });
 });
