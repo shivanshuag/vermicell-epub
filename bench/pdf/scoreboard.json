@@ -1603,7 +1603,7 @@
       "replaced-glyph": 0,
       "broken-text": 0,
       "bleed": 0,
-      "display-text": 0
+      "display-text": 1
     }
   },
   "papers/ieee-dprtfl/ours-forced": {
@@ -1647,7 +1647,7 @@
       "replaced-glyph": 0,
       "broken-text": 0,
       "bleed": 0,
-      "display-text": 0
+      "display-text": 1
     }
   },
   "papers/long-swelancer/ours": {
@@ -1771,7 +1771,7 @@
       "landmarks": 0,
       "bookmarks": 0,
       "text-missing": 20,
-      "text-extra": 17,
+      "text-extra": 24,
       "content-lost": 19,
       "drop-suspicious": 0,
       "centred": 0,
@@ -1815,7 +1815,7 @@
       "landmarks": 0,
       "bookmarks": 0,
       "text-missing": 20,
-      "text-extra": 17,
+      "text-extra": 24,
       "content-lost": 19,
       "drop-suspicious": 0,
       "centred": 0,

@@ -703,6 +703,52 @@ export function readMasked(glyphs: FontGlyph[]): Map<number, string> {
   return out;
 }
 
+/** W-2119: a corner of a summation sign's box has a point of its outline this close to it, as a
+ * share of the box's width and height. */
+const SUM_CORNER = 0.1;
+/** W-2119: the sign's middle corner lies in this middle share of its box, both ways. */
+const SUM_MIDDLE: readonly [number, number] = [0.3, 0.7];
+/** W-2119: the corners before and after the middle one lie this share of the box's height above
+ * and below it at least: the two diagonals, not a bar. */
+const SUM_REACH = 0.35;
+/** W-2119: a summation sign reaches this far under the baseline at least (em); a capital sigma
+ * stands on it. */
+const SUM_FOOT_EM = 0.1;
+
+/**
+ * W-2119 (new in WP-HC): whether a glyph's outline is a summation sign: one contour with a point
+ * at each corner of its box (the two bars), and a corner in the middle of the box whose
+ * neighbours along the outline lie well above and well below it (the two diagonals meeting at
+ * the middle), reaching under the baseline as a large operator does. A "Z" has no middle corner;
+ * an "E" has middle corners whose neighbours lie beside them, on its middle bar.
+ */
+export function sumSign(path: Path | undefined): boolean {
+  const cs = contours(path);
+  if (cs?.length !== 1) return false;
+  const c = cs[0] as Contour;
+  const w = c.x1 - c.x0;
+  const h = c.y1 - c.y0;
+  if (w <= 0 || h <= 0 || c.y0 > -SUM_FOOT_EM) return false;
+  const near = (x: number, y: number) =>
+    c.at.some(
+      ([px, py]) => Math.abs(px - x) <= SUM_CORNER * w && Math.abs(py - y) <= SUM_CORNER * h,
+    );
+  if (![c.x0, c.x1].every((x) => near(x, c.y0) && near(x, c.y1))) return false;
+  const [lo, hi] = SUM_MIDDLE;
+  const n = c.at.length;
+  return c.at.some(([x, y], i) => {
+    const u = (x - c.x0) / w;
+    const v = (y - c.y0) / h;
+    if (u < lo || u > hi || v < lo || v > hi) return false;
+    const [, before] = c.at[(i - 1 + n) % n] as [number, number];
+    const [, after] = c.at[(i + 1) % n] as [number, number];
+    const reach = SUM_REACH * h;
+    return (
+      (before - y >= reach && y - after >= reach) || (after - y >= reach && y - before >= reach)
+    );
+  });
+}
+
 /** W-1862: a digit stands on the baseline; a prime drawn at a digit's code stands clear of it
  * by this much at least (em). */
 const PRIME_FOOT_EM = 0.025;
@@ -717,6 +763,8 @@ export function signAtLetter(text: string, path: Path | undefined): string | und
   if (!/^[A-Za-z0-9,.]$/u.test(text) || text === "x" || text === "X") return undefined;
   const sign = outlineSign(path);
   if (sign && NO_LETTER_SIGN.test(sign)) return sign;
+  // W-2119: a summation sign, which no letter, digit, comma or full stop draws
+  if (sumSign(path)) return "∑";
   if (sign === "′" && /^\d$/u.test(text)) {
     const cs = contours(path);
     if (cs?.length === 1 && (cs[0] as Contour).y0 >= PRIME_FOOT_EM) return "′";

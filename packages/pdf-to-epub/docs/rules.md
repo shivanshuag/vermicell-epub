@@ -785,6 +785,17 @@ cannot write, or one past the table, reads as the object replacement character, 
 shown as a picture (W-1782). *Could go wrong:* a font of another layout under one of these
 names; a producer whose map gives the code's own character on purpose.
 
+**W-2119 A summation sign at a letter's code.** *(New in WP-HC, extractor, `sumSign` and
+`signAtLetter` in `math-fonts.ts`.)* A symbol font that writes no words may draw the summation
+sign at the code of a letter, with a map that gives the letter: "∑ 30 kb" read "g 30 kb". In such a
+font (W-1862), a glyph is read as "∑" when its outline is a summation sign. That means one contour
+with a point at each corner of its box (the two bars), and a corner in the middle of the box whose
+neighbours along the outline lie well above and well below it (the diagonals meeting). It must
+also reach well under the baseline, as a large operator does. A capital sigma stands on the
+baseline and is left alone. A "Z" has no middle corner. An "E" has middle corners, but their
+neighbours lie beside them. *Could go wrong:* a decorated letter of a symbol font drawn as one
+zigzag outline below the baseline.
+
 **W-1787 Only a maths font is read.** *(New in WP-GD, extractor, with W-1793.)* W-1793 and
 W-1782 touch a font only when it shows it is a maths font: it follows OMS or OML (W-1794), or
 its outlines read at least `MATHS_MIN_SIGNS` different signs ("=", "−", "+", "±", "×", "′")

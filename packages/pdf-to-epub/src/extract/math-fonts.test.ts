@@ -13,6 +13,7 @@ import {
   readLetterFont,
   readMasked,
   signAtLetter,
+  sumSign,
   TX_SYMBOLS_C,
   UNREAD_GLYPH,
 } from "./math-fonts.ts";
@@ -752,5 +753,90 @@ describe("W-2117: a TeX symbol font read by its published layout", () => {
     expect(fontLayout("XYZABC+cmsy10")).toBeUndefined();
     expect(layoutSign(TX_SYMBOLS_C, 200, String.fromCharCode(200))).toBe(UNREAD_GLYPH);
     expect(layoutSign(TX_SYMBOLS_C, 0, "\u0000")).toBeUndefined();
+  });
+});
+
+describe("W-2119 a summation sign at a letter's code", () => {
+  // one closed outline through the given corners
+  const poly = (...pts: Array<[number, number]>) =>
+    pts.flatMap(([x, y], i) => [i ? 1 : 0, x, y]).concat(4);
+  // a large-operator sum, as a symbol font draws it: bars, serifs, diagonals meeting in the middle
+  const sum = poly(
+    [0.02, 0.81],
+    [0.02, 0.79],
+    [0.39, 0.24],
+    [0.03, -0.29],
+    [0.03, -0.3],
+    [0.77, -0.3],
+    [0.81, -0.05],
+    [0.79, -0.05],
+    [0.73, -0.17],
+    [0.62, -0.21],
+    [0.13, -0.21],
+    [0.48, 0.29],
+    [0.16, 0.77],
+    [0.58, 0.77],
+    [0.75, 0.6],
+    [0.76, 0.6],
+    [0.75, 0.81],
+  );
+  const lower = (path: number[], by: number) =>
+    path.map((v, i, a) => (a[i - 2] === 0 || a[i - 2] === 1 ? v - by : v));
+  // the same outline standing on the baseline: a capital sigma
+  const sigma = poly(
+    [0.02, 0.7],
+    [0.02, 0.68],
+    [0.33, 0.35],
+    [0.03, 0.01],
+    [0.03, 0],
+    [0.62, 0],
+    [0.66, 0.2],
+    [0.64, 0.2],
+    [0.58, 0.09],
+    [0.13, 0.09],
+    [0.4, 0.38],
+    [0.16, 0.62],
+    [0.58, 0.62],
+    [0.62, 0.7],
+  );
+  const zed = poly(
+    [0.05, -0.2],
+    [0.6, -0.2],
+    [0.6, -0.12],
+    [0.15, -0.12],
+    [0.6, 0.62],
+    [0.6, 0.7],
+    [0.05, 0.7],
+    [0.05, 0.62],
+    [0.5, 0.62],
+    [0.05, -0.12],
+  );
+  const eee = poly(
+    [0.05, -0.2],
+    [0.6, -0.2],
+    [0.6, -0.12],
+    [0.15, -0.12],
+    [0.15, 0.22],
+    [0.5, 0.22],
+    [0.5, 0.3],
+    [0.15, 0.3],
+    [0.15, 0.62],
+    [0.6, 0.62],
+    [0.6, 0.7],
+    [0.05, 0.7],
+  );
+
+  it("reads the sum sign a symbol font draws at a letter's code", () => {
+    expect(sumSign(sum)).toBe(true);
+    expect(signAtLetter("g", sum)).toBe("∑");
+    expect(signAtLetter("S", sum)).toBe("∑");
+  });
+  it("leaves a capital sigma, a Z and an E alone, and two contours", () => {
+    expect(sumSign(sigma)).toBe(false);
+    expect(sumSign(lower(sigma, 0.05))).toBe(false); // an overshoot is no foot
+    expect(sumSign(zed)).toBe(false);
+    expect(sumSign(eee)).toBe(false);
+    expect(sumSign([...sum, ...rect(0.3, 0.3, 0.4, 0.4)])).toBe(false);
+    expect(signAtLetter("g", sigma)).toBeUndefined();
   });
 });
