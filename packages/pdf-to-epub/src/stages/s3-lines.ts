@@ -97,7 +97,7 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   let leftovers: Run[] = [];
   for (const run of small) {
     // W-270: a limit stacked over or under a big operator in the line goes with the sign.
-    const limit = stackedLimit(clusters, run);
+    const limit = stackedLimit(clusters, run, small);
     if (limit) {
       addToCluster(limit.cluster, limit.run);
       continue;
@@ -512,14 +512,14 @@ const LIMIT_SIGN = /^[∑∏∐∫∬∭∮⋃⋂⋁⋀⨀⨁⨂⨄⨆]$/u;
  * a limit under the row's ink made a line of its own ("k=0" between two lines of the
  * paragraph), or joined the line over it as a superscript ("Substituting i=1").
  */
-function stackedLimit(clusters: Cluster[], run: Run): { cluster: Cluster; run: Run } | undefined {
+function stackedLimit(
+  clusters: Cluster[],
+  run: Run,
+  small: readonly Run[] = [],
+): { cluster: Cluster; run: Run } | undefined {
   const mid = run.x + run.width / 2;
   for (const c of clusters) {
     if (!c.ink) continue;
-    // W-1341 (new in WP-DR): a small run set straight after a larger letter of another row,
-    // level with it, is that letter's script ("f̂" with "λ" under it, over a sum in the line
-    // below), not the sum's limit.
-    if (scriptOfOtherRow(clusters, c, run)) continue;
     for (const [sign, ink] of c.ink) {
       if (!LIMIT_SIGN.test(sign.text.trim())) continue;
       if (mid < sign.x || mid > sign.x + sign.width) continue;
@@ -530,6 +530,10 @@ function stackedLimit(clusters: Cluster[], run: Run): { cluster: Cluster; run: R
       const lower = under > -slack && under < gap;
       const upper = over > -slack && over < gap;
       if (!lower && !upper) continue;
+      // W-1341 (new in WP-DR): a small run set straight after a larger letter of another row,
+      // level with it, is that letter's script ("f̂" with "λ" under it, over a sum in the line
+      // below), not the sum's limit. (Tested once the run is across a sign: it follows the script.)
+      if (scriptOfOtherRow(clusters, c, run, small)) continue;
       // Both limits sit just inside the sign's end, the lower one first (W-12 reads a stacked
       // subscript before its superscript).
       const at = sign.x + sign.width - (lower ? 0.02 : 0.01) * sign.size;
@@ -546,20 +550,49 @@ const LIMIT_STACK_GAP_EM = 0.6;
 /** W-1341: how far a script may start from the end of its letter, in the letter's size. */
 const SCRIPT_TOUCH_EM = 0.15;
 
-/** W-1341: a larger run in a row other than `home` ends where `run` starts, level with it. */
-function scriptOfOtherRow(clusters: Cluster[], home: Cluster, run: Run): boolean {
-  return clusters.some(
+/**
+ * W-1341: a larger run in a row other than `home` ends where `run` starts, level with it.
+ * (Changed in WP-HC) Level with a big operator reaches `SCRIPT_TOUCH_EM` under its box, where
+ * TeX hangs a text-style operator's lower limit ("∑" then "j=1" in a sentence), and a small run
+ * that carries on such a script on its baseline ("=1" after "j") is that script too: with the
+ * sums read as signs, a line's limits were taken as the limits of the sums in the line under it
+ * ("∑j=1=kj1").
+ */
+function scriptOfOtherRow(
+  clusters: Cluster[],
+  home: Cluster,
+  run: Run,
+  small: readonly Run[] = [],
+  seen: Set<Run> = new Set(),
+): boolean {
+  const after = clusters.some(
     (c) =>
       c !== home &&
       c.runs.some(
         (r) =>
           r.size * SUPSUB_SIZE_RATIO >= run.size &&
           Math.abs(run.x - (r.x + r.width)) <= SCRIPT_TOUCH_EM * r.size &&
-          run.y < r.y + r.height &&
+          run.y <
+            r.y + r.height + (LIMIT_SIGN.test(r.text.trim()) ? SCRIPT_TOUCH_EM * r.size : 0) &&
           run.y + run.height > r.y,
       ),
   );
+  if (after) return true;
+  seen.add(run);
+  return small.some((s) => {
+    if (seen.has(s) || Math.abs(s.baseline - run.baseline) > SCRIPT_BASELINE_EM * run.size)
+      return false;
+    const gap = run.x - (s.x + s.width);
+    return (
+      gap >= -SCRIPT_BASELINE_EM * run.size &&
+      gap <= SCRIPT_TOUCH_EM * run.size &&
+      s.x < run.x &&
+      scriptOfOtherRow(clusters, home, s, small, seen)
+    );
+  });
 }
+/** W-1341: how far the baselines of two pieces of one script may differ, in its size. */
+const SCRIPT_BASELINE_EM = 0.1;
 const LIMIT_STACK_OVERLAP_EM = 0.3;
 
 const CJK_PUNCT_RUN = /^[\u3000-\u303F\uFF00-\uFF60\uFE30-\uFE4F・…]{1,2}$/u;

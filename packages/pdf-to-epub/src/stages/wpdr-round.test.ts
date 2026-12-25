@@ -84,6 +84,33 @@ describe("W-1341 a script of another row is no limit", () => {
   });
 });
 
+describe("W-1341 (changed in WP-HC) a sum's limit under it, over the next line's sum", () => {
+  // Two lines of text-style sums set close: the upper line's lower limit "j=1" hangs just under
+  // its sum's box, over the sum of the line under it, whose upper limit is "k".
+  const page = () =>
+    itemsPage([
+      item("with b +", 20, 100, { width: 39 }),
+      item("∑", 60, 93, { width: 8, height: 6.7, y: 92.4 }),
+      item("j", 68.6, 102.6, { size: 7.3, width: 2.8, height: 4.5, y: 99.4 }),
+      item("=1", 71.4, 102.6, { size: 7.3, width: 7, height: 4.5, y: 99.4 }),
+      item("c x and more words", 82, 100, { width: 80 }),
+      item("then b +", 20, 114.3, { width: 44 }),
+      item("∑", 66, 107.3, { width: 8, height: 6.7, y: 106.7 }),
+      item("k", 74, 110.1, { size: 7.3, width: 3, height: 4.5, y: 106.9 }),
+      item("j=1", 74, 116.9, { size: 7.3, width: 9, height: 4.5, y: 113.7 }),
+      item("d y < e.", 86, 114.3, { width: 40 }),
+    ]);
+
+  it("keeps the limit and the rest of it with the sum it follows (should fire)", () => {
+    const got = lines(page());
+    const upper = got.find((l) => l.text.includes("with b"));
+    const lower = got.find((l) => l.text.includes("then b"));
+    expect(lower?.text).toContain("∑");
+    expect(upper?.text).toContain("j=1");
+    expect([...(lower?.text ?? "")].filter((c) => c === "j")).toHaveLength(1);
+  });
+});
+
 describe("W-1342 a fraction's line, height and terms", () => {
   it("sets a fraction beside a hanging sum on its bar's line, not the sum's (should fire)", () => {
     // "K(x) = 1/P ∑ f": the ∑ hangs from y=108 (its box under it); the bar is on the axis 125.5.

@@ -562,12 +562,99 @@ const TX_SYMBOLS: readonly string[] = Object.assign(
   { 164: "˙", 165: "¨", 174: "\u20d7" },
 );
 
+/**
+ * W-2137: the glyph names of newtx's maths extension font (`txexs`, the font under newtxmath's
+ * `ntxexx`), by code, from the font's published metrics (`txexs.afm`); "-" where it has no glyph.
+ */
+const TXEXS_NAMES = [
+  "parenleftbig parenrightbig bracketleftbig bracketrightbig floorleftbig floorrightbig ceilingleftbig ceilingrightbig braceleftbig bracerightbig angbracketleftbig angbracketrightbig barex bardblex slashbig backslashbig",
+  "parenleftBig parenrightBig parenleftbigg parenrightbigg bracketleftbigg bracketrightbigg floorleftbigg floorrightbigg ceilingleftbigg ceilingrightbigg braceleftbigg bracerightbigg angbracketleftbigg angbracketrightbigg slashbigg backslashbigg",
+  "parenleftBigg parenrightBigg bracketleftBigg bracketrightBigg floorleftBigg floorrightBigg ceilingleftBigg ceilingrightBigg braceleftBigg bracerightBigg angbracketleftBigg angbracketrightBigg slashBigg backslashBigg slashBig backslashBig",
+  "parenlefttp parenrighttp bracketlefttp bracketrighttp bracketleftbt bracketrightbt bracketleftex bracketrightex bracelefttp bracerighttp braceleftbt bracerightbt braceleftmid bracerightmid braceex arrowvertex",
+  "parenleftbt parenrightbt parenleftex parenrightex angbracketleftBig angbracketrightBig unionsqtext unionsqdisplay contintegraltext contintegraldisplay circledottext circledotdisplay circleplustext circleplusdisplay circlemultiplytext circlemultiplydisplay",
+  "summationtext producttext integraltext uniontext intersectiontext unionmultitext logicalandtext logicalortext summationdisplay productdisplay integraldisplay uniondisplay intersectiondisplay unionmultidisplay logicalanddisplay logicalordisplay",
+  "coproducttext coproductdisplay hatwide hatwider hatwidest tildewide tildewider tildewidest bracketleftBig bracketrightBig floorleftBig floorrightBig ceilingleftBig ceilingrightBig braceleftBig bracerightBig",
+  "radicalbig radicalBig radicalbigg radicalBigg radicalbt radicalvertex radicaltp arrowvertexdbl arrowtp arrowbt bracehtipdownleft bracehtipdownright bracehtipupleft bracehtipupright arrowdbltp arrowdblbt",
+  "parenleft parenright bracketleft bracketright floorleft floorright ceilingleft ceilingright braceleft braceright angbracketleft angbracketright bar bardbl arrowbothv arrowdblbothv",
+  "- - - - - - - - - - hat4 hat5 hat6 tilde4 tilde5 tilde6",
+  "- - - - - - - - - parenlefttpA parenrighttpA parenleftbtA parenrightbtA parenleftexA parenrightexA uni222B",
+  "uni222C uni222D uni222E uni222F uni222B.up uni222C.up uni222D.up uni222E.up uni222F.up uni222B.dsp uni222C.dsp uni222D.dsp uni222E.dsp uni222F.dsp uni222B.updsp uni222C.updsp",
+  "uni222D.updsp uni222E.updsp uni222F.updsp unionsqtext.1 unionsqdisplay.1 - - circledottext.1 circledotdisplay.1 circleplustext.1 circleplusdisplay.1 circlemultiplytext.1 circlemultiplydisplay.1 summationtext.1 producttext.1 cupdottext.1",
+  "uniontext.1 intersectiontext.1 unionmultitext.1 logicalandtext.1 logicalortext.1 summationdisplay.1 productdisplay.1 cupdotdisplay.1 uniondisplay.1 intersectiondisplay.1 unionmultidisplay.1 logicalanddisplay.1 logicalordisplay.1 coproducttext.1 coproductdisplay.1 cupdottext",
+  "cupdotdisplay",
+]
+  .join(" ")
+  .split(" ");
+
+/**
+ * W-2137: the codes past 127 of `txexs` that newtxmath sets: those `newtxmath.sty` declares
+ * (`\sumop` at "CD, `\intslop` at "AF, …) and their display sizes, the next larger character of
+ * each in the metrics of its font `ntxexx` (205 → 213), which its virtual font draws from `txexs`
+ * at the same code. In each the glyph's name in `txexs.afm` says the same symbol; with the codes up
+ * to 127, where `txexs` names the glyphs as TeX's cmex10 does, these are the codes two published
+ * sources agree on.
+ */
+const TXEXS_SET = new Set([
+  ...[175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 195, 199, 201, 203, 205, 206, 207, 208],
+  ...[209, 210, 211, 212, 221, 223],
+  ...[185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 196, 200, 202, 204, 213, 214, 215, 216],
+  ...[217, 218, 219, 220, 222, 224],
+]);
+
+/** W-2137: the sign a glyph of a TeX maths extension font draws, by its glyph name: a delimiter
+ * of any size, a big operator, a radical; a piece of a tall delimiter or a wide accent draws no
+ * sign of its own (`UNREAD_GLYPH`). */
+/** W-2137: the big operators and the radical an extension font's glyph name may say (by Unicode). */
+const EXTENSION_OPERATOR = /^[∏∐∑√∫-∳⋀-⋃⨀-⨆]$/u;
+
+const EXTENSION_SIGNS: Record<string, string> = {
+  summation: "∑",
+  product: "∏",
+  coproduct: "∐",
+  integral: "∫",
+  contintegral: "∮",
+  union: "⋃",
+  intersection: "⋂",
+  unionmulti: "⨄",
+  logicaland: "⋀",
+  logicalor: "⋁",
+  unionsq: "⨆",
+  circledot: "⨀",
+  circleplus: "⨁",
+  circlemultiply: "⨂",
+  cupdot: "⨃",
+  radical: "√",
+};
+
+function extensionSign(name: string): string {
+  const uni = /^uni(22[0-9A-F]{2})(?:\.\w+)?$/u.exec(name);
+  if (uni) {
+    const sign = String.fromCodePoint(Number.parseInt(uni[1] as string, 16));
+    return EXTENSION_OPERATOR.test(sign) ? sign : "";
+  }
+  const m = /^([a-z]+?)(?:big|Big|bigg|Bigg|text|display)?(?:\.1)?$/u.exec(name);
+  return (m && EXTENSION_SIGNS[m[1] as string]) || "";
+}
+
+/**
+ * W-2137: newtx's maths extension font (`txexs`). Up to 127 it is TeX's extension layout, which
+ * its metrics and cmex10 name alike; past 127 a code reads only where newtxmath sets it
+ * (`TXEXS_SET`), and only its big operators and radicals read as signs ("∑" for the "Í" at 205,
+ * the "P" at 80). Delimiters, their pieces, wide accents and every other code ("" here) keep the
+ * file's own reading, as before: drawn as pictures they took whole attribute-value matrices with
+ * them.
+ */
+export const TX_EXTENSION: readonly string[] = TXEXS_NAMES.map((name, code) =>
+  name === "-" || (code > 127 && !TXEXS_SET.has(code)) ? "" : extensionSign(name),
+);
+
 /** W-2117: the TeX symbol fonts whose layout is published, by family name (subset prefix and
  * all): the TX and PX symbol fonts follow OMS (`txfonts.sty`: `\DeclareSymbolFont{symbols}
  * {OMS}{txsy}`), their third symbol fonts `TX_SYMBOLS_C`; newtx's `txsys` adds `TX_SYMBOLS`'s
- * accents above 127 (W-2136). */
+ * accents above 127 (W-2136); newtx's extension font `txexs` follows `TX_EXTENSION` (W-2137). */
 const LAYOUT_FONTS: ReadonlyArray<[RegExp, readonly string[]]> = [
   [/(?:^|\+)txsys$/u, TX_SYMBOLS],
+  [/(?:^|\+)txexs$/u, TX_EXTENSION],
   [/(?:^|\+)[tp]xsys?$/u, OMS],
   [/(?:^|\+)[tp]xsyc$/u, TX_SYMBOLS_C],
 ];

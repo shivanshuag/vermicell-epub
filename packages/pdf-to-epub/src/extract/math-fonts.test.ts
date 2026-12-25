@@ -14,6 +14,7 @@ import {
   readMasked,
   signAtLetter,
   sumSign,
+  TX_EXTENSION,
   TX_SYMBOLS_C,
   UNREAD_GLYPH,
 } from "./math-fonts.ts";
@@ -786,6 +787,54 @@ describe("W-2136: newtx's maths symbol font above 127", () => {
     expect(draw("ABCDEF+txsys", ["(", 185])).toEqual(["("]);
     expect(draw("ABCDEF+txsy", ["®", 174])).toEqual([UNREAD_GLYPH]);
     expect(draw("ABCDEF+txsys", ["2", 50])).toEqual(["∈"]);
+  });
+});
+
+describe("W-2137: newtx's maths extension font", () => {
+  const { OPS } = pdfjs;
+  const draw = (fontName: string, ...shown: Array<[string, number]>) => {
+    const page = {
+      commonObjs: {
+        has: (id: string) => id === "f1",
+        get: () => ({ name: fontName, composite: false, type: "Type1", differences: new Map() }),
+      },
+    } as unknown as PDFPageProxy;
+    return pageGlyphs(pdfjs, page, {
+      fnArray: [OPS.beginText, OPS.setFont, OPS.showText],
+      argsArray: [
+        null,
+        ["f1", 10],
+        [shown.map(([unicode, originalCharCode]) => ({ unicode, originalCharCode, width: 600 }))],
+      ],
+    }).glyphs.map((g) => g.named ?? g.text);
+  };
+
+  it("reads its big operators and radicals at the codes of their glyphs, not as letters", () => {
+    expect(draw("ABCDEF+txexs", ["Í", 205], ["P", 80], ["X", 88], ["Z", 90], ["¯", 175])).toEqual([
+      "∑",
+      "∑",
+      "∑",
+      "∫",
+      "∫",
+    ]);
+    expect(draw("ABCDEF+txexs", ["r", 114])).toEqual(["√"]);
+    // the display sizes newtxmath reaches from the declared ones are read
+    expect(draw("ABCDEF+txexs", ["Õ", 213], ["Û", 219], ["¹", 185])).toEqual(["∑", "⋀", "∫"]);
+    expect(TX_EXTENSION.some((s) => /\p{L}/u.test(s))).toBe(false);
+  });
+
+  it("keeps the file's own reading of its delimiters, pieces and every other code", () => {
+    // a paren, a bracket's extension pieces (the sides of an attribute-value matrix), a brace's
+    // top, a wide hat, a small paren newtxmath never sets, no glyph, a code newtxmath draws from
+    // another font
+    for (const code of [0, 54, 55, 56, 98, 128, 150, 142])
+      expect(draw("ABCDEF+txexs", [String.fromCharCode(code), code])).toEqual([
+        String.fromCharCode(code),
+      ]);
+    expect(draw("ABCDEF+txexs", ["∑", 205])).toEqual(["∑"]);
+    // txfonts' extension font and newtx's second one are not this one
+    expect(draw("ABCDEF+txex", ["P", 80])).toEqual(["P"]);
+    expect(draw("ABCDEF+txexas", ["H", 72])).toEqual(["H"]);
   });
 });
 

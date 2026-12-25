@@ -8693,6 +8693,25 @@ with their marks, the row's first piece started at the margin, where a misread p
 stood a little in. *Could go wrong:* a flush row of numbers or signs with a number in
 parentheses far to its right (a row of a table not ruled as one) is drawn as a display.
 
+**W-2137 newtx's maths extension font is read by its published layout.** *(New in WP-HC;
+extractor `math-fonts.ts`; S3 `scriptOfOtherRow`, a change to W-1341.)* newtx's extension font
+(txexs) has no Unicode map, so a reader gives each glyph the Latin-1 character of its code: the
+text-style sum at 205 read "Í", the display "and" at 219 "Û". Up to 127 the font follows TeX's
+extension layout (its metrics and cmex10 name the same glyphs); past 127 a code is read only
+where newtxmath sets it: the codes newtxmath.sty declares (\sumop at 205, \intslop at 175, …)
+and their display sizes, the next larger character of each in the metrics of ntxexx, whose
+virtual font draws them from txexs at the same codes. Each such glyph that is a big operator
+or a radical reads as the sign its name says (sums, products, integrals, unions, radicals); big
+brackets, the pieces of tall ones, wide accents and every other code keep the file's own reading,
+as before. Read as signs, the sums hang and take limits, so W-1341 now also keeps with its own line a sum's
+lower limit set just under the sum's box (within 0.15 em) and the rest of that limit on its
+baseline ("=1" after "j"). *Why:* "constraints i=1 Ín c_i x_i" in a sentence, and "Ûk" set
+as a line of its own over a display. *Could go wrong:* a newtx release that moves its glyphs
+reads the moved codes as the signs of the old layout. Drawn rather than read, the bracket
+pieces made pictures of whole attribute-value matrices, words and all, so they are left out; a
+big bracket still reads as the letter of its code. newtx's second extension font (txexas, its
+rarer operators) and txfonts' own extension font (txex) are not covered.
+
 **W-769 An outline that nests the chapters under the first is lifted.** *(New in WP-AL; S14
 `seriesLift`.)* A child entry whose leading number continues its parent's series (the same
 numerals, roman or arabic, and the same stop, one more: "II." under "I.") is the parent's next
