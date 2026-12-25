@@ -329,3 +329,4 @@ out.
 | WP-ID, fifth part | 2026-12-25 | PDF, contents. The only heading of a paper ("References" at its end) stays in the menu after "Start", where the menu said only "Start" (W-2184). |
 | WP-IE, 1 | 2026-12-25 | PDF, accented letters. A word is no longer split after an accented letter whose font gives it too small a width: the letter is measured as it is drawn ("espé cies" is "espécies"; W-2200). |
 | WP-HK, second part | 2026-12-25 | PDF, note numbers. The numbers of notes or of a list, printed in a column of their own, go with their notes; they were read as a column of numbers first, and the notes had none (W-2118). |
+| WP-HC, marks with a width | 2026-12-25 | PDF, maths. A combining mark that is drawn with a width (the TeX vector arrow) no longer pulls the rest of its line left: the letter under the arrow gets its word space back ("each point x⃗k", not "each pointx⃗ k"), and the arrow goes on the letter drawn under it ("θ⃗ = 0⃗", not "θ⃗ =⃗ 0") (W-2139). |

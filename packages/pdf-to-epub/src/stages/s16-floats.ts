@@ -288,6 +288,12 @@ const EQ_NUMBER = /^[(ð]\s*((?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?|[ivx]+|\*+|[A-Z])\
 const right = (b: Box) => b.x + b.width;
 const bottom = (b: Box) => b.y + b.height;
 const words = (t: string) => t.match(/\S+/g)?.length ?? 0;
+/**
+ * W-92 (changed in WP-HC, W-2139): the words of a maths row, a word that starts with a symbol
+ * and its combining mark ("e⃗)dτ", "x̃") counted with the word before it, as the row read
+ * before W-2139 gave that word its space back.
+ */
+export const mathWords = (t: string) => words(t) - (t.match(/(?<=\S\s+)\S\p{M}/gu)?.length ?? 0);
 /** W-140 (WP-T3): a short table cell has at most this many words. */
 const TABLE_CELL_MAX_WORDS = 3;
 /** W-300: prose words a panel's caption holds after its label ("(a) Joint density …"). */
@@ -3229,7 +3235,7 @@ function equations(
     const mathRow = (o: Segment, box: Box, g: Segment[]) => {
       if (o.chars === 0 || o.number || o.math / o.chars <= EQUATION_MATH_FRACTION) return false;
       if (o.pieces.some((p) => proseWords(p) || inProseRow(p, o.pieces))) return false;
-      if (words(o.body.map((l) => l.text).join(" ")) > 25) return false;
+      if (mathWords(o.body.map((l) => l.text).join(" ")) > 25) return false;
       const f = frameAt(o.box.x + o.box.width / 2, fs, lines);
       // A row the display's own rows reach into (its limits, its fractions) may fill the column.
       // (Changed in X4 round, fourth pass: measured against each row of the group, not their

@@ -3430,6 +3430,21 @@ function edgeLetters(
 
 /** W-924: a glyph whose Unicode is an invisible format mark (zero width space, soft hyphen). */
 const FORMAT_MARK = /^\p{Cf}+$/u;
+/**
+ * W-2139: a glyph whose Unicode is a combining mark of no script of its own (the Latin and
+ * maths accents, the vector arrow): pdf.js gives it no advance in its text, whatever its width.
+ */
+const ZERO_ADVANCE_MARK = /^(?=\p{Mn}+$)\p{Script=Inherited}+$/u;
+/**
+ * W-2139: how far (share of a mark's advance) before the mark its own glyph may start (a letter
+ * wider than the arrow centred under it starts before it).
+ */
+const MARK_OVER_BEFORE = 1;
+/** W-2139: a letter of a script written right to left. */
+const RTL_LETTER =
+  /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+/** W-2139: how far (share of a mark's advance) into the mark its own glyph must start. */
+const MARK_OVER_FROM = 0.5;
 /** W-1102: how far (pt) an item's end may sit from where a line-end soft hyphen starts. */
 const SOFT_END_TOL = 0.5;
 /** W-1102: text starting within this many ems after the hyphen means its line goes on. */
@@ -3462,7 +3477,10 @@ export function formMarkLag(
     if (Array.isArray(list))
       any = list.some((g: G | number) => {
         if (!g || typeof g === "number") return false;
-        return !!g.width && FORMAT_MARK.test(g.unicode ?? "");
+        return (
+          !!g.width &&
+          (FORMAT_MARK.test(g.unicode ?? "") || ZERO_ADVANCE_MARK.test(g.unicode ?? ""))
+        );
       });
   }
   if (!any) return items;
@@ -3488,6 +3506,16 @@ export function formMarkLag(
     /** W-1181: the item also takes the advances of the named glyphs it now starts with. */
     widen?: number;
   }> = [];
+  // W-2139: the last mark with a width, where it is drawn (from, to, its baseline, the font
+  // size), until the next visible glyph, on this line or after a move (TeX raises an accent over
+  // a tall letter, and starts a symbol in another font, with a move).
+  // W-2139: the last letter drawn (across line moves) is of a right-to-left script.
+  let rtl = false;
+  let over: { x0: number; x1: number; y: number; size: number; mark: string } | undefined;
+  // W-2139: where the last visible glyph is drawn (from, to, its baseline), across moves.
+  let drawn: { x0: number; x1: number; y: number } | undefined;
+  // W-2139: the glyphs marks are drawn over: where pdf.js has them, their text, the mark.
+  const overs: Array<{ x: number; y: number; ch: string; mark: string }> = [];
   // W-1102 (WP-BD): a soft hyphen drawn with a width after a letter, with nothing drawn after it
   // yet: where pdf.js has the word before it end (x, y, after its lag), its advance, that letter.
   let pending: { x: number; y: number; w: number; ch: string } | undefined;
@@ -3576,10 +3604,64 @@ export function formMarkLag(
         } else moves.push({ x: lx, y: ly, dx: x - lx, dy: y - ly, ch });
         soft = 0;
       } else soft = 0;
+      if (over && text.trim() && !ZERO_ADVANCE_MARK.test(unicode)) {
+        // W-2139: a glyph that starts under the first part of the mark before it is the mark's
+        // own (TeX draws an accent such as the vector arrow just before the symbol it stands
+        // over); a mark drawn after its letter has its letter before it, and what follows starts
+        // past it.
+        const m = multiply(st.ctm, tm);
+        const [x, y] = apply(m, 0, st.rise);
+        const reach = over.x1 - over.x0;
+        if (
+          Math.abs(m[1]) < 1e-6 &&
+          Math.abs(m[2]) < 1e-6 &&
+          x >= over.x0 - MARK_OVER_BEFORE * reach &&
+          x < over.x0 + MARK_OVER_FROM * reach &&
+          y <= over.y + 0.01 &&
+          y >= over.y - over.size
+        ) {
+          const [lx, ly] = apply(m, -lag, st.rise);
+          overs.push({ x: lx, y: ly, ch: text.trim().charAt(0), mark: over.mark });
+        }
+        over = undefined;
+      }
+      // W-2139: the mark itself stands where pdf.js has it (moved as any glyph by an earlier
+      // lag); what comes after it on the line lags by its advance.
+      // A mark on a letter of a right-to-left script is left as pdf.js has it: such lines are
+      // drawn from their right end, and their marks already follow their letters.
+      if (name === undefined && ZERO_ADVANCE_MARK.test(unicode) && advance > 0 && !rtl) {
+        const m = multiply(st.ctm, tm);
+        const [x0, y0] = apply(m, 0, st.rise);
+        const [x1] = apply(m, advance * st.th, st.rise);
+        const size = Math.abs(m[3]) * st.size;
+        // A mark drawn over the middle of the glyph drawn just before it is already on its
+        // letter (drawn after it, as most word processors do): nothing is moved.
+        const mid = (x0 + x1) / 2;
+        const onLast =
+          drawn &&
+          mid >= drawn.x0 &&
+          mid <= drawn.x1 &&
+          y0 >= drawn.y - 0.01 &&
+          y0 - drawn.y < size;
+        over = x1 > x0 && size > 0 && !onLast ? { x0, x1, y: y0, size, mark: unicode } : undefined;
+        lag += advance * st.th;
+      }
+      if (text.trim() && !FORMAT_MARK.test(unicode) && !ZERO_ADVANCE_MARK.test(unicode)) {
+        const m = multiply(st.ctm, tm);
+        const [x0, y0] = apply(m, 0, st.rise);
+        const [x1] = apply(m, advance * st.th, st.rise);
+        drawn = Math.abs(m[1]) < 1e-6 && Math.abs(m[2]) < 1e-6 ? { x0, x1, y: y0 } : undefined;
+      } else if (!text.trim()) {
+        // A word space drawn as a glyph comes between: the mark after it is not on the glyph
+        // before the space, whatever that glyph's width says.
+        drawn = undefined;
+      }
       if (text.trim() && !(FORMAT_MARK.test(unicode) && name !== undefined)) head = undefined;
       white = !!head || !text.trim();
       if (!FORMAT_MARK.test(text)) pending = undefined;
       if (!FORMAT_MARK.test(text) && text.trim()) before = [...text.trim()].at(-1) ?? "";
+      // (a stop or digit between letters keeps the script of the letter before)
+      if (/\p{L}/u.test(text)) rtl = RTL_LETTER.test(text);
       tm = movedAlong(tm, advance * st.th);
     }
   };
@@ -3674,7 +3756,7 @@ export function formMarkLag(
     }
   }
   endLine();
-  if (!moves.length && !ends.length && !grows.length) return items;
+  if (!moves.length && !ends.length && !grows.length && !overs.length) return items;
   let changed = false;
   // The space pdf.js adds after an item starts at that item's (lagged) end: it moves with it.
   let last: { x: number; y: number; dx: number; dy: number } | undefined;
@@ -3715,6 +3797,33 @@ export function formMarkLag(
     if (isMarker(e)) return e;
     return lineEndHyphen(placeItem(e), e);
   });
+  // W-2139: the mark goes from the end of the text before (where pdf.js put it) onto the first
+  // letter of its own glyph's item; one the item before does not end with stays where it is.
+  for (let i = 0; i < out.length && overs.length; i++) {
+    const e = items[i] as TextEntry;
+    if (isMarker(e) || e.dir === "rtl" || !e.str.trim()) continue;
+    const [, , , , ex = 0, ey = 0] = e.transform as number[];
+    const ch = e.str.trim().charAt(0);
+    const mark = overs.find(
+      (o) => Math.abs(o.x - ex) < 0.01 && Math.abs(o.y - ey) < 0.01 && o.ch === ch,
+    )?.mark;
+    if (!mark) continue;
+    let j = i - 1;
+    for (; j >= 0; j--) {
+      const o = out[j] as TextEntry;
+      if (!isMarker(o) && o.str.trim()) break;
+    }
+    const prev = out[j] as TextEntry | undefined;
+    const cur = out[i] as TextEntry;
+    if (!prev || isMarker(prev) || isMarker(cur)) continue;
+    const kept = prev.str.trimEnd();
+    if (!kept.endsWith(mark)) continue;
+    const [first = "", ...rest] = [...cur.str];
+    if (!first.trim()) continue;
+    out[j] = { ...prev, str: kept.slice(0, -mark.length) + prev.str.slice(kept.length) };
+    out[i] = { ...cur, str: first + mark + rest.join("") };
+    changed = true;
+  }
   /**
    * W-1181: an item that now holds a named glyph pdf.js left out after a letter (inside it, or
    * at its end, which ends with the name's text) is as wide as with that glyph's advance.

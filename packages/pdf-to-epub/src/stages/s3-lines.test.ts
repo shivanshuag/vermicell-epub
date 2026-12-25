@@ -648,6 +648,16 @@ describe("W-2136 a vector arrow goes on the symbol under it", () => {
       "end\u20d7 12",
     );
   });
+
+  it("keeps an arrow on a single letter that already has a mark, such as a dot", () => {
+    expect(
+      text([
+        item("Drehimpulses", 100, 200, { width: 60 }),
+        item("L\u0307\u20d7", 164, 200, { width: 6 }),
+        item("mit", 173, 200, { width: 14 }),
+      ]),
+    ).toBe("Drehimpulses L\u0307\u20d7 mit");
+  });
 });
 
 describe("W-2126 a title's words of two letters are no drop caps", () => {

@@ -1718,8 +1718,10 @@ function vectorArrows(runs: LineRun[]): void {
     for (let k = 0; k < chars.length; k++) {
       const c = chars[k] as string;
       if (c === VEC) {
-        const prev = out.at(-1) ?? "";
-        const single = ONE_LETTER.test(prev) && !ONE_LETTER.test(out.at(-2) ?? "");
+        // (marks already on the letter before, such as a dot, are skipped: "L̇" is one letter)
+        const j = lastBase(out, out.length - 1);
+        const prev = out[j] ?? "";
+        const single = ONE_LETTER.test(prev) && !ONE_LETTER.test(out[lastBase(out, j - 1)] ?? "");
         const rest = chars.slice(k + 1).join("");
         if (single || (!/^\s*\p{L}/u.test(rest) && !nextLetter(runs, i, rest))) out.push(c);
         else carry = true;
@@ -1746,6 +1748,13 @@ function vectorArrows(runs: LineRun[]): void {
     }
     if (text !== run.text) runs[i] = { ...run, text };
   }
+}
+
+/** W-2136: the index of the last character at or before `k` that is not a combining mark. */
+function lastBase(chars: string[], k: number): number {
+  let j = k;
+  while (j >= 0 && /\p{M}/u.test(chars[j] as string)) j--;
+  return j;
 }
 
 /** W-2136: the next run starts with a letter within reach of this run's end. */

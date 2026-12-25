@@ -8251,6 +8251,48 @@ number set apart at the body's size at the right end of a column ("Notes (2)" sp
 is text. A number set larger than the body (a series part beside its title) or standing in the
 column's middle (a numbered essay or list part) keeps its head.
 
+*(Changed in WP-HC, W-2139.)* The arrow at the end of a word was mostly pdf.js's doing: it gave
+the arrow no advance, so its letter landed on the word before. W-2139 now puts the letter back
+and the arrow on it at extraction, from where both are drawn; the S3 move is left for arrows
+that come through without a width. An arrow after a single letter that already carries a mark
+(a dot put on it by W-12: "L̇⃗") stays on it as well; the mark was taken for the letter
+(the arrow went onto the next word, "L̇ m⃗it").
+
+**W-2139 Items after a combining mark that has a width go back in place.** *(New in WP-HC;
+extraction, `formMarkLag`, a sibling of W-924.)* pdf.js gives a glyph whose Unicode is a
+non-spacing mark (\p{Mn}) no advance in its text, though the PDF moves the pen by the glyph's
+width. TeX's vector arrow in the maths italic fonts maps to U+20D7 and is half an em wide: it is
+drawn, then the pen goes back to draw its letter, so pdf.js puts the letter half an em too far
+left, onto the end of the word before it ("each pointx⃗ k" for "each point x⃗k", "space,x⃗ 1, ·
+· · x, K⃗" for "space, x⃗1, · · · , x⃗K"). The advance of such a mark is carried as W-924
+carries a format mark's, to the next line move, and each later item of the line that starts at
+a glyph after it (same start, same first character) is moved right by it. Only marks of the
+Inherited script count (the combining accents shared by Latin, Greek and maths, the symbol
+marks, and also the Arabic vowel signs and the Vedic marks); most fonts give them no width, so
+nothing moves. The mark itself goes onto the glyph drawn under it: when the next visible glyph
+(on the line, or after a move to a baseline at most an em lower, as TeX raises an arrow over a
+tall letter and starts a symbol of another font) starts from one advance of the mark before it
+to half an advance into it (`MARK_OVER_BEFORE`, `MARK_OVER_FROM`), the mark that pdf.js left at
+the end of the item before is taken off there and put after the first character of the item
+that starts at that glyph ("v⃗Tw⃗" for "v⃗T⃗w", "θ⃗ = 0⃗" for "θ⃗ =⃗ 0", "Whh⃗t−1" for "Wh⃗ht−1").
+A mark drawn after its letter has its letter before it, and the next glyph starts past its
+advance, so it stays; so does a mark whose middle is over the glyph drawn just before it, on
+that glyph's baseline or above it (a word processor's tilde over an "f", then a subscript "t"
+moved down under the tilde's end: "f̃t", not "ft̃"). A word space drawn as a glyph between them
+breaks that tie: glyph widths can make a word's last letter reach past the space after it, and
+the mark after the space is the next word's ("and k̃n", not "and̃ kn"). A mark after a letter of a right-to-left script (Arabic, Hebrew, Syriac,
+Thaana, N'Ko: the last letter drawn, across line moves, stops and digits) is left as pdf.js has
+it, with no lag and no move: such lines are drawn from their right end, and their vowel signs
+already follow their letters (an Arabic book whose tanween has a width was made worse). *Why:* the letter under an arrow lost its word space
+and its subscript, and W-2136 then put the arrow on the wrong character. W-92's cap of 25
+words on a maths row that joins a display counts a word that starts with a symbol and its mark
+with the word before it ("μτ e⃗)dτ" is one word), as the row read before the space came back:
+otherwise a long row of a derivation drops out of its display and reads after the next row.
+*Could go wrong:* a font that gives a mark a width and draws the next glyph from where pdf.js
+thinks the pen is (no step back) would now be set too far right; an item of right-to-left text
+whose first character is not its first glyph is not matched and stays where it was; an accent
+over an accented letter ("w˜⃗") stays after the inner accent.
+
 **W-769 An outline that nests the chapters under the first is lifted.** *(New in WP-AL; S14
 `seriesLift`.)* A child entry whose leading number continues its parent's series (the same
 numerals, roman or arabic, and the same stop, one more: "II." under "I.") is the parent's next
