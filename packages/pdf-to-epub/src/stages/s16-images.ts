@@ -433,51 +433,52 @@ function greyGrid(
   const w = rect.x1 - rect.x0;
   const h = rect.y1 - rect.y0;
   const d = img.data;
+  // The outer ring of pixels mixes with what lies around the box; it does not count.
+  const small = w < 3 || h < 3;
+  // Row by row as the pixels lie in memory: each cell still adds its own in the same order.
   for (let gy = 0; gy < gh; gy++) {
     const y0 = rect.y0 + Math.floor((gy * h) / gh);
     const y1 = Math.max(y0 + 1, rect.y0 + Math.floor(((gy + 1) * h) / gh));
-    for (let gx = 0; gx < gw; gx++) {
-      const x0 = rect.x0 + Math.floor((gx * w) / gw);
-      const x1 = Math.max(x0 + 1, rect.x0 + Math.floor(((gx + 1) * w) / gw));
-      let sum = 0;
-      let colour = 0;
-      let n = 0;
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) {
-          const s = (y * img.width + x) * 4;
+    for (let y = y0; y < y1; y++) {
+      const inner = small || (y > rect.y0 && y < rect.y1 - 1);
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = rect.x0 + Math.floor((gx * w) / gw);
+        const x1 = Math.max(x0 + 1, rect.x0 + Math.floor(((gx + 1) * w) / gw));
+        const cell = gy * gw + gx;
+        let sum = out[cell] as number;
+        let colour = chroma[cell] as number;
+        for (let x = x0, s = (y * img.width + x0) * 4; x < x1; x++, s += 4) {
           const alpha = d[s + 3];
-          let r: number;
-          let g: number;
-          let b: number;
+          const counts = inner && (small || (x > rect.x0 && x < rect.x1 - 1));
+          if (counts) counted++;
           // W-1257: an opaque pixel is its own colour (the sums below are the same numbers).
-          if (alpha === 255 || alpha === undefined) {
-            r = d[s] ?? 0;
-            g = d[s + 1] ?? 0;
-            b = d[s + 2] ?? 0;
+          if (alpha === 255) {
+            const r = d[s] as number;
+            const g = d[s + 1] as number;
+            const b = d[s + 2] as number;
+            sum += (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            colour += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+            if (counts) count(hist, r, g, b);
           } else {
-            const a = alpha / 255;
+            const a = (alpha ?? 255) / 255;
             // Transparent parts count as white paper.
-            r = (d[s] ?? 0) * a + 255 * (1 - a);
-            g = (d[s + 1] ?? 0) * a + 255 * (1 - a);
-            b = (d[s + 2] ?? 0) * a + 255 * (1 - a);
-          }
-          const grey = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          sum += grey;
-          colour += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
-          n++;
-          // The outer ring of pixels mixes with what lies around the box; it does not count.
-          if (
-            (x > rect.x0 && x < rect.x1 - 1 && y > rect.y0 && y < rect.y1 - 1) ||
-            w < 3 ||
-            h < 3
-          ) {
-            count(hist, r, g, b);
-            counted++;
+            const r = (d[s] ?? 0) * a + 255 * (1 - a);
+            const g = (d[s + 1] ?? 0) * a + 255 * (1 - a);
+            const b = (d[s + 2] ?? 0) * a + 255 * (1 - a);
+            sum += (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            colour += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+            if (counts) count(hist, r, g, b);
           }
         }
+        out[cell] = sum;
+        chroma[cell] = colour;
       }
-      out[gy * gw + gx] = n ? sum / n : 1;
-      chroma[gy * gw + gx] = n ? colour / n : 0;
+    }
+    for (let gx = 0; gx < gw; gx++) {
+      const x0 = Math.floor((gx * w) / gw);
+      const n = (y1 - y0) * Math.max(1, Math.floor(((gx + 1) * w) / gw) - x0);
+      out[gy * gw + gx] = (out[gy * gw + gx] as number) / n;
+      chroma[gy * gw + gx] = (chroma[gy * gw + gx] as number) / n;
     }
   }
   const { mode, off } = modeOf(hist, counted);
@@ -564,7 +565,12 @@ export function offColour(img: { data: Uint8ClampedArray; width: number; height:
   const d = img.data;
   const n = img.width * img.height;
   for (let s = 0; s < n * 4; s += 4) {
-    const a = (d[s + 3] ?? 255) / 255;
+    const alpha = d[s + 3];
+    if (alpha === 255) {
+      count(hist, d[s] as number, d[s + 1] as number, d[s + 2] as number);
+      continue;
+    }
+    const a = (alpha ?? 255) / 255;
     count(
       hist,
       (d[s] ?? 0) * a + 255 * (1 - a),

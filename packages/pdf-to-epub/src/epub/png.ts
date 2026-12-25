@@ -44,8 +44,11 @@ export function keepPngs(bytes: number): { done: () => void } {
 
 function hashPixels(data: Uint8ClampedArray | Uint8Array): number {
   let h = 2166136261;
-  const n = data.length;
-  for (let i = 0; i < n; i++) h = Math.imul(h ^ (data[i] ?? 0), 16777619);
+  // A pixel at a time where the memory allows it: a hash only finds pixels to compare.
+  const whole = data.byteOffset % 4 === 0 && data.length % 4 === 0;
+  const parts = whole ? new Uint32Array(data.buffer, data.byteOffset, data.length / 4) : data;
+  const n = parts.length;
+  for (let i = 0; i < n; i++) h = Math.imul(h ^ (parts[i] as number), 16777619);
   return h >>> 0;
 }
 
