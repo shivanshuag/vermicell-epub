@@ -81,6 +81,61 @@ describe("step 1: wide tables", () => {
     ]);
   });
 
+  const rowsTable = (head: string[], ...body: string[][]) =>
+    `<table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  const wide = (from: number, n: number) => Array.from({ length: n }, (_, i) => `${from + i}`);
+  const values = (n: number, by: number) => Array.from({ length: n }, (_, i) => `${by + i}.25`);
+
+  it("names values by the headings that count on lower in the table", () => {
+    const got = cards(
+      rowsTable(
+        ["Data year", ...wide(2006, 9)],
+        ["Uplift", ...values(9, 13)],
+        ["Data year", ...wide(2015, 8), ""],
+        ["Uplift", ...values(8, 41), ""],
+      ),
+    );
+    expect(got).toHaveLength(2);
+    expect(got[0]?.slice(0, 2)).toEqual(["Data year: Uplift", "2006: 13.25"]);
+    expect(got[1]?.slice(0, 2)).toEqual(["Data year: Uplift", "2015: 41.25"]);
+    expect(got[1]?.at(-1)).toBe("2022: 48.25");
+  });
+
+  it("makes no card of a header row set once more", () => {
+    const head = ["Name", "The first week", "The second week", "The third week", "Examination"];
+    const row = (n: string) => [n, "present", "present", "present", "passed"];
+    const got = cards(rowsTable(head, row("Anna"), row("Bernard"), head, row("Clara")));
+    expect(got.map((r) => r[0])).toEqual(["Name: Anna", "Name: Bernard", "Name: Clara"]);
+    expect(got[2]?.[1]).toBe("The first week: present");
+  });
+
+  it("keeps a row of values that only shares the first cell with the header", () => {
+    const total = (from: number, by: number) => wide(0, 9).map((v) => `${from + by * Number(v)}`);
+    const got = cards(
+      rowsTable(
+        ["Total", ...wide(2006, 9)],
+        ["North", ...values(9, 13)],
+        ["Total", ...total(2345, 1)],
+        ["Total", ...total(2015, 2)],
+        ["South", ...values(9, 41)],
+      ),
+    );
+    expect(got).toHaveLength(4);
+    expect(got[3]?.[1]).toBe("2006: 41.25");
+  });
+
+  it("keeps a label that repeats the one word of its header row", () => {
+    const got = cards(
+      rowsTable(
+        ["Private –", "", "", "", ""],
+        ["Care homes", "Familiarisation", "£352,352", "Direct cost", "Business"],
+        ["Private –", "", "", "", ""],
+        ["Care homes", "Training", "£0", "Direct cost", "Business"],
+      ),
+    );
+    expect(got.flat().filter((t) => /Private –$/.test(t))).toHaveLength(1);
+  });
+
   it("gives no heading to a title set over some of the columns", () => {
     const rows = cards(
       `<table><thead><tr><th>Trade in goods</th><th>China</th><th>European Union</th><th>United States</th><th>South Korea</th></tr></thead><tbody><tr><td></td><td colspan="3">Share of exports</td><td></td></tr><tr><td>Machinery</td><td>31.5</td><td>22.4</td><td>9.1</td><td>5.0</td></tr></tbody></table>`,

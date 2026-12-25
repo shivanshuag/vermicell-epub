@@ -163,6 +163,37 @@ describe("S9 paragraphs", () => {
     expect(texts(ps)[0]).toBe("On Reform Spaces and Pathways");
   });
 
+  it("reads a list of abbreviations with their meanings as prose (W-38, changed in WP-HI)", () => {
+    const kinds = (rows: string[]) => {
+      const lines = stack(
+        rows.map((c) => ({ c, s: { x: 50 } })),
+        { lp: 14 },
+      );
+      const r = { ...region(lines), box: { x: 50, y: 90, width: 420, height: 70 } };
+      return buildParagraphs(
+        { pageIndex: 0, regions: [r], notes: [], continuesNote: false },
+        stats(),
+      ).map((p) => p.kind);
+    };
+    expect(
+      kinds([
+        "Abbreviations: DBP, binding protein; PTH,",
+        "parathyroid hormone; SNS, sick nonseptic; TLR,",
+        "Toll receptor; VDR, vitamin D",
+        "receptor in foals.",
+      ]),
+    ).not.toContain("verse");
+    // Lines of a poem with semicolons and names keep their form.
+    expect(
+      kinds([
+        "O Rome, my country; O Troy,",
+        "The mother of heroes; O Greece,",
+        "Lone mother of dead empires;",
+        "They come to thee in sorrow",
+      ]),
+    ).toEqual(["verse"]);
+  });
+
   it("keeps verse lines (W-38): short lines starting with capitals", () => {
     const lines = stack(
       [

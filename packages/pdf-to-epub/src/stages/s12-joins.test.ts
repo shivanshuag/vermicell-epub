@@ -70,6 +70,22 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(r.blocks).toHaveLength(1);
   });
 
+  it("runs a sentence on past a list of abbreviations under a table, not from it (W-38)", () => {
+    const p = endingPage(0, "and so we walked on towards the");
+    p.lines = p.lines?.slice(0, -6);
+    const small = (text: string, y: number) => line(text, 50, y, { page: 0, width: 300, size: 7 });
+    const note = para([
+      small("KO, knee osteoarthritis; GQ, global quality score; CS,", 516),
+      small("content score; ES, engagement score; IR, interquartile range.", 528),
+    ]);
+    const label = para([small("Abbreviations", 500)]);
+    const r = run([[p, label, note], [startingPage(1, "river, which was cold.")]]);
+    const texts = r.blocks.map((b) => show((b as ParagraphBlock).content));
+    expect(texts).toHaveLength(3);
+    expect(texts[0]).toContain("river, which was cold.");
+    expect(texts[2]).toMatch(/interquartile range\.$/);
+  });
+
   it("keeps a sentence end before an indented paragraph apart", () => {
     const r = run([
       [endingPage(0, "It was over.", 60)],

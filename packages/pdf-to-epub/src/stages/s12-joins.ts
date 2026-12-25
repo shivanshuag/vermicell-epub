@@ -18,6 +18,7 @@ import type {
   ParagraphBlock,
   VerseBlock,
 } from "../types.ts";
+import { isGlossary } from "./s9-paragraphs.ts";
 import { urlContinues } from "./s11-inline-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpace } from "./scripts.ts";
@@ -332,6 +333,12 @@ function sentenceSeen(p: ParagraphBlock, n: ParagraphBlock): boolean {
   );
 }
 
+/** W-38 (changed in WP-HI): a table's list of abbreviations that ends in a stop: nothing follows. */
+function completeGlossary(p: ParagraphBlock): boolean {
+  const text = inlineText(p.content);
+  return endsSentence(text) && isGlossary(text);
+}
+
 /** A box's edges where its lines start and end; from the right, negated, in right-to-left text. */
 const startOf = (b: Box, rtl: boolean): number => (rtl ? -(b.x + b.width) : b.x);
 const endOf = (b: Box, rtl: boolean): number => (rtl ? -b.x : b.x + b.width);
@@ -554,7 +561,7 @@ function heldIn(seg: Segment, stats: BookStats): Held | undefined {
   let found: Held | undefined;
   for (let j = seg.blocks.length - 1; j >= 0; j--) {
     const p = seg.blocks[j] as Block;
-    if (p.kind !== "paragraph") continue;
+    if (p.kind !== "paragraph" || completeGlossary(p)) continue;
     const size = typeSize(p);
     if (size === undefined) continue;
     const h: Held = { p, seg, size, after: seg.blocks.slice(j + 1) };
@@ -851,6 +858,8 @@ function shouldJoin(
     pl.pageIndex === nl.pageIndex || (ps !== undefined && ns !== undefined && !sameSize(ps, ns));
   if (endsSentence(marked ? pText.replace(END_MARK, "") : pText) && !(lower && !room))
     return undefined;
+  // W-38 (changed in WP-HI): a table's list of abbreviations that ends in a stop is complete.
+  if (completeGlossary(p)) return undefined;
   // N is not indented, in an indented book, and starts at the margin.
   const left = segmentLeft(nSeg, nm, nl);
   if (indentedStart(n, nl, nSeg, nm)) return undefined;

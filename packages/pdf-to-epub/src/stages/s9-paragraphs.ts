@@ -759,8 +759,13 @@ function paragraphsOf(
       // Inside a segment only the soft signals (e)–(h) and W-38's single line split prose.
       let start = 0;
       let sig: string = signal ?? "start";
+      // An abbreviation at the end of a line has its meaning on the next.
+      const glossed = glossary(segment);
+      const whole = (k: number) =>
+        display || (glossed && /,$/u.test(segment[k - 1]?.line.text.trimEnd() ?? ""));
       for (let k = 1; k <= segment.length; k++) {
-        const s = k === segment.length ? "end" : display ? undefined : softBreak(segment, k, frame);
+        const s =
+          k === segment.length ? "end" : whole(k) ? undefined : softBreak(segment, k, frame);
         if (!s) continue;
         const part = segment.slice(start, k);
         // W-1080 (WP-BC): a paragraph of one mono line, not wholly bold, in a book whose body
@@ -2114,6 +2119,15 @@ function poemLines(n: LineEnds): boolean {
   return edgeFit(n.edges) <= POEM_MAX_FIT;
 }
 
+/** An abbreviation, a comma and its meaning in words, up to a semicolon ("PTH, parathyroid hormone;"). */
+const GLOSSED =
+  /(?<![\p{L}\p{N}])[\p{L}\p{N}()-]*\p{Lu}[\p{L}\p{N}()-]*\p{Lu}[\p{L}\p{N}()-]*, (?=[^;]*\p{Ll}{3})[^;]{3,80};/gu;
+const GLOSSED_MIN = 3;
+
+/** W-38 (changed in WP-HI): a list of abbreviations, each with its meaning: a table's note. */
+export const isGlossary = (text: string) => (text.match(GLOSSED) ?? []).length >= GLOSSED_MIN;
+const glossary = (seg: LineInfo[]) => isGlossary(seg.map((s) => s.line.text.trim()).join(" "));
+
 /** W-2128: a book of poems: that many of its pages are a poem's by their own lines. */
 export function isPoemBook(layouts: PageLayout[], stats: BookStats): boolean {
   let pages = 0;
@@ -2143,6 +2157,7 @@ export function isPoemBook(layouts: PageLayout[], stats: BookStats): boolean {
 function isVerse(seg: LineInfo[], frame: Frame): boolean {
   if (seg.length < VERSE_MIN_LINES) return false;
   if (seg.every((s) => s.ends)) return false;
+  if (glossary(seg)) return false;
   // W-1452 (new in WP-DW): text with formulas in it is prose: half its lines or more carry a
   // relation sign set between spaces ("where c̃ = ẽ1 + ẽ2 …"), which a poem's lines do not, and
   // its lines carry a sentence's small words ("where", "that", "on"). Equations set one to a

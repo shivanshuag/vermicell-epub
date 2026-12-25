@@ -9979,6 +9979,14 @@ only. Now the headings of all the columns it covers are named, those of one head
 a cell is the only text of its row and does not start in the first column, it is the title of the
 rows below ("Share of exports" over three countries): it stands alone, without a heading.
 
+**W-2144 Headings set anew inside a table name the values under them.** *(New in WP-HI; `asRows`
+`newHeads`.)* A series too long for the page is printed in two halves, one under the other: "Data
+year, 2006 ... 2014", then "Data year, 2015 ... 2022". The cards named the second half by the first
+one's years. A row that has the header's first cell again and whole numbers that count on from the
+header's, by the same step, is now the header of the rows below it; so is the header row in the same
+words once more, two words or more, which was a card of its own. A row that merely shares the first cell ("Total") is a
+row. *Could go wrong:* halves whose headings are words keep the first half's names.
+
 **W-2017 Pictures side by side are read one after the other.** *(New in WP-HE; `asRows`
 `pictureBands`.)* A table without headings, whose rows are a picture in every column and then rows
 of text under them, is written column by column: the first picture with all its text, then the
@@ -12418,6 +12426,15 @@ before or after it in the same form ("(2) …", "(4) …"). *Origin:* new. *Why:
 proof typeset as paragraphs came out as one-item numbered lists where a step was short. *How it
 could go wrong:* a real one-item list next to a paragraph that happens to open with the
 neighbour number ("(2) was shown …") loses its list.
+
+**W-38, changed in WP-HI: a list of abbreviations is not verse.** *(S9 `isVerse`, `GLOSSED`.)* The
+note under a table that explains its abbreviations ("DBP, vitamin D binding protein; PTH,
+parathyroid hormone; ...") breaks its lines where the next word would not fit, but few of them reach
+the edge, and it kept its printed lines like a poem. Three entries of the kind (two capitals or more
+in one word, a comma, a meaning in words, a semicolon) make the lines prose. An
+abbreviation at the end of a line has its meaning on the next, so the list is not cut there. A list that
+ends in a stop is complete: a sentence cut by the table goes on past it, not from it (S12). *Could go wrong:* a note whose
+entries are divided by commas alone may still be read as verse.
 
 **W-1452 Lines with formulas are not verse.** *(New in WP-DW; S9 `isVerse`; changes W-38.)* A
 run of lines of which half or more carry a relation sign between spaces ("=", "≤", "<"), and

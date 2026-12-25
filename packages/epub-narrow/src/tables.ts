@@ -327,6 +327,47 @@ function pictureBands(grid: El[][], width: number): number[][] | undefined {
   return bands.some((b) => b.length > 1) ? bands : undefined;
 }
 
+/** Whole numbers, each as far from the one before as `step`, or undefined. */
+function counting(words: string[], step?: number): { next: number; step: number } | undefined {
+  if (words.length < 2 || !words.every((w) => /^\d{1,9}$/.test(w))) return undefined;
+  const n = words.map(Number);
+  const by = step ?? (n[1] as number) - (n[0] as number);
+  if (!by || n.some((v, i) => i > 0 && v - (n[i - 1] as number) !== by)) return undefined;
+  return { next: (n[n.length - 1] as number) + by, step: by };
+}
+
+/**
+ * W-2144: the rows that begin the table anew with headings of their own: the header row once more,
+ * or its first cell again before numbers that count on from the header's ("Data year, 2006 ...
+ * 2014", then "Data year, 2015 ... 2022"). Their words name the values of the rows below them.
+ */
+function newHeads(grid: El[][], head: number[], width: number): Set<number> {
+  const out = new Set<number>();
+  if (head.length !== 1 || head[0] !== 0 || width < 3) return out;
+  const alone = (ri: number) => new Set(grid[ri]).size === width && grid[ri]?.length === width;
+  const wordsOf = (ri: number) => (grid[ri] ?? []).map((c) => (c ? plain(c) : ""));
+  if (!alone(0)) return out;
+  let last = wordsOf(0);
+  if (!last[0]) return out;
+  for (let ri = 2; ri < grid.length - 1; ri++) {
+    const now = wordsOf(ri);
+    if (now[0] !== last[0] || !alone(ri) || out.has(ri - 1)) continue;
+    // No cell of it may belong to a row beside it as well.
+    if (grid[ri]?.some((c) => grid[ri - 1]?.includes(c) || grid[ri + 1]?.includes(c))) continue;
+    // One word alone in the row is a label like any other, not the header again.
+    const same =
+      now.filter(Boolean).length > 1 &&
+      now.every((w, c) => w === last[c] && (!w || /\p{L}/u.test(w)));
+    const filled = (words: string[]) => words.slice(1).join("\0").replace(/\0+$/, "").split("\0");
+    const before = counting(filled(last));
+    const goesOn = before && counting(filled(now), before.step);
+    if (!same && !(goesOn && Number(now[1]) === before.next)) continue;
+    out.add(ri);
+    last = now;
+  }
+  return out;
+}
+
 /**
  * The table as row blocks. Each cell's own content is moved (its ids and note marks stay
  * unique); a cell met again (a row or column span) and every header label after the first row
@@ -338,7 +379,9 @@ function asRows(table: El, labelSep: string): El | undefined {
   const rows = rowsOf(table);
   const grid = gridOf(rows);
   const width = Math.max(0, ...grid.map((g) => g.length));
-  const head = headerRows(rows, grid);
+  let head = headerRows(rows, grid);
+  const heads = [...head];
+  const anew = newHeads(grid, head, width);
   const body = rows.map((_, i) => i).filter((i) => !head.includes(i));
   // One data row (often a header row a converter left as data, its values outside the table)
   // reads no better as a block: the table is left as it is.
@@ -517,7 +560,14 @@ function asRows(table: El, labelSep: string): El | undefined {
       )
     );
   };
+  let newHead: El | undefined;
   for (const ri of body) {
+    if (anew.has(ri)) {
+      head = [ri];
+      heads.push(ri);
+      newHead = (rows[ri] as Row).tr;
+      continue;
+    }
     const line = grid[ri] ?? [];
     const row = el("div", { class: "narrow-row" });
     if (measured) setAttr(row, "role", "row");
@@ -525,6 +575,8 @@ function asRows(table: El, labelSep: string): El | undefined {
     if (rid) setAttr(row, "id", rid);
     append(out, row);
     blocks.set((rows[ri] as Row).tr, row);
+    if (newHead) blocks.set(newHead, row);
+    newHead = undefined;
     const distinct = [...new Set(line.filter(Boolean))];
     // A cell across the whole row (a note, a picture): as it is. So is the only text of a row,
     // set over columns with different headings: it names the rows below, not a value (W-2016).
@@ -631,7 +683,7 @@ function asRows(table: El, labelSep: string): El | undefined {
   // Header cells that never became a label (those over the lead, or over no value) head the
   // table once, in a line of their own ("Step · Type"), so no header text or id is lost.
   const unused: El[] = [];
-  for (const h of head)
+  for (const h of heads)
     for (const cell of grid[h] ?? [])
       if (
         !moved.has(cell) &&
