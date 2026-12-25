@@ -3177,6 +3177,15 @@ that pitch restores a blank line. Allow 1.5 points of rounding error.
 
 ### S10 Block types (per page)
 
+**W-2065 Lines all in typewriter type are no equation.** *(New in WP-HO; S16 `detectPageFloats`,
+with W-92.)* In a book whose body type is no typewriter face, a display whose every line is in
+typewriter type is a program's lines and stays text, whatever signs it holds. A line in another
+face, a sign from a maths font or an equation number in the text's face keeps it a display, and a
+typescript's typed displays are drawn as before. *Origin:* new. *Why:* "k > 0) || p == 0) &&" reads
+as maths: parts of listings became pictures, and where a listing stood in a frame the picture took
+some of its lines and left the others. *Could go wrong:* a formula set wholly in typewriter type
+is text, its signs in one line.
+
 **W-42 Heading candidates.** A paragraph is a heading candidate when it has at most
 `HEADING_MAX_LINES` lines and `HEADING_MAX_WORDS` words, does not end with `.`, `,` or `;` (but may
 end with `?`, `!` or `:`), and has at least one cue. *(Changed in integration:)* a bare number

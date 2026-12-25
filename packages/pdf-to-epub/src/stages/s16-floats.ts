@@ -80,6 +80,7 @@ import { mathReading, plainScripts, termText } from "./s3-scripts.ts";
 import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
 import { runsOn } from "./s6-flow.ts";
 import { isSmallType, smallTypeCut } from "./s7-statistics.ts";
+import { allMono } from "./s9-paragraphs.ts";
 import {
   boxDiagrams,
   closedGrid,
@@ -110,6 +111,8 @@ export interface FloatMetrics {
   linePitch: number;
   /** The largest size smaller than body type (smallTypeCut in S7). */
   smallSize?: number;
+  /** W-2065: the book's body type is a typewriter face (a typescript). */
+  monoBody?: boolean;
 }
 
 export interface FloatsResult {
@@ -370,11 +373,13 @@ const yOverlap = (a: Box, b: Box) => Math.min(bottom(a), bottom(b)) - Math.max(a
 export function floatMetrics(pages: PageLines[]): FloatMetrics {
   const sizes = new Map<number, number>();
   const fine = new Map<number, number>();
+  const mono = new Map<number, number>();
   for (const p of pages)
     for (const l of p.lines) {
       if (l.furniture) continue;
       const k = Math.round(l.size * 2) / 2;
       sizes.set(k, (sizes.get(k) ?? 0) + nonSpace(l.text));
+      if (allMono(l)) mono.set(k, (mono.get(k) ?? 0) + nonSpace(l.text));
       const f = Math.round(l.size * 10) / 10;
       fine.set(f, (fine.get(f) ?? 0) + nonSpace(l.text));
     }
@@ -394,7 +399,8 @@ export function floatMetrics(pages: PageLines[]): FloatMetrics {
   }
   steps.sort((a, b) => a - b);
   const linePitch = steps[Math.floor(steps.length / 2)] ?? bodySize * 1.2;
-  return { bodySize, linePitch, smallSize: smallTypeCut(fine, bodySize) };
+  const monoBody = 2 * (mono.get(bodySize) ?? 0) > (sizes.get(bodySize) ?? 0);
+  return { bodySize, linePitch, smallSize: smallTypeCut(fine, bodySize), monoBody };
 }
 
 function isMathRun(r: Run, fonts: PageLines["fonts"]): boolean {
@@ -4933,7 +4939,11 @@ export function detectPageFloats(
     if (Math.max(a.box.x - right(b.box), b.box.x - right(a.box)) > 1.5 * B) return false;
     return sameCol(a.box, b.box);
   };
-  const eqs = equations(page, eqLines, m, taken, sideBySide);
+  // W-2065: lines all in typewriter type, in a book that isn't, are a program's lines, whatever
+  // signs they hold ("k > 0) || p == 0) &&"): they are no display, and stay text.
+  const eqs = equations(page, eqLines, m, taken, sideBySide).filter(
+    (e) => m.monoBody || !e.lines.every(allMono),
+  );
   // W-92 (X4 round, third pass): a limit or subscript hanging below a display's last row (its
   // top above that display's bottom, under its extent) is that display's, not the next one's.
   for (const a of eqs)
