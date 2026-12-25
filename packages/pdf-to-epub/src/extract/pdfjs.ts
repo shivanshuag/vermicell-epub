@@ -64,6 +64,7 @@ import type {
 import { accentsToLetters, type BackAccent, backAccents } from "./accents.ts";
 import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
+import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
 import {
   fontLayout,
@@ -301,33 +302,26 @@ async function openSession(
   // new ids in the same order, so a picture is found again by its place in that order.
   const imageIds = new Map<number, string[]>();
   const images: ImageCache = {};
+  async function* readPages(signal?: AbortSignal, ownText?: boolean) {
+    for (let i = 0; i < doc.numPages; i++) {
+      signal?.throwIfAborted();
+      const page = await doc.getPage(i + 1);
+      try {
+        const read = await readPage(pdfjs, page, i, resolve, withText, actualText, turns, ownText);
+        imageIds.set(
+          i,
+          read.images.map((image) => image.id),
+        );
+        yield read;
+      } finally {
+        page.cleanup();
+      }
+    }
+  }
   return {
     info,
-    async *pages(signal, ownText) {
-      for (let i = 0; i < doc.numPages; i++) {
-        signal?.throwIfAborted();
-        const page = await doc.getPage(i + 1);
-        try {
-          const read = await readPage(
-            pdfjs,
-            page,
-            i,
-            resolve,
-            withText,
-            actualText,
-            turns,
-            ownText,
-          );
-          imageIds.set(
-            i,
-            read.images.map((image) => image.id),
-          );
-          yield read;
-        } finally {
-          page.cleanup();
-        }
-      }
-    },
+    // W-2147: a line past a page's clip is left out when the next page prints it.
+    pages: (signal, ownText) => settled(readPages(signal, ownText)),
     image: (pageIndex, id) =>
       readImageBytes(pdfjs, doc, pageIndex, id, imageIds.get(pageIndex), images),
     render: (pageIndex, options) => renderPage(doc, pageIndex, options, held, turns.get(pageIndex)),
@@ -973,6 +967,7 @@ async function readPage(
     withText && glyphPageWanted(items, fonts, paths, isMathFont)
       ? mathGlyphs(pdfjs.OPS, ops, vt, (id) => mathFont(page, id), drawn.names)
       : undefined;
+  const pastClip = itemsPastClip(items, textOrigins);
   return {
     entry: "items",
     index,
@@ -980,6 +975,7 @@ async function readPage(
     height: viewport.height,
     items,
     ...(clipped.length ? { dropped: clipped } : {}),
+    ...(pastClip.length ? { pastClip } : {}),
     ...(reread || legacy.read ? { reread: true } : {}),
     ...(legacy.unread.length ? { legacyFonts: legacy.unread } : {}),
     ...(drawn.unread?.length ? { unread: drawn.unread } : {}),
@@ -3689,6 +3685,9 @@ function readImages(
           order,
           ...(mode === 3 || mode === 7 ? { unseen: true } : {}),
           ...(out ? { clip } : {}),
+          ...(!out && clip && m[1] === 0 && m[2] === 0 && belowClip(clip.y1, y, y - top)
+            ? { past: true }
+            : {}),
           ...(paper ? { paper, paperText: spellRun(glyphs) } : {}),
           ...(font ? { font } : {}),
         });
@@ -3991,6 +3990,8 @@ interface TextOrigin {
   unseen?: boolean;
   /** The clip that hides it. */
   clip?: Clip;
+  /** W-2147: near enough to its clip to be kept, but none of its letters show. */
+  past?: boolean;
   /** W-1784: filled in white, with no stroke (render mode 0): ink only on a painted ground. */
   paper?: boolean;
   /** W-1784: the white run's text, and whether a run in ink follows it without a move. */
@@ -4155,6 +4156,22 @@ function dropClippedText(
     return false;
   });
   return joinHyphenDrops(dropped);
+}
+
+/**
+ * W-2147: the items whose letters all stand past the lower edge of their clip. An item belongs to
+ * the runs that start where it does, or, split off a run by pdf.js, to the nearest one before it on
+ * its baseline. One of those that shows keeps the item.
+ */
+function itemsPastClip(items: RawItem[], origins: TextOrigin[]): RawItem[] {
+  if (!origins.some((o) => o.past)) return [];
+  return items.filter((it) => {
+    if (it.dir === "ttb" || it.angle !== 0) return false;
+    const before = origins.filter((o) => Math.abs(o.y - it.baseline) <= 1 && o.x <= it.x + 1);
+    const start = Math.max(...before.map((o) => o.x));
+    const own = before.filter((o) => start - o.x <= 1);
+    return own.length > 0 && own.every((o) => o.past);
+  });
 }
 
 /** W-1784: how far (× the item's size) an inked run of the same item may sit above or below. */

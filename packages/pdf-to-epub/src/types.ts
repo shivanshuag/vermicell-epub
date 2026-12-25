@@ -220,6 +220,8 @@ export interface ItemsPage extends PageBase {
   items: RawItem[];
   /** W-150: text the extractor left out (hidden by a clip, W-133), for the drop ledger. */
   dropped?: Array<{ rule: string; kind?: string; text: string; size?: number }>;
+  /** W-2147: the items that stand wholly past the lower edge of their clip, but near it. */
+  pastClip?: RawItem[];
   /** W-1740: some of the page's glyphs were read from their fonts' own tables. */
   reread?: boolean;
   /** W-1911: ids of fonts that draw another script at Latin codes by a layout not known. */

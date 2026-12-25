@@ -5370,6 +5370,17 @@ the line ends of the printed column, and words stayed divided. *Could go wrong:*
 heading of a scan that is less than `PAGE_SIZE_TOL` larger than the text is a plain line. Where a
 warped page all but closes its gutter, lines of the two columns that share a height are read as one.
 
+**W-2147 A line past the clip that the next page prints is read there only.** *(New in WP-HZ;
+extractor, `src/extract/clip-edge.ts`; companion to W-133b.)* W-133b keeps text whose em box reaches
+more than a point into its clip. A level piece of text of which only the empty top of that box
+does (the clip's lower edge lies `LETTER_TOP_EM` of its size or more above its baseline) shows no
+letter. Such a line is left out, and named in the ledger as `clipped`, when the next page has the
+same whole line and shows it. Without that line on the next page it stays, though print doesn't
+show it. *Origin:* new. *Why:* a browser cuts its pages out of one long one, so the first line of a
+page is also in the text of the page before, just past the cut: the reader met it twice, in the
+middle of a sentence, with the page's foot beside it. *Could go wrong:* a line whose accents or
+tall marks reach over the edge is left out there too; it stands whole on the next page.
+
 **W-2062 Text under a page begun anew is left out.** *(New in WP-HN; extractor `dropCoveredText`,
 `src/extract/covered.ts`.)* A level piece of text is left out, and named in the ledger as
 `painted-over`, when an opaque rectangle over at least `COVER_PAGE_SHARE` of the page is painted
