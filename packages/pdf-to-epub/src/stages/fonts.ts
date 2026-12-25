@@ -128,5 +128,7 @@ export function fontStyle(font: FontInfo | undefined): FontStyle {
   // font with one letter, a TeX font of digits (tabular figures, 10 to 14 glyphs).
   if ((font?.mono || font?.family === "monospace") && (font?.pitchGlyphs ?? 0) >= MONO_MIN_GLYPHS)
     mono = true;
+  // W-2127: the face of a text layer under a scan says nothing of the print.
+  if (font?.unseen) mono = false;
   return { bold, italic, mono, smallCaps, math: isMathFont(name) };
 }

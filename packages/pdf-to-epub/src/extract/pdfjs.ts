@@ -78,6 +78,7 @@ import {
 import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
 import { composeNegations, dropSizeVariants } from "./negation.ts";
+import { evenScanLayer } from "./scan-layer.ts";
 import {
   closeTracking,
   type Drawn,
@@ -918,17 +919,20 @@ async function readPage(
       ...images.map((i) => i.box),
     ]),
   );
-  const read = seatDashes(
+  const readText = seatDashes(
     splitScriptHeads(
       splitPaintedScripts(splitTrailingScripts(dropClusterCopies(readItems(text, vt))), draws),
       draws,
     ),
   );
   const fonts: Record<string, FontInfo> = {};
-  for (const id of new Set(read.map((item) => item.font))) {
+  for (const id of new Set(readText.map((item) => item.font))) {
     fonts[id] = readFont(page, id, text.styles[id]);
     if (drawn.hyphens?.has(id)) (fonts[id] as FontInfo).readHyphens = true;
+    // W-2127: a scan's text layer painted under the scan is in the reading program's own font.
+    if (underScan(id, textOrigins, painting.scan)) (fonts[id] as FontInfo).unseen = true;
   }
+  const read = evenScanLayer(readText, fonts);
   for (const font of Object.values(fonts)) {
     if (/^(?:[A-Z]{6}\+)?CMEX10$/.test(font.name)) {
       font.delimiterCodes = delimiterCodes(drawn.glyphs, font.id, fontDifferences(page, font.id));
@@ -3703,6 +3707,8 @@ function readImages(
     veiled?: boolean;
   }> = [];
   let inline = 0;
+  // W-2062: whether what is painted now hides what lies under it.
+  const opaque = () => alpha === 1 && !veiled && !blended() && !marked.includes(true);
   const add = (id: string, m: Matrix, pixelWidth: number, pixelHeight: number, mask?: boolean) => {
     const d = multiply(vt, m);
     const full = unitSquareBox(d);
@@ -3719,6 +3725,7 @@ function readImages(
     if (clip) clipImage(image, d, clip);
     images.push(image);
     if (painting?.covers.length) painting.pictures.push({ box: image.box, order });
+    if (painting && !mask && opaque() && spansPage(image.box, painting.page)) painting.scan = order;
   };
   const clipBy = (next: Clip) => {
     clip = clip ? meetClips(clip, next) : next;
@@ -3745,19 +3752,16 @@ function readImages(
   ]);
   const paint = (args: unknown[] | null, to: Painting, origins: TextOrigin[]) => {
     if (!FILLS.has(Number(args?.[0]))) return;
-    const solid =
-      alpha === 1 &&
-      !veiled &&
-      !blended() &&
-      !marked.includes(true) &&
-      fill !== PATTERN_COLOUR &&
-      (!clip || clip.rect);
-    if (!solid && !to.covers.length) return;
+    const pattern = fill === PATTERN_COLOUR;
+    const shows = opaque() && (!clip || clip.rect);
+    const solid = shows && !pattern;
+    if (!shows && !to.covers.length) return;
     const m = multiply(vt, ctm);
     const bounds = boundsClip(args?.[2] as ArrayLike<number> | null, m);
     const c = bounds && (clip ? meetClips(bounds, clip) : bounds);
     if (!c || c.x1 <= c.x0 || c.y1 <= c.y0) return;
     const box = { x: c.x0, y: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0 };
+    if (shows && pattern && spansPage(box, to.page)) to.scan = order;
     if (
       solid &&
       spansPage(box, to.page) &&
@@ -3980,6 +3984,15 @@ interface Painting {
   covers: Cover[];
   shapes: Cover[];
   pictures: Cover[];
+  /** W-2127: the last picture or pattern painted over the whole page: its place in the drawing. */
+  scan?: number;
+}
+
+/** W-2127: whether everything drawn in a font lies under a picture or pattern of the whole page. */
+function underScan(font: string, origins: TextOrigin[], scan: number | undefined): boolean {
+  if (scan === undefined) return false;
+  const own = origins.filter((o) => o.font === font);
+  return own.length > 0 && own.every((o) => o.order < scan);
 }
 
 /**

@@ -5323,6 +5323,21 @@ the middle of a sentence. *Could go wrong:* a pasted page cut down to one part s
 lines that begin outside it, and a narrow table cell the ends of its text; those begin further
 out, or show less than half of their width, and stay out.
 
+**W-2127 The text layer of a scan says nothing of the print's type.** *(New in WP-HX; extractor
+`underScan`, `src/extract/scan-layer.ts` `evenScanLayer`; W-59 `fontStyle`.)* Some archives paint a
+page's recognised text first and the scan over it, as a picture or a pattern that fills the page. All
+text of a font painted before such a picture (opaque, over `COVER_PAGE_SHARE` of the page) is
+`unseen`: its font never counts as monospaced, so the page is no program listing. Where the layer
+gives neighbouring words sizes of their own (`UNEVEN_SHARE`), taken from the height of their letters,
+each line gets one baseline and one size, the page's if it is within `PAGE_SIZE_TOL` of it, and its
+words become one piece of text while the gaps between them are word spaces (`WORD_SPACE_EM`): a
+heading across two columns is not cut where a word space falls on the gutter. The
+report counts such pages (`rules["W-2127"]`) and warns that the layer may miss parts of the print
+(`scan-layer`). *Why:* pages of old journals, recognised into Courier, were one block of code with
+the line ends of the printed column, and words stayed divided. *Could go wrong:* an unseen layer of a real listing loses its rows; a
+heading of a scan that is less than `PAGE_SIZE_TOL` larger than the text is a plain line. Where a
+warped page all but closes its gutter, lines of the two columns that share a height are read as one.
+
 **W-2062 Text under a page begun anew is left out.** *(New in WP-HN; extractor `dropCoveredText`,
 `src/extract/covered.ts`.)* A level piece of text is left out, and named in the ledger as
 `painted-over`, when an opaque rectangle over at least `COVER_PAGE_SHARE` of the page is painted

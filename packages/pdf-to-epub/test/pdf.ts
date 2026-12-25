@@ -75,6 +75,8 @@ export interface PageSpec {
   height?: number;
   texts?: TextSpec[];
   images?: ImageSpec[];
+  /** A picture of the whole page painted over everything else: a scan over its text layer. */
+  scan?: boolean;
   /** Thin lines, end to end (top-left origin, points). */
   rules?: Array<{ from: [number, number]; to: [number, number] }>;
 }
@@ -189,6 +191,8 @@ export async function makePdf(pages: PageSpec[], info: { title?: string; author?
       }
       if (t.invisible) page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
     }
+    if (spec.scan)
+      page.drawImage(await doc.embedPng(grayPng(600, 800)), { x: 0, y: 0, width, height });
   }
   return new Uint8Array(await doc.save());
 }

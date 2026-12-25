@@ -40,6 +40,8 @@ export interface FontInfo {
   readHyphens?: boolean;
   serif?: boolean;
   vertical?: boolean;
+  /** W-2127: drawn under a scan of the page, so the print shows another face. */
+  unseen?: boolean;
 }
 
 /** One text item as the extractor drew it. */

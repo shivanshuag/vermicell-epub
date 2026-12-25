@@ -406,6 +406,7 @@ async function convertOnce(
     const inlinePictures = new Map<string, InlinePicture>();
     // W-158: the pages turned for vertical writing, with their own size.
     const turned = new Map<number, { width: number; height: number }>();
+    let scanLayers = 0;
     // W-1850: the lines of text printed sideways, by page, read turned back.
     const sideways = new Map<number, SidewaysLines[]>();
     let missingLineBoxes = false;
@@ -436,6 +437,8 @@ async function convertOnce(
       let lines: PageLines["lines"];
       let rotated: PageLines["rotated"] = [];
       if (page.entry === "items") {
+        // W-2127: such a layer may leave out parts of the print; the report says so.
+        if (Object.values(page.fonts).some((f) => f.unseen)) scanLayers++;
         const read = (page: ItemsPage) => {
           const c = cleanRuns(page);
           // W-108 symbol-font repair, then W-109 small caps, before lines are built.
@@ -697,6 +700,13 @@ async function convertOnce(
       page.lines = [];
       page.triage.kind = "image-only";
       addRules({ "W-340": 1 });
+    }
+
+    if (scanLayers) {
+      report.rules["W-2127"] = scanLayers;
+      warnings.push(
+        `scan-layer: ${scanLayers} pages are scans over their text; it may miss parts of the print`,
+      );
     }
 
     // S2, book-level half: W-107 drop caps need the whole book's words.
