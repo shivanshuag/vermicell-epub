@@ -5124,6 +5124,24 @@ Tanzania" over the row for Nigeria). When every column has a name in the heading
 row under it is no bolder than the rest and holds figures of the same kind as those below, it is
 data. Not when it only numbers the columns ("1", "2", "3"), or has a word over a column of figures.
 
+**W-2158 A table cut below its headings.** *(New in WP-HU; `s16-table-continued.ts`, after W-2155.)*
+When a table's region starts too low on its page, its headings and first rows stand outside it, and
+the first row inside named every column ("990", "WIN 209"). When the line right over the table stands
+as close as its rows do (`ROW_REACH`), and has words in three of its columns or more and none across
+two, the table didn't start where it was cut, and it has no headings. A line of text, whose words
+stand closer than cells do (`CELL_GAP`), is no such row, and figures over a row of words are the end
+of another table.
+
+**W-2159 Names under the first line of headings.** *(New in WP-HU; S16 `gridOf`.)* Where a rule or the
+type showed only the first line of the headings, the line under it stayed a row of data: columns had
+only their group's name ("Exports" over three years), or none. The rows between the headings and the
+first row with figures are headings too when, over the columns of figures, they hold words in at
+least two, and every such column has a name of its own. A row under a full row of names is one more
+only when it names no row itself, alone fills the corner they leave empty, or is as bold as they
+are, so a row of "n.a." or "ref." stays data. So does a row with values run into its names. And
+when a row further down gives the columns other names (a second panel), these would stand over its
+values, so the rows stay as they were.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

@@ -131,3 +131,58 @@ export function continuedTables(pages: PageLines[], floats: FloatRegion[]): numb
   }
   return changed;
 }
+
+/** W-2158: cells of a row stand apart by this much of the type's size; words of a line don't. */
+const CELL_GAP = 0.6;
+
+/** W-2158: a row outside the table stands no further from its first row than this many rows. */
+const ROW_REACH = 1.35;
+
+const baselineOf = (row: TableGrid["rows"][number]): number =>
+  Math.min(...row.flatMap((c) => c.lines.map((l) => l.baseline)));
+
+/**
+ * W-2158: a table whose first rows were left outside it. When the line right over it, as far up
+ * as its rows stand apart, has words in three of its columns or more and none across two, the
+ * table did not start where it was cut, and its first row names nothing.
+ */
+export function cutBelowHeadings(pages: PageLines[], floats: FloatRegion[]): number {
+  let changed = 0;
+  for (const f of floats) {
+    const { grid } = f;
+    const page = pages.find((p) => p.index === f.pageIndex);
+    if (f.kind !== "table" || !page || !grid?.head || grid.lead?.length || grid.rows.length < 3)
+      continue;
+    const [first, second] = grid.rows.map(baselineOf) as [number, number];
+    const over = textBeside(page, f, true).filter((l) => !l.caption);
+    const last = Math.max(...over.map((l) => l.baseline));
+    if (!(first - last <= ROW_REACH * (second - first))) continue;
+    const cols = columnsOf(grid);
+    const runs = over
+      .filter((l) => last - l.baseline <= 0.3 * l.size)
+      .flatMap((l) => l.runs.filter((r) => r.text.trim()).map((r) => ({ ...r, size: l.size })))
+      .sort((a, b) => a.x - b.x);
+    const at = runs.map((r) =>
+      cols.flatMap((c, i) => (c && r.x < c.to && r.x + r.width > c.from ? [i] : [])),
+    );
+    if (at.some((hit) => hit.length > 1) || new Set(at.flat()).size < 3) continue;
+    // Words of a line of text may fall one to a column, but no wide gaps part them.
+    const own: Array<{ text: string; first: boolean; to: number }> = [];
+    for (const r of runs) {
+      const cell = own.at(-1);
+      const first = r.x < (cols[0]?.to ?? 0);
+      if (!cell || r.x - cell.to >= CELL_GAP * r.size) own.push({ text: "", first, to: 0 });
+      const to = own.at(-1) as (typeof own)[number];
+      to.text += r.text;
+      to.to = r.x + r.width;
+    }
+    if (own.length < 3) continue;
+    // Figures over a row of words end another table: the words are this one's headings.
+    const ends = own.filter((c) => !c.first && /^[^\p{L}]*\d[^\p{L}]*$/u.test(c.text)).length >= 2;
+    if (ends && !grid.rows[0]?.slice(1).some((c) => c.lines.some((l) => /\d/.test(l.text))))
+      continue;
+    grid.head = 0;
+    changed++;
+  }
+  return changed;
+}

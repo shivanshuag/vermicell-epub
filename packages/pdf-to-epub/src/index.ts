@@ -107,7 +107,7 @@ import { placePhotoCredits } from "./stages/s16-photo-credits.ts";
 import { posterFlow } from "./stages/s16-posters.ts";
 import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.ts";
 import { findSidewaysFloats, placeSideways, type SidewaysFloat } from "./stages/s16-sideways.ts";
-import { continuedTables } from "./stages/s16-table-continued.ts";
+import { continuedTables, cutBelowHeadings } from "./stages/s16-table-continued.ts";
 import {
   markTitleBlocks,
   moveLicenceNotes,
@@ -791,6 +791,9 @@ async function convertOnce(
     // W-2155: a table that goes on from the page before has no headings of its own.
     const goOn = timed("s16", () => continuedTables(pages, floats.floats));
     if (goOn) addRules({ "W-2155": goOn });
+    // W-2158: a table cut below its headings has none either.
+    const cut = timed("s16", () => cutBelowHeadings(pages, floats.floats));
+    if (cut) addRules({ "W-2158": cut });
     inspect?.("floats", floats);
     // W-1850/W-1851: tables and captioned figures printed sideways beside upright text.
     const sideFloats: Array<SidewaysFloat & { pageIndex: number }> = [];

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { line, page } from "../../test/lines.ts";
 import type { Line, TableGrid } from "../types.ts";
 import { dividedTables, floatMetrics } from "./s16-floats.ts";
-import { continuedTables } from "./s16-table-continued.ts";
+import { continuedTables, cutBelowHeadings } from "./s16-table-continued.ts";
 import { tableGrid } from "./s16-tables.ts";
 
 type Piece = [x: number, text: string];
@@ -474,5 +474,84 @@ describe("W-2156 figures right under a full row of names", () => {
 
   it("are not when they number the columns", () => {
     expect(shape(rows(["1", "2", "3"]), [90, 124, 172])?.head).toBe(2);
+  });
+});
+
+describe("W-2158 a table cut below its headings", () => {
+  const rows: Array<[string, string, string]> = [
+    ["990", "WIN 209", "WAA20"],
+    ["1021", "REM 209", "WAA12"],
+    ["1030", "CCI 209", "WAA20"],
+  ];
+  const cut = (over: Line[]) => {
+    const own = rows
+      .flatMap((r, i) => at(200 + 14 * i, [50, r[0]], [180, r[1]], [280, r[2]]))
+      .map((l) => ({ ...l, furniture: "float" as const }));
+    const where = page(0, [...over, ...own]);
+    const box = { x: 50, y: 190, width: 320, height: 42 };
+    const grid = { ...(tableGrid(where, "t", box, 10) as TableGrid), head: 1 };
+    cutBelowHeadings([where], [{ id: "t", pageIndex: 0, kind: "table", box, text: "", grid }]);
+    return grid.head;
+  };
+
+  it("has no headings when a row of its columns stands over it", () => {
+    expect(cut([line("1037", 50, 186), line("WIN 209", 180, 186), line("WAA20", 280, 186)])).toBe(
+      0,
+    );
+  });
+
+  it("keeps them under the last figures of another table", () => {
+    expect(cut([line("All", 50, 186), line("924", 180, 186), line("1455", 280, 186)])).toBe(0);
+    rows[0] = ["Place", "Height", "Width"];
+    expect(cut([line("All", 50, 186), line("924", 180, 186), line("1455", 280, 186)])).toBe(1);
+  });
+
+  it("keeps them under a line of text, or a row further up", () => {
+    expect(cut([line("The loads below were fired in a test barrel at the range", 50, 186)])).toBe(
+      1,
+    );
+    expect(cut([line("1037", 50, 150), line("WIN 209", 180, 150), line("WAA20", 280, 150)])).toBe(
+      1,
+    );
+  });
+});
+
+describe("W-2159 names under the first line of headings, over figures", () => {
+  const rows = (first: string[], second: string[]) => {
+    const cols = [50, 150, 220, 290];
+    const row = (y: number, r: string[]) =>
+      at(y, ...r.flatMap((t, i) => (t ? [[cols[i], t] as Piece] : [])));
+    return [
+      ...row(100, first),
+      ...row(114, second),
+      ...row(134, ["Alder", "4.1", "3.2", "7.3"]),
+      ...row(148, ["Birch", "6.3", "2.7", "9.0"]),
+      ...row(162, ["Cedar", "5.5", "1.4", "6.9"]),
+    ];
+  };
+
+  it("are headings too", () => {
+    const lines = rows(["", "Mean", "Mean", "Total"], ["Place", "height", "width", "size"]);
+    expect(shape(lines, [90, 107, 172])?.head).toBe(2);
+  });
+
+  it("are not when values of the first row are run into them", () => {
+    const lines = rows(["", "Mean", "Mean", "Total"], ["Place", "high 4.5", "wide 3.1", "size"]);
+    expect(shape(lines, [90, 107, 172])?.head).toBe(1);
+  });
+
+  it("are not when a part further down names the columns anew", () => {
+    const lines = [
+      ...rows(["", "Mean", "Mean", "Total"], ["Place", "height", "width", "size"]),
+      ...at(176, [50, "Place"], [150, "weight"], [220, "age"], [290, "girth"]),
+      ...at(190, [50, "Alder"], [150, "21.1"], [220, "40.2"], [290, "1.3"]),
+      ...at(204, [50, "Birch"], [150, "16.3"], [220, "52.7"], [290, "1.0"]),
+    ];
+    expect(shape(lines, [90, 107, 214])?.head).toBe(1);
+  });
+
+  it("are not when the row has a label and says there are no figures", () => {
+    const lines = rows(["Place", "Height", "Width", "Total"], ["Oak", "n.a.", "n.a.", "n.a."]);
+    expect(shape(lines, [90, 107, 172])?.head).toBe(1);
   });
 });

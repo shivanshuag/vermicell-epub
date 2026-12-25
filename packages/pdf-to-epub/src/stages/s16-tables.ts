@@ -1813,6 +1813,8 @@ function gridOf(
     valuesUnderNames(cells.slice(head - 2))
   )
     head--;
+  // W-2159: names right under the first line of headings, over figures, are headings too.
+  if (head > 0 && !rtl) head += namesOverFigures(cells, spans, head);
   // W-1650: group labels just above a frame can cross column rules.
   // Require matching child headings and one ruled label per group.
   const groups = over.length - 1;
@@ -2018,6 +2020,76 @@ function rowOfValues(rows: string[][]): boolean {
     !(steps.every((d) => d > 0) || steps.every((d) => d < 0)) ||
     (isStep(label) && most(0, isStep) && new Set(steps).size > 1)
   );
+}
+
+/** W-2159: a cell of figures alone, one or several ("48,4 44,0", "$ 131.00", "<0.001"). */
+const FIGURES =
+  /^(?=.*\d)[\d\s.,:'%$\u20ac\u00a3<>=\u2264\u2265()[\]*\u2020+\-\u2010-\u2015\u2212]+$/u;
+/** W-2159: a name with a decimal figure run into its end ("per run (USD) 0.663"). */
+const NAME_AND_VALUE = /\p{L}.*\s[-\u2212]?\d+\s?[.,]\s?\d+\s*%?$/u;
+/** W-2159: what a cell without a figure says ("n.a.", "ref."). */
+const NO_FIGURE =
+  /^\(?(?:n\.?\s?[adrs]\.?|n\/[adr]|nil|none|ref(?:\.|erence|erent)?|omitted)\)?$/iu;
+
+/**
+ * W-2159: how many rows under the `head` rows of headings hold names over columns of figures, and
+ * no figure. Read as data, they left the columns with the name of their group alone, or none.
+ */
+function namesOverFigures(cells: Atom[][][], spans: number[][], head: number): number {
+  const text = cells.map((r) =>
+    r.map((c) =>
+      c
+        .map((a) => a.run.text)
+        .join(" ")
+        .trim(),
+    ),
+  );
+  let end = head;
+  while (end < text.length && !(text[end] as string[]).some((t, c) => c > 0 && FIGURES.test(t)))
+    end++;
+  // A label of the rows under it is no heading.
+  while (end > head && !(text[end - 1] as string[]).some((t, c) => c > 0 && t)) end--;
+  // Nor is the start of one, after the headings, that has nothing over the figures.
+  const overFigures = (r: string[]) =>
+    r.some((t, c) => c > 0 && t && text.slice(end).some((b) => FIGURES.test(b[c] ?? "")));
+  while (end > head + 1 && !overFigures(text[end - 1] as string[])) end--;
+  const rows = text.slice(head, end);
+  const below = text.slice(end);
+  if (!rows.length || end > HEAD_MAX_ROWS + 1 || below.length < 2) return 0;
+  // Names with a value of the first row run into them can't be told from it.
+  if (rows.flat().filter((t) => NAME_AND_VALUE.test(t)).length >= 2) return 0;
+  const figures = (rows[0] as string[]).flatMap((_, c) => {
+    const under = below.map((r) => r[c] ?? "").filter(Boolean);
+    return c > 0 &&
+      under.length >= 2 &&
+      4 * under.filter((t) => FIGURES.test(t)).length >= 3 * under.length
+      ? [c]
+      : [];
+  });
+  const letter = (t: string | undefined) => /[\p{L}%]/u.test(t ?? "");
+  const own = figures.filter((c) => rows.some((r) => letter(r[c]) && !NO_FIGURE.test(r[c] ?? "")));
+  const named = (c: number) =>
+    text.slice(0, head).some((r, i) => letter(r[c]) && spans[i]?.[c] === 1);
+  if (own.length < 2 || !figures.every((c) => own.includes(c) || named(c))) return 0;
+  // A part further down that gives its columns other names: these would stand over its values.
+  const renamed = below.some((r) => {
+    const words = own.map((c) => r[c] ?? "").filter(Boolean);
+    return (
+      words.length >= 2 &&
+      2 * words.length >= own.length &&
+      words.every((t) => /\p{L}/u.test(t) && !NO_FIGURE.test(t) && !NAME_AND_VALUE.test(t)) &&
+      new Set(words).size === words.length
+    );
+  });
+  if (renamed) return 0;
+  // Under a full row of names it is one more only when it names no row, or alone fills the corner
+  // they leave empty, or is as bold as they are.
+  const bold = (as: Atom[]) => as.filter((a) => a.run.style?.bold).length / (as.length || 1);
+  const apart =
+    !rows[0]?.[0] ||
+    (rows.length === 1 && !text.slice(0, head).some((r) => r[0])) ||
+    bold(cells.slice(head, end).flat(2)) >= bold(cells.slice(end).flat(2)) + 0.5;
+  return apart || !figures.every(named) ? rows.length : 0;
 }
 
 /**
