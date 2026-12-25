@@ -590,6 +590,8 @@ export interface FloatRegion {
   chart?: boolean;
   /** W-131: page x (pt) where a display equation may be split: top-level =, +, −. */
   breaks?: number[];
+  /** W-2115: one of a figure's lettered panels: the figure it is of, and its label's lines. */
+  panel?: { group: string; label: Line[] };
 }
 
 /** W-130: a table read from its text: rows of cells, the first `head` rows its header. */

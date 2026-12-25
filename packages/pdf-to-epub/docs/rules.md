@@ -4469,6 +4469,11 @@ family (bullets, digits, letters, Roman numerals) form one list:
   before it (within 10%): "VI. METHODOLOGY" in small capitals after "4) … 5) …", or a larger
   "3. Experiments and Results" after items "1." and "2.", is a section heading.
 
+**W-2116 A second nested list goes on with the first.** *(New in WP-HV; S10 `listBlock`, W-64.)* An
+item less deep than the one before it, but still deeper than the item both are under, joins the list
+that item already has. *Origin:* new. *Why:* it started a second list in the place of the first, whose
+items were lost without a trace: "(b)" of four labels in two columns.
+
 A numbered "list" that consists of one item, centred or isolated, is a heading candidate (W-43),
 not a list. *(W-1896, changed in WP-GQ.)* Not when it is isolated and ends in a comma or semicolon
 ("1. Assess;"): that is an item in a sentence, as in W-42. *Origin:* new. *Why:* literal markers
@@ -4566,6 +4571,13 @@ token, in reading order:
 - for symbols, as plain `*`, `†` or `‡` glued to a word or punctuation;
 - for numbers, as a plain number glued to the end of a word *only* when the book's notes number
   sequentially and this number fits the sequence.
+
+**W-2114 An exponent is no note's number.** *(New in WP-HV; S15 `markerOn`, W-72.)* A raised number
+right after a minus sign ("cm⁻²") is not looked at when the reference to note 2 is sought.
+*Origin:* new. *Why:* the exponent became a link to the note and lost its number, and the note's own
+mark, later on the page, went without its link. A zone that runs over two columns (`inNextColumn`):
+the next number, raised, to the right of all lines of the note before it opens a note, which was
+joined to that one.
 
 Take the first unused match. When the PDF has a link annotation from a marker to the note
 (W-103), that pair is taken first and is trusted without the sequence check. *Origin:* new.
@@ -6834,6 +6846,20 @@ it ends before the line. A head whose first line comes back this way may have on
 HEADING_MAX_LINES, so it stays a head. A label set in the page's type,
 at its left edge and its line step, right over a paragraph would leave the picture;
 it is then read as text.
+
+**W-2115 The lettered panels of a figure stand in their order, each over its own label.** *(New in
+WP-HV; `s16-lettered-panels.ts`: S16 `letteredPanels` after W-1337, `placeLetteredPanels` when the
+figures are placed.)* Labels "(a)", "(b)", … that follow each other without a gap, PANELS_MIN or
+more in two rows or more, name the panels of a figure. What is drawn over each label, up to the
+row before it and with no page text between, is a figure of its own with that label for a
+caption; two labels read as one line share a picture. The panels go in the order of their letters,
+at the figure's caption, which follows the last label. A panel whose drawing was not read takes the
+height of the panel beside it (or above it) when it holds PANEL_WORDS_MIN words. A figure that is one
+picture with its labels in it stays one, and so does one in which a panel is not found, a table is,
+or two panels' pictures reach into each other. *Origin:* new.
+*Why:* the pictures of such a figure were found in pieces, one of them with the label of the picture
+over it. Labels and pictures then came in the order of the columns, a label under the wrong picture.
+*Could go wrong:* a list "(a) … (f)" with a small drawing over each entry reads as panels.
 
 **W-1778 A ruled table's cell stays in its picture.** *(New in WP-GC; S16 `sideText`,
 `inRuledCell`; W-822, W-1162.)* A block of running text beside a drawing is given back to the

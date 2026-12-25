@@ -167,6 +167,32 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(refs(out.blocks.find((b) => b.id === "b1") as Block)).toHaveLength(2);
   });
 
+  it("takes no exponent for a note's number (W-2114)", () => {
+    const text = (second: string) =>
+      para("p1", 0, "A flux in cm", second, " Hz at a wavelength", "^2", ".");
+    const zone = { pageIndex: 0, lines: [noteLine(0, 500, "2", " In the rest frame.")] };
+    for (const exponent of ["^−2", "^-2"]) {
+      const out = linkFootnotes({ blocks: [text(exponent)], zones: [zone] });
+      expect(out.linked).toBe(1);
+      const content = (out.blocks[0] as ParagraphBlock).content;
+      expect(content[1]).toEqual({ kind: "text", text: exponent.slice(1), style: { sup: true } });
+      expect(content[3]?.kind).toBe("noteref");
+    }
+  });
+
+  it("opens the next note at the head of the next column (W-2114)", () => {
+    const text = para("p1", 0, "One", "^1", " and two", "^2", ".");
+    const linked = (second: Line) =>
+      linkFootnotes({
+        blocks: [text],
+        zones: [{ pageIndex: 0, lines: [noteLine(0, 500, "1", " First note."), second] }],
+      });
+    const out = linked(noteLine(0, 500, "2", " Second.", 320));
+    expect(notes(out.blocks).map(noteText)).toEqual(["First note.", "Second."]);
+    // Under the note it is a raised number of that note's text.
+    expect(linked(noteLine(0, 510, "2", " Second.", 110)).linked).toBe(1);
+  });
+
   it("no digit of an inline picture's mark is a note's number (W-2027)", () => {
     const mark = "\uFFF9m9-1\uFFFA1 x\uFFFB";
     const zones = [{ pageIndex: 0, lines: [noteLine(0, 500, "1", "First note.")] }];

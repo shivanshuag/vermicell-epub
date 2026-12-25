@@ -177,6 +177,19 @@ function wrappedNumber(
   return line.box.y > above.box.y && end(above) + line.box.width > edge - line.size;
 }
 
+/**
+ * W-2114: a zone can run over two columns. The next number, raised, to the right of all of the
+ * note before it opens a note at the head of the next column.
+ */
+function inNextColumn(line: Line, note: RawNote): boolean {
+  const mark = line.runs[0]?.script === "sup" ? lineMarker(line)?.marker : undefined;
+  if (!mark || !/^\p{Nd}+$/u.test(mark) || !/^\p{Nd}+$/u.test(note.marker)) return false;
+  return (
+    digitValue(mark) === digitValue(note.marker) + 1 &&
+    note.paragraphs.flat().every((l) => l.box.x + l.box.width < line.box.x)
+  );
+}
+
 /** W-71 and W-74: split every zone into notes, carrying unfinished notes over the page break. */
 function splitZones(zones: NoteZone[]): RawNote[] {
   const notes: RawNote[] = [];
@@ -227,7 +240,10 @@ function splitZones(zones: NoteZone[]): RawNote[] {
         current && wrappedNumber(lines, i, current, startOf) ? undefined : lineMarker(line);
       const atStart =
         Math.abs(startOf(line) - left) <= tol || Math.abs(startOf(line) - indent) <= tol;
-      if (marker && atStart && startOf(line) <= left + 3 * em) {
+      if (
+        marker &&
+        ((atStart && startOf(line) <= left + 3 * em) || (current && inNextColumn(line, current)))
+      ) {
         current = { pageIndex: zone.pageIndex, paragraphs: [[line]], ...marker };
         notes.push(current);
         return;
@@ -348,7 +364,8 @@ function markerOn(
         if (byLines ? !inline.style?.sup : current !== page) continue;
         const candidates: Array<[number, number]> = [];
         if (inline.style?.sup) {
-          const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, "gu");
+          // W-2114: after a minus the number is an exponent ("cm⁻²").
+          const re = new RegExp(`(?<![\\p{L}\\p{N}−]|^\\s*[-–])${esc}(?![\\p{L}\\p{N}])`, "gu");
           for (const m of inline.text.matchAll(re))
             candidates.push([m.index, m.index + m[0].length]);
         } else if (isSymbol) {

@@ -1103,7 +1103,9 @@ function listBlock(
     let top = stack.at(-1) as { list: ListBlock; left: number };
     const parent = top.list.items.at(-1);
     if (parent && left >= top.left + em && stack.length < 3) {
-      const child: ListBlock = {
+      // W-2116: an item less deep than the one before, but still under the same parent, goes on
+      // with the parent's list. A second list in its place would drop the first one's text.
+      const child: ListBlock = parent.children ?? {
         kind: "list",
         id: id(),
         pageIndex,

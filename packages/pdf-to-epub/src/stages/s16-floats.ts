@@ -57,6 +57,7 @@ import type { EpubImage } from "../epub/model.ts";
 import { encodePng } from "../epub/png.ts";
 import type {
   Block,
+  BookStats,
   Box,
   FigureBlock,
   FloatRegion,
@@ -98,6 +99,7 @@ import { edgeText } from "./s16-figure-edges.ts";
 import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
 import { labelWords } from "./s16-label-words.ts";
+import { letteredPanels, placeLetteredPanels } from "./s16-lettered-panels.ts";
 import { photoTable } from "./s16-photo-tables.ts";
 import { ruledRtlTables } from "./s16-ruled-rtl.ts";
 import { sideCaptions } from "./s16-side-captions.ts";
@@ -5935,6 +5937,7 @@ export function detectPageFloats(
   }
   looseScripts(page, m);
   panelsTogether(page, regions, B);
+  letteredPanels(page, regions, B);
   const divided = dividedTables(page, regions, m);
   const labelled = new Set<FloatRegion>();
   for (const f of [...regions]) {
@@ -7377,6 +7380,8 @@ export interface PlaceFloatsInput {
   render?: PageRenderer;
   /** B, for widths in em. */
   bodySize: number;
+  /** W-2115: the book's type, to style a panel's label as the text is. */
+  stats?: BookStats;
   /** The width of the column holding a box (W-80). */
   columnWidth: (pageIndex: number, box: Box) => number;
   /** W-1283: true once the time cap is passed; the stage then stops (`stopped`). */
@@ -7983,7 +7988,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
       // above the caption ("(a) Ridgeless", "(b) Variance") are its panels' labels: they follow
       // the picture, row by row and left to right, not precede it out of order.
       let from = at;
-      while (from > 0 && panelLabel(blocks[from - 1] as Block, f, first.box.y)) from--;
+      while (from > 0 && !f.panel && panelLabel(blocks[from - 1] as Block, f, first.box.y)) from--;
       labels = blocks
         .splice(from, at - from)
         .sort(
@@ -8108,6 +8113,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
       blocks[i] = a;
     }
   }
+  blocks = placeLetteredPanels(blocks, input.floats, input.stats);
   blocks = floatsAfterSentence(blocks);
   // W-70 (changed in X4 round): a gap scene break next to a placed float was the float's space
   // (in this column or the one it was moved from), not a break in the story.

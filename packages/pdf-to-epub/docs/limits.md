@@ -2703,3 +2703,11 @@ checker's own (letter spacing, run-together words, broken text layers).
 | (none, WP-GQ) | | src/stages/s16-label-words.ts | W-1894 reuses `COLUMN_GAP_EM` and `SAME_SIZE_TOL` | | | |
 | (none, WP-GQ) | | src/stages/s12-joins.ts | W-1898 and W-1899 add no limit | | | |
 | `NAMED_ROWS_MIN` | 6 | src/stages/s16-floats.ts | rows of a name and its numbers that make a display a table | rows | W-1897 | new; a system of equations has none, a table that grew into a display has a dozen or more |
+| `PANELS_MIN` (WP-HV) | 3 | src/stages/s16-lettered-panels.ts | fewest lettered panels that part a figure, in two rows or more | count | W-2115 | (a) and (b) alone are also a list's or a sentence's |
+| `PANEL_LABEL_GAP` (WP-HV) | 2.5 | src/stages/s16-lettered-panels.ts | farthest a label stands under its picture | × label size | W-2115 | two blank lines |
+| `PANEL_LABEL_PITCH` (WP-HV) | 1.6 | src/stages/s16-lettered-panels.ts | farthest apart the lines of one label are, baseline to baseline | × size | W-2115 | text is set with 1.1 to 1.4 × its size |
+| `PANEL_LABEL_WIDER` (WP-HV) | 1.5 | src/stages/s16-lettered-panels.ts | a label's next line is at most this much wider than its first | × width | W-2115 | a wider line is the figure's caption |
+| `PANEL_INK_GAP` (WP-HV) | 2.5 | src/stages/s16-lettered-panels.ts | farthest apart the parts of one drawn panel are | × label size | W-2115 | as PANEL_LABEL_GAP |
+| `PANEL_TEXT_WORDS` (WP-HV) | 6 | src/stages/s16-lettered-panels.ts | words that make a line at the text's size the page's text, not a panel's | count | W-2115 | an axis title has fewer |
+| `PANEL_WORDS_MIN` (WP-HV) | 5 | src/stages/s16-lettered-panels.ts | fewest words and marks in a panel whose drawing was not read | count | W-2115 | the ticks of one axis |
+| (shares; WP-HV) | 0.5, 2, 4 | src/stages/s16-lettered-panels.ts | a panel is at least 4 × the label's size wide and 2 × high, and shares half the narrower's width with its label | × size, share | W-2115 | an inline picture or a bullet is smaller |

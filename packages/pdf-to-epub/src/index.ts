@@ -1393,6 +1393,7 @@ async function convertOnce(
         ),
         render: source.render,
         bodySize: stats.bodySize,
+        stats,
         columnWidth: (pageIndex, box) => {
           const mid = box.x + box.width / 2;
           const r = layouts[pageIndex]?.regions.find(

@@ -193,6 +193,18 @@ describe("S10 block types", () => {
     expect(kinds("")).toBe(0);
   });
 
+  it("keeps every item nested at two depths under one (W-2116)", () => {
+    const pb = page([
+      "(a) apples",
+      { c: "(b) pears", s: { x: 90 } },
+      { c: "(c) plums", s: { x: 70 } },
+    ]);
+    const list = pb.blocks[0];
+    expect(list?.kind).toBe("list");
+    if (list?.kind !== "list") return;
+    expect(list.items[0]?.children?.items.map((i) => i.marker)).toEqual(["(b)", "(c)"]);
+  });
+
   it("ends a list at an item set in a larger size (W-64, check round)", () => {
     const pb = page([
       "1. apples",
