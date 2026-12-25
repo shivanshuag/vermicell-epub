@@ -196,7 +196,7 @@ function titleWords(text: string): string[] {
   let words = titleWordsKept.get(text);
   if (!words) {
     words = normalizeTitle(text).split(" ").filter(Boolean);
-    if (titleWordsKept.size >= 2000) titleWordsKept.clear();
+    if (titleWordsKept.size >= 20000) titleWordsKept.clear();
     titleWordsKept.set(text, words);
   }
   return words;

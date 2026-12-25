@@ -335,14 +335,17 @@ function isSpaceUnit(c: number): boolean {
 }
 
 export function union(boxes: Box[]): Box {
-  const x = Math.min(...boxes.map((b) => b.x));
-  const y = Math.min(...boxes.map((b) => b.y));
-  return {
-    x,
-    y,
-    width: Math.max(...boxes.map(right)) - x,
-    height: Math.max(...boxes.map(bottom)) - y,
-  };
+  let x = Number.POSITIVE_INFINITY;
+  let y = Number.POSITIVE_INFINITY;
+  let r = Number.NEGATIVE_INFINITY;
+  let b = Number.NEGATIVE_INFINITY;
+  for (const box of boxes) {
+    x = Math.min(x, box.x);
+    y = Math.min(y, box.y);
+    r = Math.max(r, right(box));
+    b = Math.max(b, bottom(box));
+  }
+  return { x, y, width: r - x, height: b - y };
 }
 
 function near(a: Box, b: Box, gx: number, gy = gx): boolean {

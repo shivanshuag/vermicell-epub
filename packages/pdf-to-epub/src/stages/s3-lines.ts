@@ -1226,13 +1226,13 @@ function lineHost(runs: Run[], sign: Run, under: Run[]): Run | undefined {
 function scriptOfOutsider(runs: Run[], r: Run, ups: Run[], downs: Run[]): boolean {
   return runs.some(
     (o) =>
-      o !== r &&
-      !ups.includes(o) &&
-      !downs.includes(o) &&
       o.size * SUPSUB_SIZE_RATIO >= r.size &&
       Math.abs(r.x - (o.x + o.width)) <= SCRIPT_TOUCH_EM * o.size &&
       r.y < o.y + o.height &&
-      r.y + r.height > o.y,
+      r.y + r.height > o.y &&
+      o !== r &&
+      !ups.includes(o) &&
+      !downs.includes(o),
   );
 }
 
