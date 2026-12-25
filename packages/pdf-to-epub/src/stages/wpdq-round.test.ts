@@ -514,6 +514,24 @@ describe("W-1338 a list item runs on at the top of the next page", () => {
     expect(lists(["25.", "26.", "9."])).toBe(2);
     expect(lists(["8.", "9."])).toBe(1);
   });
+
+  it("ends a panel's list before a larger line with the same mark (W-1890)", () => {
+    const lists = (panel: boolean, size: number) => {
+      const before = list([item("►", "The last point of the panel.", 70, 512, 0)], 60, 0);
+      if (panel) for (const l of before.lines ?? []) l.panel = true;
+      const head = list([item("►", "Introduction", 70, 60, 1)], 60, 1);
+      head.lines = head.items[0]?.lines?.map((l) => ({ ...l, size: size * l.size }));
+      const prose = spara([sline("The brief opens here.", 50, 120, { page: 1 })]);
+      const pages = [
+        [spara([sline("Intro text here.", 50, 480)]), before],
+        [head, prose],
+      ];
+      return run2(pages).blocks.filter((b) => b.kind === "list").length;
+    };
+    expect(lists(true, 1.6)).toBe(2);
+    expect(lists(true, 1)).toBe(1);
+    expect(lists(false, 1.6)).toBe(1);
+  });
 });
 
 describe("W-1339 alignment from lines that show it", () => {

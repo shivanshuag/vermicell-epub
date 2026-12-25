@@ -181,6 +181,18 @@ describe("S10 block types", () => {
     expect(list.items[1]?.children?.items[0]?.marker).toBe("a)");
   });
 
+  it("takes no short item that ends in a semicolon for a heading (W-1896)", () => {
+    const kinds = (end: string) =>
+      page(
+        [full(words(60)), short("in steps:"), `1. Assess${end}`, `2. Plan${end}`, "3. Sustain."],
+        {
+          lp: 30,
+        },
+      ).blocks.filter((b) => b.kind === "list").length;
+    expect(kinds(";")).toBe(1);
+    expect(kinds("")).toBe(0);
+  });
+
   it("ends a list at an item set in a larger size (W-64, check round)", () => {
     const pb = page([
       "1. apples",

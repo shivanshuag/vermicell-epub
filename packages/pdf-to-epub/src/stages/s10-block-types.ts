@@ -1066,6 +1066,8 @@ function isolatedNumber(p: Paragraph, stats: BookStats): boolean {
   if (!p.item || p.item.family === "bullet") return false;
   const text = linesText(p.lines);
   if (p.attrs.align === "center") return true;
+  // W-1896: nor a heading when it ends as an item in a sentence ("1. Assess;"), as in W-42.
+  if (/[;,]$/u.test(text)) return false;
   const iso =
     (p.stepBefore ?? Infinity) >= stats.paraPitch && (p.stepAfter ?? Infinity) >= stats.paraPitch;
   return iso && words(text) <= 3;

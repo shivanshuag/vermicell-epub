@@ -53,7 +53,7 @@ import {
 } from "./stages/s4-book-triage.ts";
 import { detectFurniture, giveBackHeads, textEdges } from "./stages/s5-furniture.ts";
 import { columnGrid, orderPage } from "./stages/s6-reading-order.ts";
-import { computeBookStats } from "./stages/s7-statistics.ts";
+import { computeBookStats, printedHeads } from "./stages/s7-statistics.ts";
 import { bookNoteSize, findNoteZone, noteOpen } from "./stages/s8-footnote-zones.ts";
 import { buildParagraphs, isPoemBook, loneStop, signPiecesOnly } from "./stages/s9-paragraphs.ts";
 import { referencePage } from "./stages/s9-reference.ts";
@@ -850,23 +850,16 @@ async function convertOnce(
     );
     if (besideTitle.size) addRules({ "W-2165": besideTitle.size });
     stage("s7");
+    const order = (page: PageLines) =>
+      orderPage(page, { grid, back: page.index >= (2 / 3) * pages.length });
     // W-31 (changed with W-2087): the margins are those of the pages as printed, so that taking a
     // head out changes no other page.
-    const stats = timed("s7", () => {
-      const printed = pages.map((page, i) => {
-        const lines = page.lines.map((l) =>
-          l.furnitureRule === "W-2087" ? { ...l, furniture: undefined } : l,
-        );
-        const layout = layouts[i] as PageLayout;
-        return lines.some((l, k) => l !== page.lines[k])
-          ? orderPage({ ...page, lines }, { grid, back: page.index >= (2 / 3) * pages.length })
-          : layout;
-      });
-      return computeBookStats(
+    const stats = timed("s7", () =>
+      computeBookStats(
         textEdges(layouts, furniture.notes),
-        textEdges(printed, furniture.notes),
-      );
-    });
+        textEdges(printedHeads(pages, layouts, order), furniture.notes),
+      ),
+    );
     // W-2085: a book that opens its speech with dashes.
     if (timed("s9", () => speechDashes(layouts, stats))) stats.speech = true;
     // W-2128: a book with many poems.

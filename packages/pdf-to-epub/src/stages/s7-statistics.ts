@@ -21,7 +21,7 @@ import {
   SPACING_BAND_FRACTION,
   SPACING_BAND_TOL,
 } from "../constants.ts";
-import type { BookStats, Line, MarginStats, PageLayout, Region } from "../types.ts";
+import type { BookStats, Line, MarginStats, PageLayout, PageLines, Region } from "../types.ts";
 
 /** Our reading of W-29 step 4's "frequent enough": at least this share of the main band. */
 const SWAP_MIN_SHARE = 0.5;
@@ -37,8 +37,49 @@ const HANG_MIN_PAIRS = 2;
  */
 const STEP2_MIN_SHARE = 1 / 30;
 
-/** `printed`: the pages with the heads W-2087 took out, for the margins (W-31). */
-export function computeBookStats(layouts: PageLayout[], printed = layouts): BookStats {
+/**
+ * W-1890, W-1892: the pages without the text of panels: its narrow lines and smaller type say
+ * nothing of the book's margins and body type. A book mostly of panels keeps it.
+ */
+function withoutPanels(layouts: PageLayout[]): PageLayout[] {
+  const lines = layouts.flatMap((l) => l.regions.flatMap((r) => r.lines));
+  const own = lines.filter((l) => !l.panel).length;
+  if (own === lines.length || own < 0.5 * lines.length) return layouts;
+  return layouts.map((l) =>
+    l.regions.some((r) => r.lines.some((x) => x.panel))
+      ? {
+          ...l,
+          regions: l.regions
+            .map((r) => ({ ...r, lines: r.lines.filter((x) => !x.panel) }))
+            .filter((r) => r.lines.length),
+        }
+      : l,
+  );
+}
+
+/**
+ * W-31 (changed with W-2087): the pages as printed, with the heads W-2087 took out, so that taking
+ * a head out changes the margins of no other page.
+ */
+export function printedHeads(
+  pages: PageLines[],
+  layouts: PageLayout[],
+  order: (page: PageLines) => PageLayout,
+): PageLayout[] {
+  return pages.map((page, i) => {
+    const lines = page.lines.map((l) =>
+      l.furnitureRule === "W-2087" ? { ...l, furniture: undefined } : l,
+    );
+    return lines.some((l, k) => l !== page.lines[k])
+      ? order({ ...page, lines })
+      : (layouts[i] as PageLayout);
+  });
+}
+
+/** `heads`: the pages with the heads W-2087 took out, for the margins (W-31). */
+export function computeBookStats(pages: PageLayout[], heads = pages): BookStats {
+  const layouts = withoutPanels(pages);
+  const printed = heads === pages ? layouts : withoutPanels(heads);
   const { size, font, italic, smallSize } = bodyFont(layouts);
   const { linePitch, paraPitch, spaced } = pitches(layouts, size);
   const odd = margins(

@@ -3,6 +3,8 @@
 // region: "Equation (1.1): dρ(u) = …", "Table 2: Parameter values …", "Figure 3: …".
 
 const MAX_ALT = 300;
+/** W-1894: the words of a labelled picture. */
+const MAX_LABELS = 2000;
 
 // MathType's private encoding (W-92): brackets "ð" "Þ", "¼" for "=", "þ" for "+", "À" for "−".
 const MATHTYPE: Record<string, string> = { ð: "(", Þ: ")", "¼": "=", þ: "+", À: "−" };
@@ -74,13 +76,24 @@ const TRAILING_NUMBER = /(?<![_^])\((\d+(?:\.\d+)*[a-z]?)\)\s*$/u;
 /** The same number read out of order: just after the equation's closing "." or ",". */
 const PUNCTUATED_NUMBER = /[.,]\s*\((\d+(?:\.\d+)*[a-z]?)\)(?=\s|$)/u;
 
+/** The text up to a limit of characters, cut between words. */
+function cutAtWord(text: string, max: number): string {
+  const chars = [...text];
+  if (chars.length <= max) return text;
+  const head = chars.slice(0, max - 1).join("");
+  const space = head.lastIndexOf(" ");
+  return `${space > max / 2 ? head.slice(0, space) : head}…`;
+}
+
 /** W-124: the alt text of a float's picture. */
 export function floatAlt(f: {
   kind: string;
   text?: string;
   number?: string;
   caption?: string;
+  labels?: string;
 }): string {
+  if (f.labels) return cutAtWord(f.labels, MAX_LABELS);
   let alt = "";
   if (f.caption?.trim()) alt = captionAlt(f.caption);
   else if (f.kind === "equation") {

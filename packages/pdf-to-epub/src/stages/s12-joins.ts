@@ -401,6 +401,12 @@ function listRunsOn(list: ListBlock, listSeg: Segment, n: ListBlock, seg: Segmen
   const numbers = list.items.map((i) => Number(/^\d+(?=\.?$)/.exec(i.marker.trim())?.[0] ?? NaN));
   const last = numbers.at(-1) as number;
   if (last > 1 && last < (numbers.at(-2) ?? 0)) return false;
+  // (Changed with W-1890) a panel's list ends with the panel: the next page's "► Introduction" in
+  // larger type is a heading with the same mark.
+  const ls = typeSize(list);
+  const ns = typeSize(n);
+  const own = list.lines?.some((l) => l.panel) && !n.lines?.some((l) => l.panel);
+  if (own && ls !== undefined && ns !== undefined && !sameSize(ls, ns)) return false;
   return Math.abs(list.box.x - a - (n.box.x - b)) <= SAME_LEFT_TOL;
 }
 
@@ -790,6 +796,11 @@ function shouldJoin(
   if (
     !nSeg.column &&
     !runsOn &&
+    !numberRunsOn(
+      p,
+      n,
+      hadRoom(pl, nl, segmentRight(pSeg, margins(stats, pl.pageIndex)), stats.bodySize),
+    ) &&
     targets.some((t) => t.pageIndex === nl.pageIndex && (t.y === undefined || t.y <= nl.box.y + lp))
   ) {
     return "W-49";
@@ -802,7 +813,14 @@ function shouldJoin(
   const nText = inlineText(n.content).trimStart();
   const room = hadRoom(pl, nl, segmentRight(pSeg, pm), stats.bodySize);
   const lower = /^\p{Ll}/u.test(nText);
-  if (endsSentence(pText) && !(lower && !room)) return undefined;
+  // W-1899: a shape after a full stop ends an article where the next text is set in another size
+  // or stands on the same page. Overleaf, in the same size, it may be the sign to turn the page.
+  const ps = typeSize(p);
+  const ns = typeSize(n);
+  const marked =
+    pl.pageIndex === nl.pageIndex || (ps !== undefined && ns !== undefined && !sameSize(ps, ns));
+  if (endsSentence(marked ? pText.replace(END_MARK, "") : pText) && !(lower && !room))
+    return undefined;
   // N is not indented, in an indented book, and starts at the margin.
   const left = segmentLeft(nSeg, nm, nl);
   if (indentedStart(n, nl, nSeg, nm)) return undefined;
@@ -867,6 +885,25 @@ function capitalRunsOn(
   if (!nl) return false;
   const nm = margins(stats, nl.pageIndex);
   return nm.indent !== undefined && !indentedStart(n, nl, nSeg, nm);
+}
+
+/** W-1899: a sign that magazines and journals set after the last sentence of an article or page. */
+const END_MARK = /\s*[■□▪▫◆◇●]\s*$/u;
+
+/**
+ * W-1898: the sentence visibly runs on into a number, in a book with no indent to tell by. P's
+ * last line is full and stops in a word or a comma, and N, in the same type, opens with a number
+ * and a word in lower case ("…between 2010/11 and" / "2023/24, with the most…"). A numbered
+ * item has a stop or a bracket after its number, and a numbered head a capital.
+ */
+function numberRunsOn(p: ParagraphBlock, n: ParagraphBlock, room: boolean): boolean {
+  const pText = inlineText(p.content).trimEnd();
+  if (room || !/[\p{L},]$/u.test(pText) || endsSentence(pText)) return false;
+  if (!/^\p{Nd}+(?:[./–-]\p{Nd}+)*,?\s+\p{Ll}/u.test(inlineText(n.content).trimStart()))
+    return false;
+  const ps = typeSize(p);
+  const ns = typeSize(n);
+  return ps !== undefined && ns !== undefined && sameSize(ps, ns);
 }
 
 /** The x span of a paragraph's lines on the page of `at`. */

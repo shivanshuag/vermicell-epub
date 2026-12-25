@@ -104,6 +104,47 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(r.blocks).toHaveLength(2);
   });
 
+  it("runs on into a number past a link target, in a book with no indent (W-1898)", () => {
+    const over = (last: string, first: string) =>
+      joinPages({
+        pages: [
+          { index: 0, blocks: [endingPage(0, last)] },
+          { index: 1, blocks: [startingPage(1, first)] },
+        ],
+        stats: stats({
+          odd: { left: 50, right: 350, width: 300 },
+          even: { left: 50, right: 350, width: 300 },
+        }),
+        targets: [{ pageIndex: 1, y: 50 }],
+      }).blocks.length;
+    expect(over("fell by a third between 2010/11 and", "2023/24, with the poorest hit")).toBe(1);
+    expect(over("fell by a third between 2010/11 and", "2. the poorest were hit")).toBe(2);
+    expect(over("fell by a third between 2010/11 and", "3 Results by region")).toBe(2);
+    expect(over("fell by a third in those years.", "2023/24, with the poorest hit")).toBe(2);
+  });
+
+  it("does not run on past the mark that ends an article (W-1899)", () => {
+    const ends = [endingPage(0, "and the team won the prize for it. ■")];
+    const quote = startingPage(1, "“The new coat heals");
+    quote.lines = quote.lines?.map((l) => ({ ...l, size: 1.4 * l.size }));
+    expect(run([ends, [quote]]).blocks).toHaveLength(2);
+    // An arrow to the next page can be mapped to the same character.
+    expect(run([ends, [startingPage(1, "The coat heals")]]).blocks).toHaveLength(1);
+    // In the next column of the same page it ends the article in any size.
+    const columns = (last: string) => {
+      const col = (x: number, to: number) => {
+        const lines: Line[] = [];
+        for (let y = 60; y <= to; y += 12)
+          lines.push(line("Words in a column", x, y, { width: 140 }));
+        return lines;
+      };
+      const left = para([...col(50, 516), line(last, 50, 528, { width: 140 })]);
+      return run([[left, para(col(210, 300))]]).blocks.length;
+    };
+    expect(columns("they won for it. ■")).toBe(2);
+    expect(columns("they won for the")).toBe(1);
+  });
+
   it("joins over a full-page plate and over notes, placing them after the paragraph", () => {
     const note: NoteBlock = {
       kind: "note",

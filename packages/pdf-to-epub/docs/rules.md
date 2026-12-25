@@ -3208,6 +3208,16 @@ It was cut from the text, and its lines came back as a paragraph each.
 *(Changed in WP-HY.)* An open note goes on in another column only where that column's text ends below the
 note's first line. The labels of a chart end above its source line, and became one paragraph with it.
 
+**W-1895 A list over the notes.** *(New in WP-GQ.)* A page's notes are set in one size and count
+once. When a line further down, in smaller type (SAME_SIZE_TOL), opens with the marker the zone
+would start with, and all below it is in that type too, the zone starts there, and what stands
+over it is a list of the text. *Why:* a
+list in type a little smaller than the body's went to the notes, away from the sentence it belongs
+to. Only a number counts: a symbol comes again before each of a paper's dates. The sizes of a
+scan's text vary from line to line, so one smaller line is no proof. *Could go wrong:*
+notes whose own text holds a list in still smaller type, numbered alike, lose their first part to
+the body.
+
 *(Changed in WP-BT, W-1210.)* Where these tests find no zone, a foot set close under the text in
 the book's note size, opening with a marker the page raises as a reference, is still a zone.
 
@@ -4460,8 +4470,9 @@ family (bullets, digits, letters, Roman numerals) form one list:
   "3. Experiments and Results" after items "1." and "2.", is a section heading.
 
 A numbered "list" that consists of one item, centred or isolated, is a heading candidate (W-43),
-not a list. *Origin:* new. *Why:* literal markers survive any renumbering mistake and render identically on every
-reader.
+not a list. *(W-1896, changed in WP-GQ.)* Not when it is isolated and ends in a comma or semicolon
+("1. Assess;"): that is an item in a sentence, as in W-42. *Origin:* new. *Why:* literal markers
+survive any renumbering mistake and render identically on every reader.
 
 ### Tables, contents entries, index pages (S10)
 
@@ -5169,7 +5180,7 @@ alt is:
   (n)" alone when nothing is left. An equation W-92 found no number for, whose text ends with
   one ("… (2)") or has one right after a "." or "," (read out of order), takes that number;
 - otherwise empty.
-At most 300 characters (cut with "…"). W-123 then maps the maths letters in it. *Why:* the raw
+At most 300 characters (cut with "…"). W-123 then maps the maths letters in it. A picture with words on it has W-1894's. *Why:* the raw
 text (") dρ(u) = Z−1 exp λ u4dx dμ(u)") read as noise to a screen reader.
 
 **W-126 Title and byline.** *(New in X4 round; after S16, before metadata.)* On the front-matter
@@ -5473,6 +5484,106 @@ labels of a pie chart or an infographic line up in rows, and were written as cel
 picture. A region with a content picture is a figure when its caption is a figure's and no rule
 parts its rows (its own frame does not count), or when it has no caption and LABEL_SHARE of its
 words lie on one picture that no rule crosses. A real table keeps its cells (W-1831).
+
+**W-1894 The words of a picture as its alt text.** *(New in WP-GQ; S16 `labelWords`.)* A picture
+W-1832 makes holds words that are nowhere else in the book, so its alt text is those words, not its
+caption, which stands under it. They are read in S6's order, as if the lines were a page of their
+own, and label by label: pieces COLUMN_GAP_EM apart are labels of their own, and a label goes on with
+the line close under it that is centred or flush with it, in the same size. A line given back to the
+text (W-1044, W-1046) and a label the caption says again are left out. At most MAX_LABELS characters, cut
+between words. *Why:* the 200 words of an infographic could be neither searched nor read aloud.
+*Could go wrong:* a chart's numbers are read as a row without their place.
+
+**W-1897 A table taken for a display.** *(New in WP-GQ; S16 `namedRows`.)* A sign in a table's head
+("x̄ ± s") starts a display (W-92), which then grows over all the table's rows. A display with no
+number whose lines hold NAMED_ROWS_MIN rows or more that open with a word and go on with numbers in
+cells of their own is the picture of a table, and has W-1894's words as its alt text. *Why:* a whole
+table was read out as an equation, cut after 300 characters. *Could go wrong:* a list of named
+constants set as one display is called a table; its picture is the same.
+
+**W-1898 A sentence runs on into a number.** *(New in WP-GQ; S12 `shouldJoin`; changes W-49, W-960.)*
+A link or outline target at the top of page N does not stop the join when P's last line is full and
+stops in a word or a comma, and N, in the same type, opens with a number and a word in lower case
+("…between 2010/11 and" / "2023/24, with the most…"). W-960 reads a number there only in a book that
+indents its paragraphs. A number with a stop or a bracket (an item) or before a capital (a head)
+still starts anew. *Why:* a report links every note back to its mark, so each page has targets, and
+a year at a page's top cut the sentence. *Could go wrong:* an item set as a bare number and a word
+in lower case, after a full line without a stop.
+
+**W-1899 The mark that ends an article.** *(New in WP-GQ; S12 `shouldJoin`; changes W-47.)* A square,
+diamond or disc (■ □ ▪ ▫ ◆ ◇ ●) after a full stop is the sign of an article's end: the sentence before
+it has ended, and text in another size, or on the same page, is not joined to it. On the next page
+in the same size it may be the arrow
+that sends the reader overleaf (its font can map it to the same character), so W-47 decides as
+before. *Why:* the pull quote in the next column ran on in the last paragraph.
+
+**W-1890 A shading painted in pieces.** *(New in WP-GQ; S16 `textGrounds`, before W-114's
+clusters.)* Word and page-layout programs paint one tint as many fills that touch: a strip per line,
+a block per column, a border in short bars. Each looked like a table's row or a drawing's piece, so
+a box of paragraphs was a figure and its words were in the picture. Fills 12 B wide or more that
+touch (GROUND_TOUCH_PT) are one ground, when two of them stand apart (neither holds the other). It
+is text's when the lines on it, clear of any picture or drawing, hold 2 × FLOAT_PROSE_MIN_WORDS
+words and 0.6 of all its words, 0.6 of them have SIDE_TEXT_LINE_WORDS words, and at most 0.2 of them
+stand level with another piece on the same fill, with a number, or with words on a shading beside it
+(rows of cells, a table's shaded label column). A ground that is a grid of text cells (W-601) is
+left alone, and so are:
+
+- an infographic: a number of POSTER_NUMBER_EM × B or more on it, or a title the file marks as
+  decoration, which only the picture shows;
+- three columns or more, one of them under SIDE_PANEL_MIN_LINES lines: S6 cannot tell gutters that
+  short and would read across them;
+- a form or a table with column rules: an upright rule inside it that runs on past it, or that does
+  not part running text on both sides (a gutter's rule does);
+- a band that holds only a caption: it shares its border with the frame of the picture or table
+  under it, and without that border the caption was too far off to be its own;
+- a table's column: two of its pieces or more each have a fill with words on it beside them, as tall
+  and at the same height;
+- the band under a drawing that opens with its caption (`underDrawing`): it holds the figure's
+  legend, and without it the drawing fell into pieces whose labels ran into the text. A legend whose
+  drawing is on another page is text.
+
+Its fills, borders and thin rules leave the clusters, its lines are no cells of a table with no
+rules (W-139, W-240), and the pictures on it are judged on their own. *Why:* boxes of a report, a
+guide and an advert were pictures of their paragraphs. *Could go wrong:* a table of one column of
+sentences, shaded in turn, reads as paragraphs.
+
+**W-1892 Side panels.** *(New in WP-GQ; S16 `sidePanelArt`, W-114 step 2.)* A panel (key points, a
+paper's dates and addresses) is one frame, tint or side rule, thin rules between its items and often
+a logo. Its column is narrow, so none of its lines holds the words of prose (W-868) and all of it
+was a figure. It is text when it has SIDE_PANEL_MIN_LINES lines or more, of SIDE_PANEL_LINE_WORDS
+words or more on average, SIDE_PANEL_SHARE of them start or end level, few are numbers or stand in
+rows, and no rule or drawing meets a line. Text the file marks as decoration keeps it a picture. A
+rule is a border or a separator when it is half as long as the panel; shorter ones are a drawing.
+Its pictures (SIDE_PICTURE_EM long, a line tall) are then figures of their own, however small, and
+its text is no label of them. A panel that is text by the rules above keeps every word: only the
+drawings in it that hold none, and are more than thin rules, are pictures. Names set over a banner in it stay text, and the image is placed by
+itself (W-80). *Could go wrong:* a drawing in a frame beside a long flush list of its parts gives
+the list back as text.
+
+*A panel that a paragraph runs round (W-1890, W-1892; `cutsParagraph`).* Text beside a panel is
+narrower than the text over and under it. While the panel is a picture, S6 reads both as one region;
+with its lines on the page S6 parts them, and the panel came between the two halves of a sentence.
+The page is laid out both ways: when two lines that follow each other in one paragraph or list item
+(one size, one left edge, a step of PARAGRAPH_STEP × the pitch or less) no longer do, the panel
+stays the picture it was. Two panels can stand beside one column, so each is tried while the others
+not yet read are pictures. A picture that stays in a panel counts as well.
+The page's other regions are not known at that point, so a page on which any panel became text is
+laid out once more when it is finished, with its panels as text and as pictures (`floatsUncut`).
+There a full line that the panel's wider text makes a short one counts too, as S9 would end the
+paragraph at it, and two lines that each end a sentence do not. If one paragraph parts, all panels
+of the page stay pictures. Lines and regions do not say it all: S9 builds the paragraphs. So once
+every page's pictures are known, S7 measures the book as it is with them, and S9 builds each such
+page both ways (`settlePanels`). Two lines of one paragraph that no longer are, or prose that
+became verse, keep the page's panels pictures, also where the first line ends a sentence; a list's
+item that was run into the text before it may leave it (`paragraphsPart`). So does a line of the
+text that a table or picture takes in. A list that ends a panel does not go on, over the page, in a
+line of another size with the same mark (S12 `listRunsOn`): "► Introduction" is a heading. *Why:* beside a panel
+that reached further right, "…of energy suppliers." had room for the next word and ended its
+paragraph; right-to-left lines beside a chart became verse. S7 leaves the lines that a picture would hold out of the book's margins,
+pitch and type sizes, and only those (S16 finds the page's pictures both ways to know them): a
+margin note's narrow lines moved the page's right edge, and lines that had been full ended their
+paragraphs. Leaving out panels that are text either way moved the edge half a point the other
+way, and a full line had room for the next word. A whole sentence is worth more than the panel's text.
 
 **W-1764 A bold head over plain cells.** *(New in WP-GC; S16 `gridOf`, W-130.)* A second row that
 opens in lower case is taken for the header's wrapped second line. Not when every cell of the

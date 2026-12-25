@@ -135,3 +135,26 @@ describe("S7 book statistics", () => {
     expect(computeBookStats(layouts).bodySize).toBe(10);
   });
 });
+
+describe("W-1890, W-1892 the text of panels", () => {
+  const layout = (body: number, aside: number): PageLayout => {
+    const own = Array.from({ length: body }, (_, i) =>
+      line(bodyText(0, i, 80), 50, 100 + 12 * i, { width: 400 }),
+    );
+    const panel = Array.from({ length: aside }, (_, i) => ({
+      ...line(bodyText(1, i, 16), 480, 100 + 12 * i, { width: 80 }),
+      row: 100 + i,
+      panel: true as const,
+    }));
+    return orderPage(page(0, [...own, ...panel]));
+  };
+
+  it("does not move the book's margins", () => {
+    const { odd, bodySize, linePitch } = computeBookStats([layout(30, 0)]);
+    expect(computeBookStats([layout(30, 14)])).toMatchObject({ odd, bodySize, linePitch });
+  });
+
+  it("counts in a book that is mostly panels", () => {
+    expect(computeBookStats([layout(4, 20)])).not.toEqual(computeBookStats([layout(4, 0)]));
+  });
+});

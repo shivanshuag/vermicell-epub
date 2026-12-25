@@ -148,6 +148,30 @@ describe("S8 note zones", () => {
     expect(count(300)).toBe(2);
     expect(count(200)).toBe(1);
   });
+  it("leaves a list to the text whose numbers the notes count again in smaller type (W-1895)", () => {
+    const at = (texts: string[], y: number, lp: number, size: number) =>
+      stack(
+        texts.map((c) => ({ c, s: { size } })),
+        { y, lp },
+      );
+    const list = at(["1. a passport", "2. a card", "3. a permit"], 160, 11, 8.5);
+    const under = ["1. The passport may be out of date.", "2. The card is the new one."];
+    const zone = (notes: ReturnType<typeof at>) =>
+      findNoteZone(0, [region([...body(), ...list, ...notes])], s).notes.map((l) => l.text);
+    expect(zone(at(under, 215, 9, 7))).toEqual(under);
+    // In one size they are all notes, though a number comes again.
+    expect(zone(at(under, 193, 11, 8.5))).toHaveLength(5);
+    // Nor does a scan whose sizes vary part its notes at a number that comes again.
+    const uneven = [
+      ...at(["1. The card is new."], 193, 11, 7),
+      ...at(["2. So is this."], 204, 11, 8.5),
+    ];
+    expect(zone(uneven)).toHaveLength(5);
+    // A symbol before each of a note's dates counts nothing.
+    const dates = at(["* Received: May", "* Revised: June"], 160, 11, 8.5);
+    const all = [...body(), ...dates, ...at(["* Accepted: July"], 193, 9, 7)];
+    expect(findNoteZone(0, [region(all)], s).notes).toHaveLength(3);
+  });
   it("leaves a page of all small text alone", () => {
     const lines = stack([
       { c: "1. Small", s: { size: 8 } },

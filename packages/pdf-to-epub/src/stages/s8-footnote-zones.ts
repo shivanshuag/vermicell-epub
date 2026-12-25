@@ -379,6 +379,24 @@ function closeZone(
   return { at: foot.top, notes: lines.slice(foot.top), continues: true };
 }
 
+/**
+ * W-1895: the line that starts the notes when line k opens a list above them, or -1: further down
+ * a line in smaller type opens with the same number. A page's notes are set in one size and count
+ * once; a list in type a little smaller than the body's, with the notes under it, passed for notes
+ * and moved to the end of its section.
+ */
+function restartsBelow(lines: Line[], k: number): number {
+  const first = lines[k] as Line;
+  const marker = markerText(first);
+  // Symbols are repeated by a list of notes; they do not count.
+  if (!marker || !/^\p{Nd}/u.test(marker)) return -1;
+  const size = textSize(first) * (1 - SAME_SIZE_TOL);
+  // All below is in the smaller type; a scan's sizes vary from one line to the next.
+  let from = lines.length;
+  while (from > k + 1 && textSize(lines[from - 1] as Line) < size) from--;
+  return lines.findIndex((l, i) => i >= from && markerText(l) === marker);
+}
+
 /** W-33 in one region: the index of the zone's first line, or nothing. */
 function zoneIn(
   regions: Region[],
@@ -423,6 +441,12 @@ function zoneIn(
     if (!startsWithNoteMarker(line) && !continues) continue;
     // W-642: a note running over from the last page is set smaller than the page's other text.
     if (continues && !smallerThanPage(lines.slice(k), regions, ri, lines.slice(0, k))) continue;
+    // W-1895: a numbered list above the page's notes, which start again below it.
+    const restart = continues ? -1 : restartsBelow(lines, k);
+    if (restart > 0) {
+      k = restart - 1;
+      continue;
+    }
     return { at: k, notes: lines.slice(k), continues };
   }
   return undefined;

@@ -66,6 +66,7 @@ import type {
   ListBlock,
   PageLines,
   PageRenderer,
+  Paragraph,
   ParagraphBlock,
   PathBox,
   Run,
@@ -79,8 +80,11 @@ import { hangs as hangingSign } from "./s3-lines.ts";
 import { mathReading, plainScripts, termText } from "./s3-scripts.ts";
 import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
 import { runsOn } from "./s6-flow.ts";
-import { isSmallType, smallTypeCut } from "./s7-statistics.ts";
-import { allMono } from "./s9-paragraphs.ts";
+import { type ColumnGrid, columnGrid, orderPage } from "./s6-reading-order.ts";
+import { computeBookStats, isSmallType, printedHeads, smallTypeCut } from "./s7-statistics.ts";
+import { allMono, buildParagraphs } from "./s9-paragraphs.ts";
+import { speechDashes } from "./s9-speech.ts";
+import { buildLexicon, resolveHyphens } from "./s13-hyphenation.ts";
 import {
   boxDiagrams,
   closedGrid,
@@ -93,6 +97,7 @@ import {
 import { edgeText } from "./s16-figure-edges.ts";
 import { floatAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
+import { labelWords } from "./s16-label-words.ts";
 import { photoTable } from "./s16-photo-tables.ts";
 import { ruledRtlTables } from "./s16-ruled-rtl.ts";
 import { sideCaptions } from "./s16-side-captions.ts";
@@ -114,6 +119,8 @@ export interface FloatMetrics {
   smallSize?: number;
   /** W-2065: the book's body type is a typewriter face (a typescript). */
   monoBody?: boolean;
+  /** W-1890, W-1892: the book's columns as S6 will find them, made when first asked for. */
+  grid?: () => ColumnGrid;
 }
 
 export interface FloatsResult {
@@ -1090,6 +1097,8 @@ interface Candidate {
   plain?: boolean;
   /** W-1590: the verified cell grid of a compact unruled table. */
   compactGrid?: TableGrid;
+  /** W-1892: a picture out of a side panel, which may be a logo of one line's height. */
+  side?: true;
 }
 
 /**
@@ -1593,8 +1602,9 @@ function graphicClusters(
   lines: Line[],
   captionLines: Set<Line>,
   panels: Set<PathBox>,
+  grounds: Set<PathBox>,
   repeated: ReadonlySet<string> = new Set(),
-): Array<{ box: Box; paths: PathBox[]; images: number; panel: boolean }> {
+): Cluster[] {
   // W-152: an Artifact line inside the page's middle is not a running head; it may be a
   // chart's label, and a chart's paths are not furniture for being beside it.
   const labels = new Set(chartLabels(page));
@@ -1605,6 +1615,7 @@ function graphicClusters(
   type El = { box: Box; path?: PathBox; image?: boolean; grid?: number };
   const els: El[] = [];
   const tints = textTints(page, m, lines);
+  for (const p of grounds) tints.add(p);
   const tintThin = FLOAT_TINT_THIN_EM * m.bodySize;
   // W-869: page-wide bands that touch make one section; it is a backdrop when text of the body's
   // size (a caption, a title, a paragraph) sits on one of its bands. A section with only a
@@ -1980,6 +1991,559 @@ function textTints(page: PageLines, m: FloatMetrics, lines: Line[]): Set<PathBox
             break;
           }
   return out;
+}
+
+/** W-1890: fills this close touch: they are drawn edge to edge, up to rounding. */
+const GROUND_TOUCH_PT = 1;
+
+/** W-1890: a number this many times the body's size is a poster's count, not running text. */
+const POSTER_NUMBER_EM = 2;
+
+/** W-1890: the letters and digits that make a piece of text a cell: no bullet or list number. */
+const LIST_LABEL = /^(?:[^\p{L}\p{N}]*|[([]?(?:\d{1,2}|\p{L})[.)\]]?)$/u;
+
+/**
+ * W-1890: a shading painted in pieces under running text. Word and page-layout programs paint one
+ * tint as many fills that touch: a strip per line, a block per column, a border in short bars.
+ * Each fill looked like a table's row or a drawing's piece (`textTints` takes a tint one fill at
+ * a time), so the box was a "figure" and its text was in the picture. Fills at least a prose
+ * line wide (12 B) that touch are one ground. It is text's when the lines on it, clear of any
+ * picture or drawing, are running text and not rows of cells. Its pieces, borders and thin rules
+ * leave the clusters; the pictures on it stay and are judged on their own. Its lines are no cells
+ * of a table with no rules (W-139, W-240): narrow columns side by side looked like one.
+ */
+export function textGrounds(
+  page: PageLines,
+  m: FloatMetrics,
+  lines: Line[],
+  captionLines: ReadonlySet<Line> = new Set(),
+) {
+  const out = { paths: new Set<PathBox>(), lines: new Set<Line>() };
+  const paths = page.paths ?? [];
+  const thin = FLOAT_TINT_THIN_EM * m.bodySize;
+  const onPage = (b: Box) =>
+    b.x >= -2 && b.y >= -2 && right(b) <= page.width + 2 && bottom(b) <= page.height + 2;
+  const pieces = paths.filter(
+    (p) =>
+      p.fill &&
+      !p.shading &&
+      p.box.width >= 12 * m.bodySize &&
+      onPage(p.box) &&
+      !(p.box.width > 0.98 * page.width && p.box.height > 0.98 * page.height),
+  );
+  if (pieces.length < 2) return out;
+  const decoration = chartLabels(page);
+  const seen = new Set<PathBox>();
+  const found: (Panel & { paths: PathBox[]; text: Line[] })[] = [];
+  for (const first of pieces) {
+    if (seen.has(first)) continue;
+    const ground = [first];
+    seen.add(first);
+    for (const g of ground)
+      for (const o of pieces)
+        if (!seen.has(o) && near(o.box, g.box, GROUND_TOUCH_PT)) {
+          ground.push(o);
+          seen.add(o);
+        }
+    const tints = ground.filter((g) => !slight(g.box, thin));
+    // Painted in pieces: two fills side by side, not a panel with a box on it.
+    const apart = (a: Box, b: Box) =>
+      !sameBox(a, b) && !(holdsBox(a, b) && a !== b) && !(holdsBox(b, a) && a !== b);
+    if (!tints.some((g) => tints.some((o) => apart(g.box, o.box)))) continue;
+    const on = lines.filter((l) => !l.furniture && ground.some((g) => centreIn(l.box, g.box, 0)));
+    // A band that holds only a caption is the picture's, and shares its border with the frame.
+    const text = on.filter((l) => !captionLines.has(l) && !LIST_LABEL.test(l.text.trim()));
+    if (!text.length) continue;
+    // An infographic: a count set large on it, or a title the file marks as decoration, which
+    // the picture shows and the text would lose.
+    const poster =
+      on.some((l) => l.size >= POSTER_NUMBER_EM * m.bodySize && /\d/.test(l.text)) ||
+      decoration.some((l) => ground.some((g) => centreIn(l.box, g.box, 0)));
+    if (poster) continue;
+    // Other ink on it: a picture, a bar, a drawing. The words over it are its labels.
+    const box = union(ground.map((g) => g.box));
+    // The band under a figure that holds its legend: without it the drawing falls into pieces.
+    if (on[0] && captionLines.has(on[0]) && underDrawing(page, box, on, lines, ground, m)) continue;
+    const ink = [
+      ...paths.filter((q) => !ground.includes(q) && !slight(q.box, thin)).map((q) => q.box),
+      ...page.images.map((im) => im.box),
+    ].filter((b) => centreIn(b, box, 0) && !holdsBox(b, box));
+    const free = text.filter(
+      (l) => !ink.some((b) => xOverlap(b, l.box) > 0.5 && yOverlap(b, l.box) > 0.5),
+    );
+    const count = (ls: Line[]) => ls.reduce((n, l) => n + words(l.text), 0);
+    const total = count(free);
+    if (total < 2 * FLOAT_PROSE_MIN_WORDS || total < 0.6 * count(text)) continue;
+    const running = free.filter((l) => words(l.text) >= SIDE_TEXT_LINE_WORDS);
+    if (running.length < 2 || running.length < 0.6 * free.length) continue;
+    // Three columns of a few lines each: too short for S6 to tell their gutters, and text in the
+    // wrong order is worse than a picture in the right one.
+    const columns: Line[][] = [];
+    // Shortest first: a title across the columns joins none.
+    for (const l of [...running].sort((q, r) => q.box.width - r.box.width)) {
+      const own = columns.filter((c) => c.some((o) => xOverlap(o.box, l.box) > 0));
+      if (!own.length) columns.push([l]);
+      else if (own.length === 1) own[0]?.push(l);
+    }
+    if (columns.length > 2 && columns.some((c) => c.length < SIDE_PANEL_MIN_LINES)) continue;
+    // Two pieces level with each other on one fill are cells of a row.
+    const under = (l: Line) =>
+      ground
+        .filter((g) => centreIn(l.box, g.box, 0))
+        .reduce((a, g) => (a.box.width <= g.box.width ? a : g));
+    const cells = text.filter(
+      (l) =>
+        cellGaps(l) >= 2 ||
+        text.some(
+          (o) =>
+            o !== l &&
+            Math.abs(o.baseline - l.baseline) < 0.5 * m.bodySize &&
+            xOverlap(o.box, l.box) < -m.bodySize &&
+            under(o) === under(l),
+        ),
+    );
+    if (cells.length > 0.2 * text.length) continue;
+    // Nor the shaded label column of a table: numbers, or words on a fill of their own, stand
+    // level with its lines beside it.
+    const fills = paths.filter(
+      (q) => q.fill && !slight(q.box, thin) && !ground.includes(q) && !holdsBox(q.box, box),
+    );
+    const beside = lines.filter(
+      (o) =>
+        !on.includes(o) &&
+        o.box.y < bottom(box) &&
+        bottom(o.box) > box.y &&
+        (NUMERIC_CELL.test(o.text.trim()) || fills.some((q) => centreIn(o.box, q.box, 0))),
+    );
+    const rows = text.filter((l) =>
+      beside.some((o) => Math.abs(o.baseline - l.baseline) < 0.5 * m.bodySize),
+    );
+    if (rows.length > 0.2 * text.length) continue;
+    // Nor a table's column of shaded cells: two pieces or more each have a fill with words on it
+    // beside them, as tall and at the same height.
+    const level = (g: Box, q: Box) =>
+      Math.abs(g.y - q.y) <= thin && Math.abs(bottom(g) - bottom(q)) <= thin;
+    const cellRow = tints.filter((g) =>
+      fills.some((q) => level(g.box, q.box) && beside.some((o) => centreIn(o.box, q.box, 0))),
+    );
+    if (cellRow.length >= 2) continue;
+    // Nor a row of a drawn table: a column rule inside its edges runs on past it, or parts its
+    // running text from cells. A rule between two columns of running text is a gutter.
+    const column = paths.some(
+      ({ box: q }) =>
+        q.width <= thin &&
+        q.height >= m.bodySize &&
+        q.x > box.x + m.bodySize &&
+        right(q) < right(box) - m.bodySize &&
+        q.y <= bottom(box) + thin &&
+        bottom(q) >= box.y - thin &&
+        !(
+          q.y >= box.y - thin &&
+          bottom(q) <= bottom(box) + thin &&
+          running.filter((l) => right(l.box) <= q.x + 1 && yOverlap(l.box, q) > 0).length > 1 &&
+          running.filter((l) => l.box.x >= right(q) - 1 && yOverlap(l.box, q) > 0).length > 1
+        ),
+    );
+    if (column) continue;
+    const grid = paths.filter((q) => near(q.box, box, 1));
+    if (textGrid(page, grid, on, box, thin, m.bodySize)) continue;
+    const edges = paths.filter(
+      (q) => slight(q.box, thin) && ground.some((g) => near(q.box, g.box, thin)),
+    );
+    const read = on.filter((l) => !cells.includes(l));
+    found.push({ box, own: on, paths: [...ground, ...edges], text: read });
+  }
+  // Two panels beside one column: the text of either parts it, so each is tried while the
+  // others that are not read yet are pictures.
+  const read = new Set<Panel>();
+  for (const f of found) {
+    const others = found.filter((o) => o !== f);
+    if (cutsParagraph(page, f, m, others, read)) continue;
+    read.add(f);
+    for (const q of f.paths) out.paths.add(q);
+    for (const l of f.text) out.lines.add(l);
+  }
+  return out;
+}
+
+/** W-1890: a drawing over a band has this many strokes and fills at least, or a picture. */
+const DRAWING_MIN_PATHS = 3;
+
+/** W-1890: a picture or a drawing stands right over the band, no running text between the two. */
+function underDrawing(
+  page: PageLines,
+  band: Box,
+  own: Line[],
+  lines: Line[],
+  ground: PathBox[],
+  m: FloatMetrics,
+): boolean {
+  const over = (b: Box) => bottom(b) <= band.y + m.linePitch && xOverlap(b, band) > 0;
+  const top = lines
+    .filter((l) => !own.includes(l) && over(l.box) && words(l.text) >= FLOAT_PROSE_MIN_WORDS)
+    .reduce((y, l) => Math.max(y, bottom(l.box)), 0);
+  const between = (b: Box) => over(b) && b.y >= top - 1 && b.y < band.y - m.linePitch;
+  return (
+    page.images.some((im) => between(im.box)) ||
+    (page.paths ?? []).filter((p) => !ground.includes(p) && between(p.box)).length >=
+      DRAWING_MIN_PATHS
+  );
+}
+
+/** W-1890, W-1892: a panel that may be read as text: its box, the lines in it, and the pictures
+ * that stay pictures when it is read. */
+type Panel = { box: Box; own: Line[]; pictures?: Box[] };
+/** W-1890, W-1892: a line step within a paragraph, at most, as a multiple of the page's pitch. */
+const PARAGRAPH_STEP = 1.25;
+/** W-1890, W-1892: a line that starts a list's item; the item's next line starts at its text. */
+const LIST_ITEM = /^\s*(?:[^\p{L}\p{N}\s]|[([]?(?:\d{1,3}|\p{L})[.)\]])\s/u;
+
+/**
+ * W-1890, W-1892: reading the box's text would cut a paragraph outside it. Text beside a panel is
+ * narrower than the text over and under it. While the panel is a picture S6 reads them as one
+ * region; with the panel's lines on the page it parts them, and the panel's text comes between
+ * the two halves of a sentence. Both layouts are made and compared: two lines that follow each
+ * other in one paragraph or item (one size, one line step, one left edge) must still do so.
+ * S6 joins an item's mark and its text into a new line, so a line is known by its first run.
+ */
+export function cutsParagraph(
+  page: PageLines,
+  panel: Panel,
+  m: FloatMetrics,
+  others: Panel[] = [],
+  read: ReadonlySet<Panel> = new Set(),
+): boolean {
+  const next = (pictures: Panel[], kept: Box[] = []) => {
+    const held = new Set(pictures.flatMap((p) => p.own));
+    const inKept = (l: Line) => kept.some((b) => centreIn(l.box, b));
+    const lines = page.lines.filter((l) => !held.has(l) && !inKept(l));
+    const floats = [...pictures.map((p) => p.box), ...kept].map(
+      (box) => ({ id: "", pageIndex: page.index, kind: "figure", box }) as FloatRegion,
+    );
+    return nextLines({ ...page, lines, floats }, m);
+  };
+  const asText = next(
+    others.filter((o) => !read.has(o)),
+    panel.pictures,
+  );
+  return parts(next([panel, ...others]), asText, m).size > 0;
+}
+
+/** A line, the one read after it, and the room its region leaves behind it. */
+type NextLine = { line: Line; next: Line; room: number };
+type NextLines = Map<string, NextLine>;
+
+/** A run by its place and text: S6 makes new lines when it joins the pieces of a row. */
+export const runKey = (r: LineRun | undefined) =>
+  r ? `${r.x.toFixed(1)} ${r.baseline.toFixed(1)} ${r.text}` : "";
+
+/** Each line of a page, by each of its runs, and the one read after it in its region. */
+export function nextLines(page: PageLines, m: FloatMetrics): NextLines {
+  const { regions } = orderPage(page, { nested: true, grid: m.grid?.() });
+  const after: NextLines = new Map();
+  for (const r of regions) {
+    const edge = Math.max(...r.lines.map((l) => right(l.box)));
+    const left = Math.min(...r.lines.map((l) => l.box.x));
+    r.lines.forEach((l, i) => {
+      const n = r.lines[i + 1];
+      if (!n) return;
+      const room = l.dir === "rtl" ? l.box.x - left : edge - right(l.box);
+      const pair = { line: l, next: n, room };
+      for (const run of l.runs) after.set(runKey(run), pair);
+    });
+  }
+  return after;
+}
+
+/** The line itself, or behind its own mark or letter. */
+const holds = (l: Line, was: Line) =>
+  l.text.endsWith(was.text) && l.text.length <= was.text.length + 4;
+
+/** The room the first word of a line takes, with the space before it. */
+const firstWord = (l: Line) =>
+  (((l.text.trim().split(/\s+/)[0]?.length ?? 0) + 1) * l.box.width) / Math.max(1, l.text.length);
+
+/** W-1890: two lines of one paragraph or list item that follow each other in `was` and not in `now`. */
+export function parts(was: NextLines, now: NextLines, m: FloatMetrics): Set<NextLine> {
+  const out = new Set<NextLine>();
+  for (const pair of new Set(was.values())) {
+    const { line: a, next: b, room } = pair;
+    const after = now.get(runKey(a.runs[0]));
+    const step = b.baseline - a.baseline;
+    const inset = a.dir === "rtl" ? right(a.box) - right(b.box) : b.box.x - a.box.x;
+    const follows = after && holds(after.line, a) && holds(after.next, b);
+    // A full line that wider text in its region makes a short one ends its paragraph (S9).
+    const shortened = after && room < firstWord(b) && after.room >= firstWord(b);
+    if (
+      (!follows || shortened) &&
+      Math.abs(a.size - b.size) <= 0.5 &&
+      inset >= -2 &&
+      inset <= (LIST_ITEM.test(a.text) ? 3 * a.size : 2) &&
+      step > 0.5 * a.size &&
+      step <= PARAGRAPH_STEP * m.linePitch * Math.max(1, a.size / m.bodySize) &&
+      words(a.text) >= 2
+    )
+      out.add(pair);
+  }
+  return out;
+}
+
+/** W-1890, W-1892: whether panels may be read as text, and whether any was. */
+interface GivenPanels {
+  read: boolean;
+  any: boolean;
+}
+
+/** Puts a page back as it is now: its lines, each with its fields, and its floats. */
+function restorer(page: PageLines): () => void {
+  const lines = page.lines.map((l) => [l, { ...l, runs: [...l.runs] }] as const);
+  const { floats } = page;
+  const side = new Set(page.lines.filter((l) => SIDE_LINES.has(l)));
+  return () => {
+    for (const [l, was] of lines) {
+      if (side.has(l)) SIDE_LINES.add(l);
+      else SIDE_LINES.delete(l);
+      for (const k of Object.keys(l)) if (!(k in was)) delete l[k as keyof Line];
+      Object.assign(l, was, { runs: [...was.runs] });
+    }
+    page.lines = lines.map(([l]) => l);
+    page.floats = floats;
+  };
+}
+
+/** W-1890, W-1892: a page whose panels may be text: both readings of it, each put in place by its
+ * function. The page is left with its panels as pictures until `settlePanels` has judged it. */
+interface PanelChoice {
+  page: PageLines;
+  regions: FloatRegion[];
+  text: () => void;
+  pictures: () => void;
+}
+
+/**
+ * W-1890, W-1892: the page's regions; where a panel became text, the finished page is laid out
+ * with its panels as text and as pictures, and when a paragraph parts they stay pictures.
+ * `cutsParagraph` tries one panel before the page's other regions are known.
+ */
+function floatsUncut(
+  page: PageLines,
+  m: FloatMetrics,
+  repeated: ReadonlySet<string>,
+): { regions: FloatRegion[]; choice?: PanelChoice } {
+  const start = restorer(page);
+  const given: GivenPanels = { read: true, any: false };
+  const regions = detectPageFloats(page, m, repeated, given);
+  if (!given.any) return { regions };
+  const laidOut = () =>
+    nextLines({ ...page, lines: page.lines.filter((l) => !l.furniture && !l.caption) }, m);
+  const asText = laidOut();
+  const finish = restorer(page);
+  start();
+  const pictures = detectPageFloats(page, m, repeated, { read: false, any: false });
+  for (const { line, next } of parts(laidOut(), asText, m)) {
+    // Two lines that each end a sentence cut none; one that ends one is judged by S9 where it
+    // is still followed by the same line.
+    const after = asText.get(runKey(line.runs[0]));
+    const follows = after && holds(after.next, next);
+    if (!sentenceEnd(line.text) || (!follows && !sentenceEnd(next.text)))
+      return { regions: pictures };
+  }
+  const drawn = page.lines.filter((l) => l.furniture);
+  const back = restorer(page);
+  const text = () => {
+    finish();
+    // Only the lines that a picture would hold: S7 measures the book by the others, as before.
+    for (const l of drawn) if (!l.furniture) l.panel = true;
+  };
+  return { regions: pictures, choice: { page, regions, text, pictures: back } };
+}
+
+/** W-1890: a square that marks an article's end. */
+const ARTICLE_END = /[■□▪▫◆◇●]\s*$/u;
+/** The line after each line of a paragraph, as S9 builds it, by each of the line's runs. */
+export type Flow = Map<string, { line: Line; next?: Line; kind: Paragraph["kind"] }>;
+
+/**
+ * W-1890, W-1892: the pages whose panels are read as text. S9 builds the paragraphs of the page
+ * both ways, with the statistics of the book as it is with its pictures: a paragraph outside the
+ * panels that was whole must stay whole, and prose must not become verse.
+ */
+function settlePanels(pages: PageLines[], choices: PanelChoice[]): Map<PageLines, FloatRegion[]> {
+  const read = new Map<PageLines, FloatRegion[]>();
+  if (!choices.length) return read;
+  const grid = columnGrid(pages);
+  const layout = (p: PageLines) => orderPage(p, { grid, back: p.index >= (2 / 3) * pages.length });
+  const layouts = pages.map(layout);
+  const stats = computeBookStats(layouts, printedHeads(pages, layouts, layout));
+  if (speechDashes(layouts, stats)) stats.speech = true;
+  const flow = (page: PageLines): Flow => {
+    const { regions } = layout(page);
+    const zones = { pageIndex: page.index, regions, notes: [], continuesNote: false };
+    const obstacles = [...(page.floats ?? []), ...page.images].map((o) => o.box);
+    const after: Flow = new Map();
+    for (const { lines, kind } of buildParagraphs(zones, stats, obstacles))
+      lines.forEach((line, i) => {
+        for (const run of line.runs) after.set(runKey(run), { line, next: lines[i + 1], kind });
+      });
+    return after;
+  };
+  for (const choice of choices) {
+    const was = flow(choice.page);
+    choice.text();
+    if (paragraphsPart(was, flow(choice.page), stats.linePitch)) choice.pictures();
+    else read.set(choice.page, choice.regions);
+  }
+  return read;
+}
+
+/** W-1890: two lines of one paragraph in `was` are not in one in `now`, or read as verse; or a
+ * line of the text is in a picture or a table now. */
+export function paragraphsPart(was: Flow, now: Flow, pitch: number): boolean {
+  for (const { line: a, next: b, kind } of new Set(was.values())) {
+    if (kind !== "prose") continue;
+    const after = now.get(runKey(a.runs[0]));
+    if (after?.kind === "verse" || (!after && a.furniture)) return true;
+    if (!b) continue;
+    const step = b.baseline - a.baseline;
+    if (
+      Math.abs(a.size - b.size) > 0.5 ||
+      step <= 0.5 * a.size ||
+      step > PARAGRAPH_STEP * Math.max(pitch, 1.2 * a.size) ||
+      xOverlap(a.box, b.box) <= 0 ||
+      LIST_ITEM.test(b.text) ||
+      ARTICLE_END.test(a.text) ||
+      (sentenceEnd(a.text) && sentenceEnd(b.text))
+    )
+      continue;
+    if (!after?.next || !holds(after.line, a) || !holds(after.next, b)) return true;
+  }
+  return false;
+}
+
+/** W-1892: a side panel has this many lines of text at least, of SIDE_PANEL_LINE_WORDS on average. */
+const SIDE_PANEL_MIN_LINES = 8;
+const SIDE_PANEL_LINE_WORDS = 2;
+/** W-1892: the share of a side panel's lines that its frame holds, and that start or end level. */
+const SIDE_PANEL_SHARE = 0.7;
+
+/** W-1892: the least picture in a side panel (a logo): as tall as a line, and this long (ems). */
+const SIDE_PICTURE_EM = 3;
+const sidePicture = (b: Box, m: FloatMetrics) =>
+  Math.min(b.width, b.height) >= m.bodySize &&
+  Math.max(b.width, b.height) >= SIDE_PICTURE_EM * m.bodySize;
+
+type Cluster = {
+  box: Box;
+  paths: PathBox[];
+  images: number;
+  panel: boolean;
+  /** W-1892: a drawing out of a side panel. */
+  side?: boolean;
+};
+
+/**
+ * W-1892: the pictures and the text of a side panel, or undefined when the cluster is no side
+ * panel. A panel
+ * (key points, a paper's dates and addresses) is one frame or tint, thin rules between its items
+ * and often a logo. Its column is narrow, so no line holds the words of prose (W-868) and the
+ * whole panel was a figure. It is text when a frame holds its lines, they are set in one column
+ * and start or end level, they are words and not numbers, and no rule or drawing meets them.
+ */
+function sidePanelArt(
+  page: PageLines,
+  c: Cluster,
+  inside: Line[],
+  m: FloatMetrics,
+): { pictures: Cluster[]; text: Line[] } | undefined {
+  if (inside.length < SIDE_PANEL_MIN_LINES) return undefined;
+  const thin = FLOAT_TINT_THIN_EM * m.bodySize;
+  const holds = (b: Box) =>
+    inside.filter((l) => centreIn(l.box, b, 0)).length >= SIDE_PANEL_SHARE * inside.length;
+  // Thin rules that run along the panel are its border or part its items; short ones are a
+  // drawing's (a grid of squares to answer in).
+  const thins = c.paths.filter((p) => slight(p.box, thin));
+  const rules = thins.filter(
+    ({ box: b }) => b.width >= 0.5 * c.box.width || b.height >= 0.5 * c.box.height,
+  );
+  const frames = c.paths.filter((p) => !slight(p.box, thin) && holds(p.box));
+  // A frame may be drawn as four rules, or as a rule down its side.
+  const sides = rules.filter(
+    (p) => p.box.height > p.box.width && p.box.height >= SIDE_PANEL_SHARE * c.box.height,
+  );
+  if (!frames.length && !sides.length) return undefined;
+  const drawn = [
+    ...c.paths
+      .filter((p) => !rules.includes(p) && !frames.includes(p))
+      .map((path) => ({ box: path.box, path: path as PathBox | undefined })),
+    ...page.images
+      .filter((im) => centreIn(im.box, c.box, 1) && !holds(im.box))
+      .map((im) => ({ box: im.box, path: undefined })),
+  ];
+  if (page.images.some((im) => centreIn(im.box, c.box, 1) && holds(im.box))) return undefined;
+  const groups: Array<{ box: Box; els: typeof drawn }> = [];
+  for (const d of drawn) {
+    const met = groups.filter((g) => near(g.box, d.box, m.bodySize));
+    const g = {
+      box: union([d.box, ...met.map((o) => o.box)]),
+      els: [d, ...met.flatMap((o) => o.els)],
+    };
+    for (const o of met) groups.splice(groups.indexOf(o), 1);
+    groups.push(g);
+  }
+  // Short rules that make nothing of a picture's size are dashes and underlines.
+  for (const g of [...groups])
+    if (g.els.every((e) => e.path && thins.includes(e.path)) && !sidePicture(g.box, m)) {
+      groups.splice(groups.indexOf(g), 1);
+      rules.push(...g.els.flatMap((e) => (e.path ? [e.path] : [])));
+    }
+  const text = inside.filter((l) => !groups.some((g) => centreIn(l.box, g.box, 0)));
+  const count = (ls: Line[]) => ls.reduce((n, l) => n + words(l.text), 0);
+  const total = count(text);
+  if (text.length < SIDE_PANEL_MIN_LINES || text.length < SIDE_PANEL_SHARE * inside.length)
+    return undefined;
+  if (total < 2 * FLOAT_PROSE_MIN_WORDS || total < SIDE_PANEL_LINE_WORDS * text.length)
+    return undefined;
+  const level = (edge: (b: Box) => number) =>
+    Math.max(
+      ...text.map((l) => text.filter((o) => Math.abs(edge(o.box) - edge(l.box)) <= 2).length),
+    );
+  if (
+    Math.max(
+      level((b) => b.x),
+      level(right),
+    ) <
+    SIDE_PANEL_SHARE * text.length
+  )
+    return undefined;
+  const row = (l: Line) =>
+    cellGaps(l) >= 2 ||
+    text.some((o) => o !== l && Math.abs(o.baseline - l.baseline) < 0.5 * l.size);
+  if (text.filter(row).length > (1 - SIDE_PANEL_SHARE) * text.length) return undefined;
+  if (text.filter((l) => NUMERIC_CELL.test(l.text.trim())).length > 0.1 * text.length)
+    return undefined;
+  // A rule or a drawing that meets a line is a drawing of its words.
+  const mid = (l: Line): Box => ({
+    ...l.box,
+    y: l.box.y + l.box.height / 4,
+    height: l.box.height / 2,
+  });
+  if (rules.some((p) => text.some((l) => near(p.box, mid(l), 0)))) return undefined;
+  if (groups.some((g) => text.some((l) => near(g.box, mid(l), 0)))) return undefined;
+  // A line the file marks as decoration is in the picture only: as text it would be lost.
+  if (
+    chartLabels(page).some(
+      (l) => centreIn(l.box, c.box, 0) && !groups.some((g) => centreIn(l.box, g.box, 0)),
+    )
+  )
+    return undefined;
+  const pictures = groups.map((g) => ({
+    box: g.box,
+    paths: g.els.flatMap((e) => (e.path ? [e.path] : [])),
+    images: g.els.filter((e) => !e.path).length,
+    panel: false,
+    side: true,
+  }));
+  return { pictures, text };
 }
 
 /**
@@ -4611,11 +5175,31 @@ function splitMarks(page: PageLines): void {
   });
 }
 
+/** W-1897: this many rows of a name and its numbers are a table; a system of equations has none. */
+const NAMED_ROWS_MIN = 6;
+
+/**
+ * W-1897: the rows of a region that open with a word and go on with numbers in cells of their own.
+ * A sign in a table's head ("x̄ ± s") starts a display, which then grows over all its rows.
+ */
+export function namedRows(lines: Line[], id: string): number {
+  const rows = new Map<number, Line[]>();
+  for (const l of lines) if (l.float === id) rows.set(l.row, [...(rows.get(l.row) ?? []), l]);
+  return [...rows.values()].filter((r) => {
+    const [name, ...cells] = r.sort((a, b) => a.box.x - b.box.x);
+    return (
+      /^\p{L}{2}/u.test(name?.text.trim() ?? "") &&
+      cells.some((c) => /\d/.test(c.text) && !/[\p{L}=]/u.test(c.text))
+    );
+  }).length;
+}
+
 /** W-114 on one page. Marks the lines inside regions and returns the regions. */
 export function detectPageFloats(
   page: PageLines,
   m: FloatMetrics,
   repeated: ReadonlySet<string> = new Set(),
+  given: GivenPanels = { read: true, any: false },
 ): FloatRegion[] {
   splitEquationNumbers(page, m.bodySize);
   splitMarks(page);
@@ -4645,7 +5229,13 @@ export function detectPageFloats(
   // Step 2: graphics clusters (figures, and ruled grids).
   const stacks = new Set(cands);
   const panels = textPanels(page, m, lines);
-  for (const c of graphicClusters(page, m, lines, captionLines, panels, repeated)) {
+  const grounds = given.read
+    ? textGrounds(page, m, lines, captionLines)
+    : { paths: new Set<PathBox>(), lines: new Set<Line>() };
+  if (grounds.lines.size) given.any = true;
+  const clusters = graphicClusters(page, m, lines, captionLines, panels, grounds.paths, repeated);
+  const panelText = new Set<Line>();
+  for (const c of clusters) {
     // W-681: a text panel taken off a figure is the page's text, never a picture of it.
     if (c.panel) continue;
     const inside = lines.filter((l) => centreIn(l.box, c.box) && !captionLines.has(l));
@@ -4692,6 +5282,25 @@ export function detectPageFloats(
           words(l.text) >= FLOAT_PROSE_MIN_WORDS &&
           cellGaps(l) < 2,
       );
+    // W-1892: names set over a side panel's banner stay text; S16 places the image itself (W-80).
+    if (c.side && c.images > 0 && inside.length) continue;
+    // W-1892: a side panel's text is text; the pictures in it are judged on their own.
+    // A drawing with words in it, or of thin rules alone, is one only where the panel would be a
+    // picture: a panel that is text already keeps its words (a cell of a drawn table, letters on
+    // tiles), and its rules are a table's.
+    const found =
+      given.read && !grid && !cap && !c.side ? sidePanelArt(page, c, inside, m) : undefined;
+    const pictures = found?.pictures.map((p) => p.box);
+    const side: Panel = { box: c.box, own: inside, pictures };
+    const art = found && !cutsParagraph(page, side, m) ? found : undefined;
+    const doubtful = (p: Cluster) =>
+      inside.some((l) => centreIn(l.box, p.box)) ||
+      (!p.images && p.paths.every((q) => slight(q.box, thinRule)));
+    if (art) {
+      given.any = true;
+      clusters.push(...art.pictures.filter((p) => !doubtful(p)));
+      for (const l of art.text) panelText.add(l);
+    }
     if (
       !grid &&
       !cap &&
@@ -4741,11 +5350,16 @@ export function detectPageFloats(
       !cap &&
       c.images === 0 &&
       inside.length === 0 &&
+      !(c.side && sidePicture(c.box, m)) &&
       c.box.width < 10 * B &&
       c.box.height < 6 * B
     )
       continue; // a small vector ornament stays out (W-69)
     if (!cap && c.images > 0 && inside.length === 0 && c.paths.length < FLOAT_MIN_PATHS) continue; // a plain picture: S16 places the image itself (W-80)
+    if (art) {
+      clusters.push(...art.pictures.filter(doubtful));
+      continue;
+    }
     let kind: FloatRegion["kind"] = photoGrid ? "table" : cap ? cap.kind : "figure";
     let guessed = false;
     // W-601 (changed in WP-HF): a head row over one row of cells, all closed by rules, is a table too.
@@ -4772,6 +5386,7 @@ export function detectPageFloats(
       caption: cap,
       drawn: true,
       raster: c.images > 0,
+      ...(c.side ? { side: true as const } : {}),
       ...(photoGrid ? { compactGrid: photoGrid } : {}),
       ...(guessed ? { guessed } : {}),
       ...(closed ? { whole: true } : {}),
@@ -4793,13 +5408,15 @@ export function detectPageFloats(
   const withLabels = artLabels.length ? [...lines, ...artLabels] : lines;
   // W-681 (new in WP-AH): nor the lines of a text panel beside it; those it already holds stay.
   const panelBoxes = [...panels].filter((p) => p.fill).map((p) => p.box);
-  const onPanel = (l: Line) => panelBoxes.some((p) => centreIn(l.box, p, 0));
+  // W-1892: nor a side panel's text, which is no label of the logo in it.
+  const onPanel = (l: Line) => panelText.has(l) || panelBoxes.some((p) => centreIn(l.box, p, 0));
   for (const c of cands)
     if (c.kind === "figure") {
       const all = c.drawn ? withLabels : lines;
-      const from = panelBoxes.length
-        ? all.filter((l) => !onPanel(l) || centreIn(l.box, c.box))
-        : all;
+      const from =
+        panelBoxes.length || panelText.size
+          ? all.filter((l) => !onPanel(l) || centreIn(l.box, c.box))
+          : all;
       c.box = growOverLabels(c.box, from, captionLines, m);
       // W-981 (new in WP-AX): and the rest of a legend it holds a key of.
       if (c.drawn) {
@@ -4827,9 +5444,10 @@ export function detectPageFloats(
     }
   }
 
+  const loose = lines.filter((l) => !captionLines.has(l) && !grounds.lines.has(l));
   // W-139 (new in WP-T): tables found by their geometry alone.
   for (const box of geometricTables(
-    lines.filter((l) => !captionLines.has(l)),
+    loose,
     cands.map((c) => c.box),
     m,
     [...captionLines],
@@ -4837,7 +5455,7 @@ export function detectPageFloats(
     cands.push({ kind: "table", box, drawn: false, guessed: true, geometric: true });
   // W-240 (new in WP-G2): and tables of wrapped cells, found by how their rows start.
   for (const box of wrappedTables(
-    lines.filter((l) => !captionLines.has(l)),
+    loose,
     cands.map((c) => c.box),
     m,
     [...captionLines],
@@ -4960,6 +5578,7 @@ export function detectPageFloats(
   const was = new Map<Line, Line["furniture"]>();
   const regions: FloatRegion[] = [];
   const geometricIds = new Set<string>();
+  const sideIds = new Set<string>();
   const make = (
     kind: FloatRegion["kind"],
     box: Box,
@@ -5194,6 +5813,7 @@ export function detectPageFloats(
       ...(c.compactGrid ? { grid: c.compactGrid } : {}),
     });
     if (c.geometric && !c.caption) geometricIds.add(regions.at(-1)?.id as string);
+    if (c.side) sideIds.add(regions.at(-1)?.id as string);
   }
 
   // Step 4 (W-92): display equations among the lines left.
@@ -5316,6 +5936,7 @@ export function detectPageFloats(
   looseScripts(page, m);
   panelsTogether(page, regions, B);
   const divided = dividedTables(page, regions, m);
+  const labelled = new Set<FloatRegion>();
   for (const f of [...regions]) {
     // W-130: a table of real text keeps its cells.
     if (f.kind === "table") {
@@ -5328,6 +5949,7 @@ export function detectPageFloats(
         // W-1832: the words on a picture are drawn with it.
         f.grid = undefined;
         f.kind = "figure";
+        labelled.add(f);
       } else if (grid) {
         f.grid = grid;
         // W-1831: a table written as cells shows the pictures that stand in them.
@@ -5349,6 +5971,11 @@ export function detectPageFloats(
         }
       }
     }
+    // W-1897: a display that is a table by its rows; the picture carries its words.
+    if (f.kind === "equation" && !f.number && namedRows(page.lines, f.id) >= NAMED_ROWS_MIN) {
+      f.kind = "table";
+      labelled.add(f);
+    }
     f.crop = cropBox(f, page, B);
     // W-1046 (new in WP-BA): lines of prose wholly under (or over) everything the picture
     // draws (a chart's notes, a source line under a photo) are cut off its crop: W-1044 gives
@@ -5366,6 +5993,7 @@ export function detectPageFloats(
     // caption are the page's text again.
     if (
       f.kind === "figure" &&
+      !(sideIds.has(f.id) && sidePicture(f.crop, m)) &&
       (f.crop.width < FLOAT_MIN_WIDTH_EM * B || f.crop.height < FLOAT_MIN_HEIGHT_EM * B)
     ) {
       for (const l of page.lines) {
@@ -5387,6 +6015,7 @@ export function detectPageFloats(
         l.furniture = was.get(l);
         l.float = undefined;
       }
+    if (labelled.has(f)) f.labels = labelWords(page, f);
     floatHints(f, page);
     const mask = proseInside(f, f.crop, page);
     // W-1422: the neighbours' strays over and under an equation's own rows.
@@ -6564,6 +7193,11 @@ export function detectFloats(
   },
 ): FloatsResult {
   const m = floatMetrics(pages);
+  let grid: ColumnGrid | undefined;
+  m.grid = () => {
+    grid ??= columnGrid(pages);
+    return grid;
+  };
   const floats: FloatRegion[] = [];
   const rules: Record<string, number> = {};
   let mathPages = 0;
@@ -6575,6 +7209,8 @@ export function detectFloats(
     const marked = markRepeatedRules(pages);
     if (marked) rules["W-862"] = marked;
   }
+  const choices: PanelChoice[] = [];
+  const found = new Map<PageLines, FloatRegion[]>();
   for (const page of pages) {
     // W-2076: for `opensSentence`, and for the links on such a line (S18).
     if (Object.values(page.fonts).some((f) => f.readHyphens))
@@ -6583,11 +7219,21 @@ export function detectFloats(
           l.readHyphen = true;
     if (options.render && !options.skip?.has(page.index)) {
       try {
-        floats.push(...detectPageFloats(page, m, new Set(options.repeated?.[page.index] ?? [])));
+        const { regions, choice } = floatsUncut(
+          page,
+          m,
+          new Set(options.repeated?.[page.index] ?? []),
+        );
+        found.set(page, regions);
+        if (choice) choices.push(choice);
       } catch {
         page.floats = [];
       }
     }
+  }
+  for (const [page, regions] of settlePanels(pages, choices)) found.set(page, regions);
+  for (const page of pages) {
+    floats.push(...(found.get(page) ?? []));
     // W-05 (changed in WP-K2): the Artifact sentences S5 held as furniture that no float took,
     // nor sits inside, are the page's text.
     for (const l of page.lines)
@@ -7234,7 +7880,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
       // their letters match the body text.
       width: share < 0.5 ? Math.max(0.05, share) : 1,
       // W-124: "Equation (n): …"; a caption, when there is one, replaces it below.
-      alt: floatAlt({ kind: f.kind, text: f.text, number: f.number }),
+      alt: floatAlt({ kind: f.kind, text: f.text, number: f.number, labels: f.labels }),
       float: f.kind,
     };
     if (f.kind !== "figure") figure.widthEm = box.width / B;
@@ -7321,7 +7967,8 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
           ];
           blocks.splice(at, 1);
         }
-        figure.alt = floatAlt({ kind: f.kind, caption: inlineText(figure.caption) });
+        // W-1894: a labelled picture keeps its words; the caption stands under it.
+        if (!f.labels) figure.alt = floatAlt({ kind: f.kind, caption: inlineText(figure.caption) });
         result.captions++;
         // Tables read their caption above the picture; figures below. Place the picture where
         // the caption was in either case: the figcaption order is fixed by the CSS (W-81).

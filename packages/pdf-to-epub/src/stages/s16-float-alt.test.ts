@@ -14,6 +14,13 @@ describe("W-124 float alt text (new in X4 round)", () => {
     );
   });
 
+  it("gives a labelled picture its words, cut between two of them (W-1894)", () => {
+    expect(floatAlt({ kind: "figure", labels: "loss of blood" })).toBe("loss of blood");
+    const alt = floatAlt({ kind: "figure", labels: "label ".repeat(600).trim() });
+    expect(alt.length).toBeLessThanOrEqual(2000);
+    expect(alt.endsWith("label…")).toBe(true);
+  });
+
   it("removes radical extender fragments", () => {
     expect(equationText("sffiffiffiffi ffi x = y")).toBe("x = y");
   });

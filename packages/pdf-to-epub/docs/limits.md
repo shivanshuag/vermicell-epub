@@ -2690,3 +2690,16 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `RING_GAP_MIN_EM`, `RING_GAP_MAX_EM` (WP-IB) | 0.45, 4 | src/stages/s2-glyphs.ts | space between a ring drawn as "o" and its text | × type size (relative) | W-2160 | a word space is 0.25, 0.4 when stretched; a list's tab is 0.9 to 2 |
 | `RING_TAB_EM` (WP-IB) | 1 | src/stages/s2-glyphs.ts | the same when both are in one font | × type size (relative) | W-2160 | justified text seldom stretches a space so far, and never at the same place on two rows |
 | `CAPTION_HANG_EM` (WP-IC) | 0.5 | src/stages/s16-floats.ts | how far a hanging caption's lines start from the words after its label | × caption size | W-2166 | one left edge |
+| `GROUND_TOUCH_PT` | 1 | src/stages/s16-floats.ts | fills this close are painted edge to edge | pt | W-1890 | rounding of coordinates; a gap between two boxes is several points |
+| `POSTER_NUMBER_EM` | 2 | src/stages/s16-floats.ts | a number this large on a ground makes it an infographic | × B | W-1890 | headings with a number are seldom twice the body's size; a poster's counts are |
+| `SIDE_PANEL_MIN_LINES` | 8 | src/stages/s16-floats.ts | lines a side panel has at least | lines | W-1892 | twice SIDE_TEXT_MIN_LINES, as each line proves less |
+| `SIDE_PANEL_LINE_WORDS` | 2 | src/stages/s16-floats.ts | words a panel's line holds on average | words | W-1892 | one is a label or a number |
+| `SIDE_PICTURE_EM` | 3 | src/stages/s16-floats.ts | the least length of a picture in a side panel, a line tall | em | W-1892 | bullets, dashes and underlines are smaller |
+| `SIDE_PANEL_SHARE` | 0.7 | src/stages/s16-floats.ts | the share of a panel's lines its frame holds, and that start or end level | share | W-1892 | a heading or indented first lines may differ; scattered labels do not line up |
+| `PARAGRAPH_STEP` | 1.25 | src/stages/s16-floats.ts | the longest step between two lines of one paragraph | × line pitch | W-1890, W-1892 | leading varies by a few percent; the space between paragraphs is half a line or more, or none |
+| `DRAWING_MIN_PATHS` | 3 | src/stages/s16-floats.ts | strokes and fills over a legend that make a drawing | paths | W-1890 | one or two are the rules of a page head or a frame; the plots seen have dozens |
+| (none, WP-GQ) | | src/stages/s8-footnote-zones.ts, src/stages/s10-block-types.ts | W-1895 reuses `SAME_SIZE_TOL`; W-1896 adds no limit | | | |
+| `MAX_LABELS` | 2000 | src/stages/s16-float-alt.ts | characters of the alt text made of a picture's own words | characters | W-1894 | new; about 300 words, more than a full-page infographic holds, and less than a page of running text, which would be no label |
+| (none, WP-GQ) | | src/stages/s16-label-words.ts | W-1894 reuses `COLUMN_GAP_EM` and `SAME_SIZE_TOL` | | | |
+| (none, WP-GQ) | | src/stages/s12-joins.ts | W-1898 and W-1899 add no limit | | | |
+| `NAMED_ROWS_MIN` | 6 | src/stages/s16-floats.ts | rows of a name and its numbers that make a display a table | rows | W-1897 | new; a system of equations has none, a table that grew into a display has a dozen or more |

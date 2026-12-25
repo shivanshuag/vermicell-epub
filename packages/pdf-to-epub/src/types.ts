@@ -496,6 +496,8 @@ export interface Line {
   entry?: boolean;
   /** W-2076: a hyphen of the line was read from its outline (`FontInfo.readHyphens`). */
   readHyphen?: boolean;
+  /** W-1890, W-1892: text of a panel that a picture would hold otherwise; S7 leaves it out. */
+  panel?: true;
   /** Set by S5 when the line is page furniture. */
   furniture?: FurnitureKind;
   /** W-150: the rule that made the line furniture ("W-19"), for the drop ledger. */
@@ -555,6 +557,8 @@ export interface FloatRegion {
   caption?: Line[];
   /** The text drawn inside `box`, for alt text when there is no caption. */
   text: string;
+  /** W-1894: the words of a labelled picture (W-1832) in reading order, for its alt text. */
+  labels?: string;
   /** A display equation's number as printed, without brackets ("1.2"). */
   number?: string;
   /** The region crosses a column gutter (full width on a multi-column page). */

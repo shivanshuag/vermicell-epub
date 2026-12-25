@@ -4,6 +4,7 @@ import { line, page } from "../../test/lines.ts";
 import type { Line, PageLines, PathBox, RawImage, TableGrid } from "../types.ts";
 import { detectFurniture } from "./s5-furniture.ts";
 import { detectPageFloats, floatMetrics, unshownInTables } from "./s16-floats.ts";
+import { labelWords } from "./s16-label-words.ts";
 import { placePictures } from "./s16-table-pictures.ts";
 
 const PROSE = "and the words of this line run on across the whole of its column";
@@ -194,6 +195,33 @@ describe("W-1832 a picture with words on it", () => {
     expect(framed.some((f) => f.kind === "figure")).toBe(true);
     const ruled = build([rule(90), rule(120), rule(150), rule(212)], image);
     expect(ruled.some((f) => f.grid)).toBe(true);
+    // W-1894: its words, for the alt text; a table's stay in its cells.
+    expect(framed.find((f) => f.kind === "figure")?.labels).toContain("Alpha Beta Gamma ten");
+    expect(ruled.some((f) => f.labels)).toBe(false);
+  });
+});
+
+describe("W-1894 the words on a picture", () => {
+  const on = (text: string, x: number, y: number) => ({
+    ...line(text, x, y, { width: 6 * text.length, size: 10 }),
+    float: "f",
+  });
+  const words = (lines: Line[], captionText?: string) =>
+    labelWords(page(0, lines), {
+      id: "f",
+      pageIndex: 0,
+      kind: "figure",
+      box: { x: 0, y: 0, width: 400, height: 400 },
+      text: "",
+      ...(captionText ? { caption: [line(captionText, 40, 420)] } : {}),
+    });
+  it("are read label by label, without the lines given back or said in the caption", () => {
+    const labels = [on("loss of", 60, 100), on("rise of", 200, 100)];
+    const second = [on("blood", 63, 112), on("heat", 209, 112)];
+    expect(words([...labels, ...second])).toBe("loss of blood rise of heat");
+    const back = { ...on("a sentence of the page", 60, 300), float: undefined };
+    const said = "Figure 1. The rise of heat over a day";
+    expect(words([...labels, ...second, back], said)).toBe("loss of blood");
   });
 });
 
