@@ -1219,6 +1219,35 @@ describe("W-1630 heading structure", () => {
     expect(out.nav[0]?.children.map((c) => c.label)).toEqual(["1.1 One", "1.2 Two"]);
   });
 
+  it("takes the heads under a lowered section down with it (W-2038)", () => {
+    // The sections are set larger than the chapter, whose type their own subheads share.
+    const out = run(
+      ["5. Boxes", "5.1. Funds", "Background", "5.2. Banks", "Findings", "6. End"].flatMap(
+        (t, i) => [head(t, i + 1, 100, /^5\.\d/.test(t) ? 16 : 13, true), body(i + 1)],
+      ),
+    );
+    const levels = headings(out.blocks).map((h) => h.level);
+    const [chapter, funds, background, banks, findings] = levels as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    expect([funds, banks]).toEqual([chapter + 1, chapter + 1]);
+    expect([background, findings]).toEqual([chapter + 2, chapter + 2]);
+  });
+
+  it("leaves the next chapter where it was when a section goes down (W-2038, should not fire)", () => {
+    const out = run(
+      ["6. Results", "6.1. Beets", "6.2. Lettuce", "7. Findings", "7.1. Beets", "8. End"].flatMap(
+        (t, i) => [head(t, i + 1, 100, /^6\.\d/.test(t) ? 16 : 13, true), body(i + 1)],
+      ),
+    );
+    const [results, ...rest] = headings(out.blocks).map((h) => h.level) as [number, ...number[]];
+    expect(rest).toEqual([results + 1, results + 1, results, results + 1, results]);
+  });
+
   it("keeps centred equation fragments as text", () => {
     const fragments = ["1 0 0 0 t", "2 0 0 1 x"].map((t, i) => ({
       ...head(t, i + 1, 100, 10),

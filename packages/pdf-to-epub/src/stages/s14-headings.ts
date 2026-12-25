@@ -4211,6 +4211,13 @@ function rankStyles(
   }
 }
 
+/** Whether section number `a` comes after `b`: "5.2" and "6" after "5.1". */
+function laterNumber(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((n) => n.split(".").map(Number)) as [number[], number[]];
+  const i = x.findIndex((v, k) => v !== (y[k] ?? 0));
+  return i >= 0 && (x[i] as number) > (y[i] ?? 0);
+}
+
 // W-1630: correct the style ranking before both chapter placement and navigation.
 function sectionLevels(blocks: Block[], bodySize: number, fire: Fire) {
   const number = (text: string) =>
@@ -4286,7 +4293,18 @@ function sectionLevels(blocks: Block[], bodySize: number, fire: Fire) {
       number(title(parent)) === n.slice(0, n.lastIndexOf(".")) &&
       b.level !== Math.min(6, parent.level + 1)
     ) {
+      const was = b.level;
       b.level = Math.min(6, parent.level + 1);
+      // W-2038: the heads that stood under it go down with it, or they would stand above it.
+      for (let j = i + 1; b.level > was && j < blocks.length; j++) {
+        const h = blocks[j] as Block;
+        if (h.kind !== "heading") continue;
+        const m = number(title(h));
+        // A later number that is not its own ("5.2", "6." after "5.1") starts another section.
+        const next = m && !m.startsWith(`${n}.`) && laterNumber(m, n);
+        if (h.level <= was || next) break;
+        h.level = Math.min(6, h.level + b.level - was);
+      }
       fire("W-1630");
     }
     active.push(b);

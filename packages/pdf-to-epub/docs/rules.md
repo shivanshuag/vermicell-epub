@@ -3501,6 +3501,12 @@ group in a distinct face between same-level peers can mark unnumbered children.
 Do not override outlines or tagged levels. Centred fragments made of figures or
 short indexed variables in body type stay text and do not enter navigation.
 
+**W-2038 The heads under a lowered section go down with it.** *(New in WP-HI; W-1630.)* When W-1630
+puts "5.1" a level below "5.", every head that stood deeper than it goes down by as much, up to the
+next head at its old level or above, or the next one with a later number ("5.2", "6."). *Origin:* new.
+*Why:* sections set larger than their chapter's title, whose subheads share that title's type, ended
+up below their own subheads.
+
 *(Changed in WP-EV.)* W-22 keeps a repeated continuation of a numbered footnote
 when it sits immediately below the opening line at the same size and indent.
 W-25 keeps an uppercase numbered heading with its own column when a
