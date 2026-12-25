@@ -2663,3 +2663,8 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `BLOCK_FLUSH_EM` (WP-IC) | 0.5 | src/stages/s6-beside-title.ts | how far apart the print's lines start | × line size | W-2165 | one left edge |
 | `BLOCK_SIZE_TOL_PT` (WP-IC) | 0.6 | src/stages/s6-beside-title.ts | the print's lines are of one size within this | pt | W-2165 | as a caption's lines (W-114) |
 | `BLOCK_MIN_WORDS` (WP-IC) | 3 | src/stages/s6-beside-title.ts | words of the print's line on the title's row | words | W-2165 | fewer is a tag or a number that belongs to the title |
+| `MIN_SAMPLE_LETTERS` (WP-HY) | 200 | src/stages/s16-language.ts | fewest letters of paragraphs that tell a book's language | letters | W-2134 | about 40 words |
+| `VOTE_LETTERS` (WP-HY) | 1000 | src/stages/s16-language.ts | text judged as one piece in a book of two languages | letters | W-2134 | a paragraph or two |
+| `LETTERS_PER_HAN` (WP-HY) | 2 | src/stages/s16-language.ts | letters of an alphabet counted as one Chinese character | ratio | W-2134 | a Chinese word has about 2 characters, a Latin one 5 letters |
+| `URDU_MIN_LETTERS`, `PERSIAN_MIN_LETTERS` (WP-HY) | 0.02, 0.005 | src/stages/s16-language.ts | share of letters only Urdu, or only Persian, has | share of the Arabic letters | W-2134 | measured: Urdu 0.08 to 0.10, Persian 0.008 to 0.035, Arabic at most 0.0005 |
+| `FINNISH_MIN_STOPWORDS`, `FINNISH_MIN_UMLAUTS`, `FINNISH_MAX_FOREIGN` (WP-HY) | 0.05, 0.1, 0.01 | src/stages/s16-language.ts | small words, words with ä or ö, and words with letters Finnish lacks | share of words | W-2134 | about one Finnish word in four has ä or ö |

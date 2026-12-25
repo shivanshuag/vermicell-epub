@@ -8880,6 +8880,15 @@ language is common in PDFs. See Q-11.
 
 #### Navigation and links
 
+**W-2134 Where the first paragraphs do not tell the language.** *(New in WP-HY; S16 `bookLanguage`; extends
+W-100.)* When the first paragraphs hold fewer than `MIN_SAMPLE_LETTERS` letters or decide nothing, the text of the whole book is
+read, lists and tables included. If that is a mix, it is judged piece by piece and the book has the language of more than half
+of the pieces that tell one. Text in the Arabic script is Urdu or Persian when it has their own letters
+(`URDU_MIN_LETTERS`, `PERSIAN_MIN_LETTERS`). Chinese that quotes Japanese is Chinese when "的" is commoner than "の"; Chinese
+with many foreign names is judged without them. Finnish, which says with endings what others say with small words, needs
+fewer of them when its ä and ö are there. *Why:* lists, tables and verse gave "undefined" or the wrong language, and
+then hyphenation, dictionary and voice of the e-reader are wrong. *Origin:* new.
+
 **W-101 Contents (nav) targets and nesting.** *(S18; refines W-87.)*
 - **Target:** every nav and NCX entry points at the heading element itself
   (`chapter-3.xhtml#h-12`), with the `id` on the `<h1>`…`<h6>` (or on the merged label + title

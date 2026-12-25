@@ -2,6 +2,8 @@
 // and Cyrillic. The stop-word lists are our own short lists of very common words.
 
 import { LANG_MIN_MARGIN, LANG_MIN_STOPWORD_FRACTION, LANG_SAMPLE_WORDS } from "../constants.ts";
+import type { Block } from "../types.ts";
+import { blockText } from "./s18-inlines.ts";
 
 const LISTS: Record<string, string> = {
   en: "the of and to a in is it that was he for on are as with his they i at be this have from or one had by but not what all were we when your can said there an which she do their if will up other about out many then them these so some her would make like him into has two more no way could my than been who its now did get come made may over also after only me our just any most very where you through back much before should those",
@@ -55,6 +57,27 @@ const SCRIPTS: Array<[string, RegExp, string | undefined]> = [
   ["han", /\p{Script=Han}/u, "zh"],
 ];
 
+const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0;
+
+/** W-2134: the least share of small words, and of words with ä or ö, in Finnish. */
+const FINNISH_MIN_STOPWORDS = 0.05;
+const FINNISH_MIN_UMLAUTS = 0.1;
+/** W-2134: the share of words with letters Finnish does not have (Estonian, German, Swedish). */
+const FINNISH_MAX_FOREIGN = 0.01;
+
+/** W-2134: least share, of the Arabic letters, of letters only Urdu or only Persian has. */
+const URDU_MIN_LETTERS = 0.02;
+const PERSIAN_MIN_LETTERS = 0.005;
+
+/** W-2134: which language Arabic letters write, by the letters Arabic itself does not have. */
+function arabicLanguage(text: string, letters: number): string {
+  if (count(text, /[ٹڈڑںے]/g) >= URDU_MIN_LETTERS * letters) return "ur";
+  // Kurdish, Pashto, Sindhi and Uyghur have the Persian letters and more of their own.
+  const others = count(text, /[ېۇۆەێڕڤڵښړټډځڄڙڳ]/g);
+  const persian = count(text, /[پچژگ]/g);
+  return persian >= PERSIAN_MIN_LETTERS * letters && others < persian / 2 ? "fa" : "ar";
+}
+
 /** W-100 step 2: `text` is body text (front matter and notes already skipped). */
 export function detectLanguage(text: string): LanguageResult {
   const counts = new Map<string, number>();
@@ -74,8 +97,15 @@ export function detectLanguage(text: string): LanguageResult {
       script = name;
     }
   }
-  // Han with any real share of kana is Japanese.
-  if (script === "han" && (counts.get("kana") ?? 0) > 0.05 * top) script = "kana";
+  // Han with any real share of kana is Japanese. W-2134: Chinese text that names Japanese songs
+  // has its own commonest word more often than the Japanese one.
+  if (
+    script === "han" &&
+    (counts.get("kana") ?? 0) > 0.05 * top &&
+    count(text, /の/g) >= count(text, /的/g)
+  )
+    script = "kana";
+  if (script === "arabic") return { language: arabicLanguage(text, top), script, scores: {} };
   const fixed = SCRIPTS.find(([name]) => name === script)?.[2];
   if (fixed) return { language: fixed, script, scores: {} };
   const candidates = script === "latin" ? LATIN : script === "cyrillic" ? CYRILLIC : [];
@@ -95,7 +125,16 @@ export function detectLanguage(text: string): LanguageResult {
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
   const [best, runner] = ranked;
   if (!best) return { script, scores };
-  if (best[1] < LANG_MIN_STOPWORD_FRACTION) return { script, scores };
+  if (best[1] < LANG_MIN_STOPWORD_FRACTION) {
+    // W-2134: Finnish says with endings what others say with small words.
+    const finnish =
+      best[0] === "fi" &&
+      best[1] >= FINNISH_MIN_STOPWORDS &&
+      best[1] >= LANG_MIN_MARGIN * (runner?.[1] ?? 0) &&
+      tokens.filter((t) => /[äö]/.test(t)).length >= FINNISH_MIN_UMLAUTS * tokens.length &&
+      tokens.filter((t) => /[õüåßő]/.test(t)).length < FINNISH_MAX_FOREIGN * tokens.length;
+    return finnish ? { language: "fi", script, scores } : { script, scores };
+  }
   if (!runner || runner[1] === 0 || best[1] >= LANG_MIN_MARGIN * runner[1])
     return { language: best[0], script, scores };
   // Close relatives (Danish and Norwegian) share most common words: break the tie on the
@@ -111,4 +150,61 @@ export function detectLanguage(text: string): LanguageResult {
   if (onlyA > 0 && onlyA >= LANG_MIN_MARGIN * onlyB) return { language: best[0], script, scores };
   if (onlyB > 0 && onlyB >= LANG_MIN_MARGIN * onlyA) return { language: runner[0], script, scores };
   return { script, scores };
+}
+
+/** W-2134: fewer letters than this say little about a book; its other text is read too. */
+const MIN_SAMPLE_LETTERS = 200;
+const PARAGRAPHS = 400;
+const ALL_BLOCKS = 4000;
+/** W-2134: letters of a piece of the text that is judged alone. */
+const VOTE_LETTERS = 1000;
+/** W-2134: letters of an alphabet that take the room of one Chinese character. */
+const LETTERS_PER_HAN = 2;
+
+/**
+ * W-100, W-2134: the language of a book, from its first paragraphs. Where they are too few or
+ * decide nothing, all its text is read, lists and tables included; and where that is a mix, the
+ * language of the larger part of it, piece by piece.
+ */
+export function bookLanguage(blocks: Block[]): LanguageResult {
+  const first = blocks
+    .filter((b) => b.kind === "paragraph")
+    .slice(0, PARAGRAPHS)
+    .map(blockText)
+    .join(" ");
+  const found = detectLanguage(first);
+  if (found.language && count(first, /\p{L}/gu) >= MIN_SAMPLE_LETTERS) return found;
+  // Evenly from the whole book.
+  const step = Math.max(1, blocks.length / ALL_BLOCKS);
+  const texts: string[] = [];
+  for (let i = 0; i < blocks.length; i += step)
+    texts.push(blockText(blocks[Math.floor(i)] as Block));
+  const all = detectLanguage(texts.join(" "));
+  if (all.language) return all;
+  const votes = new Map<string, number>();
+  let decided = 0;
+  let piece = "";
+  let han = 0;
+  let latin = 0;
+  texts.forEach((text, i) => {
+    piece += `${text} `;
+    if (piece.length < VOTE_LETTERS && i < texts.length - 1) return;
+    han += count(piece, /\p{Script=Han}/gu);
+    latin += count(piece, /\p{Script=Latin}/gu);
+    const { language } = detectLanguage(piece);
+    if (language) {
+      votes.set(language, (votes.get(language) ?? 0) + piece.length);
+      decided += piece.length;
+    }
+    piece = "";
+  });
+  // Chinese with many foreign names: the names have more letters than the text has characters.
+  if (all.script === "latin" && han * LETTERS_PER_HAN > latin) {
+    const own = texts.join(" ").replace(/\p{Script=Latin}/gu, "");
+    return detectLanguage(own);
+  }
+  const [best] = [...votes].sort((a, b) => b[1] - a[1]);
+  const read = texts.reduce((n, t) => n + t.length, 0);
+  if (best && best[1] * 2 > decided && decided * 2 > read) return { ...all, language: best[0] };
+  return found.language ? found : all;
 }

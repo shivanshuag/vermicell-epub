@@ -94,7 +94,7 @@ import {
 } from "./stages/s16-images.ts";
 import { drawInlinePictures } from "./stages/s16-inline-pictures.ts";
 import { discoverIsbn, isbnScanPages } from "./stages/s16-isbn.ts";
-import { detectLanguage } from "./stages/s16-language.ts";
+import { bookLanguage, detectLanguage } from "./stages/s16-language.ts";
 import {
   onlyPlotMarkers,
   type PagePicture,
@@ -1486,15 +1486,7 @@ async function convertOnce(
       ),
     );
     warnings.push(...isbn.warnings);
-    const language = timed("s16", () =>
-      detectLanguage(
-        blocks
-          .filter((b) => b.kind === "paragraph")
-          .slice(0, 400)
-          .map(blockText)
-          .join(" "),
-      ),
-    );
+    const language = timed("s16", () => bookLanguage(blocks));
 
     // W-1480: account for unmapped pieces of combining marks (W-150, W-83).
     const markPieces = repairMarkPieces(blocks);
