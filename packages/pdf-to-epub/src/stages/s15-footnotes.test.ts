@@ -50,6 +50,24 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(refs(out.blocks.find((b) => b.id === "p1") as Block)).toHaveLength(1);
   });
 
+  it("finds a mark in a joined paragraph whose second page another block opens (W-2037)", () => {
+    const joined = (mark: string) => ({
+      ...para("p1", 0, "The rule was called", "^4", " by them a crossed", mark, " rule."),
+      lines: [line("The rule was called", 60, 480), line("rule.", 60, 80, { pageIndex: 1 })],
+    });
+    const zone = { pageIndex: 1, lines: [noteLine(1, 500, "5", " See the talk.")] };
+    const out = linkFootnotes({ blocks: [joined("^5"), para("p2", 1, "Header")], zones: [zone] });
+    expect(out.linked).toBe(1);
+    expect(refs(out.blocks[0] as Block)).toHaveLength(1);
+    // Only a raised mark, and only where the paragraph has lines on the note's page.
+    const plain = linkFootnotes({ blocks: [joined("5"), para("p2", 1, "Header")], zones: [zone] });
+    expect(plain.linked).toBe(0);
+    const { lines: _, ...alone } = joined("^5");
+    expect(linkFootnotes({ blocks: [alone, para("p2", 1, "Header")], zones: [zone] }).linked).toBe(
+      0,
+    );
+  });
+
   it("links an article's notes that stand together on its last page (W-2091)", () => {
     const article = (id: string, page: number) => [
       para(`${id}1`, page, "One", "^1", " and two", "^2", " of 5 km", "^1", "."),

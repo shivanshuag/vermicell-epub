@@ -286,3 +286,70 @@ describe("W-640 captions and marked notes across a page turn", () => {
     expect(show((r.blocks[0] as ParagraphBlock).content)).not.toContain("1997");
   });
 });
+
+describe("W-2037 text set apart that runs on itself", () => {
+  const small = (page: number, y: number, text = FULL) =>
+    line(text, 50, y, { page, width: 300, size: 8 });
+  /** A page filled by a box's text in small type, its last line `last`. */
+  const box = (page: number, last: string) => {
+    const lines: Line[] = [];
+    for (let y = 60; y < 528; y += 12) lines.push(small(page, y));
+    return para([...lines, small(page, 528, last)], { id: `box${page}` });
+  };
+  const texts = (r: ReturnType<typeof run>) =>
+    r.blocks.map((b) => show((b as ParagraphBlock).content));
+
+  it("joins the box's sentence, and then the text's own past the whole box", () => {
+    const r = run([
+      [endingPage(0, "and so we walked on towards the")],
+      [box(1, "nobody had asked who the keeper of")],
+      [
+        para([small(2, 60, "the lamp had been."), small(2, 72, "It was put out.")], { id: "end" }),
+        para([line("river, which was cold.", 50, 96, { page: 2, width: 300 }), full(2, 108)]),
+      ],
+    ]);
+    const [text, aside, ...rest] = texts(r);
+    expect(rest).toEqual([]);
+    expect(text).toMatch(/towards the (\|2\|)?river, which/);
+    expect(aside).toMatch(/the keeper of (\|2\|)?the lamp had been/);
+  });
+
+  it("goes on holding the text over a box that ends whole", () => {
+    const r = run([
+      [endingPage(0, "and so we walked on towards the")],
+      [box(1, "nobody had asked who the keeper was.")],
+      [startingPage(2, "river, which was cold.")],
+    ]);
+    expect(texts(r)).toHaveLength(2);
+    expect(texts(r)[0]).toMatch(/towards the (\|2\|)?river, which/);
+  });
+
+  it("keeps two references apart at a page end though the first ends in no stop", () => {
+    const r = run([
+      [endingPage(0, "and so we walked on towards the")],
+      [box(1, "Baker, A. (2016). Of lamps. Journal of Lamps, 94(5), 396–397. doi.org/10.24/BLT")],
+      [
+        para([small(2, 60, "Carter, B. (2013). Of keepers."), small(2, 72, "Lamp Press")], {
+          id: "end",
+        }),
+        para([line("river, which was cold.", 50, 96, { page: 2, width: 300 }), full(2, 108)]),
+      ],
+    ]);
+    const [text, first, second] = texts(r);
+    expect(text).toMatch(/towards the (\|2\|)?river, which/);
+    expect(first).toMatch(/BLT$/);
+    expect(second).toMatch(/^(\|2\|)?Carter/);
+  });
+
+  it("takes a small letter that stands before each entry of a list for its bullet", () => {
+    const r = run([
+      [endingPage(0, "and so we walked on towards the")],
+      [box(1, "that covers the plates and the pots on the table in the house")],
+      [
+        para([small(2, 60, "y Your own house"), small(2, 72, "y Some dry clay")], { id: "end" }),
+        para([line("river, which was cold.", 50, 96, { page: 2, width: 300 }), full(2, 108)]),
+      ],
+    ]);
+    expect(texts(r)[1]).toMatch(/in the house$/);
+  });
+});

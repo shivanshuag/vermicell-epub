@@ -108,12 +108,18 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
   // W-640: the last paragraph followed only by blocks set apart from it (a pull quote, a
   // caption, a box in other type), which its continuation may come after.
   let held: Held | undefined;
+  // W-2037: the paragraph held before text set apart from it was held in its place.
+  let outer: Held | undefined;
   const counted = (seg: Segment) => {
     if (seg.column) joins.crossColumn++;
     else joins.crossPage++;
   };
   for (const seg of segments) {
-    const first = seg.blocks.findIndex((b) => !skippable(b));
+    let first = seg.blocks.findIndex((b) => !skippable(b));
+    // W-2037: text set apart is often a list of references or labels, which end in no stop, so
+    // the sentence has to be seen running on.
+    const setApart = outer !== undefined;
+    const runsOnApart = (p: ParagraphBlock, n: ParagraphBlock) => !setApart || sentenceSeen(p, n);
     if (first < 0) {
       // Only notes or full-page figures: skip over them (W-47); an empty page breaks, unless
       // it holds a picture (W-641).
@@ -121,8 +127,33 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
         open = undefined;
         openVerse = undefined;
         held = undefined;
+        outer = undefined;
       }
       continue;
+    }
+    // W-2037: the text the first held paragraph is waiting for is back in this segment, maybe under
+    // the end of the text set apart, which is joined first.
+    const ended: Block[] = [];
+    const back = outer ? seg.blocks.findIndex((b) => !apart(b, outer as Held, seg, stats)) : -1;
+    if (outer && back >= 0) {
+      const end = seg.blocks[first];
+      if (
+        back > first &&
+        end?.kind === "paragraph" &&
+        open &&
+        openSegment &&
+        runsOnApart(open, end) &&
+        shouldJoin(open, openSegment, end, seg, stats, input.targets ?? []) === true
+      ) {
+        appendParagraph(open, end);
+        // It still stands above the text on the page.
+        ended.push(...seg.blocks.splice(first, 1));
+        first = seg.blocks.findIndex((b) => !skippable(b));
+        fire("W-47");
+        counted(seg);
+      }
+      held = outer;
+      outer = undefined;
     }
     // W-640: the first block of the segment not set apart from the held paragraph.
     const k = held ? seg.blocks.findIndex((b) => !apart(b, held as Held, seg, stats)) : -1;
@@ -130,6 +161,13 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       // The whole segment is set apart (a box, a pull quote, a caption): the held paragraph
       // may still go on after it.
       keepOpen(seg);
+      // W-2037: the text set apart may be the one that runs on. One that stops in the middle of a
+      // sentence is held in its turn, until a segment that ends whole gives the first one back.
+      const own = heldIn(seg, stats);
+      if (own && own.p === open && midSentence(own.p)) {
+        outer = outer ?? held;
+        held = own;
+      }
       continue;
     }
     const m = seg.blocks[k];
@@ -137,7 +175,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     if (held && m?.kind === "paragraph" && (k > first || held.p !== open)) {
       const verdict = shouldJoin(held.p, held.seg, m, seg, stats, input.targets ?? [], {
         after: held.after,
-        before: seg.blocks.slice(0, k),
+        before: [...ended, ...seg.blocks.slice(0, k)],
       });
       if (verdict === true) {
         appendParagraph(held.p, m);
@@ -202,6 +240,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       open &&
       openSegment &&
       n.kind === "paragraph" &&
+      runsOnApart(open, n) &&
       // W-640: text set apart from the held paragraph (a pull quote, a box) does not run on
       // into text in the held paragraph's own type.
       !(
@@ -233,6 +272,10 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     held = joined?.after.every((b) => apart(b, joined as Held, seg, stats))
       ? joined
       : (heldIn(seg, stats) ?? throughout(seg));
+    if (outer && !(held && midSentence(held.p))) {
+      held = outer;
+      outer = undefined;
+    }
   }
   return { blocks: segments.flatMap((s) => s.blocks), joins, rules };
 
@@ -265,6 +308,28 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       }
     }
   }
+}
+
+/** W-2037: running text of two lines or more that stops in the middle of a sentence. */
+function midSentence(p: ParagraphBlock): boolean {
+  return (p.lines?.length ?? 0) > 1 && !endsSentence(inlineText(p.content));
+}
+
+/**
+ * W-2037: the sentence is seen to run on from P into N: N opens in lower case, or both sides of the
+ * break are letters of a script without case. A lone letter that stands before a capital twice or more
+ * in N ("y Your house y Some clay") is a list's bullet, not a word.
+ */
+function sentenceSeen(p: ParagraphBlock, n: ParagraphBlock): boolean {
+  const pText = inlineText(p.content).trimEnd();
+  const nText = inlineText(n.content).trimStart();
+  if (endsSentence(pText)) return false;
+  if (/^\p{Lo}/u.test(nText)) return /[\p{Lo}\p{M}\p{Lm}、，,]$/u.test(pText);
+  if (!/^\p{Ll}/u.test(nText)) return false;
+  const bullet = /^(\p{Ll})\s+\p{Lu}/u.exec(nText)?.[1];
+  return (
+    !bullet || (` ${nText}`.match(new RegExp(`\\s${bullet}\\s+\\p{Lu}`, "gu")) ?? []).length < 2
+  );
 }
 
 /** The left edge of a segment's text: its blocks' leftmost start. */

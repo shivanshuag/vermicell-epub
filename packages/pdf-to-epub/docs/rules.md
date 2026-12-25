@@ -3587,6 +3587,24 @@ outline target that falls at the top of the next page.
 *(Changed in WP-AW.)* Nor a capital, a number or a quote set flush in an indented book after P
 stops in a word or a comma (W-960).
 
+**W-2037 Text set apart that runs on itself.** *(New in WP-HI; S12 `joinPages`; changes W-640.)*
+While a paragraph is held, a column or page in other type (a sidebar, or a chapter whose type is not
+the book's most common) was passed over whole, and its own sentence was never joined at its next
+column or page. Such text that ends with a paragraph of two lines or more in the middle of a
+sentence is now held in its turn. The paragraph held first waits (one only, the first), and is
+held again once the text set apart has ended whole, or as soon as a segment holds text in its own
+type; the end of the text set apart, standing above that, is joined first. The tests of W-47 and
+W-640 stay, and the sentence has to be seen running on: the next part opens in lower case, or both
+sides of the break are letters of a script without case. A lone small letter before a capital, twice
+or more, is a list's bullet and no word. A joined paragraph holds no mark of its second page where another block opens that page (a rule under
+the running header), so S15 also looks for a note's raised number in the paragraphs that have lines
+on the note's page.
+*Origin:* new. *Why:* one label without a stop, held over many pages of a chapter in
+larger type, left every sentence there cut at the page turn. *How it could go wrong:* a caption or
+an advertisement in small type that stops without a stop is held for one column. References and
+labels often end in no stop; without the seen sentence they were joined to the next one. A sentence
+that runs on with a name or a number stays cut.
+
 ### S13 Hyphenation (whole book)
 
 **W-50 Scope.** Only consider a hyphen that is the last character of a line, including lines

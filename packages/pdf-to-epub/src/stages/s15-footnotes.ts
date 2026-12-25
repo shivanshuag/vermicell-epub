@@ -264,6 +264,26 @@ function findMarker(
   /** W-2091: only places after this one, in reading order. */
   after?: Spot,
 ): Spot | undefined {
+  return (
+    markerOn(blocks, page, marker, allowPlainNumber, used, after, false) ??
+    markerOn(blocks, page, marker, false, used, after, true)
+  );
+}
+
+/**
+ * W-2037: a paragraph joined from two pages holds no page mark where another block opens the second
+ * page (a rule under the running header, a box): `byLines` looks for superscripts in the paragraphs
+ * that have lines on the page though no mark says so.
+ */
+function markerOn(
+  blocks: Block[],
+  page: number,
+  marker: string,
+  allowPlainNumber: boolean,
+  used: Set<string>,
+  after: Spot | undefined,
+  byLines: boolean,
+): Spot | undefined {
   const isSymbol = SYMBOLS.includes(marker[0] ?? "");
   const isNumber = /^\p{Nd}+$/u.test(marker);
   const esc = escapeRegExp(marker);
@@ -271,15 +291,20 @@ function findMarker(
     const block = blocks[b] as Block;
     if (block.kind === "note" || used.has(`block:${b}`)) continue;
     const span = blockPages(block);
-    if (page < span.first || page > span.last) continue;
     const lists = inlineLists(block);
+    if (byLines) {
+      if (block.kind !== "paragraph" || block.pageIndex >= page) continue;
+      if (!block.lines?.some((l) => l.pageIndex === page)) continue;
+      if (lists.some((l) => l.some((x) => x.kind === "page" && x.pageIndex === page))) continue;
+    } else if (page < span.first || page > span.last) continue;
     for (let l = 0; l < lists.length; l++) {
       let current = block.pageIndex;
       const list = lists[l] as Inline[];
       for (let i = 0; i < list.length; i++) {
         const inline = list[i] as Inline;
         if (inline.kind === "page") current = inline.pageIndex;
-        if (inline.kind !== "text" || current !== page || inline.href) continue;
+        if (inline.kind !== "text" || inline.href) continue;
+        if (byLines ? !inline.style?.sup : current !== page) continue;
         const candidates: Array<[number, number]> = [];
         if (inline.style?.sup) {
           const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, "gu");
