@@ -219,6 +219,72 @@ const WITH_TAIL: Record<string, string> = {
 };
 for (const c of "Ìåäêëìîô—‘’‚“”•Œƒ„‡ˆŠ") delete WITH_TAIL[c];
 
+/**
+ * Where a typewriter family made for Sanskrit reads otherwise: its digits are Devanagari, a colon
+ * is always a visarga, letters go below others, and strokes over and under the letters are Vedic
+ * accents, some with a numeral. Read from the font's own glyphs beside the printed page.
+ */
+const SANSKRIT: Record<string, string> = {
+  ...TYPEWRITER,
+  "0": "०",
+  "1": "१",
+  "2": "२",
+  "3": "३",
+  "4": "४",
+  "5": "५",
+  "6": "६",
+  "7": "७",
+  "8": "८",
+  "9": "९",
+  "%": "ः",
+  "£": `ि${REPH_MARK}र्`,
+  "¤": "ॄ",
+  "¥": "िं",
+  "«": "त्र्",
+  "´": "ञ्",
+  µ: "॥",
+  μ: "॥",
+  "·": "ऽ",
+  "¸": "य्",
+  Á: "्क",
+  Â: "्ग",
+  È: "ऌ",
+  Ê: "ह्न",
+  Ì: "ङ्ख",
+  Î: "ह्र",
+  Ï: "कृ",
+  Ô: "ङ्घ",
+  Ú: "द्भ",
+  Þ: "ु",
+  ß: "ू",
+  à: "ह्व",
+  å: "द्ग",
+  é: "न्न्",
+  ò: "स्र्",
+  ó: "स्त्र्",
+  ù: "द्म",
+  ú: "॑",
+  ü: "ें",
+  ý: "[",
+  þ: "]",
+  "–": "॑",
+  "‰": "॑",
+  "‚": "॒",
+  "„": "॒",
+  ƒ: "॒",
+  "…": "॒",
+  "•": "१॒॑",
+  "†": "१",
+  "‡": "२",
+  ˆ: "३",
+  // The sign for a visarga before "क" and "प", which stand for its two sounds.
+  "˜": "ᳲ",
+  "—": "—",
+  "“": "“",
+  "”": "”",
+};
+for (const c of "$(+@¶ºÃÆÇÉÝëô‘’Œ‹Š") delete SANSKRIT[c];
+
 /** Stands for a dot drawn before the letter it goes under. */
 export const NUKTA_FIRST = "\ufdd1";
 
@@ -378,6 +444,32 @@ const narrow = (widths: Widths, key: string): boolean => {
   return width !== undefined && letters.length > 0 && width < Math.min(...letters);
 };
 
+/**
+ * W-2050: whether a font whose layout is known only by the keys one font drew draws none but
+ * those, and draws them as that layout does: the stem of "ा" on the `stem` key is narrower than
+ * any letter, or, on a page without it, a sign takes no width. In a Latin font neither is so.
+ */
+const drawsOnly = (widths: Widths, table: Record<string, string>, stem: string): boolean => {
+  const at = widths.get(stem);
+  let signs = 0;
+  for (const [c, width] of widths) {
+    if (c.trim() === "") continue;
+    const reading = table[c];
+    if (reading === undefined) return false;
+    if (at !== undefined && /^\p{Lo}$/u.test(reading) && width <= at) return false;
+    if (/^\p{M}$/u.test(reading) && width <= NO_WIDTH) signs++;
+  }
+  return at !== undefined || signs > 0;
+};
+
+/**
+ * Layouts that others differ from in a few keys, so that the widths alone don't tell them: the
+ * names of their fonts, and the key of the stem.
+ */
+const NAMED: Array<{ name: RegExp; stem: string; table: Record<string, string> }> = [
+  { name: /^(?:[A-Z]{6}\+)?manu(?:bold|italic)*a?$/i, stem: "k", table: SANSKRIT },
+];
+
 const LAYOUTS: Layout[] = [
   {
     signs: [..."asSqwZ"],
@@ -428,6 +520,9 @@ export type Widths = ReadonlyMap<string, number>;
 export function legacyReading(name: string, widths: Widths): Record<string, string> | undefined {
   // A font of the same name can have a map to Unicode.
   if ([...widths.keys()].some((c) => /[\u0900-\u097f]/u.test(c))) return undefined;
+  const named = NAMED.find((layout) => layout.name.test(name));
+  // Better no reading than that of a layout near it.
+  if (named) return drawsOnly(widths, named.table, named.stem) ? named.table : undefined;
   for (const layout of LAYOUTS) {
     const signs = layout.signs.filter((c) => widths.has(c));
     const letters = layout.letters.filter((c) => widths.has(c));
@@ -443,7 +538,8 @@ export function legacyReading(name: string, widths: Widths): Record<string, stri
 }
 
 /** Whether a font has the name of one with a layout known here. */
-export const hasLegacyName = (name: string): boolean => LAYOUTS.some((l) => l.name.test(name));
+export const hasLegacyName = (name: string): boolean =>
+  [...NAMED, ...LAYOUTS].some((l) => l.name.test(name));
 
 /** Accents, which fonts of Latin letters may draw without a width. */
 const ACCENT = /[\p{M}\p{Sk}\p{Cc}\p{Cf}\s�°'"]/u;

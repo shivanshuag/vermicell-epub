@@ -7,7 +7,7 @@ import { pageGlyphs, readLegacyFonts } from "../extract/pdfjs.ts";
 import { pageTextBroken, textLayerGiveUp } from "../stages/s4-book-triage.ts";
 import { detectFurniture } from "../stages/s5-furniture.ts";
 import type { PageTriage } from "../types.ts";
-import { drawsSigns, legacyReading } from "./legacy-hindi.ts";
+import { drawsSigns, hasLegacyName, legacyReading } from "./legacy-hindi.ts";
 import { compose, writingOrder } from "./shaped.ts";
 
 /** The keys that take no width in a font of the typewriter layout. */
@@ -104,6 +104,33 @@ describe("W-1910 Hindi typewriter fonts", () => {
     const fonts = { hi: { signs: "ÈÍÎÒ¢¸Ô" } };
     expect(read(fonts, ["hi", "⁄Ê◊ ‚ ¬Ã È„Ò"]).legacy.read).toBe(true);
     expect(read(fonts, ["hi", "⁄Ê◊ ∑ ¡Ÿ „Ò¢–"]).text).toBe("राम के जन हैं।");
+  });
+});
+
+describe("W-2050 the typewriter layout made for Sanskrit", () => {
+  const SIGNS = `${TYPED_SIGNS}–‚•±Þß`;
+  const fonts = (name: string, k = 260) => ({
+    sa: { name, signs: SIGNS, width: 600, wide: { k } },
+  });
+
+  it("reads its own keys", () => {
+    expect(read(fonts("ABCDEF+ManuBoldA"), ["sa", "xq.k% ¼1-2½ yks‚di x³Âk L=h"]).text).toBe(
+      "गुणः (१.२) लो॒कप गङ्गा स्त्री",
+    );
+    expect(read(fonts("ABCDEF+ManuA"), ["sa", "'kkókkf.k lgòkkf.k"]).text).toBe("शास्त्राणि सहस्राणि");
+    expect(read(fonts("ABCDEF+ManuBoldA"), ["sa", "ç•ÏR;–A"]).text).toBe("प्र१॒॑कृत्य॑।");
+  });
+
+  it("needs the name, a narrow stem and no key it doesn't know", () => {
+    expect(hasLegacyName("ABCDEF+ManuBoldA")).toBe(true);
+    const widths = (text: string, k = 260) =>
+      new Map([...text].map((c) => [c, SIGNS.includes(c) ? 4 : c === "k" ? k : 600] as const));
+    const variant = (name: string, w: Map<string, number>) => legacyReading(name, w)?.["%"];
+    expect(variant("ABCDEF+ManuBoldA", widths("dkfsqa%"))).toBe("ः");
+    expect(variant("ABCDEF+ManuA", widths("dkf'"))).toBe("ः");
+    expect(variant("ABCDEF+Some", widths("dkjisqa%"))).toBe(":");
+    expect(variant("Manu", widths("dkf", 600))).toBeUndefined();
+    expect(variant("ABCDEF+ManuA", widths("dkf¶"))).toBeUndefined();
   });
 });
 

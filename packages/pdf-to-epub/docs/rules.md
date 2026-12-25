@@ -938,6 +938,16 @@ is put in writing order as W-1740 does. Text in a real Latin font on the same pa
 ones. The capitals came from W-664, which took the typed case for noise. Fonts of one layout differ in a few keys (brackets or ";" and "द्ध"; "त्र" with or without
 its stem), which their widths tell.
 
+**W-2050 A typewriter layout with keys of its own.** *(New in WP-HM; `legacyReading`, `drawsOnly`;
+extends W-1910.)* The Manu fonts, made for Sanskrit, follow the typewriter layout but draw
+Devanagari digits, a visarga at the colon's key, letters below others ("ङ्ग"), and Vedic accents
+(strokes over and under the letters, some with a numeral). Their table was read from the glyphs
+beside the printed page. Another font may differ in a few keys, so the table is used only for a
+font of that name that draws no key outside it, and whose widths agree: the stem of "ा" is
+narrower than any letter, or, on a page without a stem, a sign takes no width. A font of that
+name that fails this is not read, and W-1911 can refuse its page or its book. Not read right: a
+stem or a vowel sign typed after an accent with a numeral (six words in 90 pages).
+
 **W-1911 A legacy layout that is not known.** *(New in WP-GS; `drawsSigns`; S1 `legacyChars`; extends
 W-121 and W-450.)* The same kind of font exists for Nepali, Telugu, Bengali and others, and can't be
 read here. It is recognised on a page by its text: at least three different Latin characters take no
