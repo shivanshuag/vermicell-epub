@@ -96,6 +96,12 @@ export function firstWord(text: string): string {
   return t.split(/\s+/)[0] ?? "";
 }
 
+/**
+ * W-82, W-2095: characters to a word, signs counted, in the alphabetic scripts written without
+ * spaces (Thai, Lao, Khmer, Burmese, Tibetan).
+ */
+export const UNSPACED_WORD_CHARS = 5;
+
 const SPACE_BROKEN = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 /**

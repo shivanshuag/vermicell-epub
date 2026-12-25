@@ -48,6 +48,7 @@ import { imageType } from "./metadata.ts";
 import { CAPTION_LABEL, CAPTION_OPENS } from "./s16-floats.ts";
 import { shownLog } from "./s16-shown-log.ts";
 import { blockText, inlineText } from "./s18-inlines.ts";
+import { UNSPACED_WORD_CHARS } from "./scripts.ts";
 
 export interface ImagePage {
   index: number;
@@ -1273,8 +1274,6 @@ export interface CoverInput {
 const IDEOGRAPHIC = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 const UNSPACED =
   /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]+/gu;
-/** Characters per word in the alphabetic scripts written without spaces (Thai and its kin). */
-const UNSPACED_WORD_CHARS = 5;
 
 /**
  * W-82 (changed in WP-G): words as a reader counts them. Han and kana are written without

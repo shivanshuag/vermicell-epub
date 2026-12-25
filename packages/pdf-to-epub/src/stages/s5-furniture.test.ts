@@ -284,6 +284,57 @@ describe("S5 page furniture", () => {
     expect(r.pages.every((p) => p.lines.at(-1)?.furniture !== undefined)).toBe(true);
   });
 
+  /** Six pages of text with the same `rows` (text, x, step down) in a gap; what became of each. */
+  const repeated = (...rows: [string, number, number][]) =>
+    detectFurniture(
+      Array.from({ length: 6 }, (_, i) => {
+        const p = bookPage(i, undefined, undefined);
+        p.lines.splice(8, 6, ...rows.map(([text, x, down]) => line(text, x, 210 + down)));
+        return p;
+      }),
+    ).pages.map((p) => p.lines.slice(8, 8 + rows.length).map((l) => l.furniture));
+  const kept = (rows: number) => Array(6).fill(Array(rows).fill(undefined));
+
+  it("counts the words of a repeated line in a script without spaces (W-2095)", () => {
+    // An instruction printed again on each page, in Thai, Chinese and Japanese.
+    expect(repeated(["ให้เขียนชื่อของผู้แต่งทุกคนเป็นภาษาอังกฤษไว้ในวงเล็บต่อจากชื่อเรื่อง", 60, 0])).toEqual(
+      kept(1),
+    );
+    expect(repeated(["所有作者的姓名都应当用英文写在题目后面的括号里。", 60, 0])).toEqual(kept(1));
+    expect(repeated(["著者の名前はすべて題名のあとの括弧に英語で書いてください。", 60, 0])).toEqual(
+      kept(1),
+    );
+  });
+
+  it("removes a short repeated mark in a script without spaces (W-2095, should not fire)", () => {
+    for (const mark of ["ฉบับร่าง", "内部资料", "社外秘"])
+      expect(repeated([mark, 200, 40])).toEqual(Array(6).fill(["watermark"]));
+  });
+
+  it("keeps the short last line of a repeated paragraph (W-2096)", () => {
+    const first = "Write the names of all the authors in English, and put them";
+    expect(repeated([first, 60, 0], ["after the title", 60, 14])).toEqual(kept(2));
+    // The first line is set further in.
+    expect(repeated([first, 80, 0], ["after the title", 60, 14])).toEqual(kept(2));
+  });
+
+  it("removes a repeated mark that ends no paragraph (W-2096, should not fire)", () => {
+    const first = "Write the names of all the authors in English, and put them";
+    const mark = (x: number, down: number) =>
+      repeated([first, 60, 0], ["Reading room copy", x, down]).map((f) => f[1]);
+    expect(mark(60, 40)).toEqual(Array(6).fill("watermark")); // clear of the paragraph
+    expect(mark(150, 14)).toEqual(Array(6).fill("watermark")); // further in than the paragraph
+    // The line above belongs to the page, not to what is repeated.
+    const pages = Array.from({ length: 6 }, (_, i) => {
+      const p = bookPage(i, undefined, undefined);
+      p.lines.splice(8, 1, line("Reading room copy", 60, 80 + 14 * 8));
+      return p;
+    });
+    expect(detectFurniture(pages).pages.map((p) => p.lines[8]?.furniture)).toEqual(
+      Array(6).fill("watermark"),
+    );
+  });
+
   it("keeps a title's first line whose next line changes (W-1842)", () => {
     const titled = (second: (i: number) => string) =>
       detectFurniture(

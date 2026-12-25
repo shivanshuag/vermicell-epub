@@ -36,6 +36,7 @@ import type {
 import { lineText } from "./s2-characters.ts";
 import { CAPTION_START, FIGURE_MIN_EM, KIND_OF_CAPTION } from "./s16-floats.ts";
 import { LEDGER_EDGE_SHARE } from "./s19-ledger.ts";
+import { CJK_CHAR, UNSPACED_WORD_CHARS } from "./scripts.ts";
 
 /** W-125: one token of letters and digits with no word of three letters in a row. */
 const STAMP_TOKEN = /^(?!.*\p{L}{3})[\p{L}\d]{8,}$/u;
@@ -54,6 +55,11 @@ export interface FurnitureOptions {
 
 /** W-403: words a piece needs before a closing full stop makes it a sentence. */
 const NOTE_MIN_WORDS = 6;
+/** W-2095: a run of characters of one of the scripts written without spaces between words. */
+const UNSPACED_RUN =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+|[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]+/gu;
+/** W-2095: characters to a word in Chinese and Japanese. */
+const CJK_WORD_CHARS = 2;
 /** W-22: pieces whose baselines are this × their size apart, or less, stand on one row. */
 const SAME_ROW_EM = 0.3;
 /** W-1883: numbers under one another, or more, are a column of a list. */
@@ -541,6 +547,7 @@ export function detectFurniture(
         isWatermark(key) &&
         !inTextRow(line, page.lines) &&
         !inTextFlow(line, page) &&
+        !endsRepeatedText(line, page, (o) => isWatermark(normaliseWatermark(o.text))) &&
         !(inParagraph(line, page.lines) && atManyHeights(key)) &&
         !inNumberedRow(line, page.lines) &&
         !titleStart(line, page) &&
@@ -1480,7 +1487,7 @@ function inTextRow(line: Line, lines: Line[]): boolean {
  * paragraph). Case is not asked: German sets its nouns, and so most of a source line, in capitals.
  */
 function readsAsText(text: string): boolean {
-  const words = text.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
+  const words = proseWords(text, /\p{L}/u);
   if (words < ARTIFACT_SENTENCE_MIN_WORDS) return false;
   return /[.!?。！？]["'”’)]*$/u.test(text.trim()) || words >= ARTIFACT_SENTENCE_LONG_WORDS;
 }
@@ -1516,6 +1523,33 @@ function inTextFlow(line: Line, page: PageLines): boolean {
       box.x < o.box.x + o.box.width &&
       o.box.y < box.y + box.height &&
       box.y < o.box.y + o.box.height,
+  );
+}
+
+/**
+ * W-2096: the short last line of a paragraph that is printed again on other pages. The line right
+ * above it is repeated too, stays because it reads as text (`inTextFlow`), is of the same size,
+ * starts where this one does (or further in, a first line) and runs further to the right. No line
+ * is drawn over this one.
+ */
+function endsRepeatedText(line: Line, page: PageLines, repeats: (o: Line) => boolean): boolean {
+  const { box, size } = line;
+  const end = (l: Line) => l.box.x + l.box.width;
+  const others = page.lines.filter(
+    (o) => o !== line && o.text.trim() !== "" && o.box.x < end(line) && box.x < end(o),
+  );
+  if (others.some((o) => Math.abs(o.baseline - line.baseline) < 0.5 * size)) return false;
+  let above: Line | undefined;
+  for (const o of others)
+    if (o.baseline < line.baseline && o.baseline > (above?.baseline ?? -Infinity)) above = o;
+  return (
+    above !== undefined &&
+    line.baseline - above.baseline <= HEAD_WRAP_GAP * size &&
+    Math.abs(above.size - size) <= SAME_SIZE_TOL * size &&
+    above.box.x >= box.x - SAME_SIZE_TOL * size &&
+    end(above) > end(line) &&
+    repeats(above) &&
+    inTextFlow(above, page)
   );
 }
 
@@ -1578,6 +1612,23 @@ function inParagraph(line: Line, lines: Line[]): boolean {
           COLUMN_NARROW_GUTTER_EM * size) &&
       wordCount(o.text) >= ARTIFACT_SENTENCE_MIN_WORDS,
   );
+}
+
+/**
+ * W-2095: the words of a text that hold a character `of` the kind asked for, whatever its script.
+ * Chinese, Japanese, Thai, Lao, Khmer, Burmese and Tibetan put no space between words, so a line
+ * of one of them is one piece between spaces: a run of theirs counts a word for every
+ * `CJK_WORD_CHARS` or `UNSPACED_WORD_CHARS` characters.
+ */
+function proseWords(text: string, of: RegExp): number {
+  let words = 0;
+  const spaced = text.replace(UNSPACED_RUN, (run) => {
+    words += Math.ceil(
+      [...run].length / (CJK_CHAR.test(run) ? CJK_WORD_CHARS : UNSPACED_WORD_CHARS),
+    );
+    return " ";
+  });
+  return words + spaced.split(/\s+/).filter((w) => of.test(w)).length;
 }
 
 /**

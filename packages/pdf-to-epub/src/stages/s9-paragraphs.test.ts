@@ -323,3 +323,26 @@ describe("W-2035 pieces of one row are no line steps", () => {
     expect(ps[0]?.lines).toHaveLength(3);
   });
 });
+
+describe("W-2099 the next of a run of paragraphs numbered in levels", () => {
+  // No full stop ends a line in Thai, so only the number and the indent part these.
+  const long = "ให้เขียนชื่อผู้แต่งเป็นภาษาอังกฤษไว้ในวงเล็บต่อจากชื่อเรื่องภาษาไทย";
+  const rows = (second: string, x = 74) =>
+    stack([
+      { c: `2.3. ${long}`, s: { x: 74, right: 350 } },
+      { c: long, s: { x: 50, right: 350 } },
+      { c: `${second} ${long}`, s: { x, right: 350 } },
+      { c: "ชื่อเรื่อง", s: { x: 50, right: 90 } },
+    ]);
+  const opens = (lines: ReturnType<typeof rows>) =>
+    buildParagraphs(zonesOf(lines), stats()).map((p) => p.lines[0]?.text.split(" ")[0]);
+
+  it("starts a paragraph at the next number", () => {
+    expect(opens(rows("2.4."))).toEqual(["2.3.", "2.4."]);
+  });
+  it("goes on at another number, or one at the margin (should not fire)", () => {
+    expect(opens(rows("2.7."))).toEqual(["2.3."]);
+    expect(opens(rows("3.4."))).toEqual(["2.3."]);
+    expect(opens(rows("2.4.", 50))).toEqual(["2.3."]);
+  });
+});

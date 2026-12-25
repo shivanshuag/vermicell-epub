@@ -1605,7 +1605,7 @@ The rules were changed by what each document's own data says, not by moving a cu
   local: `FOLLOW_ON_MAX_STEP` 2.5 × size, `FOLLOW_ON_SIZE_TOL` 15% and `ROW_BASELINE_TOL`
   0.3 × size (s17-quality), the same geometry as the word-order check (join gap 2.5 × size,
   join size 15%); the same-row gap reuses `GUTTER_MIN_EM`.
-- `UNSPACED_WORD_CHARS` 5 (s16-images, W-82): characters of an unspaced script per word, the
+- `UNSPACED_WORD_CHARS` 5 (scripts.ts, W-82, W-2095): characters of an unspaced script per word, the
   usual length of a Thai or Khmer word.
 - W-22's row test (s5) reuses `SAME_SIZE_TOL` and `GUTTER_MIN_EM`, with the 0.3 × size row
   tolerance as above. W-82's one-page and image-cover guards and W-83's list labels have no
@@ -1952,6 +1952,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | HEAD_WRAP_GAP | 1.5 | src/stages/s5-furniture.ts | a top-edge line within this many of its sizes over a like line wraps into it (no running head) | × line size | W-19 | a line pitch is 1.2–1.4 × size; a head's gap to the text is larger |
 | PHRASE_SPACE_MIN_EM | 0.07 | src/stages/s2-characters.ts | on a page whose Thai signs are given twice, a space item after a sign is a space when its gap is this much wider than the line's letter-spacing | em | W-2097 | gaps inside words are within 0.05 em of the letter-spacing, printed spaces 0.08 em or more over it |
 | LETTER_GAPS_MIN | 3 | src/stages/s2-characters.ts | gaps without a space item a line needs to measure its letter-spacing | gaps | W-2097 | the fewest with a middle one |
+| CJK_WORD_CHARS | 2 | src/stages/s5-furniture.ts | characters that count as a word in a repeated line of Chinese or Japanese | characters | W-2095 | most words of both are one to three characters long |
 | MARK_HEIGHT_TOL | 4 | src/stages/s5-furniture.ts | copies of a repeated text this close in height, from the top or the foot of the page, are at one height | pt | W-1760 | about half a small line: a stamp drifts by a point or two, a line in a paragraph moves by whole lines |
 | DISPLAY_TYPE_RATIO (reused) | 1.5 | src/constants.ts | no folio in display type; page 1's display type stays | × B | W-18, W-05 | WP-F3's display-type limit |
 | LEDGER_EDGE_SHARE | 0.1 | src/stages/s19-ledger.ts | the page's outer share, top and bottom, where a dropped line counts as at the edge | share of page height | W-150 audit | the same tenth as ARTIFACT_EDGE_SHARE |

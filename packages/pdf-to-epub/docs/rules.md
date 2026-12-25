@@ -2558,6 +2558,26 @@ other line is drawn over it. *Why:* a mark is laid at one place on the page, or 
 the text. *Could go wrong:* a form's sentence repeated on each copy page at drifting heights now
 stays in the text, which costs a repeat, not a loss.
 
+**W-2095 Words of a repeated line in a script without spaces.** *(New in WP-HT; S5 `proseWords`,
+W-402.)* The rule counts the words of a line to tell a sentence from a mark, and a line of Chinese,
+Japanese, Thai, Lao, Khmer, Burmese or Tibetan is one word between spaces: no repeated line in those
+scripts was ever kept. A run of one of them now counts a word for every `CJK_WORD_CHARS` (Chinese,
+Japanese) or `UNSPACED_WORD_CHARS` (the others) characters. Latin counts are the same as before.
+*Why:* a Thai journal's article form says on three pages how to write the authors' names, and all
+three instructions were taken out as a watermark. *Could go wrong:* a long notice in those scripts
+laid in the page's body, over no text, stays, as it does in English. *Not done:* W-1760 still counts
+the words of a paragraph's other line by spaces. Counted by script it kept the last words of
+advertising headlines beside a Japanese article, and the picture made of that column grew over four
+headlines and into a sentence of the article.
+
+**W-2096 The last line of a repeated paragraph.** *(New in WP-HT; S5 `endsRepeatedText`, W-22.)* A
+paragraph printed again on most pages keeps its long lines (W-402), but its last line can be two
+words, which W-22 took for a mark: the sentence lost its end. Such a line stays when the nearest
+line above it is repeated on most pages too, stays under W-402, is of its size (`SAME_SIZE_TOL`),
+at a paragraph's distance (`HEAD_WRAP_GAP` × size), starts where it does or further in, and runs
+further to the right; nothing else stands on its row. *Could go wrong:* a mark of one or two words
+laid right under a repeated paragraph, at its edge, stays.
+
 **W-1773 A word and a number away from the folios.** *(New in WP-GC; S5, W-18.)* "Level 1" as the
 last line of a cover's credits, on page 1, agreed with the count of the page numbers and was
 dropped. A text with a word in it is no page number when the sequence has `FOLIO_PLACE_MIN` folios
@@ -7284,6 +7304,16 @@ wrap run (W-34's hidden picture), so each item line had "no room" and the guard 
 "e.", "f.", "g." for words of one sentence; numbered question lines ("Zeile 7: …?“" /
 "Zeile 8: …") ran together the same way.
 
+**W-2099 The next of a run of paragraphs numbered in levels.** *(New in WP-HT; S9
+`numberedIndentNext`, a hard signal (d) of W-36.)* W-620 and W-62 read numbers of one level, and
+their items' other lines are set further in. A paragraph numbered "2.4." with a first-line indent has
+its other lines further out. Line k opens a paragraph when it starts with a decimal number and a
+letter, the line above starts further out, and the last line above that starts as far in opens with
+the number before it (as many levels, the last one more). *Why:* where the indent is not measured
+only a full stop or room at the line's end parted such paragraphs, and Thai sets no full stop: five
+numbered instructions ran together as one paragraph. *Could go wrong:* none seen; two lines of one
+paragraph that open with numbers in sequence, both set in, would part.
+
 **W-621 A measure that wider lines run past is a wrap.** *(New in WP-AE; S9 `regionFrame`;
 changes W-460.)* Before W-460's measure becomes the region's edge, the lines that start at the
 column's left or indent and end past it (hanging punctuation allowed for) are measured too: when
@@ -11760,7 +11790,8 @@ Sizes are in points unless marked "em" (× B unless marked "local", meaning the 
 | COVER_IMAGE_AREA | 0.8 | W-82 | |
 | COVER_RENDER_PX | 1600 (long side) | W-82 | |
 | COVER_MAX_WORDS | 40 | W-82 | |
-| UNSPACED_WORD_CHARS | 5 | W-82 | WP-G round 2; local to s16-images |
+| UNSPACED_WORD_CHARS | 5 | W-82, W-2095 | WP-G round 2; in scripts.ts |
+| CJK_WORD_CHARS | 2 | W-2095 | |
 | PHRASE_SPACE_MIN_EM | 0.07 | W-2097 | over the line's letter-spacing |
 | LETTER_GAPS_MIN | 3 | W-2097 | |
 | SHOWN_RENDER_PX / SHOWN_GRID | 600 px (long side) / 16 cells | W-132 | |

@@ -1165,6 +1165,7 @@ function boundarySignal(
   // W-620 (WP-AE): the next item of a series ("d." after "c.", "Zeile 8:" after "Zeile 7:")
   // starts a paragraph whatever the measure says of the line above.
   if (seriesNext(infos, k)) return "d";
+  if (numberedIndentNext(infos, k)) return "d";
   // (b) indent, unless the previous line is a list item whose hanging indent sits there.
   const hanging = itemOf(infos, k - 1, segStart);
   if (
@@ -1269,6 +1270,34 @@ function seriesNext(infos: LineInfo[], k: number): boolean {
     return !!ma && followsInSeries(ma, mb);
   }
   return false;
+}
+
+/**
+ * W-2099 (new in WP-HT): line k opens the next of a run of paragraphs numbered "2.3.", "2.4.": the
+ * last line above that starts as far in opens with the number before its own, and the lines between
+ * them start further out, as the rest of a paragraph with a first-line indent does. The number says
+ * it where the indent is not measured and the line above has no full stop, as in Thai.
+ */
+function numberedIndentNext(infos: LineInfo[], k: number): boolean {
+  const b = infos[k] as LineInfo;
+  const nb = SECTION_NUMBER.exec(b.line.text)?.[0];
+  if (!nb || !((infos[k - 1] as LineInfo).left < b.left - SAME_LEFT_TOL)) return false;
+  for (let j = k - 2; j >= 0; j--) {
+    const a = infos[j] as LineInfo;
+    if (a.left < b.left - SAME_LEFT_TOL) continue;
+    if (!near(a.left, b.left)) return false;
+    const na = SECTION_NUMBER.exec(a.line.text)?.[0];
+    return !!na && nextSection(na, nb);
+  }
+  return false;
+}
+
+/** W-2099: "2.4." comes right after "2.3.": as many levels, the last one more. */
+function nextSection(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((t) => (t.match(/\d+/g) ?? []).map(Number)) as [number[], number[]];
+  return (
+    x.length === y.length && x.every((n, i) => (i < x.length - 1 ? n === y[i] : n + 1 === y[i]))
+  );
 }
 
 /**
