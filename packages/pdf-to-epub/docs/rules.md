@@ -10178,6 +10178,13 @@ repeats word for word beside such a list is said once.
 counted among the figure's pictures. *Origin:* corrects WP-GF, which kept such formulas in place but left
 them in the figure too. *Why:* papers showed each of them twice, once as a figure. *How it could go wrong:* none known.
 
+**W-2034 A description set as a line is the caption.** *(New in WP-HG; html-to-epub, `captionLines` in
+`packages/html-to-epub/src/sanitize.ts`.)* The line right under a figure of one picture without a caption becomes its caption when
+it is the picture's own description (`alt`) word for word, two words or more, or that and at most 60
+characters (a credit). *Origin:* new. *Why:* W-1963 keeps the page's own picture in place, where before a
+copy had carried the caption; the line then read as a sentence of the story. Many pages set captions
+so. *How it could go wrong:* a paragraph that is only the description again.
+
 **W-1711 Legacy TeX CM operators.** *(New in WP-FO, S2.)*
 In `TeX_CM_Maths_Symbols`, read the encoded `¼ ð Þ` as `= ( )`. In
 `TeX_CM_Maths_Italic`, read `:` and `;` as the decimal point and comma.

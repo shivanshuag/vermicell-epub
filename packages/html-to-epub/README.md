@@ -468,7 +468,8 @@ The second argument can swap the EPUB writer (`EpubWriter`).
    page's prose though named "sidebar", a wiki portal's framed notes (W-1980), a quote written as
    `<aside><blockquote>` (W-1981), and a form round the whole page (W-1982).
    A figure that shows one picture twice shows it once (W-2002). A formula set as a picture in
-   a caption stands only in the caption (W-2033).
+   a caption stands only in the caption (W-2033). A line right under a picture that is its description word
+   for word, with a credit at most, is its caption (W-2034).
    A **numbered list lettered or in roman numerals** by its `type` or its own
    `list-style-type` (lower-alpha, upper-roman, …) keeps those marks through a class the
    stylesheet sets, so a text that answers "A) 70–100" matches the list above it.

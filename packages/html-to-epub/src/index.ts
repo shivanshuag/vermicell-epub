@@ -77,6 +77,7 @@ import {
   unwrapInline,
 } from "./preclean.ts";
 import {
+  captionLines,
   dropRepeatedCaptionLines,
   escapeAttr,
   escapeText,
@@ -835,6 +836,7 @@ async function convertPage(options: ConvertOptions, extras: ConvertExtras): Prom
     "",
   );
   body = dropRepeatedCaptionLines(oncePerFigure(body, report.removed), report.removed);
+  body = captionLines(body);
   lap("images");
   // A multi-page article whose next page was not given: say so at the end, with its address.
   if (nextPage) {

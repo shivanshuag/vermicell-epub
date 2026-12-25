@@ -92,3 +92,4 @@
 - A list put back into the text no longer repeats paragraphs that had stayed, and sub-notes ("2.1") are
   written once, after their note.
 - Formulas set as pictures in a caption are no longer shown a second time above it.
+- A line under a picture that is the picture's own description is its caption, not a paragraph.

@@ -1,6 +1,7 @@
 // Pieces of an article that an earlier rule, made for another page, lost, moved or said twice.
 import { describe, expect, it } from "vitest";
 import { convertHtml } from "../src/index.ts";
+import { captionLines } from "../src/sanitize.ts";
 import { article, picture } from "./helpers.ts";
 
 const words = (n: number, w = "harbour") =>
@@ -84,5 +85,30 @@ describe("pieces that a rule for another page took", () => {
     const figure = /<figure[\s\S]*?<\/figure>/.exec(x)?.[0] ?? "";
     expect(figure.match(/<img/g)).toHaveLength(2);
     expect(figure).toMatch(/Growth of <img[^>]*> over/);
+  });
+
+  it("makes a line that is the picture's description its caption on a whole page", async () => {
+    const line = "The mayor meets the crew on the pier on Monday. | Ann Mason / The Example News";
+    const x = await convert(
+      page(
+        `${paras(1, 2)}<div><img src="/photo.jpg" alt="${line}"></div><p>${line}</p>${paras(3, 3)}`,
+      ),
+    );
+    expect(x).toMatch(/<figcaption>The mayor meets the crew[^<]*<\/figcaption><\/figure>/);
+    expect(x.split("<p>The mayor meets")).toHaveLength(1);
+  });
+
+  it("makes the picture's description under it the caption", () => {
+    const fig = (alt: string, line: string) =>
+      captionLines(`<figure><img src="a.png" alt="${alt}"/></figure>\n<p>${line}</p>`);
+    expect(fig("The pier at dawn", "The <i>pier</i> at dawn (Photo: A. Mason)")).toBe(
+      '<figure><img src="a.png" alt="The pier at dawn"/><figcaption>The <i>pier</i> at dawn (Photo: A. Mason)</figcaption></figure>',
+    );
+    for (const [alt, line] of [
+      ["Harbour", "Harbour"],
+      ["The pier", `The pier ${words(30)}`],
+      ["The pier at dawn", "The pier at dawning"],
+    ])
+      expect(fig(alt as string, line as string)).not.toContain("figcaption");
   });
 });

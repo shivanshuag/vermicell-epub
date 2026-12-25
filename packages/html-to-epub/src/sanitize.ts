@@ -1749,6 +1749,30 @@ function markContinuations(html: string): string {
       '$1<p class="goes-on"$2>',
     );
 }
+/** Longest text a caption adds to its picture's description: a credit (captionLines). */
+const CREDIT_CHARS = 60;
+/**
+ * The line right under a picture that has no caption, when it is the picture's own description
+ * word for word, or that and a short credit: the caption, on a page that does not call it one
+ * (W-2034). A single word is no description.
+ */
+export function captionLines(html: string): string {
+  return html.replace(
+    /(<figure[^>]*><img [^>]*?alt="([^"]+)"[^>]*\/>)<\/figure>\n<p(?: class="caption")?>([^\n]*)<\/p>/g,
+    (all: string, figure: string, alt: string, line: string) => {
+      const said = norm(plain(alt));
+      const text = plain(line);
+      const words = norm(text);
+      if (said.length < 8 || !said.includes(" ") || !words.startsWith(said)) return all;
+      if (words.length > said.length && words[said.length] !== " ") return all;
+      if (words.length - said.length > CREDIT_CHARS) return all;
+      return `${figure}<figcaption>${line}</figcaption></figure>`;
+    },
+  );
+}
+const plain = (html: string) =>
+  html.replace(/<[^>]+>/g, "").replace(/&(lt|gt|quot|amp|#39|#x27);/g, " ");
+
 function latexText(s: string): string {
   // "{\displaystyle …}" (a wiki's alt) or "\[ … \]" / "\( … \)" (a formula's delimiters).
   const inner =
