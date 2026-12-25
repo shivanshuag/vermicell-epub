@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { line, page } from "../../test/lines.ts";
 import type { Line, TableGrid } from "../types.ts";
+import { dividedTables, floatMetrics } from "./s16-floats.ts";
 import { tableGrid } from "./s16-tables.ts";
 
 type Piece = [x: number, text: string];
@@ -8,13 +9,21 @@ type Piece = [x: number, text: string];
 const at = (y: number, ...pieces: Piece[]): Line[] =>
   pieces.map(([x, text]) => ({ ...line(text, x, y), float: "t" }));
 
-const shape = (lines: Line[], rules: number[] = []) => {
+/** A rule drawn down the page. */
+const down = (x: number, y: number, height: number) => ({
+  box: { x, y, width: 0.5, height },
+  stroke: true,
+  fill: false,
+});
+
+const shape = (lines: Line[], rules: number[] = [], upright: ReturnType<typeof down>[] = []) => {
   const box = { x: 50, y: 90, width: 320, height: 400 };
-  const paths = rules.map((y) => ({
+  const across = rules.map((y) => ({
     box: { x: 50, y, width: 320, height: 0.5 },
     stroke: true,
     fill: false,
   }));
+  const paths = [...across, ...upright];
   return tableGrid(page(0, lines, { paths }), "t", box, 10);
 };
 const cells = (g: TableGrid | undefined) =>
@@ -148,6 +157,16 @@ describe("W-2103 two tables side by side", () => {
     expect(cells(g)).toEqual([head, ...left, head, ...right]);
   });
 
+  it("takes a rule drawn down between the sides for most of the shared labels", () => {
+    const lines = [
+      ...left.flatMap((r, i) => side(50, 115 + 12 * i, r)),
+      ...right.flatMap((r, i) => side(222, 121 + 12 * i, [i ? `S${i}` : "N3", ...r.slice(1)])),
+    ];
+    const last = (g: TableGrid | undefined) => cells(g)?.at(-1);
+    expect(last(shape(lines, [], [down(206, 95, 200)]))).toEqual(["S3", "6.2", "806", "6.8"]);
+    expect(last(shape(lines))).not.toEqual(["S3", "6.2", "806", "6.8"]);
+  });
+
   it("keeps one table whose groups of columns carry the same headings", () => {
     const lines = [
       ...at(100, [120, "Low"], [170, "High"], [220, "Mean"], [270, "Low"], [320, "High"]),
@@ -214,5 +233,159 @@ describe("W-2104 a first row of values", () => {
       ["Large", "13.55", "0.51", "0.80"],
     );
     expect(g?.head).toBe(1);
+  });
+});
+
+describe("W-2105 names of columns that go on in the second row", () => {
+  const X = [50, 130, 210, 290];
+  const table = (steps: number[], ...rows: string[][]) => {
+    let y = 100;
+    const lines = rows.flatMap((r, i) => {
+      y += steps[i] ?? 0;
+      return at(y, ...r.flatMap((t, c): Piece[] => (t ? [[X[c] as number, t]] : [])));
+    });
+    return shape(lines, [88, y + 6]);
+  };
+
+  it("joins the two rows when a wider step parts them from the values", () => {
+    const g = table(
+      [0, 11, 18, 14, 14],
+      ["Name of", "Class", "Number of", "Share"],
+      ["the pair", "used", "Pairs", "kept"],
+      ["Oak", "one", "5,531", "97%"],
+      ["Elm", "two", "6,417", "92%"],
+      ["Ash", "one", "4,120", "88%"],
+    );
+    expect(g?.head).toBe(1);
+    expect(cells(g)?.[0]).toEqual([
+      "Name of the pair",
+      "Class used",
+      "Number of Pairs",
+      "Share kept",
+    ]);
+    expect(cells(g)?.[1]).toEqual(["Oak", "one", "5,531", "97%"]);
+  });
+
+  it("names no column by the first line of cells that go on at the same step", () => {
+    const g = table(
+      [0, 12, 12, 12],
+      ["Europe and", "Rights", "Social", "Budget"],
+      ["Central Asia", "Planning", "Protection", "Analysis"],
+      ["Not at war", "Finance", "Education", "Briefs"],
+      ["Low income", "Health", "Advice", "Reform"],
+    );
+    expect(g?.head).toBe(0);
+    expect(cells(g)?.flat().join(" ")).toContain("Europe and");
+  });
+
+  it("keeps a first row whose names all end", () => {
+    const g = table(
+      [0, 12, 12, 12],
+      ["Region", "Rights", "Social", "Budget"],
+      ["Central Asia", "Planning", "Protection", "Analysis"],
+      ["Europe", "Finance", "Education", "Briefs"],
+      ["Africa", "Health", "Advice", "Reform"],
+    );
+    expect(g?.head).toBe(1);
+  });
+});
+
+describe("W-2106 a row of values under the headings", () => {
+  const X = [50, 130, 210, 290];
+  const rows = (...r: string[][]) =>
+    r.flatMap((t, i) =>
+      at(100 + 16 * i, ...t.map((u, c): Piece => [X[c] as number, u]).filter(([, u]) => u)),
+    );
+
+  it("is no second row of headings, though the first rule stands under it", () => {
+    const lines = rows(
+      ["Place", "Score", "Rate", "Gap"],
+      ["North", "92.6", "28.3", "64.3"],
+      ["South", "81.5", "61.7", "19.8"],
+      ["West", "70.4", "76.7", "4.8"],
+    );
+    const g = shape(lines, [88, 120, 136, 152]);
+    expect(g?.head).toBe(1);
+    expect(cells(g)?.[1]).toEqual(["North", "92.6", "28.3", "64.3"]);
+  });
+
+  it("stays a row of headings when it holds years", () => {
+    const lines = rows(
+      ["Place", "Score", "Score", "Score"],
+      ["", "2002", "2003", "2004"],
+      ["South", "81.5", "61.7", "19.8"],
+      ["West", "70.4", "76.7", "4.8"],
+    );
+    expect(shape(lines, [88, 120, 152])?.head).toBe(2);
+  });
+});
+
+describe("W-2107 the end of a line set off by a wide space", () => {
+  const rows = (end: string): Line[] => [
+    ...at(100, [50, "Book"], [130, "Place"]),
+    ...at(116, [50, "First"], [130, "Berlin, 1990"]),
+    ...at(132, [50, "Second"], [130, end], [250, "2000"]),
+    ...at(148, [50, "Third"], [130, "Leiden, 2004"]),
+    ...at(164, [50, "Fourth"], [130, "Oxford, 2011"]),
+  ];
+
+  it("stays with the text whose comma it follows", () => {
+    expect(cells(shape(rows("New York,")))?.[2]).toEqual(["Second", "New York, 2000"]);
+  });
+
+  it("is a value of its own after text that had ended", () => {
+    expect(cells(shape(rows("New York")))?.[2]).toEqual(["Second", "New York", "2000"]);
+  });
+});
+
+describe("W-2108 one rule drawn down through the tables of a page", () => {
+  const name = ["Powder", "Start", "Speed", "Most"];
+  const block = (x: number, y: number, tag: string, n: number): Line[] =>
+    [
+      name,
+      ...Array.from({ length: n }, (_, i) => [`${tag}${i}`, `${i}.1`, `90${i}`, `${i}.9`]),
+    ].flatMap((r, i) => r.map((t, c) => line(t, x + 40 * c, y + 12 * i)));
+  // Two blocks on the left, two on the right, out of step: the white bands cross the page.
+  const lines = () => [
+    ...block(60, 100, "A", 8),
+    ...block(60, 280, "B", 8),
+    ...block(250, 106, "C", 7),
+    ...block(250, 286, "D", 7),
+  ];
+  // The page as it was cut: two tables, one above the other, each across both sides.
+  const tables = (paths: ReturnType<typeof down>[], more: Line[] = []) => {
+    const own = [...lines(), ...more];
+    const p = page(0, own, { paths });
+    const upper = { x: 60, y: 90, width: 330, height: 108 };
+    const regions = [upper, { ...upper, y: 270 }].map((box, i) => {
+      for (const l of own)
+        if (l.box.y >= box.y && l.box.y < box.y + box.height && l.box.width < 100) {
+          l.float = `t${i}`;
+          l.furniture = "float";
+        }
+      return { id: `t${i}`, pageIndex: 0, kind: "table" as const, box, text: "" };
+    });
+    const whole = dividedTables(p, regions, floatMetrics([p]));
+    return { regions, grid: whole && tableGrid(p, whole.id, whole.box, 10) };
+  };
+
+  it("reads the whole left side before the right one", () => {
+    const { regions, grid } = tables([down(232, 90, 310)]);
+    expect(regions).toHaveLength(1);
+    expect(grid?.head).toBe(0);
+    const first = cells(grid)?.map((r) => r[0]?.slice(0, 1));
+    const [a, b, c, d] = ["A", "B", "C", "D"].map((t) => `P${t.repeat(t < "C" ? 8 : 7)}`);
+    expect(first?.join("")).toBe(`${a}${b}${c}${d}`);
+  });
+
+  it("leaves the tables apart without that rule, or when a line crosses it", () => {
+    expect(tables([]).regions).toHaveLength(2);
+    const across = line("A sentence that runs over the rule from side to side", 100, 240);
+    expect(tables([down(232, 90, 310)], [across]).regions).toHaveLength(2);
+  });
+
+  it("leaves the tables apart when more rules part their columns", () => {
+    const rules = [down(232, 90, 310), down(290, 90, 310)];
+    expect(tables(rules).regions).toHaveLength(2);
   });
 });

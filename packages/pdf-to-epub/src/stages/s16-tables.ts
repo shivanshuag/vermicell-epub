@@ -227,7 +227,10 @@ function sidePanels(
       p.full.map((f) => (f.atoms[0] as Atom).run.text.trim()).filter((t) => /[\p{L}\d]/u.test(t));
     const shared = new Set(labels(l).filter((t) => labels(r).includes(t))).size;
     const more = l.seps.length + r.seps.length + 1 > found;
-    if (twins ? more || apart : apart && shared >= PANEL_LABELS && l.seps.length === r.seps.length)
+    // A rule drawn down between the sides parts them too.
+    const ruled = down.some((p) => p.x >= l.end && p.x <= start);
+    const enough = shared >= (ruled ? 1 : PANEL_LABELS);
+    if (twins ? more || apart : apart && enough && l.seps.length === r.seps.length)
       return [{ l, r, twins }];
     return [];
   });
@@ -1270,6 +1273,7 @@ function gridOf(
   // of its own it was a header of fragments over the real one, written in the body. Not over a
   // rule between them, a rule under one of its words (a group heading), or a word across a
   // column gap (a heading spanning columns).
+  let cutHead = false;
   if (cells.length >= 3) {
     const r0 = cells[0] as Atom[][];
     const r1 = cells[1] as Atom[][];
@@ -1328,7 +1332,37 @@ function gridOf(
         ([up, down]) => !up.some(across0) && /^\(/u.test(text(down.filter((a) => !a.run.script))),
       ) &&
       !hRules.some((y) => y > lowest && y < highest);
-    if (wraps || (units && !divided)) {
+    // W-2105: a name in the first row that cannot end there ("Level of", "Demographic param-", an
+    // open bracket) goes on in the second row, when that one is set apart from the third.
+    const between = (up: Atom[], down: Atom[]) => {
+      const from = Math.max(...up.map((a) => a.run.baseline));
+      const to = Math.min(...down.map((a) => a.run.baseline));
+      return { step: to - from, ruled: horizontal.some((p) => p.y > from && p.y < to) };
+    };
+    const main = cells.slice(0, 3).map((row) => row.flat().filter((a) => !a.run.script));
+    const [m0, m1, m2] = main as [Atom[], Atom[], Atom[]];
+    const unended =
+      m0.length > 0 &&
+      m1.length > 0 &&
+      m2.length > 0 &&
+      !m0.some(across0) &&
+      !m1.some(across0) &&
+      !between(m0, m1).ruled &&
+      !r0.some((c) => AMOUNT_ALONE.test(text(c))) &&
+      filled.some(([up, down]) =>
+        // A note's number may stand before the rest of a cut word.
+        [down, down.filter((a) => !a.run.script)].some(
+          (as) => as.length > 0 && goesOnBelow(text(up), text(as)),
+        ),
+      );
+    const after = unended ? between(m1, m2) : undefined;
+    const joined =
+      after !== undefined &&
+      (after.ruled ||
+        (m0.every(bold) && m1.every(bold) && !m2.every(bold)) ||
+        after.step >= LOOSE_STEP * between(m0, m1).step);
+    cutHead = unended && !joined;
+    if (wraps || (units && !divided) || joined) {
       for (const [k, c] of r1.entries()) c.unshift(...(r0[k] as Atom[]));
       cells.splice(0, 1);
     }
@@ -1427,6 +1461,8 @@ function gridOf(
       return /[.!?:;]["”’)]?$/u.test(t) && words(t) >= HEAD_MAX_WORDS;
     });
   if (cells.slice(0, head).some(sentence)) head = 0;
+  // W-2105: a first line of cells that go on for more rows, none set apart, names no column.
+  if (cutHead) head = 0;
   const spans: number[][] = cells.map((row) => row.map(() => 1));
   const cellText = (cell: Atom[]) =>
     cell
@@ -1760,8 +1796,15 @@ function gridOf(
     if (ordered) head = 0;
   }
   // W-2104: a first row of values like those under it names no column.
-  if (head === 1 && !rtl && spans[0]?.every((n) => n === 1) && !setApart(cells, page, horizontal))
-    if (rowOfValues(cells.map((row) => row.map(cellText)))) head = 0;
+  // W-2106: nor is one under the headings a second row of them.
+  const from = cells.slice(Math.max(0, head - 1));
+  if (
+    head > 0 &&
+    !rtl &&
+    spans[head - 1]?.every((n) => n === 1) &&
+    !setApart(from, page, horizontal)
+  )
+    if (rowOfValues(from.map((row) => row.map(cellText)))) head--;
   // W-1650: group labels just above a frame can cross column rules.
   // Require matching child headings and one ruled label per group.
   const groups = over.length - 1;
@@ -1809,6 +1852,29 @@ function gridOf(
     over.length = 0;
     head = 2;
   }
+  // W-2107: a column without a name whose one cell goes on from the text before it is the end of
+  // that line, set off by a wide space.
+  for (let c = seps.length; !rtl && !vRules.length && c > 0; c--) {
+    const filled = cells.filter((r) => r[c]?.length);
+    const [end, before] = [filled[0]?.[c] ?? [], filled[0]?.[c - 1] ?? []];
+    const y = Math.min(...end.map((a) => a.run.baseline));
+    const last = before
+      .filter((a) => onLevel(a, y))
+      .toSorted((a, b) => right(a.box) - right(b.box));
+    if (
+      filled.length !== 1 ||
+      filled[0] === cells[0] ||
+      cells.length < 4 ||
+      spans.some((n) => n[c] !== 1 || n[c - 1] !== 1) ||
+      !end.every((a) => onLevel(a, y)) ||
+      !/\p{L}.*,$/u.test(last.map((a) => a.run.text.trim()).join(" "))
+    )
+      continue;
+    before.push(...end);
+    for (const r of cells) r.splice(c, 1);
+    for (const n of spans) n.splice(c, 1);
+    seps.splice(c - 1, 1);
+  }
   return {
     head,
     ...(page.images?.length ? { columns: seps } : {}),
@@ -1824,6 +1890,18 @@ function gridOf(
     }),
   };
 }
+
+/** W-2105: a cell that is one amount with its thousands marked, "14,038": a value, not a name. */
+const AMOUNT_ALONE = /^[^\p{L}\d]*\d{1,3}(?:[.,]\d{3})+(?:[.,]\d+)?[^\p{L}\d]*$/u;
+
+/** W-2105: a small word that no name of a column ends in. */
+const JOINING_WORD = /(?:^|\s)(?:of|and|the|for|or|to|with|&)$/u;
+
+/** W-2105: `up` cannot end where it does: it ends in a small word, a cut word or a bracket closed below. */
+const goesOnBelow = (up: string, down: string): boolean =>
+  JOINING_WORD.test(up) ||
+  (/\p{L}[-\u2010]$/u.test(up) && /^\p{Ll}/u.test(down)) ||
+  (/[([][^)\]]*$/u.test(up) && /^[^([]*[)\]]/u.test(down));
 
 /** W-2104: a first row told from the rest by its weight, its ground, or a rule under it alone. */
 function setApart(cells: Atom[][][], page: PageLines, rules: Box[]): boolean {

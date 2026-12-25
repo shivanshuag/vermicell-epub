@@ -5058,10 +5058,13 @@ export function detectPageFloats(
   }
   looseScripts(page, m);
   panelsTogether(page, regions, B);
+  const divided = dividedTables(page, regions, m);
   for (const f of [...regions]) {
     // W-130: a table of real text keeps its cells.
     if (f.kind === "table") {
-      const grid = f.grid ?? seriesGrid(page, f, B) ?? tableGrid(page, f.id, f.box, B);
+      const read = f.grid ?? seriesGrid(page, f, B) ?? tableGrid(page, f.id, f.box, B);
+      // W-2108: columns read across the divider would name the wrong side's figures.
+      const grid = f === divided && read?.head ? undefined : read;
       const pictures = grid ? contentPictures(page, f.box, repeated, B) : [];
       const figureCaption = !!f.caption?.[0] && KIND_OF_CAPTION(f.caption[0].text) === "figure";
       if (grid && labelledPicture(page, f, figureCaption, pictures)) {
@@ -5151,6 +5154,67 @@ export function detectPageFloats(
   }
   page.floats = regions;
   return regions;
+}
+
+/** W-2108: the least height of a page's divider, in lines of body text. */
+const DIVIDER_MIN_EM = 12;
+/** W-2108: the largest share of running text among the lines beside it. */
+const DIVIDER_PROSE = 0.1;
+
+/**
+ * W-2108: one rule drawn down a page through two tables or more, crossed by no line and the only
+ * one there, parts the page's tables into a left and a right column. Cut across it, the tables
+ * mix the two: a row stands under the other column's heading. All that stands beside the rule is
+ * one table, which is read side by side, or drawn as it is. Returns that table.
+ */
+export function dividedTables(
+  page: PageLines,
+  regions: FloatRegion[],
+  m: FloatMetrics,
+): FloatRegion | undefined {
+  const B = m.bodySize;
+  const rules = (page.paths ?? []).filter((p) => !p.furniture && isVRule(p, m)).map((p) => p.box);
+  for (const rule of rules) {
+    if (rule.height < DIVIDER_MIN_EM * B) continue;
+    const beside = regions.filter((f) => yOverlap(f.box, rule) > B);
+    const crossed = beside.filter((f) => f.box.x + B < rule.x && right(f.box) - B > rule.x);
+    const first = beside[0];
+    if (!first || beside.length < 2 || !crossed.length) continue;
+    if (beside.some((f) => f.kind !== "table" || f.caption || f.grid)) continue;
+    if (rules.some((r) => Math.abs(r.x - rule.x) > 2 && r.height > 3 * B && yOverlap(r, rule) > 0))
+      continue;
+    const ids = new Set(beside.map((f) => f.id));
+    const area = union(beside.map((f) => f.box));
+    const lines = page.lines.filter((l) => {
+      if (l.float) return ids.has(l.float);
+      const y = l.box.y + l.box.height / 2;
+      return (
+        !l.furniture &&
+        !l.caption &&
+        y > rule.y &&
+        y < bottom(rule) &&
+        l.box.x >= area.x - B &&
+        right(l.box) <= right(area) + B
+      );
+    });
+    const across = lines.some((l) => l.box.x < rule.x - 1 && right(l.box) > rule.x + 1);
+    const prose = proseLines(lines, area.width / 2, m).length;
+    if (across || prose > DIVIDER_PROSE * lines.length) continue;
+    for (const l of lines) {
+      l.furniture = "float";
+      l.float = first.id;
+    }
+    first.box = union([area, ...lines.map((l) => l.box)]);
+    first.text = lines
+      .toSorted((a, b) => a.baseline - b.baseline || a.box.x - b.box.x)
+      .map((l) => l.text)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    for (const f of beside.slice(1)) regions.splice(regions.indexOf(f), 1);
+    return first;
+  }
+  return undefined;
 }
 
 /**

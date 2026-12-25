@@ -2606,3 +2606,5 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `BACK_MIN_EM`, `BACK_MAX_EM` (WP-HP) | 0.15, 1 | src/extract/accents.ts | how far before its letter's end an accent starts | × em (relative) | W-2077 | about 0.4 em over a small letter, 0.55 over a capital; kerning is under 0.1 |
 | `RAISED_MAX_EM`, `LOWERED_MAX_EM` (WP-HP) | 0.45, 0.1 | src/extract/accents.ts | how far an accent is raised or lowered from its letter's baseline | × em (relative) | W-2077 | raised about 0.2 em over a capital; the next line is 1 em off |
 | `WORD_GAP_EM` (WP-HP) | 0.16 | src/extract/accents.ts | gap after an accented letter that is a word space | × em (relative) | W-2077 | a word space is 0.25 em, 0.2 when set tight |
+| `DIVIDER_MIN_EM` (WP-HU) | 12 | src/stages/s16-floats.ts | the least height of a rule that parts a page's tables | × body size | W-2108 | taller than one table's few rows |
+| `DIVIDER_PROSE` (WP-HU) | 0.1 | src/stages/s16-floats.ts | of the lines beside it, those of running text, at most | share | W-2108 | a note or two may stand among the tables |

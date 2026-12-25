@@ -4923,7 +4923,7 @@ lines hold the same `PANEL_COLUMNS` pieces or more, no vertical rule stands anyw
 of two signs is there: the same line of headings, without a digit, over both sides, from each side's
 first column on (and the normal grid found fewer columns than the two have, or the rows are out of
 step); or rows out of step under at least `PANEL_LABELS` labels that both sides use, in as many
-columns. Rows are out of step when `PANEL_OWN_ROWS` of each side's full lines stand beside no full
+columns (one such label is enough when a rule is drawn down between the sides). Rows are out of step when `PANEL_OWN_ROWS` of each side's full lines stand beside no full
 line. The left side's rows come first, then the right side's, as plain rows: their headings may
 change on the way down, so none is made the label of every row. Letters set down the margin are
 notes. Not for right-to-left lines. *Could go wrong:* a table that repeats all its headings, its
@@ -4940,6 +4940,38 @@ several kinds, or one of them is too exact for a step (`MEASURED_DIGITS`), or th
 is a figure like the labels below. A row told from the rest by its weight, its ground or a rule under
 it alone stays the heading, and so do figures alone beside an empty corner. A first row that holds
 only words is left as it was: nothing in it tells data from names.
+
+**W-2105 A column's name that goes on in the second row.** *(New in WP-HU; S16 `gridOf`,
+`goesOnBelow`.)* Headings on two lines with no rule between them were cut in two: "Number of" named
+the column and "Pairs" stood under it as a value. A name cannot end in a small word ("of", "and",
+"the"), in a cut word whose rest stands below in lower case, or in an open bracket that the line below
+closes. When one in the first row does and has a line under it, the two rows are one, if the second is parted from the third
+by a rule, by the end of the bold type, or by a step wider than the one between the two
+(`LOOSE_STEP`). If nothing parts them, the first row is only the first line of cells that go on
+further down, and names no column: the table is written as plain rows. Left alone: rows with a rule
+between them, a name over several columns, a first row with an amount in it.
+
+**W-2106 A row of values under the headings is no heading.** *(New in WP-HU; S16 `gridOf`, with the
+signs of W-2104.)* Under headings that span columns, or when the first drawn rule stands under the
+first row of data, that row was taken for a second row of headings, and every value further down
+was labelled with it ("Rate 28.3: 61.7"). The last row of headings is data by the same signs as a
+first row of values: figures of the kind under them, no word over figures, no years, count or steps,
+and nothing that sets the row apart from the rest.
+
+**W-2107 The end of a line set off by a wide space.** *(New in WP-HU; S16 `gridOf`.)* In a justified
+cell a wide space can part the last word of a line from the text before it ("Berlin,   2000"), and
+that word became a column of its own, read after the rest of its row. A column with no heading whose
+only cell stands on the line of a text that ends in a comma, in the cell before it, belongs to that
+text. Not in a table with vertical rules, one of fewer than four rows, or right-to-left lines.
+
+**W-2108 One rule drawn down through a page's tables.** *(New in WP-HU; S16 `dividedTables`.)* A page
+of tables in two columns, parted by one rule from top to bottom, was cut across that rule where the
+white bands of both sides met. The next table of the left column then stood under the last heading
+of the right one, and lines between the cuts were mixed text. When two table regions or more stand
+beside the rule, at least one crosses it, none has a caption, no line crosses it, no other vertical
+rule stands there, and next to none of the lines is running text (`DIVIDER_PROSE`), all that stands
+beside the rule is one table. W-2103 reads its left side and then its right side. If only a grid
+across both sides can be found, with headings, the table is drawn as a picture.
 
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
