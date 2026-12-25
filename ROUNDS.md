@@ -320,3 +320,4 @@ out.
 | WP-HC, displays at the gutter | 2026-12-25 | PDF, maths and headings. A display in one column of two no longer takes the next column's line that S3 joined to one of its rows (W-1867 changed), and a display's number left alone on its line at the column's right end is no heading in the contents (W-2135). |
 | WP-HY, languages | 2026-12-25 | PDF. A book says the right language where its first paragraphs are too few or too mixed to tell: Persian and Urdu, lists in Japanese, Finnish verse (W-2134). |
 | WP-HY, Persian | 2026-12-25 | PDF. Persian words keep their half space, and the word for "and" its spaces (W-2131, W-2132). |
+| WP-IB, struck-out text | 2026-12-25 | PDF, struck-out text. Words with a rule drawn through their middle are struck out in the book too, in running text, notes and tables; they read like the rest of the text (W-2164). |

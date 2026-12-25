@@ -41,6 +41,7 @@ import { type SidewaysLines, sidewaysPages } from "./stages/s2-sideways.ts";
 import { caselessFonts, markSmallCaps } from "./stages/s2-smallcaps.ts";
 import { type InlinePicture, markInlinePictures } from "./stages/s3-inline-pictures.ts";
 import { buildLines } from "./stages/s3-lines.ts";
+import { markStruck } from "./stages/s3-struck.ts";
 import {
   flattenOutline,
   insertedScans,
@@ -413,6 +414,7 @@ async function convertOnce(
     let missingLineBoxes = false;
     let ligatures = 0;
     let glyphPages = 0;
+    let struck = 0;
     let inPart = 0;
     const iterator = session.pages(signal, pass.ownText)[Symbol.asyncIterator]();
     for (;;) {
@@ -473,6 +475,7 @@ async function convertOnce(
             size: r.size,
           });
         lines = timed("s3", () => buildLines(clean, page.index));
+        if (!turnedPage) struck += markStruck(lines, page.paths ?? []);
         for (const p of markInlinePictures(lines, page.index, 0)) inlinePictures.set(p.id, p);
         if (rotated.length && !turnedPage) {
           const turns = timed("s3", () =>
@@ -526,6 +529,7 @@ async function convertOnce(
       if (overTime()) return giveUp(timeout);
     }
     if (ligatures) report.rules["W-108"] = ligatures;
+    if (struck) report.rules["W-2164"] = struck;
     if (glyphPages) report.rules["W-1730"] = glyphPages;
     if (turned.size) {
       report.rules["W-158"] = turned.size;

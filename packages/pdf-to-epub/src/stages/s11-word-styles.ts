@@ -3,7 +3,7 @@
 
 import type { InlineStyle } from "../types.ts";
 
-export const KEYS = ["bold", "italic", "mono", "smallCaps", "sup", "sub"] as const;
+export const KEYS = ["bold", "italic", "mono", "smallCaps", "struck", "sup", "sub"] as const;
 export const sameStyle = (a: InlineStyle = {}, b: InlineStyle = {}) =>
   KEYS.every((k) => Boolean(a[k]) === Boolean(b[k])) &&
   a.inner === b.inner &&

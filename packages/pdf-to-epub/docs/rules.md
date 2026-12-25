@@ -9289,6 +9289,19 @@ books that fix these are the main complaint about converted EPUBs. See Q-13.
 older PDFs, and a confident fix rescues a book, but a wrong mapping produces fluent-looking
 nonsense, which is why it must be checked against the book's own words.
 
+**W-2164 Text with a rule through its middle is struck out.** *(New in WP-IB; S3 `markStruck`; the
+style in S11 and S18; written as `<s>`.)* A thin level rule (no thicker than 0.12 em) that runs 0.15
+to 0.42 em above a line's baseline strikes the text under it, when it starts and ends within 0.35 em
+of the ends of words and is about as long as they are. A stroke counts with its width, for a wide one
+is a highlight, and must not slope. Pieces of one rule that touch at one height are read together: word processors
+and TeX draw a piece to a word, a letter or a space. The run is cut at the ends of the struck words.
+Two letters or figures at least must be struck, as many as other signs, and none in a maths font.
+*Why:* deleted words of a revised text, an invalid question of a survey and a linguist's silent copy
+read like the rest. *Not a strike:* an underline runs below the baseline (a raised number's own underline does not strike
+it), a fraction's bar has its terms over and under it (so a raised or lowered letter must be touched too), the lines of tables, forms and charts run on
+past the words, several rules through one word are the bands of a shaded ground, and a rule
+under a ground painted later does not show. *Left:* a single struck letter.
+
 **W-109 Small caps.** *(S2–S3 detection, S11 output; extends W-59 and W-60.)*
 - **Signals:** (a) the font name has a small-caps token (W-59) or the glyph names have a `.sc` or
   `.smcp` suffix (W-108); or (b) synthetic small caps: a run of uppercase letters on the same

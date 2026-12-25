@@ -28,6 +28,7 @@ function runStyle(run: LineRun): InlineStyle {
   if (run.style.italic) s.italic = true;
   if (run.style.mono) s.mono = true;
   if (run.style.smallCaps) s.smallCaps = true;
+  if (run.style.struck) s.struck = true;
   if (run.script === "sup") s.sup = true;
   if (run.script === "sub") s.sub = true;
   if (run.scriptStack !== undefined) s.scriptStack = run.scriptStack;

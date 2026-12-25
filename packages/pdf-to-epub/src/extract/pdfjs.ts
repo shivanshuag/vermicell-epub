@@ -4655,7 +4655,8 @@ export function readPaths(
       if (right < left || bottom < top) return undefined;
     }
     const box = { x: left, y: top, width: right - left, height: bottom - top };
-    return { box, stroke: isStroke, fill: isFill };
+    const strokeWidth = lineWidth * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+    return { box, stroke: isStroke, fill: isFill, ...(isStroke ? { strokeWidth } : {}) };
   };
   // W-860 (new in WP-AQ): the box a shading paints: the clip's, cut to the page.
   const shadedBox = (): PathBox | undefined => {

@@ -91,7 +91,7 @@ export function blockPages(block: Block): { first: number; last: number } {
 
 function sameStyle(a: InlineStyle | undefined, b: InlineStyle | undefined): boolean {
   const k = (s: InlineStyle | undefined) =>
-    `${!!s?.bold}${!!s?.italic}${!!s?.mono}${!!s?.smallCaps}${!!s?.sup}${!!s?.sub}${s?.inner}`;
+    `${!!s?.bold}${!!s?.italic}${!!s?.mono}${!!s?.smallCaps}${!!s?.struck}${!!s?.sup}${!!s?.sub}${s?.inner}`;
   return k(a) === k(b);
 }
 
@@ -101,6 +101,7 @@ function styleOf(run: Line["runs"][number]): InlineStyle | undefined {
   if (run.style.italic) s.italic = true;
   if (run.style.mono) s.mono = true;
   if (run.style.smallCaps) s.smallCaps = true;
+  if (run.style.struck) s.struck = true;
   if (run.script === "sup") s.sup = true;
   if (run.script === "sub") s.sub = true;
   return Object.keys(s).length ? s : undefined;

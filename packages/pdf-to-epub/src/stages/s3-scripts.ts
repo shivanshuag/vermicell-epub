@@ -32,10 +32,10 @@ export function fractionText(ups: Run[], downs: Run[]) {
     return `${bracketTerm(top)}/${paired ? `(${bottom})` : bracketTerm(bottom)}`;
   };
   const text = format(ups, downs);
-  if (!ups.some(hasAlphabet) && !downs.some(hasAlphabet)) return { text };
+  if (!ups.some(hasAlphabet) && !downs.some(hasAlphabet)) return { text, fraction: true };
   const read = (r: Run) => ({ ...r, text: mathReading(r) });
   const reading = format(ups.map(read), downs.map(read));
-  return { text, mathReading: { source: text, text: reading } };
+  return { text, fraction: true, mathReading: { source: text, text: reading } };
 }
 
 export const SUPER: Record<string, string> = {

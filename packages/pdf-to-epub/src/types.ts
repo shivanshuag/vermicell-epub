@@ -214,6 +214,8 @@ export interface PathBox {
   furniture?: boolean;
   /** W-860: painted by a shading (`sh`) over its clip, not filled as a shape. */
   shading?: boolean;
+  /** W-2164: the width of the stroke, in page points; the box is that of the line's middle. */
+  strokeWidth?: number;
 }
 
 /** Raw-item entry (pdf.js): starts at S1. */
@@ -366,11 +368,15 @@ export interface FontStyle {
   math: boolean;
   /** W-1510: capital glyphs to restore when writing the inline text. */
   mathCapitals?: Record<string, string>;
+  /** W-2164: a rule runs through the middle of the text. */
+  struck?: boolean;
 }
 
 /** A clean piece of text on one baseline in one font. */
 export interface Run {
   text: string;
+  /** W-2164: a fraction set round a bar or a slash, written on one line ("a/b"). */
+  fraction?: boolean;
   /** W-1510: a mixed-font fraction or nested script, before and after alphabet recovery. */
   mathReading?: { source: string; text: string };
   x: number;
@@ -867,6 +873,8 @@ export interface InlineStyle {
   italic?: boolean;
   mono?: boolean;
   smallCaps?: boolean;
+  /** W-2164: struck out. */
+  struck?: boolean;
   sup?: boolean;
   sub?: boolean;
   /** W-1381: a script inside the sup or sub (a subscript's own subscript, "p_{I}" under δ). */

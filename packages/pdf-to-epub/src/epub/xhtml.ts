@@ -588,6 +588,7 @@ function wrapStyle(html: string, style: InlineStyle | undefined): string {
   if (style.smallCaps) out = `<span class="small-caps">${out}</span>`;
   if (style.italic) out = `<i>${out}</i>`;
   if (style.bold) out = `<b>${out}</b>`;
+  if (style.struck) out = `<s>${out}</s>`;
   // W-1381: a script inside the script.
   if (style.inner) out = `<${style.inner}>${out}</${style.inner}>`;
   if (style.sup) out = `<sup>${out}</sup>`;
