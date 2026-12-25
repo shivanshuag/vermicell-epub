@@ -16,6 +16,7 @@ import type { EpubBook } from "./epub/model.ts";
 import { keepPngs } from "./epub/png.ts";
 import { SourceCache } from "./extract/cache.ts";
 import { pdfjsExtractor } from "./extract/pdfjs.ts";
+import { readMirroredTitles } from "./script/mirrored.ts";
 import { turnedRenderer, turnVerticalPage } from "./script/vertical.ts";
 import {
   doiIdentifier,
@@ -546,6 +547,12 @@ async function convertOnce(
       walk(info.outline);
       for (const p of pages) for (const l of p.links) unplace(l.target);
     }
+
+    // W-2133: bookmarks whose words are spelled backwards.
+    const mirrored = readMirroredTitles(info.outline, function* () {
+      for (const p of pages) for (const l of p.lines) yield l.text;
+    });
+    if (mirrored) report.rules["W-2133"] = mirrored;
 
     // W-1750: the fonts' tables left signs open, so the PDF's own text decides, by the same
     // tests, whether its text layer is too broken to convert.

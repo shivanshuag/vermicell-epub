@@ -56,7 +56,10 @@ interface Cluster {
 
 export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   // W-1345: a tall bar drawn in pieces is one sign; W-1344: a radical sits on its radicand.
-  const rooted = radicals(stackedBars(negations(clean.runs.map(wideAccent))), clean.bars ?? []);
+  const rooted = radicals(
+    stackedBars(negations(levelMarked(clean.runs.map(wideAccent)))),
+    clean.bars ?? [],
+  );
   const runs = stackedFractions(
     rooted.runs,
     rooted.bars,
@@ -103,6 +106,7 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
     if (target) addToCluster(target, run);
     else leftovers.push(run);
   }
+  leftovers = joinNoteLists(clusters, leftovers);
   // W-11 (changed in X4 round, fourth pass): the small runs left over (a page's footnotes,
   // set smaller than the body) are lines of their own, with their own super- and subscripts:
   // they are grouped the same way, the larger of them first, so an exponent over a footnote's
@@ -124,8 +128,10 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
 
   let lines: Line[] = [];
   clusters.sort((a, b) => a.ref - b.ref || a.left - b.left);
+  // W-2130: the page's own direction decides how a line of two directions is read.
+  const rtlPage = clean.runs.some((r) => RTL.test(r.text)) && isMostlyRtl(clean.runs);
   clusters.forEach((cluster, row) => {
-    lines.push(...splitAtTabs(cluster.runs, pageIndex, row, clean.spaces, clean.bars));
+    lines.push(...splitAtTabs(cluster.runs, pageIndex, row, clean.spaces, clean.bars, rtlPage));
   });
 
   lines = attachDropcaps(lines, dropcaps, pageIndex, clusters.length, clean.spaces);
@@ -641,6 +647,36 @@ function raisedAccent(accent: Run, letter: Run, em: number): boolean {
   );
 }
 
+/** W-2130: how far a joined letter with its mark is drawn above its word at most, × its size. */
+const MARKED_RAISE_EM = 0.3;
+
+/**
+ * W-2130: a browser draws a joined letter and the vowel sign over it as one run, raised with the
+ * sign (the "اً" that ends "نهائياً"). Over the word it ends it made a line of its own. A run of one
+ * right-to-left letter and its marks goes down to the baseline of the letter it follows.
+ */
+function levelMarked(runs: Run[]): Run[] {
+  return runs.map((run) => {
+    if (run.dir !== "rtl" || !/^\p{L}\p{Mn}+$/u.test(run.text)) return run;
+    const before = runs.find(
+      (r) =>
+        r !== run &&
+        CURSIVE.test(r.text) &&
+        Math.abs(r.size - run.size) < 0.05 * run.size &&
+        r.baseline - run.baseline > 0.05 * run.size &&
+        r.baseline - run.baseline < MARKED_RAISE_EM * run.size &&
+        gapBefore(run, r) < MARKED_RAISE_EM * run.size,
+    );
+    if (!before) return run;
+    return { ...run, y: run.y + before.baseline - run.baseline, baseline: before.baseline };
+  });
+}
+
+/** How far the end of `run`, on its right, stands from the start of the run it follows. */
+function gapBefore(run: Run, before: Run): number {
+  return Math.abs(before.x - (run.x + run.width));
+}
+
 /** W-11 (changed in WP-BM): each lone accent drawn over a letter, and that letter. */
 function accentedLetters(runs: Run[]): Map<Run, Run> {
   const out = new Map<Run, Run>();
@@ -778,6 +814,38 @@ function noteList(c: Cluster, run: Run, local: { ref: number; refSize: number })
   );
 }
 
+/**
+ * W-2130: a list of notes after a right-to-left line is drawn from its far end ("[24][25]…[30]",
+ * the 30 first), one run per number and bracket, so its first runs met no row in reach and made a
+ * line of their own. Each that touches a note raised in a row, on its baseline and in its size,
+ * joins that row. Returns the runs still without one.
+ */
+function joinNoteLists(clusters: Cluster[], leftovers: Run[]): Run[] {
+  let rest = leftovers;
+  for (let before = -1; before !== rest.length; ) {
+    before = rest.length;
+    rest = rest.filter((run) => {
+      if (!NOTE_LIST.test(run.text)) return true;
+      const row = clusters.find((c) =>
+        c.runs.some(
+          (r) =>
+            c.runs.some(
+              (b) =>
+                r.size < SUPSUB_SIZE_RATIO * b.size && b.baseline - r.baseline > 0.05 * run.size,
+            ) &&
+            NOTE_LIST.test(r.text) &&
+            Math.abs(r.size - run.size) < 0.05 * run.size &&
+            Math.abs(r.baseline - run.baseline) < 0.05 * run.size &&
+            Math.abs(r.x - (run.x + run.width)) < NOTE_TOUCH_EM * run.size,
+        ),
+      );
+      if (row) addToCluster(row, run);
+      return !row;
+    });
+  }
+  return rest;
+}
+
 /** W-1860: whether `run` is a long note list raised after the end of one of the line's `runs`. */
 function raisedList(runs: Run[], run: Run): boolean {
   if (charCount(run) < SMALL_LINE_MIN_CHARS) return false;
@@ -847,6 +915,7 @@ function splitAtTabs(
   row: number,
   spaces: Box[],
   bars: Box[] = [],
+  rtlPage = false,
 ): Line[] {
   const rtl = isMostlyRtl(runs);
   // W-13: RTL rows read right to left; we never split a row because the direction changes.
@@ -858,7 +927,12 @@ function splitAtTabs(
     if (run.gapBefore === "tab" || pieces.length === 0) pieces.push([]);
     (pieces.at(-1) as LineRun[]).push(run);
   }
-  return pieces.map((piece, i) => makeLine(piece, pageIndex, row, i > 0, rtl, bars, spaces));
+  return pieces.map((piece, i) => {
+    // W-2130: a row read left to right can hold a piece, or a few words, read the other way.
+    const turned = rtl ? undefined : rightToLeftPiece(piece, rtlPage, spaces);
+    const own = turned?.runs ?? piece;
+    return makeLine(own, pageIndex, row, i > 0, turned?.rtl ?? rtl, bars, spaces);
+  });
 }
 
 function makeLine(
@@ -2074,11 +2148,13 @@ const runDir = (text: string): "rtl" | "ltr" | "neutral" =>
  * "World Bank 2019" drawn as three runs comes back in that order, not "2019 Bank World". Each
  * run keeps its letters; the gaps move with the runs, the stretch's first gap staying first.
  */
-export function leftToRightRuns<R extends { text: string; gapBefore?: Gap }>(runs: R[]): R[] {
+export function leftToRightRuns<R extends { text: string; gapBefore?: Gap }>(row: R[]): R[] {
+  const runs = addressRuns(row);
   const dirs = runs.map((r) => runDir(r.text));
   const out = [...runs];
   for (let i = 0; i < runs.length; ) {
-    if (dirs[i] !== "ltr") {
+    // W-2130: an address was put in order whole.
+    if (runs[i] !== row[i] || dirs[i] !== "ltr") {
       i++;
       continue;
     }
@@ -2102,6 +2178,89 @@ export function leftToRightRuns<R extends { text: string; gapBefore?: Gap }>(run
     i = last + 1;
   }
   return out;
+}
+
+/**
+ * W-2130: a web address in a right-to-left row reads left to right as a whole, right-to-left words
+ * in it included ("https://…?title=", the title, "&oldid=1"): the unbroken runs from its "://" on.
+ * The words keep their own order. Runs that moved are new objects.
+ */
+function addressRuns<R extends { text: string; gapBefore?: Gap }>(row: R[]): R[] {
+  if (!row.some((r) => r.text.includes("://"))) return row;
+  const out = [...row];
+  row.forEach((head, last) => {
+    if (!head.text.includes("://")) return;
+    let first = last;
+    while (first > 0 && (row[first]?.gapBefore ?? "none") === "none") first--;
+    while (first < last && runDir((row[first] as R).text) === "neutral") first++;
+    // A word set close to the address's last letter, with no sign between, is the text before it.
+    let word = first;
+    while (word < last && runDir((row[word] as R).text) === "rtl") word++;
+    if (word > first && /[\p{L}\p{N}]$/u.test((row[word] as R).text)) first = word;
+    const chain = row.slice(first, last + 1);
+    if (!chain.some((r) => runDir(r.text) === "rtl")) return;
+    const groups: R[][] = [];
+    chain.forEach((r, k) => {
+      // Signs between two right-to-left words belong to them.
+      const next = chain.slice(k).find((c) => runDir(c.text) !== "neutral") as R;
+      const joins = groups.at(-1)?.some((c) => runDir(c.text) === "rtl");
+      if (joins && runDir(next.text) === "rtl") groups.at(-1)?.push(r);
+      else groups.push([r]);
+    });
+    groups
+      .reverse()
+      .flat()
+      .forEach((r, k) => {
+        out[first + k] = { ...r, gapBefore: k === 0 ? row[first]?.gapBefore : "none" } as R;
+      });
+  });
+  return out;
+}
+
+/**
+ * W-2130: the right-to-left words of a piece of a row whose letters are mostly left to right. On a
+ * right-to-left page, or where most of the piece's own letters are right to left, the piece is a
+ * right-to-left line ("Retrieved from" and a long address). Elsewhere it is a left-to-right line,
+ * and each stretch of right-to-left runs in it is read from its right end.
+ */
+function rightToLeftPiece(
+  piece: LineRun[],
+  rtlPage: boolean,
+  spaces: Box[],
+): { runs: LineRun[]; rtl: boolean } | undefined {
+  if (!piece.some((r) => runDir(r.text) === "rtl")) return undefined;
+  // An address, then its label at the right end ("Retrieved from"), is a line read from the right.
+  const strong = piece.filter((r) => runDir(r.text) !== "neutral");
+  const labelled =
+    strong[0]?.text.includes("://") && runDir((strong.at(-1) as LineRun).text) === "rtl";
+  // One letter alone among words of another language is a slip or a sign, no right-to-left line.
+  const letters = piece.reduce((n, r) => n + [...r.text].filter((ch) => RTL.test(ch)).length, 0);
+  if ((rtlPage && letters > 1) || labelled || isMostlyRtl(piece)) {
+    const ordered = [...piece].sort((a, b) => b.x - a.x || a.order - b.order);
+    const spaced = closeLetterSpacing(insertSpaces(ordered, true, spaces), true).map((r) =>
+      r.gapBefore === "tab" ? { ...r, gapBefore: "space" as const } : r,
+    );
+    return { runs: leftToRightRuns(writtenNumbers(spaced)), rtl: true };
+  }
+  const out: LineRun[] = [];
+  for (let i = 0; i < piece.length; ) {
+    // The stretch: up to the last right-to-left run before a left-to-right letter.
+    let end = i + 1;
+    if (runDir((piece[i] as LineRun).text) === "rtl")
+      for (let k = i + 1; k < piece.length; k++) {
+        const text = (piece[k] as LineRun).text;
+        if (runDir(text) === "rtl") end = k + 1;
+        else if (LETTER.test(text)) break;
+      }
+    const seq = piece.slice(i, end);
+    const gaps = seq.map((r) => r.gapBefore);
+    const turned = seq
+      .reverse()
+      .map((r, k) => ({ ...r, gapBefore: gaps[k === 0 ? 0 : seq.length - k] as Gap }));
+    out.push(...(turned.length > 1 ? writtenNumbers(turned) : turned));
+    i = end;
+  }
+  return { runs: out, rtl: false };
 }
 
 function isMostlyRtl(runs: Run[]): boolean {

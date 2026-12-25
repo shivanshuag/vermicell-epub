@@ -1425,9 +1425,12 @@ function numberGaps(blocks: Block[], nav: FlatNav[], inText: Set<string>, fire: 
   return [...nav, ...added].sort((x, y) => pos(x) - pos(y) || x.order - y.order);
 }
 
-/** W-141: a bold lead-in that labels a statement or a figure, not a section. */
+/**
+ * W-141: a bold lead-in that labels a statement or a figure, not a section. (Changed with W-2130)
+ * "Keywords" in French, Spanish, Portuguese, German, Italian, Arabic and Persian too.
+ */
 const STATEMENT_HEAD =
-  /^(?:theorem|lemma|proof|definition|corollary|proposition|remark|example|claim|conjecture|exercise|problem|solution|step|case|note|notes|figure|fig|table|key\s*words?|abbreviations?)\b/iu;
+  /^(?:theorem|lemma|proof|definition|corollary|proposition|remark|example|claim|conjecture|exercise|problem|solution|step|case|note|notes|figure|fig|table|key\s*words?|abbreviations?)\b|^(?:mots[\s-]*cl[eé]s?|palabras\s+clave|palavras[\s-]*chave|parole\s+chiave|schl[uü]sselw[oö]rter|(?:ال)?كلمات\s+(?:ال)?(?:مفتاحية|مفاتيح|دالة)|کلمات\s+کلیدی|کلیدواژه)/iu;
 
 /**
  * W-141 (new in WP-H3). With no outline, a paragraph that opens with a bold head of at most
@@ -1447,6 +1450,8 @@ function styledRunIns(blocks: Block[], fire: Fire): void {
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i] as Block;
     if (b.kind === "heading") {
+      // (Changed with W-2130) The contents' own title is no section that later text stands in.
+      if (parent === undefined && isContentsTitle(blockText(b))) continue;
       parent = b.level;
       firstPage ??= b.pageIndex;
       continue;
@@ -1906,10 +1911,11 @@ function mergeLabels(
 /**
  * W-54 (WP-S): an entry naming a figure or a table ("Figure 3 Activation …", "TABLE_1").
  * W-704 (WP-AI): in the caption words of other languages too ("Figura 1.", "Tabla 2", "Cuadro 3",
- * "Abbildung 4", "Tableau 5", "Gráfico 6", "Ilustración 7", "Mapa 8").
+ * "Abbildung 4", "Tableau 5", "Gráfico 6", "Ilustración 7", "Mapa 8");
+ * in Hebrew, Arabic and Persian since W-2133 reads their bookmarks.
  */
 const FLOAT_ENTRY =
-  /^(?:fig(?:ure|ura)?|tab(?:le|la|ela|elle|leau|ella)?|abb(?:ildung)?|cuadro|quadro|gr[aá]fic[oa]|ilustra(?:ci[oó]n|[cç][aã]o)|illustration|mapa|scheme|plate|chart)s?\.?[\s_]*\d/iu;
+  /^(?:fig(?:ure|ura)?|tab(?:le|la|ela|elle|leau|ella)?|abb(?:ildung)?|cuadro|quadro|gr[aá]fic[oa]|ilustra(?:ci[oó]n|[cç][aã]o)|illustration|mapa|scheme|plate|chart|תרשים|איור|טבלה|גרף|(?:ال)?(?:شكل|جدول)|شکل|نمودار)s?\.?[\s_]*\p{Nd}/iu;
 /** W-230 (WP-F3): two entries of one title and page this many line pitches apart are two places. */
 const OUTLINE_SAME_PLACE = 2;
 /** W-54 (WP-F2): pages after an outline entry's target page searched for its heading. */

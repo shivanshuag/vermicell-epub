@@ -9,7 +9,15 @@ import { region, stats, line as synthLine } from "../../test/synthetic-lines.ts"
 import { writeEpub } from "../epub/writer.ts";
 import { applyActualText, dropClusterCopies, lostNonJoiners } from "../extract/pdfjs.ts";
 import { convertPdf } from "../index.ts";
-import type { ExtractorSession, Line, PageKind, PageTriage, PageZones, RawItem } from "../types.ts";
+import type {
+  Box,
+  ExtractorSession,
+  Line,
+  PageKind,
+  PageTriage,
+  PageZones,
+  RawItem,
+} from "../types.ts";
 import { fontStyle } from "./fonts.ts";
 import { scriptSignals, triagePage } from "./s1-page-triage.ts";
 import { cleanRuns, cleanText } from "./s2-characters.ts";
@@ -393,6 +401,37 @@ describe("S9, S13, S15", () => {
     const ps = buildParagraphs(zones, stats());
     expect(ps.map((p) => p.lines.length)).toEqual([3, 3]);
     expect(ps.some((p) => p.attrs.align === "right")).toBe(false);
+  });
+  it("W-34: right-to-left lines beside a picture are measured against the measure there", () => {
+    const line = (x: number, y: number): Line => {
+      const l = synthLine("ب".repeat(Math.round((350 - x) / 5)), { x, y, right: 350 });
+      return { ...l, dir: "rtl", runs: l.runs.map((r) => ({ ...r, dir: "rtl" })) };
+    };
+    const lines = Array.from({ length: 8 }, (_, k) => line(k < 5 ? 180 : 50, 100 + 12 * k));
+    const zones: PageZones = {
+      pageIndex: 0,
+      regions: [region(lines)],
+      notes: [],
+      continuesNote: false,
+    };
+    const count = (obstacles: Box[]) => buildParagraphs(zones, stats(), obstacles).length;
+    expect(count([{ x: 50, y: 80, width: 115, height: 74 }])).toBe(1);
+  });
+  it("W-34: a legend set flush left on a right-to-left page is no narrower measure", () => {
+    const line = (x: number, right: number, y: number): Line => {
+      const l = synthLine("بببب ".repeat(Math.round((right - x) / 25)).trim(), { x, y, right });
+      return { ...l, dir: "rtl", runs: l.runs.map((r) => ({ ...r, dir: "rtl" })) };
+    };
+    const wide = [0, 1, 2, 3].map((k) => line(50, 350, 100 + 12 * k));
+    const legend = [200, 230, 203, 245].map((right, k) => line(130, right, 170 + 12 * k));
+    const zones: PageZones = {
+      pageIndex: 0,
+      regions: [region([...wide, ...legend])],
+      notes: [],
+      continuesNote: false,
+    };
+    const kinds = buildParagraphs(zones, stats(), []).map((p) => `${p.kind} ${p.lines.length}`);
+    expect(kinds).toEqual(["prose 4", "verse 2", "verse 2"]);
   });
 });
 

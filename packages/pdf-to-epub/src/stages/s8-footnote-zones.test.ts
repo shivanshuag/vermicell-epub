@@ -134,6 +134,20 @@ describe("S8 note zones", () => {
   it("reads a blank page, which has no bands (W-1840)", () => {
     expect(findNoteZone(0, [], s)).toMatchObject({ regions: [], notes: [], continuesNote: false });
   });
+  it("carries an open note on beside or below it, never in text above it", () => {
+    const small = (c: string, y: number) => note([{ c, s: { size: 8 } }], y);
+    const count = (y: number) =>
+      findNoteZone(
+        0,
+        [
+          region([...body(), ...small("1. Source: the second report", 300)]),
+          region([...body(), ...small("labels of a chart", y)]),
+        ],
+        s,
+      ).notes.length;
+    expect(count(300)).toBe(2);
+    expect(count(200)).toBe(1);
+  });
   it("leaves a page of all small text alone", () => {
     const lines = stack([
       { c: "1. Small", s: { size: 8 } },

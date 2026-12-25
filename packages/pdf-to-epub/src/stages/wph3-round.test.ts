@@ -268,6 +268,43 @@ describe("W-141 run-in heads (WP-H3)", () => {
     expect(cut.map((h) => h.className)).toEqual(["run-in", "run-in", "run-in"]);
   });
 
+  it("begins no section at the title of the contents (should not fire)", () => {
+    const cut = (first: string) => {
+      const out = style([
+        section(first, 0),
+        body(long, 0, 140),
+        runIn("Study selection.", 1, 140),
+        body(long, 1, 200),
+        runIn("Charting the data:", 1, 260),
+        body(long, 2, 200),
+        section("Results", 3),
+      ]);
+      return out.blocks.filter((b) => b.kind === "heading" && b.className === "run-in").length;
+    };
+    expect(cut("Contents")).toBe(0);
+    expect(cut("Introduction")).toBe(2);
+  });
+
+  it("leaves the keywords' label as text in other languages (should not fire)", () => {
+    for (const [a, b, n] of [
+      ["Mots clés :", "الكلمات المفاتيح:", 0],
+      ["Palabras clave:", "Schlüsselwörter:", 0],
+      ["Mots croisés :", "الكلمات الجديدة:", 2],
+    ] as const) {
+      const out = style([
+        section("Introduction", 0),
+        body(long, 0, 140),
+        runIn(a, 1, 140),
+        body(long, 1, 200),
+        runIn(b, 1, 260),
+        body(long, 2, 200),
+        section("Results", 3),
+      ]);
+      const cut = out.blocks.filter((x) => x.kind === "heading" && x.className === "run-in");
+      expect(cut.length, a).toBe(n);
+    }
+  });
+
   it("cuts heads in capitals up to a colon (should fire)", () => {
     const caps = (head: string, y: number) => {
       const b = body(`${head} ${long}`, 1, y);

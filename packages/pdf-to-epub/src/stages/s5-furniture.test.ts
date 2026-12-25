@@ -588,6 +588,34 @@ describe("S5 page furniture", () => {
     expect(top(r, 1)).toEqual([]);
   });
 
+  it("an outline that names the head of page after page names no heading (W-2133)", () => {
+    const pages = Array.from({ length: 12 }, (_, i) =>
+      page(i, [
+        line(i % 2 ? "The Winter Months" : "A Writer", 50, 30),
+        ...Array.from({ length: 20 }, (_, k) => line(bodyText(i, k), 50, 80 + 14 * k)),
+      ]),
+    );
+    const outlineTargets = pages.flatMap((p) =>
+      p.lines.map((l) => ({ title: l.text, pageIndex: p.index })),
+    );
+    const outlineTitles = outlineTargets.map((t) => t.title);
+    const r = detectFurniture(pages, { outlineTitles, outlineTargets });
+    expect(r.pages.map((p) => p.lines[0]?.furniture)).toEqual(Array(12).fill("running-head"));
+  });
+
+  it("titles that differ in their number only are headings, not a running head (W-2133)", () => {
+    const pages = Array.from({ length: 8 }, (_, i) =>
+      page(i, [
+        line(`Song ${20 + 3 * i}`, 50, 30),
+        ...Array.from({ length: 20 }, (_, k) => line(bodyText(i, k), 50, 80 + 14 * k)),
+      ]),
+    );
+    const outlineTargets = pages.map((_, i) => ({ title: `Song ${20 + 3 * i}`, pageIndex: i }));
+    const outlineTitles = outlineTargets.map((t) => t.title);
+    const r = detectFurniture(pages, { outlineTitles, outlineTargets });
+    expect(r.pages.map((p) => p.lines[0]?.furniture)).toEqual(Array(8).fill(undefined));
+  });
+
   it("an outline title printed at a page top once is a heading, not a head (W-19, WP-K)", () => {
     const names = ["Methods", "Radiographic data", "Results", "Discussion"];
     const pages = Array.from({ length: 8 }, (_, i) =>

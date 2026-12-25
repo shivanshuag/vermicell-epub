@@ -576,10 +576,10 @@ describe("W-1453 a display's first row is not a quotation", () => {
 });
 
 describe("W-1454 running text is no heading on weak cues", () => {
-  const build = (text: string) =>
+  const build = (text: string, size?: number) =>
     classify(
       stack([
-        { c: text, s: { y: 100 } },
+        { c: text, s: { y: 100, size } },
         { c: words(56), s: { x: 65, y: 130, right: 350 } },
         full(words(60, "ut enim ad minim veniam quis nostrud")),
         short(`${words(30)}.`),
@@ -592,6 +592,16 @@ describe("W-1454 running text is no heading on weak cues", () => {
   });
   it("still takes a short title after a short page (should not fire)", () => {
     expect(build("The Long Way Home")).toBeDefined();
+  });
+  it("takes no small bare number for a title after a short page (W-43)", () => {
+    expect(build("The Long Way Home", 7)).toBeDefined();
+    expect(build("38", 7)).toBeUndefined();
+  });
+  it("takes no drawn arrow and no table that shows something for a title (W-2130)", () => {
+    expect(build("Pressure ------> response", 14)).toBeUndefined();
+    expect(build("جدول يمثل الفواصل", 14)).toBeUndefined();
+    expect(build("Pressure and response", 14)).toBeDefined();
+    expect(build("جدول المحتويات", 14)).toBeDefined();
   });
 });
 

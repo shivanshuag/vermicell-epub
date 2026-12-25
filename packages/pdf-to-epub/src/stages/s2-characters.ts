@@ -1042,8 +1042,15 @@ export function insertSpaces(runs: Run[], rtl = false, spaces: SpaceBox[] = []):
           /^\p{L}/u.test(run.text)) ||
         // W-08 (changed in WP-H round): a sentence space drawn as a pen move ("year.The").
         (gap >= SENTENCE_SPACE_MIN_EM * em &&
-          SENTENCE_END.test(prev.text) &&
-          SENTENCE_START.test(run.text)) ||
+          // In a right-to-left row the Latin run on the left is read first.
+          SENTENCE_END.test((rtl ? run : prev).text) &&
+          SENTENCE_START.test((rtl ? prev : run).text)) ||
+        // W-2130: Arabic letters that join leave no gap inside a word, so a narrower one parts words.
+        (rtl &&
+          gap >= UNJOINED_SPACE_MIN_EM * em &&
+          prev.dir === "rtl" &&
+          JOINS_ON.test(prev.text) &&
+          ARABIC_START.test(run.text)) ||
         // W-156 (WP-L3): in a right-to-left row, a space character drawn in the gap is a word
         // space however narrow the gap: pdf.js parts a Hebrew or Arabic line where a number or
         // a Latin word starts, and the space between them comes as an item of its own, a
@@ -1239,6 +1246,16 @@ export function closeLetterSpacing(runs: LineRun[], rtl = false): LineRun[] {
 
 /** W-2131: scripts whose letters join: one drawn alone is a piece of a word, or a short word. */
 export const CURSIVE = /[\p{Script=Arabic}\p{Script=Syriac}]/u;
+/**
+ * W-2130: ends in an Arabic letter that joins the next one, or that only ends words. Alef, waw and
+ * the letters shaped like dal and reh join nothing after them, so a gap after them says nothing.
+ * Nor does a gap beside a vowel sign: it is drawn with its letter and changes the measured width.
+ */
+const JOINS_ON =
+  /[\u0626\u0628-\u062E\u0633-\u063F\u0641-\u0647\u0649\u064A\u067E\u0686\u06A9\u06AF\u06CC]$/u;
+const ARABIC_START = /^(?=\p{L})\p{Script=Arabic}(?!\p{M}+$)/u;
+/** W-2130: the narrowest gap (in em) that parts two words where the letters would join. */
+const UNJOINED_SPACE_MIN_EM = 0.12;
 /** W-2131: "and", and the long stroke that some writers use as a dash. */
 const LONE = /^[\u0648\u0640]$/;
 /** W-2131: the widest gap (in em) that is a word space between joined letters drawn alone. */

@@ -208,6 +208,24 @@ describe("W-704: outline entries naming figures and tables in other languages", 
       "Conclusiones",
     ]);
   });
+  it("reads the caption words of right-to-left languages too", () => {
+    const captions = ["תרשים 6: שיעור הנבדקים", "الجدول 2: النتائج", "نمودار ۳: نتایج"];
+    const [head, text, , next, , last] = blocks() as [Block, Block, Block, Block, Block, Block];
+    const caption = (k: number) =>
+      candidate([streamLine(captions[k] as string, 50, 400, { page: 6 * k + 3, size: 16 })]);
+    const out = settleHeadings({
+      blocks: [head, text, caption(0), next, caption(1), last, caption(2)],
+      outline: [
+        entry("Metodología", 3),
+        entry("Resultados", 9),
+        entry("Conclusiones", 15),
+        ...captions.map((t, k) => entry(t, 6 * k + 3)),
+      ],
+      outlineUsable: true,
+      stats: streamStats(),
+    });
+    expect(heads(out.blocks).filter((h) => captions.includes(h[1] as string))).toEqual([]);
+  });
 });
 
 describe("W-705: lone undecodable ornaments", () => {

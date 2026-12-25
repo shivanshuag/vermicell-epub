@@ -418,6 +418,10 @@ Word) move the pen for the space after a full stop and draw no space glyph; the 
 in the PDF ("requests.HTTPError" in code) has a gap of exactly 0, and width rounding stays under
 0.01 em.
 
+*(Changed in WP-HY.)* In a right-to-left row the two runs are taken in the order Latin text is read,
+the left one first. *Why:* such a row is walked from its right end, so a title and the ", 2018." after
+it looked like "2018." before "Global", and got a space before the comma.
+
 *(Changed in WP-M.)* A sentence end also counts when a closing bracket after a letter or digit,
 or a digit, comes before the stop: "[1].The", "(LEO).This", "Table 1.The", "SPD-3.Available"
 became "[1]. The" and so on. *Why:* the WP-H test asked for two lower-case letters before the
@@ -2001,6 +2005,26 @@ no longer shows as "(5 ـ 7)". *Origin:* new. *Why:* Latin names, citations and 
 Arabic and Hebrew text.
 *(Changed in WP-GS.)* Only a stretch with a letter in it is turned round; numbers alone follow W-1914.
 
+**W-2130 Rows of two directions.** *(New in WP-HY; S3 `rightToLeftPiece`, `addressRuns`; extends W-13 and
+W-146.)* A row whose letters are mostly left to right was read from the left throughout, so its Hebrew, Arabic or
+Persian words, which browsers draw letter by letter, came out spelled backwards. Each part of such a row between tabs is now judged
+alone. On a page whose letters are mostly right to left, in a part mostly of such letters, and in an address with its
+label at the right end, the part is a right-to-left line and is read as W-13 reads one; one such letter alone does not do it. In any
+other line each stretch of right-to-left runs, up to a left-to-right letter, is read from its right end where it stands.
+A web address ("://") in a right-to-left line is read from the left as a whole, with the right-to-left words in it.
+A word set close after the address's last letter, with no sign between, is the text before it.
+A list of notes after such a line ("[24][25][26]") is drawn from its far end, a run per sign: each run
+that touches a note already in the row joins it. A letter drawn as one run with its vowel sign is raised with the sign
+(`MARKED_RAISE_EM` at most) and goes down to the word it ends. Letters of Arabic that join leave no gap inside a
+word: after a letter that joins the next one, or that only ends words (the closed teh, the dotless yeh), a gap of
+UNJOINED_SPACE_MIN_EM is a word space in any right-to-left line.
+A gap beside a vowel sign, or before one letter alone with its sign (the "اً" that ends "يوماً"), says nothing: the
+sign changes the measured width.
+Words told apart can change which styles are headings, so two words joined by a drawn arrow
+("cause ------> effect") and an Arabic "table that shows …" are no titles (S10 `NO_TITLE`).
+*Why:* "Retrieved from" lines, book lists, letterheads and big titles beside a logo in Hebrew, Arabic and Persian books.
+*Origin:* new.
+
 **W-1914 Numbers and lone signs in a right-to-left row.** *(New in WP-GS; S3,
 `src/script/number-order.ts`.)* A reader sets the text with the Unicode bidirectional algorithm, so
 what is stored must be what the algorithm turns back into the printed order. "156–135" on paper,
@@ -3168,6 +3192,9 @@ interrupt sentences that run over the page break, and they wreck the cross-page 
 zone, and neither is the foot of the next column when its first number follows the list's last.
 It was cut from the text, and its lines came back as a paragraph each.
 
+*(Changed in WP-HY.)* An open note goes on in another column only where that column's text ends below the
+note's first line. The labels of a chart end above its source line, and became one paragraph with it.
+
 *(Changed in WP-BT, W-1210.)* Where these tests find no zone, a foot set close under the text in
 the book's note size, opening with a marker the page raises as a reference, is still a zone.
 
@@ -3193,6 +3220,8 @@ furthest right of the lines beside that obstacle, and so do lines just above or 
 at the same edge. With no obstacle seen (a web print's CSS background picture), WRAP_RUN_MIN (4)
 lines in a row ending at one right edge well short of the region's (more than 4 × edgeTol) are
 such a measure too. S9 gets the page's float boxes and pictures at least two lines tall.
+*(Changed in WP-HY.)* Right-to-left text is measured so too, beside a picture at its left.
+Where no picture was found, the lines that end at one edge must also start at one: a legend set flush left does not.
 
 **W-35 Sentence end.** L1 **ends a sentence** when its last non-space character is one of
 `. ! ? … : ;`, an em dash, or one of these followed by closing quotes or brackets. Leader dots
@@ -3571,7 +3600,9 @@ headings and numbered headings set as lists.
 - a bare front or back word: Prologue, Epilogue, Preface, Foreword, Introduction, Afterword,
   Acknowledg(e)ments, Dedication, Interlude, Appendix, Glossary, Bibliography, Notes, Index,
   Contents, About the Author;
-- a bare number, Roman numeral or number word on its own line *with* cue (a), (b) or (c).
+- a bare number, Roman numeral or number word on its own line *with* cue (a), (b) or (c). *(Changed
+  in WP-HY.)* The first place on a page after a short one makes no title of a bare number set below
+  the body's size: it is a list's number, drawn apart from its text.
 
 **Guard:** a pattern that is followed by prose ("Part of the problem was…") fails, because the
 token after the chapter word must be a numbering token or the paragraph must end there.
@@ -4026,6 +4057,14 @@ deeper. They must be larger than body text and less prominent than their parent 
 or mixed case under capitals), introduce paragraphs and have distinct titles. A lone candidate,
 a sentence or a caption is insufficient. *Risk:* repeated bold callouts could look like subheads.
 
+**W-2133 Bookmarks spelled backwards.** *(New in WP-HY; `src/script/mirrored.ts`, before S4.)* Some writers store
+a right-to-left bookmark in the order its letters stand on the page, from the left. When more letters of a title's
+words (three letters or longer) are found among the book's words read backwards than as they stand, the title is read
+from its right end, its numbers as W-1914 writes them. A title the book has neither way stays. An outline can hold every line of every page; a title it
+gives to three pages at most two apart names a running head (S5 `headTitles`), which W-19 removes;
+titles that differ in a number only ("Psalm 82", "Psalm 94") are not one title.
+*Why:* the menu of a Hebrew report could not be read, and its entries matched no heading. *Origin:* new.
+
 **W-2010 An outline entry with the wrong page.** *(New in WP-HD; S14 `findElsewhere`, `findMatch`,
 W-54.)* An outline can point at a page that has nothing to do with the entry: the section moved
 after the outline was made, or a part was bound in later. When the page an entry points at does
@@ -4286,7 +4325,8 @@ lead word.
 
 **W-141 Styled run-in heads.** *(New in WP-H3; S14, style mode, after W-138.)* A paragraph is
 cut into a heading and the rest of its text when:
-- a heading comes before it in the document;
+- a heading comes before it in the document (the title of the contents, "Contents", "الفهرس", is
+  not one: no section has begun yet; changed with W-2130);
 - it opens with text pieces all bold, or all italic, that run to a `.` or `:` (the stop may be
   in the body face just after them), or with words in capitals (two letters or more) up to a
   `:` ("OBJECTIVES: To identify …"), followed by a space and more text with letters (after
@@ -4299,7 +4339,8 @@ cut into a heading and the rest of its text when:
   and, when italic, has two words or more (one italic word is a name, "Drosophila.");
 - the head does not open with a statement or float word (theorem, lemma, proof, definition,
   corollary, proposition, remark, example, claim, conjecture, exercise, problem, solution,
-  step, case, note(s), figure, fig, table, keyword(s), abbreviation(s));
+  step, case, note(s), figure, fig, table, keyword(s), abbreviation(s)), nor with "keywords" in
+  French, Spanish, Portuguese, German, Italian, Arabic or Persian (changed with W-2130);
 - at least two paragraphs qualify, and they are at most half of the paragraphs after the
   first heading (a glossary of bold terms stays text).
 
@@ -8021,8 +8062,8 @@ chapters nested inside their own sections.
 **W-704 Figure and table entries in other languages.** *(New in WP-AI; S14 `FLOAT_ENTRY`.)* W-54's
 figure and table entries ("Figure 3", "Table 1") include the caption words of other languages:
 "Figura", "Tabla", "Tabela", "Tabelle", "Tableau", "Tabella", "Abbildung"/"Abb.", "Cuadro",
-"Quadro", "Gráfico"/"Gráfica", "Ilustración"/"Ilustração", "Illustration", "Mapa". *Origin:*
-W-54. *Why:* a Spanish report's outline bookmarked each "Tabla n." and "Figura n."; each became an
+"Quadro", "Gráfico"/"Gráfica", "Ilustración"/"Ilustração", "Illustration", "Mapa", and the Hebrew,
+Arabic and Persian ones *(WP-HY)*. *Origin:* W-54. *Why:* a Spanish report's outline bookmarked each "Tabla n." and "Figura n."; each became an
 h1 or h2 that started a new chapter file, and they flooded the contents.
 
 **W-705 Lone undecodable ornaments go.** *(New in WP-AI; S18 `dropLoneOrnaments`, xhtml.ts.)*

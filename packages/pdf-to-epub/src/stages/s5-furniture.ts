@@ -2078,6 +2078,28 @@ export function giveBackHeads(pages: PageLines[]): void {
   }
 }
 
+/** W-2133: a title without its spaces and signs; unlike `normaliseHead`, its numbers count. */
+const headTitle = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{Nd}]/gu, "");
+
+/**
+ * W-2133: the titles that the outline gives to page after page (at most two pages apart, a left or
+ * right page's head). Such an outline names the running heads, not the headings. Titles that differ
+ * in a number only ("Psalm 82", "Psalm 94") are different titles.
+ */
+function headTitles(targets: Array<{ title: string; pageIndex: number }>): Set<string> {
+  const pagesOf = new Map<string, Set<number>>();
+  for (const t of targets) {
+    const key = headTitle(t.title);
+    pagesOf.set(key, (pagesOf.get(key) ?? new Set<number>()).add(t.pageIndex));
+  }
+  const span = 2 * (RUNNING_HEAD_MIN_REPEAT - 1);
+  const every = (pages: number[]) =>
+    pages.some((p, i) => (pages[i + RUNNING_HEAD_MIN_REPEAT - 1] ?? Infinity) - p <= span);
+  return new Set(
+    [...pagesOf].filter(([, p]) => every([...p].sort((a, b) => a - b))).map(([key]) => key),
+  );
+}
+
 /** W-19 (WP-F round): the candidate lines that are the heading an outline entry points at. */
 function outlineHeadings(
   pages: PageLines[],
@@ -2106,7 +2128,9 @@ function outlineHeadings(
         .map((l) => l.text)
         .join(" "),
     );
+  const repeated = headTitles(targets);
   for (const t of targets) {
+    if (repeated.has(headTitle(t.title))) continue;
     const keys = new Set([normaliseHead(t.title), normaliseHead(stripEnumerator(t.title))]);
     keys.delete("");
     const page = pages[t.pageIndex];

@@ -517,7 +517,7 @@ export function regionParagraphs(
   const lines = region.lines.filter((l) => !l.furniture && l.text.trim());
   if (!lines.length) return [];
   if (lines.filter((l) => l.dir === "rtl").length * 2 > lines.length) {
-    return rtlParagraphs(region, index, stats, lines);
+    return rtlParagraphs(region, index, stats, lines, obstacles);
   }
   const frame = regionFrame(region, stats, lines);
   return paragraphsOf(
@@ -541,7 +541,12 @@ export function regionParagraphs(
  * them. Lines just above or below that end at the same right (a justified measure, the
  * obstacle's box a little shorter than the space it holds) are in the same measure.
  */
-function wrapRights(lines: Line[], frame: Frame, obstacles: Box[]): Array<number | undefined> {
+function wrapRights(
+  lines: Line[],
+  frame: Frame,
+  obstacles: Box[],
+  oneStart = false,
+): Array<number | undefined> {
   const out: Array<number | undefined> = lines.map(() => undefined);
   for (const o of obstacles) {
     if (o.x >= frame.right - frame.edgeTol || o.x <= frame.left) continue;
@@ -586,7 +591,12 @@ function wrapRights(lines: Line[], frame: Frame, obstacles: Box[]): Array<number
       if (nlo > nhi) break;
       [lo, hi, r] = [nlo, nhi, Math.max(r, lineRight(l))];
     }
-    if (j - k >= WRAP_RUN_MIN && r < frame.right - 4 * frame.edgeTol) {
+    // W-34 (changed in WP-HY): lines set to their end's edge (a chart's legend at the left of a
+    // right-to-left page) meet there too; lines of a paragraph also start at one edge.
+    const run = lines.slice(k, j).map((l) => l.box.x);
+    const start = Math.min(...run);
+    const even = run.filter((x) => x - start <= frame.edgeTol).length * 2 >= run.length;
+    if (j - k >= WRAP_RUN_MIN && r < frame.right - 4 * frame.edgeTol && (even || !oneStart)) {
       for (let m = k; m < j; m++) out[m] ??= r;
       // The run's paragraph may end on the next line, still in this measure.
       if (j < lines.length && lineRight(lines[j] as Line) < r) out[j] ??= r;
@@ -613,6 +623,7 @@ function rtlParagraphs(
   index: number,
   stats: BookStats,
   lines: Line[],
+  obstacles: Box[],
 ): Paragraph[] {
   const axis = 2 * region.box.x + region.box.width;
   const original = new Map<Line, Line>();
@@ -626,7 +637,10 @@ function rtlParagraphs(
     return m;
   });
   const frame = mirroredFrame(mirrored, stats);
-  return paragraphsOf(region, index, stats, mirrored, frame).map((p) => {
+  // W-34 (changed in WP-HY): beside a picture at the left, the measure of the lines there.
+  const beside = obstacles.map((o) => ({ ...o, x: axis - o.x - o.width }));
+  const wrap = wrapRights(mirrored, frame, beside, true);
+  return paragraphsOf(region, index, stats, mirrored, frame, wrap).map((p) => {
     const back = p.lines.map((l) => original.get(l) ?? l);
     const attrs = { ...p.attrs };
     if (attrs.align === "right") delete attrs.align;

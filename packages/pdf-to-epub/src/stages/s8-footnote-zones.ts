@@ -292,9 +292,14 @@ export function findNoteZone(
   let open = ctx.previousNoteOpen === true;
   const cut = new Map<number, number>();
   let entry = 0;
+  let noteTop = Number.NEGATIVE_INFINITY;
   for (const ri of footRegions(regions)) {
+    // W-33 (changed with W-2130): a note goes on in a column beside it or below it, never in text
+    // that ends above the note's own first line (the labels of a chart over its source line).
+    const box = regions[ri]?.box;
+    const reached = !!box && box.y + box.height > noteTop;
     const zone =
-      zoneIn(regions, ri, stats, ctx, open) ??
+      zoneIn(regions, ri, stats, ctx, open && reached) ??
       closeZone(regions, ri, ctx, notes.length === 0 && ctx.previousHadNotes === true);
     if (!zone) continue;
     const first = entryNumber(zone.notes[0] as Line);
@@ -307,6 +312,7 @@ export function findNoteZone(
     notes.push(...zone.notes);
     cut.set(ri, zone.at);
     open = !endsSentence(zone.notes.at(-1) as Line);
+    noteTop = (zone.notes[0] as Line).box.y;
   }
   // W-1840: a foot cut into bands is read whole, or as before.
   const split = entry ? undefined : splitFoot(regions, stats, ctx);

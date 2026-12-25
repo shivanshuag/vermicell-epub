@@ -169,6 +169,12 @@ const MATHS_SIGN = /[=≤≥≈≠∈∉⊂⊆→↦∑∏∫√]/u;
 /** W-1454: an English word that never ends a title: the sentence goes on after it. */
 const RUNS_ON_WORD = /\s(?:by|of|the|a|an|to|and|or|with|for|that|as|is|are|we|where|if|then)$/iu;
 
+/**
+ * W-2130: lines that are no title however they are set: two words joined by a drawn arrow
+ * ("cause ------> effect"), and an Arabic table's title without a number ("a table that shows …").
+ */
+const NO_TITLE = /\p{L}.*-{3,}\s*[<>].*\p{L}|^(?:ال)?جدول\s+(?:يمثل|يبين|يوضح)\s/u;
+
 /** W-42 heading candidate test, before the page-level veto. */
 function headingCandidate(
   p: Paragraph,
@@ -186,6 +192,7 @@ function headingCandidate(
   const rows = p.lines.length - (p.lines[0]?.figureEdge ? 1 : 0);
   if (p.kind !== "prose" || (rows > HEADING_MAX_LINES && !displayTitle)) return undefined;
   const text = linesText(p.lines);
+  if (NO_TITLE.test(text)) return undefined;
   // W-846 (WP-AP): a numbered section heading in bold and a larger size (W-845) is bounded by
   // HEADING_MAX_LINES alone: Spanish and Portuguese titles of three rows run past
   // HEADING_MAX_WORDS in their short words ("de la", "y los").
@@ -230,7 +237,10 @@ function headingCandidate(
     cues.push("centred");
   // W-43: a bare number needs cue (a), (b) or (c).
   if (pattern && (pattern !== "number" || cues.length)) cues.push("pattern");
-  if (first && ctx.previousShort) cues.push("after-short-page");
+  // A page's place gives a bare number below the body's size no title either (a list's number
+  // drawn apart from its text).
+  const smallNumber = /^\d+$/.test(text) && sizeRatio < 1 - SAME_SIZE_TOL;
+  if (first && ctx.previousShort && !smallNumber) cues.push("after-short-page");
   if (!cues.length) return undefined;
   // Mid-sentence veto: only weak cues on a page that continues a sentence. (Changed in X4
   // round) only for the page's first text, the block that carries the sentence on; a centred,

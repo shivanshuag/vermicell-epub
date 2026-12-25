@@ -74,6 +74,14 @@ describe("W-08 spaces", () => {
     dir: "ltr" as const,
   });
 
+  it("takes a sentence's end and the next start in reading order in a right-to-left row", () => {
+    const gaps = (left: string, right: string) =>
+      // from the right: the run read second, then the one read first, 0.03 em apart
+      insertSpaces([run(right, 90.3, 30), run(left, 50, 40)], true).map((r) => r.gapBefore);
+    expect(gaps("Global report on pay gaps", ", published. In March.")).toEqual(["none", "none"]);
+    expect(gaps("The first report ends.", "The second starts")).toEqual(["none", "space"]);
+  });
+
   it("measures gaps in em of the smaller size", () => {
     const gaps = insertSpaces([
       run("a", 0, 10),
