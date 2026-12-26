@@ -33,6 +33,21 @@ describe("W-123 mathematical letters (new in X4 round)", () => {
     expect(mathLetterRules(c)).toMatchObject({ "W-123.italic": 4, "W-123.kept-script": 1 });
   });
 
+  it("keeps the mark of a formula's picture whole", () => {
+    const text = "𝐶 = \uFFF9m1-1\uFFFA(𝐶𝑉2\uFFFB + 𝐶";
+    const content: Inline[] = [{ kind: "text", text }];
+    const inline = { widthEm: 2, depthEm: 0 };
+    const image = {
+      href: "a.png",
+      mediaType: "image/png" as const,
+      bytes: new Uint8Array(),
+      inline,
+    };
+    expect(renderInlines(mapMathLetters(content), { images: { "m1-1": image } })).toMatch(
+      /^<i>C<\/i> = <img [^>]*alt="\(CV2"[^>]*> \+ <i>C<\/i>$/,
+    );
+  });
+
   it("splits inline runs so the letters carry <i> and <b>", () => {
     const content: Inline[] = [
       { kind: "text", text: "the 𝑘-th Laplacian 𝑳" },

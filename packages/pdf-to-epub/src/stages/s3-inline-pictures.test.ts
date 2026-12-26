@@ -105,6 +105,16 @@ describe("W-1782 inline formula pictures", () => {
     expect(pictureMarksAsText(got[0]?.text ?? "")).toBe("adults (± = 63.4 y; 26 women)");
   });
 
+  it("takes letters of the maths alphabets for quantities, not for a word (W-2290)", () => {
+    const got = lines([
+      item("a tolerance of ", 50, 100, { width: 70 }),
+      item("Δ𝐶/𝐶 = 5￼", 122, 100, { width: 40, font: "m" }),
+      item(" or less", 164, 100, { width: 40 }),
+    ]);
+    expect(markInlinePictures(got, 0, 0)).toMatchObject([{ alt: "Δ𝐶/𝐶 = 5" }]);
+    expect(got[0]?.text).not.toContain("\uFFFD");
+  });
+
   it("draws a long stretch with no word, and keeps a long one with words as text (W-1861)", () => {
     const long = "(\uFFFC=0.01234,\uFFFC=0.00012\u00d710\u22122)";
     const got = lines([
@@ -263,5 +273,18 @@ describe("W-2136 an accent is no sign of its own to the display test", () => {
 
   it("still counts an accent on a row of maths alone", () => {
     expect(mathChars(row("", "x\u20d7"), fonts)).toBe(2);
+  });
+});
+
+describe("W-2290 a letter nobody can read among maths letters", () => {
+  const math = (text: string) =>
+    mathChars(lines([item(text, 50, 100, { width: 40 })])[0] as Line, {});
+
+  it("counts as one of theirs to the display test", () => {
+    expect(math("𝑄��")).toBe(3);
+  });
+
+  it("counts for nothing among plain letters", () => {
+    expect(math("Q��")).toBe(0);
   });
 });

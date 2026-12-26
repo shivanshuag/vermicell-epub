@@ -4,8 +4,9 @@
 // joined script's own font tables (W-1740, after this too), a shape that is one character's and
 // no other's, then what the readers before this one made of the font's tables, names and codes.
 //
-// No glyph's text is changed here yet: a glyph whose shape is not its text's keeps its text and is
-// listed in the conversion report.
+// A shape changes a text only in the classes of glyphs named below, each looked at by eye over many
+// books first (W-2290). Any other glyph whose shape is not its text's keeps its text and is listed
+// in the conversion report.
 
 import {
   distance,
@@ -14,6 +15,14 @@ import {
   type References,
   references,
 } from "./glyph-pictures.ts";
+import {
+  digitTwice,
+  givenTwice,
+  MaskedFont,
+  type MaskedGlyph,
+  readElsewhere,
+  readMaskedMaths,
+} from "./masked-maths.ts";
 
 /** A picture this near a character's reference is that character's. */
 const NEAR = 12;
@@ -237,6 +246,9 @@ export interface GlyphEvidence {
   /** Its font's id, and the font's own character for it: together one outline. */
   font: string;
   drawn: string;
+  /** Its number in the font, and the text the file gives it. */
+  code?: number;
+  given: string;
   /** What it is read as. */
   text: string;
   /** How often the page draws it. */
@@ -258,6 +270,10 @@ export interface GlyphTally {
   unsure: number;
   unchecked: number;
   differ: GlyphDifference[];
+  /** W-2290: the texts changed to what the glyphs are, and those known to be broken that no
+   * evidence settles. */
+  read?: GlyphDifference[];
+  open?: Array<Omit<GlyphDifference, "shape">>;
 }
 
 export const noGlyphs = (): GlyphTally => ({ agree: 0, unsure: 0, unchecked: 0, differ: [] });
@@ -272,46 +288,121 @@ export interface GlyphSource {
 export class GlyphShapes {
   #pictures = new Map<string, Float32Array | undefined>();
   #verdicts = new Map<string, Verdict>();
+  #masked = new Map<string, MaskedFont>();
+  /** W-2290: what each outline was read as in any font of the file; null where it was two things. */
+  #outlines = new Map<string, string | null>();
+
+  /** A glyph's outline, drawn once. */
+  #picture(e: GlyphEvidence, from: GlyphSource): Float32Array | undefined {
+    const key = `${e.font}\n${e.drawn}`;
+    if (!this.#pictures.has(key))
+      this.#pictures.set(key, glyphPicture(from.outline(e.font, e.drawn)));
+    return this.#pictures.get(key);
+  }
 
   /** What a glyph's shape says of its text. */
   verdict(e: GlyphEvidence, from: GlyphSource): Verdict {
-    const key = `${e.font}\n${e.drawn}`;
-    const asked = `${key}\n${e.text}`;
+    const asked = `${e.font}\n${e.drawn}\n${e.text}`;
     let verdict = this.#verdicts.get(asked);
     if (!verdict) {
       if (IN_PIECES.test(from.fontName(e.font))) verdict = UNCHECKED;
-      else
-        verdict = compareShape(() => {
-          if (!this.#pictures.has(key))
-            this.#pictures.set(key, glyphPicture(from.outline(e.font, e.drawn)));
-          return this.#pictures.get(key);
-        }, e.text);
+      else verdict = compareShape(() => this.#picture(e, from), e.text);
       this.#verdicts.set(asked, verdict);
     }
     return verdict;
   }
 
-  /** Looks at a page's distinct glyphs. */
-  check(evidence: Iterable<GlyphEvidence>, from: GlyphSource): GlyphTally {
-    const tally = noGlyphs();
+  /** W-2290: the glyphs named after their formula's first letter. A font is taken for such a one
+   * once a glyph of it was given one letter twice. A file can hold several fonts of one name, each
+   * with its own numbers: only one embedded font's glyphs are counted together. */
+  #settleMasked(evidence: GlyphEvidence[], from: GlyphSource, tally: GlyphTally) {
+    const fonts = new Map<string, GlyphEvidence[]>();
     for (const e of evidence) {
+      if (e.code === undefined) continue;
+      const glyphs = fonts.get(e.font);
+      if (glyphs) glyphs.push(e);
+      else fonts.set(e.font, [e]);
+    }
+    const settled = new Map<object, string>();
+    const settle = (e: GlyphEvidence, text: string) => {
+      if (text === e.text) return;
+      tally.read ??= [];
+      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
+      settled.set(e.glyph, text);
+      e.text = text;
+    };
+    const outline = (e: GlyphEvidence) =>
+      Array.from(from.outline(e.font, e.drawn) ?? [], (n) => Math.round(n * 1000)).join();
+    const left: GlyphEvidence[] = [];
+    for (const [id, glyphs] of fonts) {
+      let font = this.#masked.get(id);
+      if (!font) {
+        if (!glyphs.some((e) => givenTwice(e.given))) continue;
+        font = new MaskedFont();
+        this.#masked.set(id, font);
+      }
+      const of = new Map<MaskedGlyph, GlyphEvidence>();
+      for (const e of glyphs) {
+        const { glyph, given, text } = e;
+        const picture = this.#picture(e, from);
+        of.set({ glyph, code: e.code as number, given, text, picture }, e);
+      }
+      const { read, open } = readMaskedMaths(font, [...of.keys()]);
+      for (const [g, text] of read) {
+        const e = of.get(g) as GlyphEvidence;
+        const drawn = outline(e);
+        const known = this.#outlines.get(drawn);
+        // a digit is one thing in every style
+        const what = /^\p{Nd}$/u.test(text) ? text.normalize("NFKC") : text;
+        if (drawn) this.#outlines.set(drawn, known === undefined || known === what ? what : null);
+        settle(e, text);
+      }
+      for (const g of open) left.push(of.get(g) as GlyphEvidence);
+    }
+    // the same drawing is the same letter in every font of the file
+    for (const e of left) {
+      const known = this.#outlines.get(outline(e));
+      const text = known ? readElsewhere(known, e.given) : undefined;
+      if (text !== undefined) {
+        settle(e, text);
+        continue;
+      }
+      tally.open ??= [];
+      tally.open.push({ font: from.fontName(e.font), text: e.text, uses: e.uses });
+      if (digitTwice(e.text)) {
+        settled.set(e.glyph, "\uFFFD");
+        e.text = "\uFFFD";
+      }
+    }
+    return settled;
+  }
+
+  /** Looks at a page's distinct glyphs: the texts to change, and the tally of all. */
+  check(
+    evidence: Iterable<GlyphEvidence>,
+    from: GlyphSource,
+  ): { tally: GlyphTally; settled: Map<object, string> } {
+    const tally = noGlyphs();
+    const all = [...evidence];
+    const settled = this.#settleMasked(all, from, tally);
+    for (const e of all) {
       const v = this.verdict(e, from);
       if (v.kind === "agrees") tally.agree += e.uses;
       else if (v.kind === "unsure") tally.unsure += e.uses;
       else if (v.kind === "unchecked") tally.unchecked += e.uses;
-      else addDifference(tally, { ...e, font: from.fontName(e.font), shape: v.shape });
+      else addDifference(tally.differ, { ...e, font: from.fontName(e.font), shape: v.shape });
     }
-    return tally;
+    return { tally, settled };
   }
 }
 
-function addDifference(tally: GlyphTally, { font, text, shape, uses }: GlyphDifference) {
-  const same = tally.differ.find((d) => d.font === font && d.text === text && d.shape === shape);
+function addDifference(list: GlyphDifference[], { font, text, shape, uses }: GlyphDifference) {
+  const same = list.find((d) => d.font === font && d.text === text && d.shape === shape);
   if (same) same.uses += uses;
-  else tally.differ.push({ font, text, shape, uses });
+  else list.push({ font, text, shape, uses });
 }
 
-/** The most differences a report lists. */
+/** The most entries each of a report's lists has. */
 const REPORT_MAX = 200;
 
 /** Adds a page's glyphs to the document's. */
@@ -319,5 +410,15 @@ export function addTally(all: GlyphTally, page: GlyphTally) {
   all.agree += page.agree;
   all.unsure += page.unsure;
   all.unchecked += page.unchecked;
-  for (const d of page.differ) if (all.differ.length < REPORT_MAX) addDifference(all, d);
+  for (const d of page.differ) if (all.differ.length < REPORT_MAX) addDifference(all.differ, d);
+  for (const d of page.read ?? []) {
+    all.read ??= [];
+    if (all.read.length < REPORT_MAX) addDifference(all.read, d);
+  }
+  for (const { font, text, uses } of page.open ?? []) {
+    all.open ??= [];
+    const same = all.open.find((o) => o.font === font && o.text === text);
+    if (same) same.uses += uses;
+    else if (all.open.length < REPORT_MAX) all.open.push({ font, text, uses });
+  }
 }

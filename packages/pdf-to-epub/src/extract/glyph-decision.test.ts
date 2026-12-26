@@ -120,11 +120,11 @@ describe("W-2295: the tally of a document", () => {
 
   it("counts what is drawn and lists what differs once", () => {
     const shapes = new GlyphShapes();
-    const page = shapes.check(
+    const { tally: page } = shapes.check(
       [
-        { glyph: {}, font: "f", drawn: "e", text: "¼", uses: 3 },
-        { glyph: {}, font: "f", drawn: "t", text: "T", uses: 5 },
-        { glyph: {}, font: "big", drawn: "e", text: "p", uses: 2 },
+        { glyph: {}, font: "f", drawn: "e", given: "¼", text: "¼", uses: 3 },
+        { glyph: {}, font: "f", drawn: "t", given: "T", text: "T", uses: 5 },
+        { glyph: {}, font: "big", drawn: "e", given: "p", text: "p", uses: 2 },
       ],
       from,
     );
@@ -150,7 +150,7 @@ describe("W-2295: the tally of a document", () => {
     };
     const shapes = new GlyphShapes();
     for (const text of ["T", "T", "k"])
-      shapes.check([{ glyph: {}, font: "f", drawn: "t", text, uses: 1 }], counted);
+      shapes.check([{ glyph: {}, font: "f", drawn: "t", given: text, text, uses: 1 }], counted);
     expect(drawn).toBe(1);
   });
 });

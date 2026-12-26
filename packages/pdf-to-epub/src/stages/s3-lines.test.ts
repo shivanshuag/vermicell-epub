@@ -48,6 +48,36 @@ describe("S3 lines (W-11)", () => {
     expect(got[0]?.runs[0]).toMatchObject({ text: "12", script: "sup" });
   });
 
+  it("W-2290: a column's title under a caption is no script of the caption", () => {
+    const body = [0, 1, 2, 3].map((k) =>
+      item("Text of the page in its own size, longer than the caption is", 50, 100 + 12 * k),
+    );
+    const size = (n: number) => n * (body[0]?.size ?? 10);
+    const got = (at: number, small: number) =>
+      lines([
+        ...body,
+        item("Table 1 Effects by theme", 50, 338, { size: size(0.85), width: 200 }),
+        // a maths font's box is far taller than its type
+        item("B±SE", 150, at, { size: size(small), width: 20, y: at - 21, height: 34 }),
+      ]).map((l) => l.text);
+    expect(got(338 + size(0.95), 0.8).slice(-2)).toEqual(["Table 1 Effects by theme", "B±SE"]);
+    // a real script is smaller and nearer
+    expect(got(338 + size(0.2), 0.55)).toHaveLength(5);
+  });
+
+  it("W-2290: the halves of a row stand level when only rounding parts their baselines", () => {
+    const small = { size: 6 };
+    const got = lines([
+      item("which sees the matched load", 50, 100.4, { width: 120 }),
+      item("P", 230, 100.3, { width: 6 }),
+      item("load", 236, 102.1, { width: 10, ...small }),
+      item("R", 246, 100.3, { width: 6 }),
+      item("L,opt", 252, 102.1, { width: 12, ...small }),
+    ]);
+    expect(got.map((l) => l.text)).toEqual(["which sees the matched load", "PloadRL,opt"]);
+    expect(got[1]?.baseline).toBe(got[0]?.baseline);
+  });
+
   it("W-2063: a label over a title in huge type is a line of its own", () => {
     const over = (x: number, y: number) =>
       lines([

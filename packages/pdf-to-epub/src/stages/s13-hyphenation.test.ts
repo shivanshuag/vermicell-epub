@@ -92,6 +92,12 @@ describe("S13 hyphenation (W-50…W-53)", () => {
     expect(show(mixed.content)).toBe("The BET-TER firm");
   });
 
+  it("keeps the hyphen before a formula's letter", () => {
+    const lex = buildLexicon([textPara("a pseudo word")]);
+    expect(decideHyphen("pseudo", "𝑟", lex).join).toBe(false);
+    expect(decideHyphen("pseudo", "random", lex).join).toBe(true);
+  });
+
   it("does not count the halves of line-end hyphens as words", () => {
     const p = para([line("the self-", 50, 60), line("aware cat", 50, 72)]);
     const lex = buildLexicon([p]);

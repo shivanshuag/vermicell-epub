@@ -44,6 +44,9 @@ const OVERHANG_EM = 0.15;
 const PICTURE_MAX_CHARS = 24;
 /** W-1782: a word: two letters in a row. */
 const WORD = /\p{L}{2}/u;
+/** W-2290: a letter of the maths alphabets is a quantity ("Δ𝐶"), never part of a word. */
+const MATHS_LETTER = /[\u{1D400}-\u{1D7FF}]/gu;
+const hasWord = (text: string) => WORD.test(text.replace(MATHS_LETTER, "="));
 /** W-1863: a word of three letters or more joined to a picture's glyph by a hyphen. */
 const HYPHEN_WORD_AFTER = /^[-‐]\p{L}{3}/u;
 const HYPHEN_WORD_BEFORE = /\p{L}{3}[-‐]$/u;
@@ -150,8 +153,8 @@ export function markInlinePictures(
       // with spaces ("￼ ± ￼￼ = 63.4", a masked font's): it is drawn whole too, and a stretch
       // with no word is drawn however long it is
       if (
-        (/\s/u.test(run.text) && /\p{L}{2}/u.test(run.text)) ||
-        (text.length > PICTURE_MAX_CHARS && /\p{L}{2}/u.test(text)) ||
+        (/\s/u.test(run.text) && hasWord(run.text)) ||
+        (text.length > PICTURE_MAX_CHARS && hasWord(text)) ||
         made + out.length >= INLINE_PICTURES_PER_PAGE
       ) {
         next.push({ ...run, text: unreadAsOwn(run.text) });

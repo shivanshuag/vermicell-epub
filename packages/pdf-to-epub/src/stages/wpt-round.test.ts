@@ -171,4 +171,18 @@ describe("W-424 an inset in another size set into the middle of two columns (WP-
     }
     expect(pullQuotes(page(0, lines), 10, [])).toEqual([]);
   });
+
+  it("takes no inset from a stack of formulas (W-2290, should not fire)", () => {
+    const stack = (text: string) =>
+      pullQuotes(
+        page(0, [
+          ...columns(),
+          ...[0, 1, 2, 3].map((k) => line(text, 195, 212 + 12 * k, { size: 8.8, width: 130 })),
+        ]),
+        10,
+        [],
+      );
+    expect(stack("a quote of a few words")).toHaveLength(1);
+    expect(stack("𝑡 = −6.854, 𝑝 = 7.657×10−12")).toEqual([]);
+  });
 });

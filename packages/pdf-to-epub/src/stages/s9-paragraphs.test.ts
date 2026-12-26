@@ -56,6 +56,27 @@ describe("S9 helpers", () => {
     const l2 = line(words(58), { x: 50 });
     expect(hadRoom(l2, line("someverylongword"), frame)).toBe(false);
   });
+  it("W-34: a quantity's letter goes with the relation after it", () => {
+    const frame = regionFrame(region(stack([full(words(60)), short("short line")])), stats());
+    const l1 = line("x".repeat(56), { x: 50 }); // ends at 330, 20 short of the edge
+    expect(hadRoom(l1, line("(𝑁 = 96, 2 trials each)"), frame)).toBe(false);
+    expect(hadRoom(l1, line("(𝑁 values, 2 trials each)"), frame)).toBe(true);
+  });
+  it("W-39: formulas in smaller type don't make a paragraph of body-size words small", () => {
+    const small = (first: string) =>
+      paras([
+        {
+          c: [
+            { text: first, size: 8 },
+            { text: "among them it had the largest", size: 10 },
+          ],
+          s: { size: 8 },
+        },
+      ])[0]?.attrs.small;
+    expect(small("(𝑡 = 23.786, 𝑝 = 4.7×10−7, 𝑡 = 12.5, 𝑝 = 3.1×10−5)")).toBeFalsy();
+    // the same in letters is small type
+    expect(small("(for every one of the older men and the women here)")).toBe(true);
+  });
   it("W-1080: a line that reads as code", () => {
     expect(codeLike("ls | xargs mv -t ../d --")).toBe(true);
     expect(codeLike("wget [option]... [URL]...")).toBe(true);

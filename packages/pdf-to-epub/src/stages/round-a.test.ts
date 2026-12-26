@@ -152,6 +152,17 @@ describe("W-80 an equation under a short line left of it (round A)", () => {
     expect(insertAt(blocks, eq(360))).toBe(3);
   });
 
+  it("reads a display after the line over it, though its tall box starts above that line", () => {
+    const page = [
+      at(54, 590, 245, "A formulation is"),
+      at(54, 640, 20, "with"),
+      at(54, 700, 245, "Here, the series"),
+    ];
+    const tall = { ...eq(54), box: { x: 54, y: 634, width: 150, height: 66 } } as FloatRegion;
+    expect(insertAt(page, tall)).toBe(1);
+    expect(insertAt(page, { ...tall, rowsTop: 662 })).toBe(2);
+  });
+
   // A two-column paper: an equation at the foot of the left column, under "and".
   const foot = (x: number): FloatRegion =>
     ({ ...eq(x), box: { x, y: 686, width: 150, height: 30 } }) as FloatRegion;

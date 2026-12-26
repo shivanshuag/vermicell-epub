@@ -658,6 +658,9 @@ a grey edge under it, which W-1355 leaves) was lost, so "[j, j + s − 1]" read 
 *How it could go wrong:* a letter's level hairlines get heavier; a speck of another line's ink
 past `OVERHANG_EM` stays and makes the picture taller.
 
+*(Changed in WP-IG, W-2290.)* Letters of the maths alphabets make no word: "Δ𝐶/𝐶 = 5" with an
+unread sign after it is drawn whole, or the sign would stand in the text as U+FFFD.
+
 **W-1862 Signs at the codes of letters and digits.** *(New in WP-GJ, extractor,
 `signAtLetter`, `readLetterFont`.)* Symbol fonts of many publishers draw signs at the codes of
 letters and digits: "3" for "×", "6" for "±", "0" for "′", "o" or "," for "<", so print reads
@@ -1768,6 +1771,9 @@ shift between 0.08 and 0.6 of the larger em. Keep the second draw’s measured
 position and scale and the original right edge. This gives S3 the geometry to
 distinguish a raised power from a lowered index.
 
+*(Changed in WP-IG, W-2290.)* The smaller second draw may end with a comma: in "R" with "L," and
+"opt" lowered, the comma is the script's.
+
 **W-1785 A script joined to the words after it.** *(New in WP-GD, extractor, after W-1710.)*
 pdf.js can join a script to the full-size text drawn after it in the same font, as one item
 at the script's size and on its baseline: "k" then an item "inc) consisting of a weak …" set as
@@ -1826,6 +1832,37 @@ let a shape decide. An outline is drawn once for a document, and each of its tex
 *Origin:* new. *Why:* PDFs name glyphs in tables that can be wrong while the page looks right
 ("218.1" for "−18.1"), and nothing else in the file says so.
 
+**W-2290 Formula glyphs all named after the first letter.** *(New in WP-IG, extractor,
+`masked-maths.ts`, inside the check of W-2295.)* Word processors write a formula as one piece and
+some give every glyph of the piece its first letter, mostly twice: "L = 2πr" says "𝐿𝐿𝐿𝐿𝐿𝐿𝐿𝐿". A
+font is taken for such a one once one of its glyphs is given a mathematical or Greek letter two or
+more times. Its glyphs that are named after a letter are then read, each from the first of these
+that holds: (1) the shape is one character's and clearly no other's, and its height and tail are
+that character's; (2) the letter named is the glyph's own, as it is for the first of each piece,
+and the shape is near enough; (3) the glyph's number stands between numbers of certain letters
+that run with the alphabet or the digits, as they do where a subset keeps its font's numbers, or
+just past them, where the shape has to be near that letter's and no other's too; a glyph drawn as
+"1" ("l", "I") whose number is just before a certain "2" or just after a certain "0" is the digit;
+(4) the same outline was read in another font of the file (for "1", "l", "I", "0" and "O" only as
+a number's digit, or as the letter named). A shape several characters share ("1", "l", "I"; "0",
+"O", "o"; short bars) needs (3) or a box only one of them has. Where the shape and the file name
+two letters drawn alike in different alphabets ("v" and "υ", "ε" and "ϵ"), neither is taken; a
+letter with an accent, a bar or a small size of its own is no rival of the plain one. A comma is
+told from an apostrophe by its place under the line. Accents are never read. The drawing
+operations that show a script's place (W-1710, W-1785) are spelt with the new letters too, or "𝛽"
+would lose its lowered "0"; and the mark of a formula's picture is not cut at a maths letter
+(W-123). A span's ActualText that is one letter repeated does not go over glyphs that have a text
+(W-119): the same program wrote both. A letter nobody can read (U+FFFD) beside maths letters
+counts as maths where a display is told from prose (W-92, W-1420), so a formula stays a picture
+when its letters are no longer doubled. Numbers are counted within one embedded font only: a file
+can hold several of one name, numbered each in its own way. A digit read for one named in bold is
+bold too. *What is not settled keeps its broken text* and is listed in `report.glyphs.open`, but a
+digit given twice ("𝟐𝟐" for a 9) becomes U+FFFD: beside digits that were read it would pass for
+two more of their number; what is changed is listed in `report.glyphs.read`. *Origin:* new. *Why:*
+such formulas read "𝑉𝑉𝑉𝑉𝑉𝑉", and their numbers were lost. Where the formulas' letters are now
+right, three rules that lived off the broken ones needed care: see W-11 (a table's title under its
+caption) and W-92 (quantities' names; a sentence's line).
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative
@@ -1858,6 +1895,14 @@ they overlap most. Inside a line, order runs by x, or by reverse x for RTL (W-13
 pairwise comparisons. Never merge across a tab gap yet; S6 decides whether a tab gap is a column
 gutter. *Why:* clustering avoids the trouble a pairwise comparator has with superscripts, and
 sorting by position avoids relying on drawing order.
+
+*(Changed in WP-IG, W-2290.)* A small run nearly as large (`SUPSUB_SIZE_RATIO`) as each run of a
+row in its reach and an em or more off each one's baseline is a script of none of them, however much
+their boxes overlap (a maths font's box can be four times its type): it is a row of its own, as a
+column's title "B±SE" under its table's caption.
+And a piece of a row that its scripts outweigh, which stands on its symbol's exact baseline (W-12),
+takes the rounded one of the row's other pieces where only the rounding parts them: the right half
+of a row cut at a root sign was read before its left half.
 
 *(Changed in language round.)* Two runs over the same x are still one line when the later one is
 one or two CJK punctuation marks on the same baseline (within 0.05 × size): CJK fonts set "。』"
@@ -3318,6 +3363,10 @@ ragged and justified text alike.
 *(Changed in language round.)* In an unspaced script (W-08) the next word is L2's first
 character: a CJK line may break after any character.
 
+*(Changed in WP-IG, W-2290.)* A quantity's one maths letter goes with the relation after it: over a line
+that opens "(𝑁 = 96, 2 trials", there must have been room for "(𝑁 =", as no line breaks before the
+sign. A figure's caption was cut in two there, and the figure put between the halves.
+
 *(Changed in round A.)* Text that wraps around a float or a picture (an encyclopedia infobox, a figure
 set into a report) is measured against the narrower measure beside it, not the region's right
 edge: a line overlapping an obstacle vertically and ending left of it takes as its right edge the
@@ -3499,7 +3548,9 @@ other set-in lists of one item a line.
   margin nor a line break per line.
 - **Small:** reference size at most the document's small-type cut (W-28a) → class `small`
   (epigraphs, letters). *(Changed in WP-M: was `SMALL_TEXT_RATIO` 0.9 × B, a second cut beside
-  W-33's 0.92 for the same question.)*
+  W-33's 0.92 for the same question.)* *(Changed in WP-IG, W-2290.)* Not where most of the letters
+  outside the maths alphabets are in larger type: a short paragraph that is half formulas, whose maths
+  font is a little smaller than the words, is not small type.
 - **Gap before:** see W-70.
 
 Do not emit text-indent, justification or font-size; the reader's settings control those.
@@ -3966,6 +4017,8 @@ language hyphenation patterns.
 *(Changed in language round.)* Step 2 also keeps the hyphen when the letters on either side are
 Hebrew, Arabic, Indic, Thai or CJK: those scripts are not hyphenated in print, so a hyphen there
 is part of the text ("हाथी-घोड़ों").
+*(Changed in WP-IG, W-2290.)* Nor does it join a letter of the maths alphabets to a word ("pseudo-" /
+"𝑅²").
 
 **W-53 Dashes at joins.** A line ending in an em or en dash, or the next line starting with one,
 joins with **no** space if the book's mid-line majority style is unspaced dashes, and with a
@@ -4869,6 +4922,8 @@ first block whose top is below the image's top, within its column.
 
 *Why:* e-readers support only a few image formats, and large images hurt
 older Kindles.
+*(Changed in WP-IG, W-2290.)* A display's top is its rows' type, where its font's line boxes reach more
+than a body size over that (`rowsTop`): "with", alone between two formulas, came after both.
 
 *(Changed in round A.)* For a float, a block is in its column when it overlaps the float
 horizontally, or ends left of it with no other block of the page starting in between (a short
@@ -7671,6 +7726,9 @@ Its runs are cut from the rows S3 built, and it is read on its own like any side
 A line whose other-size runs have body text between them (`inline`: line numbers, subscripts
 and symbols inside the text of an algorithm or a formula) gives it no line: an inset's line
 that shares a row with the column has its runs together at one end.
+*(Changed in WP-IG, W-2290.)* Runs with no letter but those of the maths alphabets give none either:
+three lines of a paragraph with "𝑡 = −6.854, 𝑝 = 7.657" in each, in a maths font a little smaller than
+the text, are no quote.
 *Origin:* new. *Why:* a magazine sets a quote in 11.5 pt (body 9.5 pt) between two columns that
 wrap round it, and S3 built each row as one line across the columns and the quote; the page
 read row by row and no gutter was found (35 lines out of order). Another sets a summary in
@@ -9398,6 +9456,24 @@ judge by, under W-01's `MIN_TEXT_CHARS` a text page on average, keeps the share 
 characters: a run of pictures with a page number on each and a short masthead had given up as
 garbled only through its digits, and with them left out would have come out as pictures with
 none of their text.
+
+*(Changed in WP-IG, W-2290.)* Four changes for word processors' formulas. In a row with a relation
+sign, a word in the maths alphabets ("𝐷𝑖𝑟𝑒𝑐𝑡 × 𝑅𝑎𝑡𝑖𝑜") is a quantity's name and no word of prose, so a
+formula as wide as its column goes into the picture with its fractions' rows. And a line that
+starts and ends level with the line a line pitch over or under it, where that one is prose or another
+such line, is a line of their paragraph, however much of it is maths ("2026; M ± SD = 26.0 ± 4.3 y;
+24 women)"): text in two columns under a figure as wide as both is measured against the page, and its
+lines look set in like a display. It could go wrong for a display as wide as the prose beside it to a
+fifth of the type size, with no more space than between lines of text.
+Nor does a display take in a row across a line of prose that starts at the column's left edge: a
+maths font can claim letters six times as tall as its type, the boxes of formulas (29) to (31) then met
+over the sentences between them, and the one picture made of the three showed only (30).
+The rows must stand far enough apart for a line between them (`PARTED_PITCHES`), or a fraction in a
+sentence would be cut from the sentence's own row, and the prose has to start in the display's own
+column: another column's short line parts nothing.
+A line of one or two words that leads into a display ("with", W-1420) parts them as well. And the crop
+of a display stops at a running head or foot clear of its ink: such a box over the page's foot had
+drawn the top of a publisher's mark under the formula.
 
 **W-121 Give up: broken text layer.** *(New in language round.)* Some PDFs have text that maps
 to Unicode but is wrong, so W-02 does not see it. Give up with code `broken-text` and the message

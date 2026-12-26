@@ -221,8 +221,19 @@ function modeLeft(lines: Line[]): number | undefined {
   return Math.min(...near);
 }
 
+/** W-34 (changed in WP-IG): a quantity's one letter and the relation after it ("(𝑁 = 96"). */
+const QUANTITY_START = /^\s*[([]?[\u{1D400}-\u{1D7FF}]\s*[=<>≤≥≈≠](?=\s*\S)/u;
+
 /** W-34: the width of L2's first word plus one space, in proportion to its run's characters. */
 export function nextWordWidth(line: Line): number {
+  const word = firstWordWidth(line);
+  const quantity = QUANTITY_START.exec(line.text);
+  if (!quantity) return word;
+  const share = [...quantity[0]].length / [...line.text].length;
+  return Math.max(word, share * line.box.width);
+}
+
+function firstWordWidth(line: Line): number {
   let width = 0;
   for (const run of line.runs) {
     const chars = [...run.text];
@@ -2707,6 +2718,23 @@ function referenceSize(lines: Line[]): number {
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
 }
 
+const MATHS_LETTER = /[\u{1D400}-\u{1D7FF}]/u;
+
+/**
+ * W-2290: a paragraph whose small type is its formulas': most of its letters outside the maths
+ * alphabets are in body type or larger.
+ */
+function wordsLarger(infos: LineInfo[], stats: BookStats): boolean {
+  const runs = infos.flatMap((i) => i.line.runs);
+  if (!runs.some((r) => MATHS_LETTER.test(r.text))) return false;
+  let larger = 0;
+  for (const r of runs) {
+    const letters = r.text.match(/(?![\u{1D400}-\u{1D7FF}])\p{L}/gu)?.length ?? 0;
+    larger += isSmallType(r.size, stats) ? -letters : letters;
+  }
+  return larger > 0;
+}
+
 /** W-39 paragraph attributes. Text-indent, justification and font size are never emitted. */
 function attributes(
   infos: LineInfo[],
@@ -2778,7 +2806,7 @@ function attributes(
     )
       attrs.blockquote = true;
   }
-  if (isSmallType(size, stats)) attrs.small = true;
+  if (isSmallType(size, stats) && !wordsLarger(infos, stats)) attrs.small = true;
   if (near(first.left, frame.indent) && !near(first.left, frame.left)) attrs.indented = true;
   if (first.line.dropcap) attrs.dropcap = true;
   return attrs;

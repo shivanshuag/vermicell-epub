@@ -3,6 +3,7 @@ import { bodyText, line, page, run } from "../../test/lines.ts";
 import type { Line, PageLines, PathBox } from "../types.ts";
 import {
   chartLines,
+  cropBox,
   detectFloats,
   detectPageFloats,
   floatMetrics,
@@ -268,6 +269,113 @@ describe("W-92 maths running on in a justified paragraph (changed in WP-M)", () 
 
   it("still counts the same maths set apart, centred in the column (should fire)", () => {
     expect(detectFloats([pageOf(120, 300)], { render: false }).mathPages).toBe(1);
+  });
+});
+
+describe("W-2290 words of the maths alphabets and maths in a sentence", () => {
+  const maths = { bold: false, italic: true, mono: false, smallCaps: false, math: true };
+
+  it("takes a full-width formula of quantities' names into its fraction's display", () => {
+    const formula = (text: string) => {
+      const over = line("𝑇𝑜𝑡𝑎𝑙 ( ) 61 ( ) 24", 110, 243, { row: 243, width: 200, style: maths });
+      const row = line(text, 50, 251, { row: 251, width: 316, style: maths });
+      const p = page(0, [...prose(0, 0, 14, 60), over, row, ...prose(0, 20, 14, 280)]);
+      detectPageFloats(p, metrics(p));
+      return p.lines.find((l) => l.text === text)?.furniture;
+    };
+    expect(formula("𝐺𝑎𝑖𝑛 = 1 − 𝐿𝑜𝑠𝑠𝑒𝑠 − 𝐷𝑖𝑟𝑒𝑐𝑡 × 𝑅𝑎𝑡𝑖𝑜 = 1.28 𝑘𝑔")).toBe("float");
+    // the same row in words of prose is a sentence's
+    expect(formula("where = 1 − the losses − direct × ratio = 1.28 kg")).toBeUndefined();
+  });
+
+  it("leaves a line of a paragraph that is mostly a formula in its sentence", () => {
+    const text = "2026; 𝑀 ± 𝑆𝐷 = 26.0 ± 4.3 y; 24 women) participated after";
+    // the right one of two columns, under text as wide as both
+    const column = (x: number, from: number, y: number, n: number) =>
+      Array.from({ length: n }, (_, k) =>
+        line(bodyText(0, from + k, 30), x, y + 12 * k, { width: 150 }),
+      );
+    const equations = (row: Line, after = column(220, 60, 282, 2)) => {
+      const left = column(50, 20, 240, 5);
+      const right = [...column(220, 40, 246, 2), row, ...after];
+      // S3 cuts the right column's lines from the left's at the gutter
+      for (const l of right) l.tabBefore = true;
+      const p = page(0, [...prose(0, 0, 14, 60), ...left, ...right]);
+      return detectPageFloats(p, metrics(p)).filter((f) => f.kind === "equation");
+    };
+    expect(equations(line(text, 220, 270, { width: 150, style: maths }))).toEqual([]);
+    // set in from the lines over and under it, it is a display
+    expect(equations(line(text, 235, 270, { width: 120, style: maths }))).toHaveLength(1);
+    // a line of maths after it is of the paragraph too, by the first
+    const row = (y: number) => line(text, 220, y, { width: 150, style: maths });
+    const more = line("(𝑡 = 5.0, 𝑝 = 4.7×10−7) and", 220, 282, { width: 150, style: maths });
+    expect(equations(row(270), [more, line("were given here", 220, 294)])).toEqual([]);
+    // two line pitches away it is set off
+    expect(equations(row(282), column(220, 60, 306, 2))).toHaveLength(1);
+  });
+
+  it("draws two displays with a line of prose between them apart, however tall their font", () => {
+    const tall = (text: string, y: number) => {
+      const l = line(text, 90, y, { width: 150, style: maths });
+      l.box = { ...l.box, y: y - 36, height: 66 };
+      return l;
+    };
+    const drawn = (middle: Line[]) => {
+      const rows = [tall("𝑆 = {𝑎 + 𝑏} × 𝑐", 250), ...middle, tall("𝑇 = {𝑑 + 𝑒} × 𝑓", 310)];
+      const p = page(0, [...prose(0, 0, 14, 60), ...rows, ...prose(0, 20, 14, 342)]);
+      return detectPageFloats(p, metrics(p)).filter((f) => f.kind === "equation");
+    };
+    const between = [
+      line("denote the set of the values by", 50, 274),
+      line("the run and the", 50, 286),
+    ];
+    expect(drawn(between)).toHaveLength(2);
+    // "with" alone on its line parts them too
+    expect(drawn([line("with", 50, 280)])).toHaveLength(2);
+    // with nothing between them they are one
+    expect(drawn([])).toHaveLength(1);
+  });
+
+  it("keeps a display whole beside another column's short line", () => {
+    const row = (text: string, y: number) => {
+      const l = line(text, 340, y, { width: 120, style: maths });
+      l.box = { ...l.box, y: l.box.y - 12, height: l.box.height + 16 };
+      return l;
+    };
+    const column = (x: number, from: number, y: number, n: number) =>
+      Array.from({ length: n }, (_, k) =>
+        line(bodyText(0, from + k, 44), x, y + 12 * k, { width: 220 }),
+      );
+    const left = [...column(50, 0, 60, 20), line("have that", 50, 300, { width: 40 })];
+    const rows = [row("𝑆(𝑎) = {𝑎 + 𝑏} × 𝑐", 288), row("= 𝐷(𝑎) + 𝑒 × 𝑓", 312)];
+    const right = [...column(300, 40, 60, 17), ...rows, ...column(300, 60, 340, 12)];
+    const p = page(0, [...left, ...column(50, 80, 324, 12), ...right]);
+    const found = detectPageFloats(p, metrics(p)).filter((f) => f.kind === "equation");
+    expect(found).toHaveLength(1);
+  });
+
+  it("keeps a fraction whole that ends a sentence's line", () => {
+    const over = line("𝑇 + 𝑆", 200, 273, { width: 40, style: maths });
+    const under = line("𝐿 + 𝑅", 200, 287, { width: 40, style: maths });
+    const row = line("for all of the times after", 50, 280, { width: 130 });
+    const p = page(0, [...prose(0, 0, 14, 60), over, row, under, ...prose(0, 20, 14, 310)]);
+    const found = detectPageFloats(p, metrics(p)).filter((f) => f.kind === "equation");
+    expect(found.length).toBeLessThanOrEqual(1);
+  });
+
+  it("stops a display's crop at the page's foot, however tall its font", () => {
+    const row = line("𝑆 = {𝑎 + 𝑏} × 𝑐", 90, 700, { width: 150, style: maths });
+    row.box = { ...row.box, y: 664, height: 88 };
+    row.float = "float-p0-1";
+    const foot = line("1 3", 90, 750);
+    foot.furniture = "page-number";
+    const f = { id: "float-p0-1", pageIndex: 0, kind: "equation" as const, box: row.box, text: "" };
+    const low = (p: PageLines) => {
+      const c = cropBox(f, p, 10);
+      return c.y + c.height;
+    };
+    expect(low(page(0, [row, foot]))).toBeLessThanOrEqual(foot.box.y + 1);
+    expect(low(page(0, [row]))).toBeGreaterThan(750);
   });
 });
 

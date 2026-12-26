@@ -464,6 +464,11 @@ const LONE_BULLET = /^[•‣▪●■◦]$/u;
 /** W-03's maths-block characters, for the page count. */
 const MATH_BLOCK = /[∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}]/u;
 
+/** W-92: how far apart two rows of maths are with a line of prose between them, in line pitches. */
+const PARTED_PITCHES = 1.8;
+/** A letter of the mathematical alphabets. */
+const MATHS_ALPHABET = /[\u{1d400}-\u{1d7ff}]/u;
+
 /**
  * Characters of a line in maths fonts or maths symbols (W-03, W-92). `strict` counts W-03's
  * signals only; otherwise Greek letters and operators such as = < > count too (displays).
@@ -485,8 +490,14 @@ export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false)
       n += (text.match(PICTURE_MARK) ?? []).length;
       text = text.replace(PICTURE_MARK, "");
     }
+    // W-2290: a letter nobody can read among maths letters is one of theirs.
+    const unread = !strict && MATHS_ALPHABET.test(text);
     for (const ch of text) {
       if (/\s/.test(ch)) continue;
+      if (unread && ch === "\uFFFD") {
+        n++;
+        continue;
+      }
       // W-2136: on a line with prose words, an accent over a symbol is that symbol's, not a sign
       // of its own: a sentence with vector arrows on its letters ("we write x⃗ = (x1, …, xn)")
       // counted its maths twice. A row of maths alone still counts its accents.
@@ -3926,6 +3937,23 @@ function equations(
   // W-92: a word as prose writes it, lower case after at most a capital ("RiRm" is maths), and
   // not in Greek letters ("ρi" is a variable).
   const plainWords = (l: Line, least = 2) => plainWordCount(l.text, least);
+  // W-2290: a line that starts and ends level with the line a line pitch over or under it, that
+  // one being prose or another such line, is a line of their paragraph however much of it is
+  // maths ("2026; M ± SD = 26.0 ± 4.3 y; 24 women) participated after").
+  const amidProse = (l: Line, seen = new Set<Line>()): boolean => {
+    seen.add(l);
+    return lines.some((o) => {
+      const off = Math.abs(o.baseline - l.baseline);
+      return (
+        !seen.has(o) &&
+        off > 0.8 * B &&
+        off <= m.linePitch + 0.1 * B &&
+        Math.abs(o.box.x - l.box.x) <= 0.2 * B &&
+        Math.abs(right(o.box) - right(l.box)) <= 0.2 * B &&
+        (plainWords(o, 3) >= 2 || amidProse(o, seen))
+      );
+    });
+  };
   // W-1420 (new in WP-DV): a row of maths set off from the text over and under it is a
   // display, however wide and however many symbols it has: TeX sets a display a display skip
   // (about half a line or more) away from its paragraph, and a long formula fills the column or
@@ -4033,6 +4061,7 @@ function equations(
       if (numbered && (share >= 0.1 || /[=<>≤≥∈]/.test(s.body.map((l) => l.text).join(" "))))
         return inset || box.x >= f.left + 0.5 * B || flushNumbered(s, box, share);
       if (s.body.length === 1 && paragraphEnd(s.body[0] as Line, f.right)) return false;
+      if (s.body.length === 1 && amidProse(s.body[0] as Line)) return false;
       return (
         inset && share > EQUATION_MATH_FRACTION && words(s.body.map((l) => l.text).join(" ")) <= 25
       );
@@ -4106,7 +4135,12 @@ function equations(
       plainWords(l, 3) > 0 ||
       row.some((o) => o.box.x >= right(l.box) - 0.2 * B && plainWords(o, 3) > 0) ||
       Math.max(...row.map((o) => right(o.box))) >= f.right - B;
-    return startsLeft && runsOn && row.reduce((n, o) => n + plainWords(o, 3), 0) >= 2;
+    // W-2290: in a row with a relation sign, a word in the maths alphabets ("𝐷𝑖𝑟𝑒𝑐𝑡 × 𝑅𝑎𝑡𝑖𝑜")
+    // is a quantity's name, not a word of prose.
+    const relation = row.some((o) => /[=<>≤≥≈∼≡]/u.test(o.text));
+    const inProse = (o: Line) =>
+      relation ? plainWordCount(o.text.replace(MATH_ALPHANUMERIC_WORD, ""), 3) : plainWords(o, 3);
+    return startsLeft && runsOn && row.reduce((n, o) => n + inProse(o), 0) >= 2;
   };
   // W-92 (changed in X4 round, fourth pass): a piece of a row of text a full row under or over
   // the display's rows (the end of a footnote's line, "taking the value λ.", that S4 put in the
@@ -4241,6 +4275,31 @@ function equations(
       !o.number && o.body.length === 1 && leadInLine(o.body[0] as Line);
     const RELATION_START = /^[=<>≤≥≈∼≡≲≳≪≫≺≻⪯⪰]/u;
     const BRACKET_PIECES = /^[⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭\s]+$/u;
+    // W-92 (changed in WP-IG): a line of prose at its column's left edge ("with" alone too),
+    // between a display and the row under or over it, parts the two. Fonts that claim very tall
+    // letters make the rows' boxes meet across the prose, and one picture of all of them showed only
+    // one. Rows nearer than `PARTED_PITCHES` are a fraction's, in the row of the prose.
+    const proseBetween = (o: Segment, g: Segment[]) => {
+      const held = g.flatMap((x) => x.body.map((l) => l.baseline));
+      const own = o.body.map((l) => l.baseline);
+      if (!held.length || !own.length) return false;
+      const under = Math.min(...own) > Math.max(...held);
+      if (!under && Math.max(...own) >= Math.min(...held)) return false;
+      const from = under ? Math.max(...held) : Math.max(...own);
+      const to = under ? Math.min(...own) : Math.min(...held);
+      if (to - from < PARTED_PITCHES * m.linePitch) return false;
+      const half = 0.5 * m.linePitch;
+      const f = columnOf(o.box);
+      return free.some(
+        (l) =>
+          l.baseline > from + half &&
+          l.baseline < to - half &&
+          Math.abs(l.box.x - f.left) <= 2 * B &&
+          (plainWords(l, 3) >= 2 || leadInLine(l)) &&
+          !g.some((x) => x.pieces.includes(l)) &&
+          !o.pieces.includes(l),
+      );
+    };
     const groups: Segment[][] = [];
     const used = new Set<Segment>();
     const sorted = [...cand].sort((a, b) => a.box.y - b.box.y);
@@ -4287,6 +4346,7 @@ function equations(
             ((piecesOnly([o]) && within(o.box, box)) || (piecesOnly(g) && within(box, o.box)));
           if (gapV > joinGap && !continues && !pieces) continue;
           if (leadIn(o)) continue;
+          if (proseBetween(o, g)) continue;
           if (o.pieces.some((p) => acrossGutter(p, columnOf(s.box)))) continue;
           if (
             !(
@@ -5325,7 +5385,16 @@ export function cropBox(f: FloatRegion, page: PageLines, B = 0): Box {
     const number = l.float === f.id && !centreIn(l.box, f.box) && EQ_NUMBER.test(l.text.trim());
     // Another region's lines stop the padding only, never cut into this region's own box.
     const other = l.float !== undefined && l.float !== f.id;
-    if (l.furniture && !l.floatTail && !number && !other) continue;
+    if (l.furniture && !l.floatTail && !number && !other) {
+      // W-92 (changed in WP-IG): a running head or foot clear of an equation's own ink is not
+      // drawn with it (a maths font's tall line box reaches down to the page's foot).
+      const b = inkBox(l);
+      if (f.kind !== "equation" || !/[\p{L}\p{N}]/u.test(l.text)) continue;
+      if (Math.min(right(b), rt) <= Math.max(b.x, left)) continue;
+      if (b.y >= bottom(ink) + 0.5 * l.size) bot = Math.min(bot, b.y);
+      else if (bottom(b) <= ink.y - 0.5 * l.size) top = Math.max(top, bottom(b));
+      continue;
+    }
     // A stray scrap (a lone script letter S3 left over) is masked, not a reason to cut.
     if (!number && !other && nonSpace(l.text) <= 2) continue;
     // W-822: nor is running text set in the figure's own area with nothing drawn under it.
@@ -6341,6 +6410,11 @@ export function detectPageFloats(
       labelled.add(f);
     }
     f.crop = cropBox(f, page, B);
+    if (f.kind === "equation") {
+      const rows = page.lines.filter((l) => l.float === f.id);
+      const top = Math.min(...rows.map(typeTop));
+      if (rows.length && top > f.box.y + B) f.rowsTop = top;
+    }
     // W-1046 (new in WP-BA): lines of prose wholly under (or over) everything the picture
     // draws (a chart's notes, a source line under a photo) are cut off its crop: W-1044 gives
     // them back to the text.
@@ -7882,6 +7956,9 @@ function sameLine(l: Line, line: Line): boolean {
   );
 }
 
+/** The top of a line's box, or of its type where a maths font's box reaches far over it. */
+const typeTop = (l: Line) => Math.max(l.box.y, l.baseline - 1.2 * l.size);
+
 /** Column-aware W-80: before the first block of the page, in the float's column, below its top. */
 export function insertAt(blocks: Block[], f: FloatRegion): number {
   // W-80 (changed in round A): a short line left of a centred equation ("and", "where"),
@@ -7936,12 +8013,15 @@ export function insertAt(blocks: Block[], f: FloatRegion): number {
       if (!last || l.box.y < last.box.y - 1) parts.push([l]);
       else parts.at(-1)?.push(l);
     }
-    if (parts.length < 2) return (b.box as Box).y;
+    if (parts.length < 2) {
+      const lines = f.rowsTop === undefined ? [] : (parts[0] ?? []);
+      return Math.max((b.box as Box).y, lines.length ? Math.min(...lines.map(typeTop)) : 0);
+    }
     const left = (ls: Line[]) => Math.min(...ls.map((l) => l.box.x));
     const own = parts.filter((ls) => left(ls) <= f.box.x + 1).sort((a, c) => left(c) - left(a))[0];
     return own ? Math.min(...own.map((l) => l.box.y)) : (b.box as Box).y;
   };
-  const below = blocks.findIndex((b) => inColumn(b) && topIn(b) > f.box.y);
+  const below = blocks.findIndex((b) => inColumn(b) && topIn(b) > (f.rowsTop ?? f.box.y));
   if (below >= 0) {
     // A block on the same page that starts higher in an earlier column comes first already.
     return below;

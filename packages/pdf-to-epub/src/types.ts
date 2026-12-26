@@ -575,6 +575,11 @@ export interface FloatRegion {
    */
   crop?: Box;
   /**
+   * W-80 (changed in WP-IG): where a display's rows start by their type, when its font's line
+   * boxes reach further up, over the line of text above it.
+   */
+  rowsTop?: number;
+  /**
    * W-92 (changed in X4 round): a citation set after the maths on the same line ("[14].")
    * stays text, written after the picture so its link survives. These lines have `floatTail`.
    */

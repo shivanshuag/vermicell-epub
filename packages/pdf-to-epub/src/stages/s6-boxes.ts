@@ -263,6 +263,9 @@ const PULL_CREDIT_LINES = 2;
 /** W-381: the text that wraps round a quote runs on within this many ems (plus the quote's height) above or below it. */
 const PULL_WRAP_EM = 3;
 
+/** W-2290: a letter of an alphabet of text; those of the maths alphabets are a formula's. */
+const TEXT_LETTER = /(?![\u{1D400}-\u{1D7FF}])\p{L}/u;
+
 /**
  * W-424: a line's runs of another size than the body's (not display type) with body text
  * between them are marks inside its text (line numbers, subscripts, a symbol), not an inset's
@@ -301,7 +304,7 @@ export function pullQuotes(page: PageLines, em: number, boxes: SideBox[]): SideB
   const big = body
     .filter((l) => {
       const rs = bigRuns(l);
-      return rs.length && /\p{L}/u.test(rs.map((r) => r.text).join("")) && !inline(l, rs, min);
+      return rs.length && TEXT_LETTER.test(rs.map((r) => r.text).join("")) && !inline(l, rs, min);
     })
     .filter((l) => !boxes.some((b) => overlaps(l.box, b.box)))
     .sort((a, b) => a.baseline - b.baseline);

@@ -131,7 +131,8 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
   // W-2130: the page's own direction decides how a line of two directions is read.
   const rtlPage = clean.runs.some((r) => RTL.test(r.text)) && isMostlyRtl(clean.runs);
   clusters.forEach((cluster, row) => {
-    lines.push(...splitAtTabs(cluster.runs, pageIndex, row, clean.spaces, clean.bars, rtlPage));
+    const pieces = splitAtTabs(cluster.runs, pageIndex, row, clean.spaces, clean.bars, rtlPage);
+    lines.push(...levelPieces(pieces));
   });
 
   lines = attachDropcaps(lines, dropcaps, pageIndex, clusters.length, clean.spaces);
@@ -817,6 +818,7 @@ function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
       if (!beside || Math.abs(run.baseline - local.ref) >= tight) continue;
     }
     if (!byOverlap && !byBaseline) continue;
+    if (rowBelow(c, run, reach)) continue;
     const score = Math.max(overlap, 0) / Math.max(minHeight, 1e-6) + (byBaseline ? 1 : 0);
     if (score > bestScore) {
       best = c;
@@ -824,6 +826,32 @@ function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
     }
   }
   return best;
+}
+
+/**
+ * W-2290: whether a small run stands on a row of its own by the runs of `c` in its reach: nearly as
+ * large as each of them and an em or more off each one's baseline, it is a script of none ("B±SE",
+ * a column's title under its table's caption).
+ */
+function rowBelow(c: Cluster, run: Run, reach: number): boolean {
+  return c.runs.every(
+    (r) =>
+      horizontalGap(r, run) > reach ||
+      (run.size > SUPSUB_SIZE_RATIO * r.size && Math.abs(run.baseline - r.baseline) >= r.size),
+  );
+}
+
+/**
+ * W-2290: a piece of a row that its scripts outweigh stands on its symbol's own baseline (W-12),
+ * the other pieces on a rounded one. Where the two differ by the rounding alone they are one, or
+ * the row's right half was read before its left.
+ */
+function levelPieces(pieces: Line[]): Line[] {
+  return pieces.map((l) => {
+    const baseline = round(l.baseline, 0.5);
+    const level = l.baseline !== baseline && pieces.some((o) => o.baseline === baseline);
+    return level ? { ...l, baseline } : l;
+  });
 }
 
 /** W-1860: the characters of a list of note numbers ("7,14,29–35", "[35, 36, 40]"). */

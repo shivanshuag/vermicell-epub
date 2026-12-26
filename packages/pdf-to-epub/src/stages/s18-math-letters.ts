@@ -8,6 +8,7 @@
 // stages still see the maths characters (W-03, W-92).
 
 import type { Inline, InlineStyle } from "../types.ts";
+import { PICTURE_MARK } from "./s3-inline-pictures.ts";
 
 export type MathLetterKind =
   | "italic"
@@ -72,7 +73,9 @@ interface Piece {
   bold: boolean;
 }
 
-/** Splits text into pieces of plain characters and rewritten maths letters with their style. */
+/** Splits text into pieces of plain characters and rewritten maths letters with their style.
+ * W-123 (changed with W-2290): the mark of a formula's picture stays whole, its alternative text
+ * in plain letters: a mark cut at a letter is no picture, and the sign it shows was lost. */
 export function splitMathLetters(text: string, counts: MathLetterCounts = newCounts()): Piece[] {
   const out: Piece[] = [];
   const push = (t: string, italic: boolean, bold: boolean) => {
@@ -80,6 +83,21 @@ export function splitMathLetters(text: string, counts: MathLetterCounts = newCou
     if (last && last.italic === italic && last.bold === bold) last.text += t;
     else out.push({ text: t, italic, bold });
   };
+  const marks = [...text.matchAll(PICTURE_MARK)];
+  if (marks.length) {
+    const pieces = (part: string) => {
+      for (const p of splitMathLetters(part, counts)) push(p.text, p.italic, p.bold);
+    };
+    let at = 0;
+    for (const m of marks) {
+      pieces(text.slice(at, m.index));
+      const alt = splitMathLetters(m[2] as string, counts).map((p) => p.text);
+      push(`\uFFF9${m[1]}\uFFFA${alt.join("")}\uFFFB`, false, false);
+      at = m.index + m[0].length;
+    }
+    pieces(text.slice(at));
+    return out;
+  }
   for (const ch of text) {
     const kind = mathLetterKind(ch.codePointAt(0) ?? 0);
     // W-123 (changed in check round): a combining mark stays with the letter before it ("𝑩̃" is

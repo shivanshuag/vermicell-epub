@@ -75,6 +75,7 @@ import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
 import { type GlyphEvidence, GlyphShapes, type GlyphTally } from "./glyph-decision.ts";
 import { closeLetterGaps, letterGapsWanted } from "./letter-gaps.ts";
+import { givenTwice } from "./masked-maths.ts";
 import {
   fontLayout,
   layoutSign,
@@ -980,7 +981,7 @@ async function readPage(
   const draws: ScriptPair[] = [];
   const { width, height } = viewport;
   const painting: Painting = { page: { width, height }, covers: [], shapes: [], pictures: [] };
-  const images = readImages(pdfjs, ops, vt, undefined, textOrigins, draws, painting);
+  const images = readImages(pdfjs, ops, vt, undefined, textOrigins, draws, painting, drawn.names);
   const clipped: NonNullable<ItemsPage["dropped"]> = dropClippedText(text, vt, textOrigins);
   // W-2062: text under an opaque shape shows nothing.
   clipped.push(...dropCoveredText(text, vt, textOrigins, painting));
@@ -1300,6 +1301,9 @@ export function applyActualText(
     const level = (m: number[]) => Math.abs(m[1] ?? 0) < 1e-6 && Math.abs(m[2] ?? 0) < 1e-6;
     if (!inside.length && actual === "\u200C") nonJoiners.push(out.length - 1);
     if (!glyphs.length || !glyphs.every((g) => level(g.transform as number[]))) continue;
+    // W-2290: nor does a span say what its glyphs are where it repeats a formula's first letter.
+    if (givenTwice(actual) && glyphs.every((g) => !/[\uFFFC\uFFFD\p{Co}\p{Cc}]/u.test(g.str)))
+      continue;
     // Nothing drawn, or rotated text: the span stays as pdf.js read it (nested spans included).
     k += nested;
     // biome-ignore lint/suspicious/noControlCharactersInRegex: ActualText may carry them.
@@ -1456,7 +1460,8 @@ export function splitPaintedScripts(items: RawItem[], draws: ScriptPair[]): RawI
     if (
       text.length > 8 ||
       !(first > second
-        ? /^[\p{L}\p{N}]+$/u.test(text)
+        ? // a comma after the script's letters is of the script ("L," of "R_{L,opt}", W-2290)
+          /^[\p{L}\p{N}]+$/u.test(a.text) && /^[\p{L}\p{N}]+,?$/u.test(b.text)
         : /^\d+$/.test(a.text) && /^[+−–=-]$/u.test(b.text))
     )
       continue;
@@ -2488,9 +2493,17 @@ export function pageGlyphs(
     fontName: (font) =>
       (page.commonObjs.has(font) && (page.commonObjs.get(font) as { name?: string })?.name) || "",
   });
+  // W-2290: a shape settled what some glyphs are
+  if (seen?.settled.size)
+    glyphs.forEach((g, i) => {
+      const text = seen.settled.get(drawnAs[i] as object);
+      if (text === undefined) return;
+      glyphs[i] = { ...g, named: text };
+      names.set(drawnAs[i] as object, text);
+    });
   return {
     glyphs,
-    ...(seen ? { shapes: seen } : {}),
+    ...(seen ? { shapes: seen.tally } : {}),
     names,
     objects: coded,
     ...(maths.size ? { maths } : {}),
@@ -2508,9 +2521,11 @@ function* shapeEvidence(
   names: Map<object, string>,
 ): Generator<GlyphEvidence> {
   for (const [font, glyphs] of fonts)
-    for (const [g, { uses }] of glyphs) {
-      const { unicode = "", fontChar } = g as { unicode?: string; fontChar?: string };
-      if (fontChar) yield { glyph: g, font, drawn: fontChar, text: names.get(g) ?? unicode, uses };
+    for (const [glyph, { uses }] of glyphs) {
+      const { unicode: given = "", fontChar: drawn, originalCharCode: code } = glyph as DrawnGlyph;
+      if (!drawn) continue;
+      const text = names.get(glyph) ?? given;
+      yield { glyph, font, drawn, given, text, uses, ...(code === undefined ? {} : { code }) };
     }
 }
 
@@ -4155,6 +4170,21 @@ export function formMarkLag(
   return out;
 }
 
+/**
+ * W-1710, W-1785: the text of one drawing operation, a missing glyph as a space. W-2290: a glyph read as
+ * another text counts as that text, as in the page's items, or its script is not found in them.
+ */
+export function drawnText(
+  glyphs: ReadonlyArray<object | number | null | undefined>,
+  names?: ReadonlyMap<object, string>,
+): string {
+  let text = "";
+  for (const g of glyphs)
+    if (typeof g !== "number")
+      text += (g && names?.get(g)) ?? (g as { unicode?: string } | null)?.unicode ?? " ";
+  return text;
+}
+
 /** Follows the graphics state through the operator list to place every image drawn. */
 function readImages(
   pdfjs: Pdfjs,
@@ -4167,6 +4197,8 @@ function readImages(
   draws?: ScriptPair[],
   /** W-2062: collects the opaque shapes painted over text, and what is drawn after them. */
   painting?: Painting,
+  /** W-2290: the glyphs read as another text, which the text items now hold. */
+  names?: Map<object, string>,
 ): RawImage[] {
   const OPS = pdfjs.OPS;
   const images: RawImage[] = [];
@@ -4243,12 +4275,7 @@ function readImages(
           m[0] > 0 &&
           top < y;
         const short = level && (glyphs as unknown[]).length <= 15;
-        const spell = () => {
-          let text = "";
-          for (const g of glyphs as GlyphOrMove[])
-            if (typeof g !== "number") text += g?.unicode ?? " ";
-          return text;
-        };
+        const spell = () => drawnText(glyphs as GlyphOrMove[], names);
         // Only retain adjacent draws across a change in size and baseline.
         // An ineligible draw still breaks adjacency. W-1785: the second draw of a pair may be
         // long (a script, then the line's words at full size); only a short one starts a pair.
