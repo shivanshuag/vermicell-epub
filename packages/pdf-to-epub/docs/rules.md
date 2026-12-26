@@ -3719,6 +3719,17 @@ next number starts the next one. Without the years and sources they stay what th
 line that ends no sentence is a name's initial, not an item "A." *Why:* a bare number is no marker
 (W-62), so such a list never became one: "… 2025." / "European Journal …" was cut in two, and two short entries ran together.
 
+**W-2269 Entries by author and year, with no numbers.** *(New in WP-HR; S9 `markAuthored`; changes
+W-2186.)* In a list of references without numbers nothing said which lines go on with an entry, so an
+entry was cut after each short line ("… J. Nutr. Biochem. 42, 1–6. doi:" / "10.1016/…"), and an
+entry whose last line is full took in the next one. The lines of such a list have two left edges: that of
+the first lines, and that of the others, further in by TURNOVER_MAX_EM at most. Three or more lines at the first
+edge are entries when most of them open with a surname, a comma and a first name or an initial, and
+most have a year and a source (pages, a DOI, a link) before the next one. The other lines then go on
+with their entry, as in a numbered list. A line at the first edge that opens with no name, has no year
+and is followed by another at that edge is text above or below the list and ends it. An index and a list of names have no years and sources and
+stay as they are. Test: `entry-runs-on.test.ts`.
+
 **W-2264 What is no turnover of a numbered item.** *(New in WP-HR; S9 `ownLine`, `markParted`; changes
 W-2185, W-2186.)* A line at the hanging indent does not go on with the item when both it and the line above
 end in a piece set apart: after a gap of an em or more it starts at an edge that `PARTED_MIN` lines share, or is

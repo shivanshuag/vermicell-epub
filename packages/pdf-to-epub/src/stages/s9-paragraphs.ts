@@ -801,6 +801,7 @@ function paragraphsOf(
   const infos = describe(lines, frame, before);
   if (stats.speech) markSpeech(infos, frame);
   markTurnovers(infos, stats.bodySize);
+  markAuthored(infos, stats.bodySize);
   // W-848 (WP-AP): a line in display type (DISPLAY_TYPE_RATIO times the body size or more) is
   // no code line: a title in big capitals of a few letters each ("TEORIA" / "DOS ATOS" / "DE
   // FALA") passes W-59's fixed-pitch test, and W-41 set it as a code block. Code is set near
@@ -1211,6 +1212,69 @@ function markTurnovers(infos: LineInfo[], bodySize: number) {
     if (entry) for (const j of list) initialsRunOn(infos, j, turnover);
   }
 }
+
+/**
+ * W-2269: marks the entries of a list of references by author and year, which have no numbers. Their
+ * first lines share one left edge and the other lines another, further in (a hanging indent). Three
+ * or more lines at the first edge, most of which open with a surname, a comma and a name, and most
+ * with a year and a source up to the next, are entries. Lines further out would be the numbered
+ * entries of another list, whose second lines may open with a place or a publisher ("Berlin, …").
+ */
+function markAuthored(infos: LineInfo[], bodySize: number) {
+  for (let from = 0; from < infos.length; from++) {
+    const first = infos[from] as LineInfo;
+    if (first.item || !AUTHORED.test(first.line.text)) continue;
+    const others = infos.slice(from).filter((b) => !near(b.left, first.left));
+    const turnover = others.find(
+      (x) => others.filter((y) => near(x.left, y.left)).length * 2 > others.length,
+    )?.left;
+    if (turnover === undefined || turnover < first.left) continue;
+    if (turnover - first.left > TURNOVER_MAX_EM * bodySize) continue;
+    const { entries, end } = authoredRun(infos, from, turnover);
+    const most = (test: (text: string) => boolean) =>
+      entries.filter((k, n) =>
+        test(
+          infos
+            .slice(k, entries[n + 1] ?? end)
+            .map((b) => b.line.text)
+            .join(" "),
+        ),
+      ).length *
+        2 >
+      entries.length;
+    if (entries.length < 3 || !most((t) => AUTHORED.test(t))) continue;
+    if (!most((t) => YEAR.test(t) && SOURCE.test(t))) continue;
+    for (const k of entries) {
+      Object.assign(infos[k] as LineInfo, { turnover, entry: true });
+      initialsRunOn(infos, k, turnover);
+    }
+    from = end - 1;
+  }
+}
+
+/**
+ * W-2269: the first lines of the entries from the line at `from` on, and the line after the last. The
+ * text above or below the list may stand at the entries' edge too: a line there that opens with no
+ * name, has no year and is followed by another at that edge is such text, and ends the run.
+ */
+function authoredRun(infos: LineInfo[], from: number, turnover: number) {
+  const at = (infos[from] as LineInfo).left;
+  const entries: number[] = [];
+  let end = from;
+  for (; end < infos.length; end++) {
+    const b = infos[end] as LineInfo;
+    if (near(b.left, turnover)) continue;
+    if (!near(b.left, at) || b.item) break;
+    const next = infos[end + 1];
+    const text = b.line.text;
+    if (!AUTHORED.test(text) && !YEAR.test(text) && !(next && near(next.left, turnover))) break;
+    entries.push(end);
+  }
+  return { entries, end };
+}
+
+/** W-2269: a line that opens with a surname, a comma and a first name or an initial. */
+const AUTHORED = /^\p{Lu}[\p{L}'’‐-]+(?: [\p{L}'’‐-]+){0,2}, \p{Lu}(?:\.|\p{Ll}+[\s,.])/u;
 
 /**
  * W-2266: in the entry at line j, a line at the turnover that opens with a letter and a stop under

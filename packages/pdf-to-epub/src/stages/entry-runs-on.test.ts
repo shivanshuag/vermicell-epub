@@ -281,6 +281,57 @@ describe("W-2266 entries numbered with no stop", () => {
   });
 });
 
+describe("W-2269 entries by author and year, with no numbers", () => {
+  const book = (name: string, year: number, x = 50, hang = 62): Item[] => [
+    at(`${name}, A., ${words(40)} or`, x, 350),
+    at("its short title.", hang),
+    at(`Press of it (${year}) 4, 11-18.`, hang),
+  ];
+  const names = ["Banks", "Cheng", "Dowling", "Evans"];
+  it("go on after a short line, and part from the next one (should fire)", () => {
+    const got = paras(names.flatMap((n, k) => book(n, 2001 + k)));
+    expect(got.map((p) => [p.length, p[0]?.slice(0, 5)])).toEqual(
+      names.map((n) => [3, `${n}, A.`.slice(0, 5)]),
+    );
+  });
+  it("go on with a name's initial after a comma (should fire)", () => {
+    const run = [
+      at(`Cheng, A., ${words(40)} or`, 50, 350),
+      at("Jones, B., & Lee,", 62),
+      at("A. The things of it, 2004, pp. 3-4.", 62),
+    ];
+    const got = paras([...book("Banks", 2001), ...run, ...book("Dowling", 2005)]);
+    expect(got.map((p) => p.length)).toEqual([3, 3, 3]);
+  });
+  it("leaves the text above the list at the same edge (should not fire)", () => {
+    const text = [
+      at(`We thank ${words(48)} and`, 50, 350),
+      at(`Aylsworth, A. Steward, ${words(35)} of`, 50, 350),
+      at(`it ${words(50)} in`, 50, 350),
+      at("the end.", 50),
+    ];
+    const got = paras([...text, ...names.flatMap((n, k) => book(n, 2001 + k))]);
+    expect(got.map((p) => p.length)).toEqual([4, 3, 3, 3, 3]);
+  });
+  it("leaves the second lines of numbered entries, which open with a place (should not fire)", () => {
+    const got = paras(
+      [42, 43, 44, 45].flatMap((n) => [
+        at(`${n} A. Name and ${words(44)} or`, 50, 350),
+        at(`Berlin, Heidelberg, 20${n}, pp. 3-4.`, 62),
+      ]),
+    );
+    expect(got.map((p) => p.length)).toEqual([2, 2, 2, 2]);
+  });
+  it("leaves an index and names with a text under each (should not fire)", () => {
+    const index = names.flatMap((n) => [
+      at(`${n}, Mr., on fossils, 304.`, 50),
+      at("Barley, wild, 12.", 62),
+      at("Beetles, blind, in caves, 137.", 62),
+    ]);
+    expect(paras([wide, wide, ...index]).length).toBeGreaterThan(8);
+  });
+});
+
 describe("W-2268 the document's own DOI under the last entry", () => {
   const text = (t: string) => [{ kind: "text" as const, text: t }];
   const para = (t: string) =>
