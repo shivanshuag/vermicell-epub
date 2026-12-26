@@ -42,6 +42,7 @@ import { outlineText } from "./s14-outline-text.ts";
 import { evenSeries } from "./s14-series-levels.ts";
 import { signatures } from "./s14-signatures.ts";
 import { speakerLabels } from "./s14-speaker-labels.ts";
+import { stressedPlaces } from "./s14-stress.ts";
 import { isContentsTitle } from "./s16-contents.ts";
 import { CAPTION_OPENS, CAPTION_START } from "./s16-floats.ts";
 import { opensReferences, referenceTitle } from "./s16-references.ts";
@@ -1450,6 +1451,11 @@ function numberGaps(blocks: Block[], nav: FlatNav[], inText: Set<string>, fire: 
 const STATEMENT_HEAD =
   /^(?:theorem|lemma|proof|definition|corollary|proposition|remark|example|claim|conjecture|exercise|problem|solution|step|case|note|notes|figure|fig|table|key\s*words?|abbreviations?)\b|^(?:mots[\s-]*cl[eé]s?|palabras\s+clave|palavras[\s-]*chave|parole\s+chiave|schl[uü]sselw[oö]rter|(?:ال)?كلمات\s+(?:ال)?(?:مفتاحية|مفاتيح|دالة)|کلمات\s+کلیدی|کلیدواژه)/iu;
 
+/** W-2277: a head of so many words is as long as a sentence. */
+const EMPHASIS_MIN_WORDS = 8;
+/** W-2277: so many paragraphs with bold words within a sentence show how the text stresses. */
+const EMPHASIS_MIN_PLACES = 3;
+
 /**
  * W-141 (new in WP-H3). With no outline, a paragraph that opens with a bold head of at most
  * HEADING_MAX_WORDS words ending in a full stop or colon, then text not in bold ("Study
@@ -1461,7 +1467,8 @@ const STATEMENT_HEAD =
  * ("Theorem 2.", "Proof.", "Note:", "Keywords:") or a figure label stays text.
  */
 function styledRunIns(blocks: Block[], fire: Fire): void {
-  const found: Array<{ i: number; head: Inline[]; tail: Inline[]; level: number }> = [];
+  const found: Array<{ i: number; head: Inline[]; tail: Inline[]; level: number; words: number }> =
+    [];
   let parent: number | undefined;
   let firstPage: number | undefined;
   let paragraphs = 0;
@@ -1535,9 +1542,16 @@ function styledRunIns(blocks: Block[], fire: Fire): void {
     const [, tail] = splitInlines(b.content, stop);
     const first = tail[0];
     if (first?.kind === "text") tail[0] = { ...first, text: first.text.trimStart() };
-    found.push({ i, head: h, tail, level: Math.min(parent + 1, 6) });
+    found.push({ i, head: h, tail, level: Math.min(parent + 1, 6), words: words.length });
   }
   if (found.length < 2 || 2 * found.length > paragraphs) return;
+  // W-2277 (new in WP-HX): a text that sets words within its sentences in bold sets sentences so
+  // too. Where most of its heads are that long, those are the first sentences of paragraphs.
+  const long = found.filter((f) => f.words >= EMPHASIS_MIN_WORDS);
+  if (2 * long.length >= found.length && stressedPlaces(blocks) >= EMPHASIS_MIN_PLACES) {
+    fire("W-2277", long.length);
+    for (const f of long) found.splice(found.indexOf(f), 1);
+  }
   for (const f of found.reverse()) {
     const b = blocks[f.i] as ParagraphBlock;
     const heading = promote({ ...b, content: f.head }, f.level, "pattern");

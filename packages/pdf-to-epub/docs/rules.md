@@ -4543,6 +4543,12 @@ more. Where there are `TYPE_MIN_SENTENCES` such sentences and they are half of t
 too. Such a paragraph goes on no reference above it (W-115), and no other reference or paragraph goes on it. *Why:* a contents list held 150 whole paragraphs. *Could go wrong:* a short plain title among
 many such paragraphs.
 
+**W-2277 Sentences in bold.** *(New in WP-HX; S14, `styledRunIns` and `s14-stress.ts`; with W-141.)* A bold
+opening of a paragraph is a run-in heading, also a long one: papers head paragraphs with whole sentences. It is not where the
+text sets bold phrases within its sentences too (`EMPHASIS_MIN_PLACES` paragraphs) and half or more of
+the openings found have `EMPHASIS_MIN_WORDS` words: then the long ones are stressed sentences. *Why:* reports that stress
+their findings had every one of them in the contents list. *Could go wrong:* a report that does both.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

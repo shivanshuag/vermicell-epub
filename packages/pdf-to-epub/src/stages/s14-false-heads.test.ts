@@ -5,6 +5,7 @@ import { inlinesText } from "./s14-headings.ts";
 import { loneNumbers } from "./s14-lone-numbers.ts";
 import { outlineText } from "./s14-outline-text.ts";
 import { signatures } from "./s14-signatures.ts";
+import { stressedPlaces } from "./s14-stress.ts";
 
 const BODY = 10;
 interface Look {
@@ -170,6 +171,24 @@ describe("W-2276 paragraphs in the outline", () => {
     const plain = ["Scope", "Method", "Results", "Notes"].map((t) => listed(t));
     expect(rest([...plain, listed(long)])).toEqual(["Scope", "Method", "Results", "Notes"]);
     expect(rest([listed(long, { bold: true }), listed(long, { size: 12 })])).toHaveLength(2);
+  });
+});
+
+describe("W-2277 bold words within sentences", () => {
+  const mixed = (...parts: string[]): Block => ({
+    ...para(parts.join("")),
+    content: parts.map((text, i) => ({
+      kind: "text",
+      text,
+      ...(i % 2 && { style: { bold: true } }),
+    })),
+  });
+
+  it("are told from bold that opens a paragraph", () => {
+    expect(stressedPlaces([mixed("We found that ", "one child in three", " has none.")])).toBe(1);
+    expect(stressedPlaces([mixed("", "One child in three", " has none.")])).toBe(0);
+    expect(stressedPlaces([mixed("It ended. ", "One child in three", " has none.")])).toBe(0);
+    expect(stressedPlaces([mixed("See the ", "main act", " for it.")])).toBe(0);
   });
 });
 
