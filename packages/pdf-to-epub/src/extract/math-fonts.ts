@@ -699,6 +699,9 @@ const MATHS_SIGN = /^[=−+±×′]$/u;
 /** W-1787: how many different such signs make a font a maths font (a lone bar may be a
  * hyphen in a text face). */
 const MATHS_MIN_SIGNS = 2;
+/** W-2303: the signs whose two bars no vulgar fraction, eth or thorn is drawn with: at the text of
+ * one ("¼" for "=") each is proof enough of itself, though it is the font's only sign on the page. */
+const PROVES_ITSELF = /^[=+±]$/u;
 const MATHS_SIGN_UNREAD = /^[=−+±×′()[\]]$/u;
 
 /** W-1794: a font follows OMS when this many of its signs sit at OMS's codes, and none do not. */
@@ -750,8 +753,10 @@ export function readFontGlyphs(glyphs: FontGlyph[], fontName = ""): Map<number, 
     )
       shown.add(sign);
   }
-  if (!oms && !oml && shown.size < MATHS_MIN_SIGNS) return out;
+  const maths = oms || oml || shown.size >= MATHS_MIN_SIGNS;
   for (const g of glyphs) {
+    if (!maths && !(LATIN_SUSPECT.test(g.text) && PROVES_ITSELF.test(signs.get(g.code) ?? "")))
+      continue;
     const unread = unreadText(g.text);
     const denied = !unread && outlineDenies(g.text, g.path);
     if (!unread && !denied) continue;

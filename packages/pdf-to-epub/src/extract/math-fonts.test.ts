@@ -226,6 +226,41 @@ describe("W-1793, W-1794 a font's misread glyphs", () => {
     ]);
     expect(text.size).toBe(0);
   });
+  it("reads a page's lone = or + at a fraction's or a thorn's text (W-2303)", () => {
+    const read = readFontGlyphs([
+      { code: 0xbc, text: "¼", path: equals },
+      { code: 0x7a, text: "\uFFFD", path: bowl },
+    ]);
+    expect([...read]).toEqual([[0xbc, "="]]);
+    expect([...readFontGlyphs([{ code: 0xfe, text: "þ", path: plus }])]).toEqual([[0xfe, "+"]]);
+    // a bracket there may be an Indian face's own
+    expect(readFontGlyphs([{ code: 0xbc, text: "¼", path: paren }]).size).toBe(0);
+  });
+  it("never reads a drawn quarter as = (1¼ inch, ¼ cup, 2¼), nor a thorn as + (W-2303)", () => {
+    const one = rect(0.05, 0.4, 0.1, 0.7);
+    const four = [...rect(0.35, 0, 0.5, 0.35), ...rect(0.4, 0.1, 0.45, 0.2)];
+    // with a slash, with a level bar between the one and the four, and with the bar run into the
+    // four; the last two hold level bars as "=" does
+    const quarters = [
+      [...one, ...prime.slice(0, 13), ...four],
+      [...one, ...rect(0.05, 0.37, 0.5, 0.42), ...four],
+      [...one, ...rect(0.05, 0.3, 0.5, 0.37)],
+    ];
+    for (const path of quarters) {
+      expect(readFontGlyphs([{ code: 0xbc, text: "¼", path }]).size).toBe(0);
+      // nor beside the other glyphs of a text font, whatever they say
+      const beside = [
+        { code: 0x31, text: "1", path: one },
+        { code: 0x2d, text: "\t", path: minus },
+        { code: 0xbc, text: "¼", path },
+      ];
+      expect(readFontGlyphs(beside).has(0xbc)).toBe(false);
+    }
+    const thorn = [...rect(0.05, -0.25, 0.12, 0.7), ...bowl];
+    expect(readFontGlyphs([{ code: 0xfe, text: "þ", path: thorn }]).size).toBe(0);
+    // a quarter whose outline is not known keeps its text
+    expect(readFontGlyphs([{ code: 0xbc, text: "¼" }]).size).toBe(0);
+  });
   it("reads TeX's maths italic through OML by the font's name", () => {
     const glyphs = [
       { code: 0x0f, text: "\uFFFD", path: bowl },

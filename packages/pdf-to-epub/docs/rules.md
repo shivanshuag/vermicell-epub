@@ -880,7 +880,16 @@ bracket. A bar never counts, nor a dot. Any other font keeps its text as before,
 glyphs included. *Origin:* new. *Why:* legacy Indic and Arabic faces map their letters to
 Latin codes: "A" draws a danda, "¼" and "½" parentheses, the hyphen has no text; read as maths,
 their pages filled with pictures and stray signs. *Could go wrong:* a broken maths font with
-one kind of sign on a page stays as it was.
+one kind of sign on a page stays as it was, but for W-2303.
+
+**W-2303 An "=" at a fraction's text proves itself.** *(New in WP-IG; a change to W-1787, extractor
+`readFontGlyphs`.)* A glyph whose text is a Latin-1 suspect ("¼", "þ") and whose outline is "=", "+" or
+"±" is read as that sign on a page where it is its font's only sign; the font's other glyphs stay as they
+are. *Why:* a paper read "BFI = 1/K²" on the pages with brackets of the same font, and "n ¼ 20" on every
+page whose only sign was "="; an equation with "¼" for its "=" fell into lines of text. The two bars of
+these signs draw no fraction, eth or thorn; a bracket at "¼", which Indian faces have, still needs a second
+sign. A real quarter has a one, a stroke and a four, and is never two level bars of one length. *Could
+go wrong:* nothing known.
 
 **W-1782 An unread glyph is drawn as a small picture.** *(New in WP-GD; S3 marks, S16 draws,
 `s3-inline-pictures.ts`, `s16-inline-pictures.ts`.)* A glyph that W-1793 and W-1794 cannot
