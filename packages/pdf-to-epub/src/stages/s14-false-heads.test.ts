@@ -169,7 +169,9 @@ describe("W-2276 paragraphs in the outline", () => {
 
   it("short plain headings stay in a book of other sentences", () => {
     const plain = ["Scope", "Method", "Results", "Notes"].map((t) => listed(t));
-    expect(rest([...plain, listed(long)])).toEqual(["Scope", "Method", "Results", "Notes"]);
+    const three = [listed(long), listed(long), listed(long)];
+    expect(rest([...plain, ...three])).toEqual(["Scope", "Method", "Results", "Notes"]);
+    expect(rest([listed(long)])).toEqual([long]);
     expect(rest([listed(long, { bold: true }), listed(long, { size: 12 })])).toHaveLength(2);
   });
 });

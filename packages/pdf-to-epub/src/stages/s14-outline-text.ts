@@ -14,7 +14,7 @@ import { isAllCaps } from "./scripts.ts";
 
 /** Fewer words, though a stop ends them, may be a title ("3. Results."). */
 const SENTENCE_MIN_WORDS = 8;
-/** A few sentences show that a type is the text's own. */
+/** A few sentences show that paragraphs are listed; one alone may be a title that ends in a stop. */
 const TYPE_MIN_SENTENCES = 3;
 /** Text larger than this is not set as the text is. */
 const TEXT_SIZE = 1.03;
@@ -43,7 +43,8 @@ export function outlineText<T extends { target: string }>(
   const sentences = plain.filter(
     (h) => /[.:;]["”’»)]*$/u.test(text(h)) && text(h).split(" ").length >= SENTENCE_MIN_WORDS,
   );
-  const all = sentences.length >= TYPE_MIN_SENTENCES && 2 * sentences.length >= plain.length;
+  if (sentences.length < TYPE_MIN_SENTENCES) return nav;
+  const all = 2 * sentences.length >= plain.length;
   const gone = new Set((all ? plain : sentences).map((h) => h.id));
   // A paragraph cut off the next one, which was joined to it (W-54's run-in case), is one too.
   const styled = (h: HeadingBlock) =>

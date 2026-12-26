@@ -4539,8 +4539,8 @@ the contents list. *Why:* a magazine's contents list named the writers and not t
 `s14-outline-text.ts`; with W-54.)* A word processor writes an outline entry for every paragraph in a
 heading style, and some reports have their numbered paragraphs in one. An outline's heading set as the
 text is (its size, not bold or capitals, nor italic from end to end) is a paragraph where it is a sentence of `SENTENCE_MIN_WORDS` or
-more. Where there are `TYPE_MIN_SENTENCES` such sentences and they are half of the headings set so, the rest of these are text
-too. Such a paragraph goes on no reference above it (W-115), and no other reference or paragraph goes on it. *Why:* a contents list held 150 whole paragraphs. *Could go wrong:* a short plain title among
+more and the outline lists `TYPE_MIN_SENTENCES` such sentences: one alone may be a title that ends in
+a stop. Where they are half of the headings set so, the rest of these are text too. Such a paragraph goes on no reference above it (W-115), and no other reference or paragraph goes on it. *Why:* a contents list held 150 whole paragraphs. *Could go wrong:* a short plain title among
 many such paragraphs.
 
 **W-2277 Sentences in bold.** *(New in WP-HX; S14, `styledRunIns` and `s14-stress.ts`; with W-141.)* A bold
