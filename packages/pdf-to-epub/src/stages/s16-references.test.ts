@@ -249,6 +249,21 @@ describe("W-1061 entries run together in a flush list (new in WP-BB)", () => {
   });
 });
 
+describe("W-1061 an entry whose journal and volume open a line (new in WP-HX)", () => {
+  it("stays whole", () => {
+    const lines = [
+      line("HART, L; LAKE, B. Mobile tools for the care of gardens: a review in Brazil.", 50, 100),
+      line("Garden Notes, v. 40, n. 7, p. 2601–2609, jul. 2021. Disponível em:", 50, 112),
+      line("https://example.org/33389312/.", 50, 124),
+    ];
+    const blocks: Block[] = [
+      heading("References"),
+      para("r1", lines.map((l) => l.text).join(" "), { lines }),
+    ];
+    expect(refs(markReferences(blocks, 10).blocks)).toHaveLength(1);
+  });
+});
+
 describe("W-1061 a labelled entry whose journal opens a line (new in WP-HI)", () => {
   const list = (rows: string[]) => {
     const lines = rows.map((t, k) => line(t, 50, 100 + 12 * k));

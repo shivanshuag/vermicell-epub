@@ -6780,7 +6780,8 @@ bracket, a digit or a URL; not a hyphen or a comma). In a list without a hanging
 nothing but the start tells entries apart) the line before must also end in a stop or bracket, and
 the line must hold a year within its first 80 characters. (Changed in WP-HI) After an entry that
 opens with a label ("2.", "[7]") only a line with a label starts the next: a journal's name at the
-margin ("Surgery Rep. 2019; …") reads like an author. *Why:* in flush or tight lists, S9 has no
+margin ("Surgery Rep. 2019; …") reads like an author. (Changed in WP-HX) Nor does a line that opens with
+a journal and its volume ("Clinical Notes, v. 40") start one. *Why:* in flush or tight lists, S9 has no
 indent to break on, and several entries ran on as one paragraph.
 
 **W-2182 Entries run together, by author and year.** *(New in WP-ID; S16 `entryStarts`; with

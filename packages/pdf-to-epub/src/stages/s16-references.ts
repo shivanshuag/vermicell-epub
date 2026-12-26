@@ -57,6 +57,8 @@ const SAME_AUTHORS = /^[—–]{2,3}[.,]?\s\(?(?:1[5-9]|20)\d\d/u;
 const DATED_LINES = 4;
 /** W-1061: how far into a line, in characters, a flush list's entry gives its year. */
 const ENTRY_HEAD = 80;
+/** W-1061 (changed in WP-HX): a journal and its volume at a line start, no author ("Clinical Notes, v. 40"). */
+const JOURNAL_START = /^\p{Lu}[^.\d]{0,80},\s*(?:v|[Vv]ol|Bd|t)\.\s?\d{1,3}(?!\d)/u;
 /** W-1061: the text before an entry's end: a stop, a closing bracket, a page or a URL. */
 const ENTRY_END = /(?:[.)\]]|\d|\/\S*)\s*$/u;
 
@@ -427,7 +429,7 @@ function entryStarts(p: Para, bodySize: number): number[] {
   const opens = (k: number) => {
     const text = (lines[k] as Line).text.trim();
     if (ENTRY_MARKER.test(text)) return true;
-    if (marked) return false;
+    if (marked || JOURNAL_START.test(text)) return false;
     if (AUTHOR_START.test(text)) return true;
     const more = lines.slice(k, k + DATED_LINES).map((m) => m.text.trim());
     return DATED_START.test(more.join(" "));
