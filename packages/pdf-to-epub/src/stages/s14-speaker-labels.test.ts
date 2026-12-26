@@ -82,6 +82,10 @@ describe("W-2272 the names of speakers", () => {
       "Lake: The",
       "Hill: The",
     ]);
+    // The name stays bold, as printed; what they say does not become so.
+    const [name, , said] = (blocks[0] as ParagraphBlock).content;
+    expect(name).toMatchObject({ text: "AB:", style: { bold: true } });
+    expect(said).not.toHaveProperty("style.bold");
   });
 
   it("are no headings where they take turns", () => {

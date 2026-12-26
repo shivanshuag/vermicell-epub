@@ -4490,8 +4490,8 @@ become headings.
 **W-2272 Who speaks is no heading.** *(New in WP-HX; S14, `speakerLabels` in
 `s14-speaker-labels.ts`.)* The labels of a talk ("LK:", "Isabel:", at most `LABEL_MAX_WORDS` words) in a
 run of headings are bold text again when `RETURNING` of them or more come back after another's, in no
-fixed order; so are the other labels in a run with one of these names. A label that was cut off the paragraph it opens (W-1305) goes back to its start. Not tagged
-headings. *Why:* a contents list was filled with initials. *Could go wrong:* none seen;
+fixed order; so are the other labels in a run with one of these names. A label that was cut off the paragraph it opens (W-1305) goes back to its start, in
+bold where it is printed so. Not tagged headings. *Why:* a contents list was filled with initials. *Could go wrong:* none seen;
 labels that come in one order ("Methods:", "Results:") stay.
 
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and

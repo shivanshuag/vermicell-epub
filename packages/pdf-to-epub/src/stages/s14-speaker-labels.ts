@@ -8,7 +8,7 @@
  * "Results:") come in one order, and a field of each piece ("Summary:") only returns by itself.
  */
 
-import type { Block, HeadingBlock } from "../types.ts";
+import type { Block, HeadingBlock, Inline } from "../types.ts";
 import { demote, inlinesText } from "./s14-headings.ts";
 
 /** A name or initials ("St2:") before a colon, and nothing after it; "Excerpt 2:" is neither. */
@@ -21,6 +21,15 @@ const textOf = (h: HeadingBlock) =>
   inlinesText([...(h.label ?? []), ...h.content])
     .replace(/\s+/gu, " ")
     .trim();
+
+/** A label's own text, bold again where its line opens in bold: a heading's text carries no style. */
+function asPrinted(h: HeadingBlock): Inline[] {
+  const first = h.lines?.[0]?.runs.find((r) => r.text.trim());
+  if (!first?.style.bold) return h.content;
+  return h.content.map((x) =>
+    x.kind === "text" ? { ...x, style: { ...x.style, bold: true } } : x,
+  );
+}
 
 /** The labels of a run of headings, if they are turns of a talk. */
 function speakers(run: string[]): Set<string> | undefined {
@@ -68,7 +77,7 @@ export function speakerLabels<T extends { target: string }>(
     // A label cut off the paragraph it opens (W-1305) goes back to its start.
     const next = blocks[i + 1];
     if (b.className === "run-in" && next?.kind === "paragraph" && next.id === `${b.id}-r`) {
-      const content = [...b.content, { kind: "text" as const, text: " " }, ...next.content];
+      const content = [...asPrinted(b), { kind: "text" as const, text: " " }, ...next.content];
       whole.set(b.id, { ...next, id: b.id, content });
       whole.set(next.id, undefined);
       continue;
