@@ -38,6 +38,7 @@ import { bylines } from "./s14-bylines.ts";
 import { chapterSeries, numberValue } from "./s14-chapter-series.ts";
 import { leadSentences } from "./s14-lead-sentences.ts";
 import { loneNumbers } from "./s14-lone-numbers.ts";
+import { longTitle, sameWords } from "./s14-long-titles.ts";
 import { missedHeads } from "./s14-missed-heads.ts";
 import { outlineText } from "./s14-outline-text.ts";
 import { evenSeries } from "./s14-series-levels.ts";
@@ -2814,6 +2815,17 @@ function applyOutline(
             index();
           }
         }
+        // W-2279: a title too long for a heading, printed on the page word for word. It comes before
+        // a line that only holds the title among other words ("How to cite this chapter: …").
+        const held = hit === undefined ? "" : blockText(blocks[hit] as Block);
+        const long =
+          title && !isLabel(held) && !sameWords(held, title)
+            ? longTitle(blocks, byPage.get(target.pageIndex) ?? [], used, title, stats.bodySize)
+            : undefined;
+        if (long !== undefined) {
+          hit = long;
+          fire("W-2279");
+        }
         if (hit === undefined && title) {
           hit = findElsewhere(blocks, used, title, target.pageIndex, claims, entry);
           if (hit !== undefined) {
@@ -2828,6 +2840,10 @@ function applyOutline(
             }
           }
         }
+        const found = (i: number) =>
+          (long === undefined ? candidateOf(blocks[i] as Block, true) : blocks[i]) as
+            | HeadingBlock
+            | ParagraphBlock;
         // (Changed in check round) Never after a real heading matched, nor on a numbered
         // section ("3.1 Pretraining" in a paper titled "… Pretraining …").
         const front =
@@ -2836,7 +2852,7 @@ function applyOutline(
           !/^\s*\d+(\.\d+)*\.?\s/.test(blockText(blocks[hit] as Block)) &&
           isTitleText(title, target.pageIndex);
         if (hit !== undefined && front) {
-          const b = candidateOf(blocks[hit] as Block, true) as HeadingBlock | ParagraphBlock;
+          const b = found(hit);
           blocks[hit] =
             b.kind === "heading" ? demote(b, "title-page") : { ...b, className: "title-page" };
           used.add(b.id);
@@ -2848,7 +2864,7 @@ function applyOutline(
             prev.label = `${prev.label} ${title}`.trim();
           else nav.push({ label: title, target: b.id, depth, order: order++, titlePage: true });
         } else if (hit !== undefined) {
-          const b = candidateOf(blocks[hit] as Block, true) as HeadingBlock | ParagraphBlock;
+          const b = found(hit);
           const heading = promote(b, level, "outline");
           // W-540: an opening match keeps the bookmark's words, unless they are a label alone.
           heading.navLabel =

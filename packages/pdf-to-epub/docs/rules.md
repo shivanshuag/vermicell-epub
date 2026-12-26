@@ -4729,6 +4729,16 @@ bibliography, whose list it would cut in two. *Why:* papers and chapters by seve
 sections in one style, and only "Introduction" and "References" were found by their names. *Could go wrong:* the names of
 writers set in the style of the headings, each over a paragraph.
 
+**W-2279 A long title the outline names.** *(New in WP-HX; S14 `applyOutline`, `s14-long-titles.ts`;
+with W-51 and W-2010.)* A paragraph on an outline entry's own page, with the entry's letters and
+digits and no others (a note's mark at its end aside), is its heading at any length up to
+`LONG_TITLE_MAX_WORDS`. It must be set apart from the text: every line at `HEADING_SIZE_RATIO` × B
+or more, or all bold, and not end as a sentence does (`. ; : ? !`). It wins over a line that only
+holds the title among other words, as "How to cite this chapter: …" does. *Why:* papers and chapters
+with titles of more than 20 words or three lines kept them as text, so the book opened without its
+title in the contents list. *Could go wrong:* a pull quote that a writer copied into the outline and
+that ends with no stop.
+
 **W-2330 A bold first sentence is not cut into a heading.** *(New in WP-HX; S14, `leadSentences` in
 `s14-lead-sentences.ts`; with W-141 and W-2277.)* A paragraph that opens with a bold sentence is cut
 where the lines that are bold throughout end. The bold lines and the paragraph under them are one

@@ -405,3 +405,4 @@ out.
 | WP-IF, stars of figures | 2026-12-26 | PDF, tables. Raised stars that a paper sets as lines of their own stood in a row above their figures, or among the errors of the row before; each now follows its figure (W-2217). |
 | WP-HX, letters moved apart | 2026-12-26 | PDF, characters. Titles letter-spaced by a pen move after each letter keep their words whole over a kerned pair (W-2332). |
 | WP-HX, bold first sentences | 2026-12-26 | PDF, headings. A paragraph that opens with a bold sentence keeps it: the lines that were bold throughout had become a heading, with the rest of the sentence under it (W-2330). |
+| WP-HX, long titles | 2026-12-26 | PDF, headings. A title of more than 20 words or three lines that the outline names, set larger than the text or in bold, is a heading (W-2279). |
