@@ -21,6 +21,7 @@ import {
 } from "../constants.ts";
 import type { Block, Box, ContentsBlock, ContentsEntry, Inline, Line, PdfLink } from "../types.ts";
 import { inlinesText, isLabel, type NavEntry, promote } from "./s14-headings.ts";
+import { isSectionName } from "./s14-missed-heads.ts";
 import { CAPTION_OPENS } from "./s16-floats.ts";
 import { normalizeTitle, titleSimilarity } from "./s18-inlines.ts";
 import { isAllCaps, wordCount } from "./scripts.ts";
@@ -1164,6 +1165,23 @@ export function promoteHeadings(
   return { blocks: second.blocks, nav: second.nav, count: first.count, refused: first.refused };
 }
 
+/** W-2271: the headings found by a number under `n` ("1.1" under "1") after block `at`, with their levels. */
+function numbered(
+  blocks: Block[],
+  at: number,
+  n: string,
+  levels: ReadonlyMap<string, number>,
+  byNumber: ReadonlySet<string>,
+): [string, number][] {
+  const out: [string, number][] = [];
+  for (const b of blocks.slice(at + 1)) {
+    if (b.kind !== "heading") continue;
+    if (!byNumber.has(b.id) || !b.navLabel.startsWith(`${n}.`)) break;
+    if (/^\d+\.\d+\.?\s/u.test(b.navLabel)) out.push([b.id, levels.get(b.id) ?? b.level]);
+  }
+  return out;
+}
+
 /** W-1146: one pass of `promoteHeadings`. `only`: the unlisted heads that may enter the nav. */
 function placeHeadings(
   blocks: Block[],
@@ -1184,8 +1202,20 @@ function placeHeadings(
   const relevel = (list: NavEntry[], depth: number): NavEntry[] =>
     list.map((e) => ({ ...e, level: depth, children: relevel(e.children, depth + 1) }));
   const tree = copy(nav);
+  // W-2270: "Conclusion" with no place in the printed contents holds nothing that they name.
+  const closed = new Set(
+    blocks.flatMap((b) =>
+      b.kind === "heading" && b.source === "pattern" && !rank.has(b.id) && isSectionName(b.navLabel)
+        ? [b.id]
+        : [],
+    ),
+  );
+  const byNumber = new Set(
+    blocks.flatMap((b) => (b.kind === "heading" && b.source === "pattern" ? [b.id] : [])),
+  );
   const at = (e: NavEntry) => order.get(e.target) ?? Number.POSITIVE_INFINITY;
   const made = new Map<string, Block>();
+  const lower = new Map<string, number>();
   for (const [i, b] of blocks.entries()) {
     const level = promoted.get(b.id);
     if (level === undefined) continue;
@@ -1201,7 +1231,9 @@ function placeHeadings(
     walk(tree, []);
     const parent = [...path]
       .reverse()
-      .find((e) => (levels.get(e.target) ?? Number.POSITIVE_INFINITY) < level);
+      .find(
+        (e) => !closed.has(e.target) && (levels.get(e.target) ?? Number.POSITIVE_INFINITY) < level,
+      );
     const listed = !!parent && parent.level + 1 <= NAV_MAX_DEPTH && (!only || only.has(b.id));
     let pos = 0;
     let moved: NavEntry[] = [];
@@ -1232,6 +1264,13 @@ function placeHeadings(
     made.set(b.id, heading);
     levels.set(b.id, level);
     if (!parent || !listed) continue;
+    // W-2271: "1.1 …" and "1.2 …", found by their numbers, go under the "1. …" placed before them.
+    const n = /^\d{1,2}(?=\.?\s)/u.exec(inlinesText(b.content))?.[0];
+    const under = parent.children.slice(pos);
+    const own = under.findIndex((c) => !byNumber.has(c.target) || !c.label.startsWith(`${n}.`));
+    if (n) moved.push(...parent.children.splice(pos, own < 0 ? under.length : own));
+    for (const [id, l] of n ? numbered(blocks, i, n, levels, byNumber) : [])
+      if (l <= level) lower.set(id, level + 1);
     parent.children.splice(pos, 0, {
       label: heading.kind === "heading" ? heading.navLabel : inlinesText(b.content),
       target: b.id,
@@ -1240,6 +1279,11 @@ function placeHeadings(
     });
   }
   if (!made.size) return { blocks, nav, count: 0, refused };
-  const out = blocks.map((b) => made.get(b.id) ?? b);
+  const out = blocks.map((b) => {
+    const level = b.kind === "heading" ? lower.get(b.id) : undefined;
+    return (
+      made.get(b.id) ?? (level === undefined ? b : ({ ...b, level: Math.min(6, level) } as Block))
+    );
+  });
   return { blocks: out, nav: tree, count: made.size, refused };
 }

@@ -4459,6 +4459,34 @@ chapter's number ("Chapter 1 Introduction", "Introduction"), the longer one stay
 title become one entry when the heading prints just the two. Any other entry stays, also one at the same
 place: a part, a chapter's first section. *Why:* every chapter stood twice in the list.
 
+**W-2270 The sections every article has.** *(New in WP-HX; S14, `namedSections` in
+`s14-missed-heads.ts`; with W-55, W-56, W-2012.)* An outline or a tagged file often names a book's
+chapters and nothing below them, and W-56 ranks three styles and no more. A line set apart (bold,
+italic, capitals or larger) that is only the name of such a section ("Abstract", "Conclusions",
+"Referencias", in nine languages) is a heading, where a heading stands before it and its own text
+(`TEXT_MIN_WORDS`, a reference `ENTRY_MIN_WORDS`, or a list) right after it. It goes beside the
+heading set just like it, else one level below the innermost larger one (`LARGER`). References and thanks
+never go under a section with a number of two parts, and no section goes under "Introduction". A name that comes
+again in the book is never on the chapters' level. One that looked like no heading ("References" in
+plain bold) opens no reference list (W-115): what follows such a list was joined into its entries. Not a name with a colon (a label in a list or under a table), not the
+open chapter's own name again (a running header), not a row of a list of tables. *Why:* the
+abstracts, conclusions and references of collected volumes were bold text and in no contents
+list. *Could go wrong:* a form or a page shown inside a chapter has such a name over its text.
+
+**W-2271 Section numbers of two parts or more.** *(New in WP-HX; S14, `numberedSections` and
+`numberedBelow`; with W-56.4.)* "2.3 Scope" or "A.1.2 Setup", a short title with a capital (or a
+letter of a script without them) over its text or its own subsections, is a heading: one set apart where a
+heading has its parent's or a sibling's number, or its neighbour in number is such a line too; one in
+the body's own type only with both. It goes one below its parent, beside its sibling, else as deep as
+the last one with so many parts. The headings with longer numbers then go below it, and a heading
+without a number that stands among them goes with them. "1.1" goes under a "1. …" that was text once
+the printed contents make that one a heading (W-1146). Where as many
+paragraphs with such numbers are long as short, the numbers count paragraphs and nothing changes.
+Not a line of a contents list, a line whose words are a heading's already, nor
+Arabic titles, whose numbers may come with their parts in either order. *Why:* theses and reports
+showed "2.3.1" as a heading and "2.3" as text. *Could go wrong:* short numbered steps of a manual
+become headings.
+
 **W-2272 Who speaks is no heading.** *(New in WP-HX; S14, `speakerLabels` in
 `s14-speaker-labels.ts`.)* The labels of a talk ("LK:", "Isabel:", at most `LABEL_MAX_WORDS` words) in a
 run of headings are bold text again when `RETURNING` of them or more come back after another's, in no
@@ -7128,6 +7156,9 @@ sections. A new heading set after entries that belong under it put the nav out o
 
 *(Changed in WP-CR.)* A block made only of a float's caption lines is never promoted, and the
 entry that takes it is left unlinked (W-1267).
+
+*(Changed in WP-HX.)* An entry never goes under a section that W-2270 knows by its name ("Conclusion")
+and the printed contents leaves out: it stands beside it.
 
 **W-1147 The printed page numbers read through the entries the title finds.** *(New in WP-BF;
 S16 `entryPages`; changes W-102 (b) and W-1144.)* Each numbered entry whose whole title matches

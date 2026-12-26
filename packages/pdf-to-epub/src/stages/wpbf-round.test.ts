@@ -466,6 +466,41 @@ describe("W-1146 heading-like text a contents entry names", () => {
     expect(made.count).toBe(0);
     expect(shape(made.nav)).toEqual(shape(nav()));
   });
+  it("goes beside a section named by its words that the contents leave out", () => {
+    const end = { ...head("Conclusion", 2), source: "pattern" } as Block;
+    const list = [head("6", 1), end, para("Calendar")];
+    const last: NavEntry = { label: "Conclusion", target: "Conclusion", level: 2, children: [] };
+    const tree: NavEntry[] = [{ label: "6", target: "6", level: 1, children: [last] }];
+    const rank = new Map(["6", "Calendar"].map((t, i) => [t, i]));
+    const made = promoteHeadings(list, new Map([["Calendar", 3]]), tree, rank);
+    const entries = [
+      ["Conclusion", 2, []],
+      ["Calendar", 2, []],
+    ];
+    expect(shape(made.nav)).toEqual([["6", 1, entries]]);
+  });
+  it("takes the sections found by its number under it", () => {
+    const found = (t: string) => ({ ...head(t, 3), source: "pattern" }) as Block;
+    const list = [head("6", 1), para("1. Prisons"), found("1.1 Yards"), found("2.1 Readers")];
+    const entry = (t: string): NavEntry => ({ label: t, target: t, level: 2, children: [] });
+    const children = [entry("1.1 Yards"), entry("2.1 Readers")];
+    const tree: NavEntry[] = [{ label: "6", target: "6", level: 1, children }];
+    const rank = new Map(["6", "1. Prisons"].map((t, i) => [t, i]));
+    const made = promoteHeadings(list, new Map([["1. Prisons", 2]]), tree, rank);
+    const entries = [
+      ["1. Prisons", 2, [["1.1 Yards", 3, []]]],
+      ["2.1 Readers", 2, []],
+    ];
+    expect(shape(made.nav)).toEqual([["6", 1, entries]]);
+  });
+  it("puts the sections found by its number a level below it", () => {
+    const found = (t: string) => ({ ...head(t, 2), source: "pattern" }) as Block;
+    const list = [head("6", 1), para("1. Prisons"), found("1.1 Yards"), found("2.1 Readers")];
+    const tree: NavEntry[] = [{ label: "6", target: "6", level: 1, children: [] }];
+    const rank = new Map(["6", "1. Prisons"].map((t, i) => [t, i]));
+    const made = promoteHeadings(list, new Map([["1. Prisons", 2]]), tree, rank);
+    expect(made.blocks.map((b) => (b.kind === "heading" ? b.level : 0))).toEqual([1, 2, 3, 2]);
+  });
 });
 
 describe("W-1147 the printed numbers read through the entries the title finds", () => {

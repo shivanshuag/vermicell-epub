@@ -997,6 +997,8 @@ export interface HeadingBlock extends BlockBase {
   navLabel: string;
   chapterStart: boolean;
   source: "tags" | "outline" | "style" | "pattern" | "contents";
+  /** W-2270: found by its words in text that looked like no heading; it opens no reference list. */
+  wasText?: boolean;
   /** As printed (W-39 test), kept from the candidate for the W-56 style key. */
   align?: "center" | "right";
   /**

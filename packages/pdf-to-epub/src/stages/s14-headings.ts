@@ -35,6 +35,7 @@ import type {
 } from "../types.ts";
 import { allBold } from "./s9-paragraphs.ts";
 import { chapterSeries, numberValue } from "./s14-chapter-series.ts";
+import { missedHeads } from "./s14-missed-heads.ts";
 import { evenSeries } from "./s14-series-levels.ts";
 import { speakerLabels } from "./s14-speaker-labels.ts";
 import { isContentsTitle } from "./s16-contents.ts";
@@ -520,6 +521,13 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
   navFlat = speakerLabels(blocks, navFlat, fire);
   navFlat = referenceHeads(blocks, navFlat, stats.bodySize, fire);
   navFlat = numberGaps(blocks, navFlat, inText, fire);
+  navFlat = missedHeads(
+    blocks,
+    navFlat,
+    stats.bodySize,
+    source === "outline" ? { inText, unlisted } : { inText },
+    fire,
+  );
   abstractUnquoted(blocks, fire);
   const chapterStarts = markChapters(
     blocks,
@@ -4684,9 +4692,10 @@ function markChapters(
     for (const e of nav)
       if (!levelOf.has(e.target) && e.depth <= 2 && !e.titlePage) starts.add(e.target);
   } else if (headings.length > 0) {
-    const count = (l: number) => headings.filter((h) => h.level === l).length;
+    const own = headings.filter((h) => h.level === 1 || !inText.has(h.id));
+    const count = (l: number) => own.filter((h) => h.level === l).length;
     const chapterLevel = count(1) < MIN_CHAPTERS && count(2) >= MIN_CHAPTERS ? 2 : 1;
-    for (const h of headings) if (h.level <= chapterLevel) starts.add(h.id);
+    for (const h of own) if (h.level <= chapterLevel) starts.add(h.id);
   } else if (shortPages) {
     // Last resort: a short-page break followed by a heading candidate.
     const wasCandidate = new Set(original.filter((b) => b.kind === "heading").map((b) => b.id));

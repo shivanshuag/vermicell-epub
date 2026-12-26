@@ -2639,6 +2639,9 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `APART_MIN_CHARS` (WP-HX) | 200 | src/stages/s14-chapter-series.ts | text between two such titles at least | characters | W-2129 | a contents list has none |
 | `CHAPTER_MIN_CHARS` (WP-HX) | 1500 | src/stages/s14-chapter-series.ts | text of the middle one of the chapters | characters | W-2129 | most of a page; items of a list are shorter |
 | `INNER_MIN` (WP-HX) | 2 | src/stages/s14-series-levels.ts | titles in a row inside one chapter before they are its sections | titles | W-2191 | one numbered title may be a name's initial |
+| `TEXT_MIN_WORDS` (WP-HX) | 12 | src/stages/s14-missed-heads.ts | words of the paragraph under a line before the line may be its heading | words | W-2270, W-2271 | a line of print; captions, bylines and rows of a list are shorter |
+| `ENTRY_MIN_WORDS` (WP-HX) | 5 | src/stages/s14-missed-heads.ts | the same for the first entry under "References" | words | W-2270 | an author, a year and a short title |
+| `LARGER` (WP-HX) | 1.04 | src/stages/s14-missed-heads.ts | a heading this much larger than a line stands over it | ratio | W-2270, W-2271 | half a point at 12 pt; rounding is less |
 | `LABEL_MAX_WORDS` (WP-HX) | 3 | src/stages/s14-speaker-labels.ts | words in a speaker's label | words | W-2272 | a title and two names |
 | `RETURNING` (WP-HX) | 2 | src/stages/s14-speaker-labels.ts | speakers whose labels come back after another's | speakers | W-2272 | a talk has two people at least |
 | `EDGE_PITCH` (WP-HV) | 1.7 | src/stages/s16-figure-edges.ts | a paragraph's lines are at most this far apart, baseline to baseline | × size | W-2112 | FLOW_PITCH (W-1161) and a tenth, for text set with wide leading |

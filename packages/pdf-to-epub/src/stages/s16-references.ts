@@ -75,7 +75,7 @@ type Para = ParagraphBlock;
 const isPara = (b: Block | undefined): b is Para =>
   b?.kind === "paragraph" && b.className !== "title-page";
 const isHeadingLike = (b: Block): boolean =>
-  b.kind === "heading" || (isPara(b) && b.className === "heading-like");
+  (b.kind === "heading" && !b.wasText) || (isPara(b) && b.className === "heading-like");
 
 /**
  * W-2014 (new in WP-HD): where the part of a reference list under the deeper heading at `at`
