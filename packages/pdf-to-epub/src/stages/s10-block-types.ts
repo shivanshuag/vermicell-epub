@@ -1474,6 +1474,8 @@ function sceneGaps(
 
 // --- W-27 asides -------------------------------------------------------------------------------
 
+/** W-2333: a bold group of lines this many times the body's size is a title. */
+const ASIDE_TITLE_SIZE = 1.4;
 /** W-1776: a cut paragraph's lines, save its last, reach this share of the widest one. */
 const CUT_LINE_SHARE = 0.8;
 
@@ -1500,6 +1502,18 @@ function cutByPage(b: Block, blocks: Block[]): boolean {
     !CAPTION_OPENS.test(text) &&
     lines.slice(0, -1).every((l) => l.box.width >= CUT_LINE_SHARE * width) &&
     !inset()
+  );
+}
+
+/** W-2333: a title in a few bold lines clearly larger than the text is no sidebar. */
+export function boldTitle(lines: Line[], bodySize: number): boolean {
+  return (
+    lines.length <= HEADING_MAX_LINES &&
+    lines.every(
+      (l) =>
+        l.size >= ASIDE_TITLE_SIZE * bodySize &&
+        l.runs.every((r) => !r.text.trim() || r.style.bold),
+    )
   );
 }
 
@@ -1531,6 +1545,7 @@ function asides(blocks: Block[], stats: BookStats, ctx: BlockContext, id: () => 
     if ((b.flow?.stepBefore ?? Infinity) < PP || (b.flow?.stepAfter ?? Infinity) < PP) continue;
     // W-1776: text that the page's edge cuts in the middle of a sentence is running text.
     if (cutByPage(b, blocks)) continue;
+    if (boldTitle(b.lines, stats.bodySize)) continue;
     const aside: Block = {
       kind: "aside",
       id: id(),

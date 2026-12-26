@@ -4750,6 +4750,14 @@ scripts without word spaces, nor where the paragraph is bold to its end (a title
 in the contents list. *Could go wrong:* a run-in title of two lines leaves the contents list with
 its wrong half; it stands in bold at the start of its paragraph, as printed.
 
+**W-2333 A numbered title that ends in a full stop.** *(New in WP-HX; S10 `boldTitle` in `asides`,
+S14 `numberedSiblings`; changes W-27.)* Up to `HEADING_MAX_LINES` bold lines, each
+`ASIDE_TITLE_SIZE` × B or larger, are no sidebar. In a book without an outline, such a paragraph
+that opens with a chapter word and its number is a heading at level 1 where a heading that opens so
+too is set just like it. *Why:* a book's second part, titled with a full stop, was set as a sidebar,
+while the first part was a heading. *Could go wrong:* a large bold cross-reference on lines of its
+own ("Part Two begins here").
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

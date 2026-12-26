@@ -84,6 +84,25 @@ describe("S10 block types", () => {
     expect(heading([])).toBeDefined();
   });
 
+  it("takes a large bold title in another font for no aside (W-2333)", () => {
+    const fonts = { F1: { id: "F1", name: "Body" }, F2: { id: "F2", name: "Other" } };
+    const kinds = (size: number, bold: boolean) =>
+      page(
+        [
+          { c: [{ text: `${words(40)}.` }], s: { x: 80, right: 320 } },
+          ...[words(20), "and the rest of it."].map((text, i) => ({
+            c: [{ text, font: "F2", size, bold }],
+            s: { x: 80, y: 300 + 1.2 * size * i, size, ...(i ? {} : { right: 320 }) },
+          })),
+        ],
+        {},
+        ctx({ fonts }),
+      ).blocks.map((b) => b.kind);
+    expect(kinds(16, true)).not.toContain("aside");
+    expect(kinds(12, true)).toContain("aside");
+    expect(kinds(16, false)).toContain("aside");
+  });
+
   it("takes inset text the page's edge cuts in mid-sentence for running text, no aside (W-1776)", () => {
     const fonts = { F1: { id: "F1", name: "Body" }, F2: { id: "F2", name: "Other" } };
     const inset = (last: string): Item[] => [

@@ -2659,6 +2659,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `CAPITAL_MIN_HEADS` (WP-HX) | 3 | src/stages/s14-missed-heads.ts | headings in one style of capitals that a line set like them joins | headings | W-2278 | two may be a title and its part |
 | `LONG_TITLE_MAX_WORDS` (WP-HX) | 60 | src/stages/s14-long-titles.ts | the longest title an outline entry can make a heading of | words | W-2279 | the longest titles of papers have 30 to 40; an abstract has over 100 |
 | `STEP_TOL` (WP-HX) | 0.1 | src/stages/s14-lead-sentences.ts | how far the step from a bold line onto the next may differ from the paragraph's own | share | W-2330 | rounding; a paragraph gap is a quarter of a line or more |
+| `ASIDE_TITLE_SIZE` (WP-HX) | 1.4 | src/stages/s10-block-types.ts | bold lines this large are a title, not a sidebar | × body size | W-2333 | sidebars are set at 0.8 to 1.2; chapter titles from 1.4 |
 | `MOVED_MIN_GAPS` (WP-HX) | 3 | src/extract/tracked.ts | gaps that show an operation to be spaced by its pen moves | gaps | W-2332 | one or two are kerns |
 | `EDGE_PITCH` (WP-HV) | 1.7 | src/stages/s16-figure-edges.ts | a paragraph's lines are at most this far apart, baseline to baseline | × size | W-2112 | FLOW_PITCH (W-1161) and a tenth, for text set with wide leading |
 | `EDGE_PITCH_TOL` (WP-HV) | 0.12 | src/stages/s16-figure-edges.ts | how much wider the step into the figure may be than the paragraph's own | × size | W-2112 | rounding and a superscript move a baseline by less; a paragraph gap is more |

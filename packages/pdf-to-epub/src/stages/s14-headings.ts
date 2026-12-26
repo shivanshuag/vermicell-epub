@@ -34,6 +34,7 @@ import type {
   VerseBlock,
 } from "../types.ts";
 import { allBold } from "./s9-paragraphs.ts";
+import { boldTitle } from "./s10-block-types.ts";
 import { bylines } from "./s14-bylines.ts";
 import { chapterSeries, numberValue } from "./s14-chapter-series.ts";
 import { leadSentences } from "./s14-lead-sentences.ts";
@@ -513,6 +514,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     addressLines(blocks, keys, fire);
     markedNames(blocks, fire);
     styleProse(blocks, stats, fire);
+    numberedSiblings(blocks, keys, stats.bodySize, fire);
     repeatedHeads(blocks, keys, fire);
     rankStyles(blocks, keys, fire, stats.bodySize, pieces);
     captionHeads(blocks, fire);
@@ -3984,6 +3986,32 @@ function styleProse(blocks: Block[], stats: HeadingsInput["stats"], fire: Fire) 
       continue;
     blocks[i] = demote(blocks[i] as HeadingBlock, undefined);
     fire("W-56.description");
+  }
+}
+
+/** W-2333: a chapter word and its number open the title ("BOOK TWO THE EARTH …"). */
+const NUMBERED_OPENING = new RegExp(`^(?:${CHAPTER_WORDS})\\s+${NUMBER}(?![\\p{L}\\p{N}])`, "iu");
+
+/**
+ * W-2333: a title that opens with a chapter word and its number, bold, clearly larger than the text
+ * and set as a heading that opens so too, is a heading like it. Its full stop made it a paragraph.
+ */
+function numberedSiblings(
+  blocks: Block[],
+  keys: ReadonlyMap<string, string>,
+  bodySize: number,
+  fire: Fire,
+) {
+  const faces = new Set(
+    blocks
+      .filter((b) => b.kind === "heading" && NUMBERED_OPENING.test(blockText(b)))
+      .map((b) => keys.get(b.id)),
+  );
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== "paragraph" || !b.lines?.length || !faces.has(keys.get(b.id))) continue;
+    if (!boldTitle(b.lines, bodySize) || !NUMBERED_OPENING.test(blockText(b))) continue;
+    blocks[i] = promote(b, 1, "style");
+    fire("W-2333");
   }
 }
 
