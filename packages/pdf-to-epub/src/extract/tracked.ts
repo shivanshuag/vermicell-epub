@@ -26,6 +26,9 @@ export interface Drawn {
 /** W-760: character spacing, in ems of the font size, that makes a line tracked out. */
 export const TRACKING_MIN_EM = 0.05;
 const MIN_WIDE_PAIRS = 2;
+/** W-2332: gaps between letters an operation set apart by pen moves alone must have. */
+const MOVED_MIN_GAPS = 3;
+const LETTER = /^\p{L}/u;
 const PAIR_WORD_EM = 2 * TRACKING_MIN_EM;
 
 /**
@@ -53,13 +56,19 @@ export function drawnOp(glyphs: readonly GlyphOrMove[], tcEm = 0): Drawn {
   }
   // Gaps between two letters (not at a space glyph, not after the last piece).
   const gaps: number[] = [];
+  let letterPairs = 0;
   for (let i = 0; i + 1 < pieces.length; i++) {
     const a = pieces[i] as Piece;
-    if (!a.space && !(pieces[i + 1] as Piece).space) gaps.push(a.gap);
+    const b = pieces[i + 1] as Piece;
+    if (a.space || b.space) continue;
+    gaps.push(a.gap);
+    if (LETTER.test(a.text) && LETTER.test(b.text)) letterPairs++;
   }
   const sorted = [...gaps].sort((x, y) => x - y);
   const quartile = sorted.length ? (sorted[Math.floor((sorted.length - 1) / 4)] as number) : tcEm;
-  const letterGap = Math.min(quartile, tcEm);
+  const letterGap = movedGap(gaps.length, letterPairs, quartile)
+    ? quartile
+    : Math.min(quartile, tcEm);
   let s = "";
   pieces.forEach((p, i) => {
     s += p.text;
@@ -79,6 +88,40 @@ export function drawnOp(glyphs: readonly GlyphOrMove[], tcEm = 0): Drawn {
     text: s.replace(/\s+/gu, " ").trim(),
     tracked: letterGap >= TRACKING_MIN_EM,
   };
+}
+
+/**
+ * W-2332: a word's letters set apart by the pen moves between them, with no character spacing: the
+ * lower quartile of its gaps is tracking, and is narrower than any word space. Two gaps of
+ * three must be between two letters: the thin spaces of "(V, E, F)" are not tracking.
+ */
+const movedGap = (count: number, letterPairs: number, quartile: number) =>
+  count >= MOVED_MIN_GAPS &&
+  3 * letterPairs >= 2 * count &&
+  quartile >= TRACKING_MIN_EM &&
+  quartile < SPACE_MIN_EM;
+
+/** W-2332: whether one operation sets its letters apart by pen moves (the cheap test). */
+export function movedApart(glyphs: readonly GlyphOrMove[]): boolean {
+  let gaps = 0;
+  let wide = 0;
+  let letter = false;
+  let move = 0;
+  for (const g of glyphs) {
+    if (typeof g === "number") {
+      move -= g / 1000;
+      continue;
+    }
+    if (!g) continue;
+    const now = !g.isSpace && LETTER.test(g.unicode ?? "");
+    if (letter && now) {
+      gaps++;
+      if (move >= TRACKING_MIN_EM) wide++;
+    }
+    letter = now;
+    move = 0;
+  }
+  return wide >= MOVED_MIN_GAPS && 4 * wide >= 3 * gaps;
 }
 
 /** The text one operation draws with no character spacing (see `drawnOp`). */
@@ -189,11 +232,15 @@ export function closeTracking<T extends { str: string }>(items: T[], drawn: read
     }
     if (!answer || answer.every(Boolean)) return e;
     // Rebuild from the item's own text: only the inner spaces whose answer is "keep" stay.
+    // W-2332: a character that folds to one other ("，", "ℓ") stays as the page has it.
+    const raw = [...e.str];
+    const folded = [...own];
+    const asDrawn = raw.length === folded.length && e.str.length === own.length;
     let text = "";
     let units = 0;
     let cut = 0;
     let pending = "";
-    for (const c of own) {
+    for (const [i, c] of folded.entries()) {
       if (/\s/u.test(c)) {
         pending += c;
         continue;
@@ -203,7 +250,7 @@ export function closeTracking<T extends { str: string }>(items: T[], drawn: read
         else if (cuts[cut] === units) text += answer[cut++] ? " " : "";
         pending = "";
       }
-      text += c;
+      text += asDrawn ? raw[i] : c;
       units += c.length;
     }
     if (pending) text += pending;

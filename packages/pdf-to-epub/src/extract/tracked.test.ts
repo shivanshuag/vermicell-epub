@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTracking, drawnOp, drawnText, letterSpaced } from "./tracked.ts";
+import { closeTracking, drawnOp, drawnText, letterSpaced, movedApart } from "./tracked.ts";
 
 const glyphs = (s: string) =>
   [...s].map((c) => (c === " " ? { unicode: " ", isSpace: true } : { unicode: c }));
@@ -109,5 +109,52 @@ describe("W-1550 words drawn in pairs", () => {
         s === "A B C D" ? "A BC D" : "ABCD",
       );
     }
+  });
+});
+
+describe("W-2332 letters set apart by pen moves alone", () => {
+  /** Letters with a move after each: `base`, or what `odd` says for the pair. */
+  const moved = (word: string, base: number, odd: Record<string, number> = {}) =>
+    [...word].flatMap((c, i, all) => {
+      const next = all[i + 1];
+      if (c === " " || next === undefined) return [{ unicode: c, isSpace: c === " " }];
+      return [{ unicode: c }, next === " " ? 0 : (odd[c + next] ?? base)];
+    });
+
+  it("keeps a word whole over a kerned pair's wider move", () => {
+    const op = moved("IDENTITY AND THEORY", -90, { TY: -190 });
+    expect(movedApart(op)).toBe(true);
+    expect(drawnOp(op)).toEqual({ text: "IDENTITY AND THEORY", tracked: true });
+  });
+
+  it("still parts words by a clearly wider move", () => {
+    const op = moved("LOCATIONOFWORK", -90, { NO: -450, FW: -450 });
+    expect(drawnOp(op).text).toBe("LOCATION OF WORK");
+  });
+
+  it("leaves words set with word moves alone", () => {
+    const op = moved("thework", 0, { ew: -250 });
+    expect(movedApart(op)).toBe(false);
+    expect(drawnOp(op)).toEqual({ text: "the work", tracked: false });
+  });
+
+  it("takes no thin space after a comma in maths for tracking", () => {
+    const op = moved("(V,E,F)", 0, { "V,": -222, ",E": -167, "E,": -58, ",F": -167, "F)": -139 });
+    expect(movedApart(op)).toBe(false);
+    expect(drawnOp(op).tracked).toBe(false);
+    // Products between the commas: still mostly not letters beside letters.
+    expect(drawnOp(moved("{VE,EF,VF,VEF}", -100)).tracked).toBe(false);
+    expect(drawnOp(moved("TWO:", -90, { TW: -190 })).text).toBe("TWO:");
+  });
+
+  it("keeps a character that folds to another as the page has it", () => {
+    const op = drawnOp(moved("血管再通，好ℓ", -90));
+    expect(op.tracked).toBe(true);
+    expect(closeTracking([{ str: "血管再通， 好ℓ" }], [op])[0]?.str).toBe("血管再通，好ℓ");
+  });
+
+  it("leaves letters each as far apart as words", () => {
+    expect(movedApart(moved("A B", -300))).toBe(false);
+    expect(drawnOp(moved("ABCDE", -300)).text).toBe("A B C D E");
   });
 });

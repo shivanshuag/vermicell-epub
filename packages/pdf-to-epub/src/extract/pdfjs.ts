@@ -110,6 +110,7 @@ import {
   drawnOp,
   type GlyphOrMove,
   letterSpaced,
+  movedApart,
   TRACKING_MIN_EM,
 } from "./tracked.ts";
 import {
@@ -3751,7 +3752,8 @@ function trackedItems(
   }
   // Most pages set no character spacing wide enough to be tracked, and need no more.
   const spaced = words.some((e) => letterSpaced(e.str));
-  if (!spaced && !shown.some((s) => s.spacing >= TRACKING_MIN_EM)) return items;
+  const set = shown.some((s) => s.spacing >= TRACKING_MIN_EM || movedApart(s.glyphs));
+  if (!spaced && !set) return items;
   const drawn: Drawn[] = shown.map(({ glyphs, spacing, font }) => {
     // W-1181: glyphs read from their names count as the items have them.
     const list = glyphs.map((g) => {

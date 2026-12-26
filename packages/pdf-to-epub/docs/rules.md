@@ -9121,6 +9121,15 @@ broken mid-line ("com- bustors") would look like evidence; what follows such a b
 rest of the word, seen nowhere else in the book, so it does not count. A compound step 5
 keeps ("low-" / "block") is left alone unless the book writes "low- block" itself.
 
+**W-2332 Letters set apart by pen moves alone.** *(New in WP-HX; extraction, `movedApart` and
+`drawnOp` in `tracked.ts`; extends W-760.)* Titles can be letter-spaced with a pen move between each
+two letters and no character spacing. An operation with `MOVED_MIN_GAPS` gaps or more, two of three
+of them between two letters, whose lower quartile is at least `TRACKING_MIN_EM` and less than a word
+space, is tracked by that much, so a kerned pair's slightly wider move ends no word. The thin spaces
+of "(V, E, F)" are no such gaps. A closed-up item keeps characters that fold to one other ("ℓ", "，")
+as the page has them. *Why:* "IDENTITY" read "IDENTIT Y". *Could go wrong:* a title whose word spaces
+are pen moves hardly wider than its letter gaps.
+
 **W-760 Letter-spaced text drawn with tracking reads as words.** *(New in WP-AL; extraction,
 `src/extract/tracked.ts` `closeTracking`, called from `pdfjs.ts` `trackedItems`.)* pdf.js puts a
 space between the letters of a line set with wide character spacing ("C A P Í T U L O 7"). The
