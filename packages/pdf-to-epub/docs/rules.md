@@ -12384,7 +12384,10 @@ W-71 took a first-line indent of up to 3 em. When plain numbers stand at one pla
 margin and count up, or one alone opens the zone or comes after the last note, that place is where the
 zone's notes start, however far in. A plain number at the margin, or one that does not come next, is
 then the end of the line above ("274-" / "300.", "vol." / "13 (January 2013)"). Not when the numbers
-at the margin count up, or come after the last note, themselves. A wider number that starts a
+at the margin count up, or come after the last note, themselves, nor when no line at the margin
+stands next to the notes: a page number far under a figure's numbered labels makes no margin for
+them. Three or more lines centred on one axis, none starting or ending right under the one above, have no margin: each number in turn opens a note there (a paper's
+affiliations), and the last one ends where such lines end. A wider number that starts a
 little before the others (9, 10) is of their column. The head of the next column (W-2114) is not
 set in. In any zone, a plain number out of
 turn under an open sentence belongs to it when the note's own next number comes further down
@@ -12410,7 +12413,9 @@ beside it on its row (within 3 em), when that has no mark. (d) A number written 
 right-to-left letter ("و24", "and 24") is no plain reference. (e) Among such notes, one written from
 the left has its number after it, at the right edge ("Annual review. Rome. 10"): a raised or small
 number that ends the line goes before its text (`numbersAtRight`), when it stands where the numbers
-of the right-to-left notes do and counts on from the mark before it or up to the one after it. (f) A
+of the right-to-left notes do and counts on from the mark before it or up to the one after it. One
+in the text's own size must be of the size of those numbers too, and stand more than half an em from the text
+or be in turn with the marks on both sides. (f) A
 line written from the left among such notes starts a paragraph when the line above it, from the left
 too, stopped though the first word of this one had room there (`hadRoomAbove`): sources whose
 numbers cannot be read stay apart. *Origin:* new. *Why:* in a report with English sources one note

@@ -247,7 +247,8 @@ const xOverlaps = (a: Line, b: Line) =>
 /**
  * W-2177: where the notes of a zone start when their first lines are set in from the other lines:
  * plain numbers at one place right of the margin that count up, or one alone that opens the zone or
- * comes after the last note (`last`). Not when a number at the margin comes next as well.
+ * comes after the last note (`last`). Not when a number at the margin comes next as well, nor when
+ * the lines at the margin are not the notes' own: a page number far under a figure's numbered labels.
  */
 function notesSetIn(
   lines: Line[],
@@ -262,6 +263,13 @@ function notesSetIn(
   });
   const turn = (value: number, before: number | undefined) =>
     before !== undefined && value === before + 1;
+  const atLeft = (l: Line) => startOf(l) <= left + tol;
+  const nextRow = (a: Line, b: Line) => {
+    const step = Math.abs(a.baseline - b.baseline);
+    return step > 0.5 * a.size && step <= 2 * a.size;
+  };
+  const own = lines.some((l) => atLeft(l) && lines.some((o) => !atLeft(o) && nextRow(l, o)));
+  if (!own) return undefined;
   for (const a of marks) {
     if (a.x <= left + tol) continue;
     // At the head of the next column, beside all the lines before it (W-2114), is not set in.
@@ -284,6 +292,35 @@ function notesSetIn(
     return a.x;
   }
   return undefined;
+}
+
+/**
+ * W-2177: the lines of a zone centred on one axis, three or more in a row: they have no margin.
+ * Not lines that start or end under each other: a full note with its first line set in has one middle too.
+ */
+function centredLines(lines: Line[], tol: number): Set<Line> {
+  const out = new Set<Line>();
+  const right = (l: Line) => l.box.x + l.box.width;
+  const middle = (l: Line) => l.box.x + l.box.width / 2;
+  for (let from = 0; from < lines.length; ) {
+    const first = lines[from] as Line;
+    let to = from + 1;
+    for (; to < lines.length; to++) {
+      const [above, line] = [lines[to - 1] as Line, lines[to] as Line];
+      const step = line.baseline - above.baseline;
+      if (
+        step <= 0 ||
+        step > 2 * line.size ||
+        Math.abs(middle(line) - middle(first)) > 0.1 * line.size
+      )
+        break;
+      if (Math.abs(line.box.x - above.box.x) <= tol) break;
+      if (Math.abs(right(line) - right(above)) <= tol) break;
+    }
+    if (to - from > 2) for (const l of lines.slice(from, to)) out.add(l);
+    from = to;
+  }
+  return out;
 }
 
 /**
@@ -338,40 +375,51 @@ function numbersOnRows(lines: Line[]): Line[] {
  * W-2179: among right-to-left notes, one written from the left has its number after it, at the right
  * edge ("FAO. 2025. Damage … 10"). A raised or small number that ends such a line goes before the
  * text, when it stands where the numbers of the right-to-left notes do and counts on from the mark
- * before it or up to the one after it.
+ * before it or up to the one after it. One in the text's own size must be of the size of those
+ * numbers, and apart from the text by more than a space or in turn with the marks on both sides.
  */
 function numbersAtRight(lines: Line[]): Line[] {
   const end = (b: { x: number; width: number }) => b.x + b.width;
   const places = lines.flatMap((l) => {
     const mark = l.dir === "rtl" ? l.runs[0] : undefined;
     return mark && noteValue(lineMarker(l)) !== undefined && /^\s*\p{Nd}+[.)]?\s*$/u.test(mark.text)
-      ? [end(mark)]
+      ? [mark]
       : [];
   });
   if (!places.length) return lines;
   const atRight = (l: Line) => {
     const mark = l.runs.at(-1);
     const beside = l.runs.at(-2);
-    if (l.dir !== "ltr" || !mark || !beside || !/^\s*\p{Nd}{1,4}\s*$/u.test(mark.text))
+    if (!mark || !beside || lineMarker(l) || !/^\s*\p{Nd}{1,4}\s*$/u.test(mark.text))
       return undefined;
-    if (mark.script !== "sup" && mark.size >= 0.8 * beside.size) return undefined;
+    const small = mark.script === "sup" || mark.size < 0.8 * beside.size;
     const tol = 0.3 * l.size;
-    if (Math.abs(end(mark) - end(l.box)) > tol) return undefined;
-    return places.some((x) => Math.abs(x - end(mark)) <= tol)
-      ? digitValue(mark.text.trim())
-      : undefined;
+    const near = (a: number, b: number) => Math.abs(a - b) <= tol;
+    if (!near(end(mark), end(l.box))) return undefined;
+    if (
+      !places.some(
+        (at) =>
+          near(end(at), end(mark)) && (small || Math.abs(at.size - mark.size) <= 0.1 * l.size),
+      )
+    )
+      return undefined;
+    return {
+      value: digitValue(mark.text.trim()),
+      apart: small || mark.x - Math.max(...l.runs.slice(0, -1).map(end)) > 0.5 * l.size,
+    };
   };
   const marks = lines.flatMap((line) => {
     const last = atRight(line);
-    const value = last ?? (line.dir === "rtl" ? noteValue(lineMarker(line)) : undefined);
-    return value === undefined ? [] : [{ line, value, last: last !== undefined }];
+    const value = last?.value ?? (line.dir === "rtl" ? noteValue(lineMarker(line)) : undefined);
+    return value === undefined ? [] : [{ line, value, last }];
   });
   const moved = new Set(
     marks
-      .filter(
-        (m, i) =>
-          m.last && (marks[i - 1]?.value === m.value - 1 || marks[i + 1]?.value === m.value + 1),
-      )
+      .filter(({ value, last }, i) => {
+        const after = marks[i - 1]?.value === value - 1;
+        const before = marks[i + 1]?.value === value + 1;
+        return last && (last.apart ? after || before : after && before);
+      })
       .map((m) => m.line),
   );
   return lines.map((l) => {
@@ -420,9 +468,11 @@ function splitZones(zones: NoteZone[]): RawNote[] {
     } = shapes.get(zone) as ReturnType<typeof geometry>;
     if (!lines.length) continue;
     // The first-line indent: where marker lines start, if not at the margin.
-    const markerXs = lines.filter((l) => lineMarker(l)).map(startOf);
+    const centred = centredLines(lines, tol);
+    const aligned = lines.filter((l) => !centred.has(l));
+    const markerXs = aligned.filter((l) => lineMarker(l)).map(startOf);
     const before = notes.map(noteValue).findLast((n) => n !== undefined);
-    const setIn = notesSetIn(lines, startOf, left, tol, before);
+    const setIn = notesSetIn(aligned, startOf, left, tol, before);
     const indent = setIn ?? (markerXs.length ? Math.min(...markerXs) : left);
     let number: number | undefined;
     const borrowed = own === undefined && bookOffset !== undefined ? left + bookOffset : undefined;
@@ -466,10 +516,12 @@ function splitZones(zones: NoteZone[]): RawNote[] {
       if (
         marker &&
         ((current && inNextColumn(line, current)) ||
-          ((atStart || wider) &&
-            (setIn === undefined
-              ? startOf(line) <= left + 3 * em
-              : marker.skipRuns > 0 || value === undefined || inTurn || wider)))
+          (centred.has(line) && value !== undefined
+            ? number === undefined || value === number + 1
+            : (atStart || wider) &&
+              (setIn === undefined
+                ? startOf(line) <= left + 3 * em
+                : marker.skipRuns > 0 || value === undefined || inTurn || wider)))
       ) {
         current = { pageIndex: zone.pageIndex, paragraphs: [[line]], ...marker };
         notes.push(current);
@@ -477,6 +529,12 @@ function splitZones(zones: NoteZone[]): RawNote[] {
         return;
       }
       const indented = startOf(line) > left + tol;
+      // W-2177: the last centred note ends where the centred lines end.
+      if (current?.marker && i > 0 && !centred.has(line) && centred.has(lines[i - 1] as Line)) {
+        current = { pageIndex: zone.pageIndex, marker: "", paragraphs: [[line]], skipRuns: 0 };
+        notes.push(current);
+        return;
+      }
       if (!current) {
         if (i === 0 && continuesFrom) {
           // W-74: the top of the zone has no marker. It continues the previous page's last
@@ -518,7 +576,8 @@ function splitZones(zones: NoteZone[]): RawNote[] {
         current.paragraphs.at(-1)?.at(-1) === before &&
         Math.abs(startOf(before) - startOf(line)) <= tol &&
         edge - (before.box.x + before.box.width) <= 3 * em;
-      const parted = fromRight && !!before && hadRoomAbove(line, before, width, em);
+      const parted =
+        fromRight && current.marker !== "" && !!before && hadRoomAbove(line, before, width, em);
       if (parted || (indented && !quoted && (hang === undefined || startOf(line) > hang + tol)))
         current.paragraphs.push([line]);
       else (current.paragraphs.at(-1) as Line[]).push(line);

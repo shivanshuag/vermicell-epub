@@ -348,6 +348,9 @@ describe("S15 footnotes (W-71…W-76)", () => {
       expect.stringContaining("Ibid., 265-298."),
       expect.stringMatching(/274- ?300\.$/),
     ]);
+    // Its last line may end before the place where the numbers stand.
+    const short = [far(490, "95", "A source, pp. 20 and"), noteLine(0, 500, undefined, "23.")];
+    expect(link(short, ["^95"])).toMatchObject({ found: 1, linked: 1 });
     // One such number that opens the zone is a note; one inside a note, out of turn, is not.
     expect(link([far(490, "95", "A source.")], ["^95"]).linked).toBe(1);
     const inside = [noteLine(0, 490, "95", " He said that"), far(500, "300", "people came.")];
@@ -395,6 +398,97 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(link(wide, ["^9", "^10"])).toMatchObject({ found: 2, linked: 2 });
   });
 
+  it("takes no place from a page number far under numbered labels (W-2177)", () => {
+    const label = (y: number, text: string) => noteLine(0, y, undefined, text, 67);
+    const out = linkFootnotes({
+      blocks: [para("p1", 0, "The coils (2) lie between the poles.")],
+      zones: [
+        {
+          pageIndex: 0,
+          lines: [
+            label(200, "1. a tank of cold gas"),
+            label(211, "2. two wound coils"),
+            label(222, "3. a pole"),
+            noteLine(0, 700, undefined, "28 > 29"),
+          ],
+        },
+      ],
+    });
+    const texts = out.blocks.map((b) => ("content" in b ? noteText(b as NoteBlock) : ""));
+    expect(texts.join("|")).toMatch(/1\. a tank.*2\. two wound.*3\. a pole/);
+    expect(texts).toContain("28 > 29");
+  });
+  it("opens a note at each number of centred lines (W-2177)", () => {
+    const names = ["1. A Department of Skin, Town", "2. An Institute, Town", "3. A Hospital, Hill"];
+    const mid = (text: string, y: number) => {
+      const l = noteLine(0, y, undefined, text, 0);
+      return noteLine(0, y, undefined, text, 200 - l.box.width / 2);
+    };
+    const link = (lines: string[]) =>
+      linkFootnotes({
+        blocks: [para("p1", 0, "One", "^1", ", Two", "^2", ", Three", "^3")],
+        zones: [{ pageIndex: 0, lines: lines.map((t, i) => mid(t, 400 + 11 * i)) }],
+      });
+    expect(link(names)).toMatchObject({ found: 3, linked: 3 });
+    // The page's last lines, at the margin, are none of theirs.
+    const foot = linkFootnotes({
+      blocks: [para("p1", 0, "One", "^1", ", Two", "^2", ", Three", "^3")],
+      zones: [
+        {
+          pageIndex: 0,
+          lines: [
+            ...names.map((t, i) => mid(t, 400 + 11 * i)),
+            noteLine(0, 700, undefined, "Copyright of the authors."),
+            noteLine(0, 710, undefined, "Printed in a town."),
+          ],
+        },
+      ],
+    });
+    expect(foot.linked).toBe(3);
+    expect(notes(foot.blocks).map(noteText)[2]).toMatch(/A Hospital, Hill$/);
+    // A full note whose first line is set in as far on both sides is not centred.
+    const span = (y: number, text: string, x: number, width: number) => {
+      const l = noteLine(0, y, undefined, text, x);
+      return { ...l, box: { ...l.box, x, width } };
+    };
+    const full = linkFootnotes({
+      blocks: [para("p1", 0, "One", "^17", ", Two", "^18")],
+      zones: [
+        {
+          pageIndex: 0,
+          lines: [
+            span(400, "17 A short source.", 90, 80),
+            span(410, "18 A source with a long title that goes", 90, 228),
+            span(420, "on over all of the next line of the note", 60, 288),
+            span(430, "and over the one after it, as far as the", 60, 288),
+            span(440, "last.", 60, 20),
+          ],
+        },
+      ],
+    });
+    expect(full.linked).toBe(2);
+    expect(notes(full.blocks).map(noteText)[1]).toMatch(/as far as the last\.$/);
+    // Nor are right-to-left lines that end one right after the other.
+    const ragged = [
+      {
+        ...span(400, "17 \u05de\u05e7\u05d5\u05e8 \u05d0\u05e8\u05d5\u05da", 60, 280),
+        dir: "rtl" as const,
+      },
+      {
+        ...span(410, "\u05d5\u05e2\u05d5\u05d3 \u05de\u05e7\u05d5\u05e8", 64, 276),
+        dir: "rtl" as const,
+      },
+      { ...span(420, "\u05d5\u05e2\u05d5\u05d3 \u05d0\u05d7\u05d3", 60, 280), dir: "rtl" as const },
+      { ...span(430, "\u05e1\u05d5\u05e3.", 300, 40), dir: "rtl" as const },
+    ];
+    const right = linkFootnotes({
+      blocks: [para("p1", 0, "One", "^17", ".")],
+      zones: [{ pageIndex: 0, lines: ragged }],
+    });
+    expect(right).toMatchObject({ found: 1, linked: 1 });
+    // A number out of turn goes on with the line above.
+    expect(link([...names.slice(0, 2), "50 Long Street, Town and Country"]).found).toBe(2);
+  });
   it("ends an open note with a date before the next number (W-2177)", () => {
     const zone = (pageIndex: number, lines: Line[]) => ({ pageIndex, lines });
     const plain = (page: number, y: number, text: string) => noteLine(page, y, undefined, text);
@@ -429,11 +523,11 @@ describe("S15 footnotes (W-71…W-76)", () => {
 
   it("starts a note at a number after its text, in the right-to-left notes' place (W-2179)", () => {
     const EDGE = 540;
-    const arabic = (y: number, mark: string): Line => ({
+    const arabic = (y: number, mark: string, size = 6): Line => ({
       ...line(`${mark} منظمة دولية`, 400, y, {
         pageIndex: 0,
         runs: [
-          run(mark, EDGE - 6, y, { size: 6, width: 6, script: "sup" }),
+          run(mark, EDGE - 6, y, { size, width: 6, script: size < 9 ? "sup" : undefined }),
           run("منظمة دولية", 400, y, { size: 9, width: 130, gapBefore: "space" }),
         ],
       }),
@@ -497,11 +591,19 @@ describe("S15 footnotes (W-71…W-76)", () => {
     // Not a number out of turn, one in the text's own type, or one that stands elsewhere.
     const marks = (five: Line) => found(lines(five)).map((t) => t[0]);
     expect(marks(latin(520, "Review of 10", "2"))).toEqual(["4", "6", "7"]);
-    expect(marks(latin(520, "Pages 4 and", "5", { size: 9, script: undefined }))).toEqual([
-      "4",
-      "6",
-      "7",
-    ]);
+    const pages = latin(520, "Pages 4 and", "5", { size: 9, script: undefined });
+    expect(found([arabic(500, "4"), pages, arabic(530, "7")]).map((t) => t[0])).toEqual(["4", "7"]);
+    // In the text's own size it stands apart from the text.
+    const plain = latin(520, "First review, p. 9", "5", { size: 9, script: undefined });
+    const [text, mark] = plain.runs as [Line["runs"][number], Line["runs"][number]];
+    const apart = { ...plain, runs: [{ ...text, width: text.width - 5 }, mark] };
+    const own = (five: Line) =>
+      found([arabic(500, "4", 9), five, arabic(530, "7", 9)]).map((t) => t[0]);
+    expect(own(apart)).toEqual(["4", "5", "7"]);
+    expect(own(plain)).toEqual(["4", "7"]);
+    expect(marks(apart)).toEqual(["4", "6", "7"]);
+    // So does one after a source that opens with words written from the right.
+    expect(own({ ...apart, dir: "rtl" })).toEqual(["4", "5", "7"]);
     const inside = latin(520, "First review", "5", { x: 480 });
     expect(marks({ ...inside, box: { ...inside.box, width: 336 } })).toEqual(["4", "6", "7"]);
   });
