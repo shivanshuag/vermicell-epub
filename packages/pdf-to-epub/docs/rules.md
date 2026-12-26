@@ -4459,6 +4459,13 @@ chapter's number ("Chapter 1 Introduction", "Introduction"), the longer one stay
 title become one entry when the heading prints just the two. Any other entry stays, also one at the same
 place: a part, a chapter's first section. *Why:* every chapter stood twice in the list.
 
+**W-2272 Who speaks is no heading.** *(New in WP-HX; S14, `speakerLabels` in
+`s14-speaker-labels.ts`.)* The labels of a talk ("LK:", "Isabel:", at most `LABEL_MAX_WORDS` words) in a
+run of headings are bold text again when `RETURNING` of them or more come back after another's, in no
+fixed order; so are the other labels in a run with one of these names. A label that was cut off the paragraph it opens (W-1305) goes back to its start. Not tagged
+headings. *Why:* a contents list was filled with initials. *Could go wrong:* none seen;
+labels that come in one order ("Methods:", "Results:") stay.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

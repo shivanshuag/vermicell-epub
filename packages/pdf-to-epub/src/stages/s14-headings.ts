@@ -36,6 +36,7 @@ import type {
 import { allBold } from "./s9-paragraphs.ts";
 import { chapterSeries, numberValue } from "./s14-chapter-series.ts";
 import { evenSeries } from "./s14-series-levels.ts";
+import { speakerLabels } from "./s14-speaker-labels.ts";
 import { isContentsTitle } from "./s16-contents.ts";
 import { CAPTION_OPENS, CAPTION_START } from "./s16-floats.ts";
 import { opensReferences, referenceTitle } from "./s16-references.ts";
@@ -516,6 +517,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     navFlat = headingNav(blocks);
   }
 
+  navFlat = speakerLabels(blocks, navFlat, fire);
   navFlat = referenceHeads(blocks, navFlat, stats.bodySize, fire);
   navFlat = numberGaps(blocks, navFlat, inText, fire);
   abstractUnquoted(blocks, fire);
