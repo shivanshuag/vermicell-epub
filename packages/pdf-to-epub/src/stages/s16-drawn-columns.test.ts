@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { line, page } from "../../test/lines.ts";
+import type { Line, TableGrid } from "../types.ts";
+import { tableGrid } from "./s16-tables.ts";
+
+type Piece = [x: number, text: string];
+/** A line of a table from its pieces, five points a character. */
+const at = (y: number, ...pieces: Piece[]): Line[] =>
+  pieces.map(([x, text]) => ({ ...line(text, x, y), float: "t" }));
+
+/** Borders drawn one piece per cell, at each height. */
+const borders = (edges: number[], ys: number[]) =>
+  ys.flatMap((y) =>
+    edges.slice(1).map((x, i) => ({
+      box: { x: edges[i] as number, y, width: x - (edges[i] as number), height: 0 },
+      stroke: true,
+      fill: false,
+    })),
+  );
+const shape = (lines: Line[], paths: ReturnType<typeof borders>, top = 88) =>
+  tableGrid(page(0, lines, { paths }), "t", { x: 50, y: top, width: 300, height: 120 }, 10);
+const cells = (g: TableGrid | undefined) =>
+  g?.rows.map((r) => r.map((c) => c.lines.map((l) => l.text).join(" ")));
+
+const EDGES = [50, 150, 200, 250, 300, 350];
+
+describe("W-2210 columns that the borders of the cells show", () => {
+  const rows = [
+    ...at(120, [54, "Cost of a house"], [160, "0.64"], [210, "0.11"], [260, "0.40"], [310, "0.13"]),
+    ...at(135, [54, "All the figures below are for homes sold before they were built"]),
+    ...at(150, [54, "Rent"], [160, "0.55"], [210, "0.10"], [260, "0.42"], [310, "0.12"]),
+    ...at(165, [54, "Wages"], [160, "0.50"], [210, "0.18"], [260, "0.44"], [310, "0.15"]),
+  ];
+  const head = at(100, [170, "First group"], [270, "Later group"]);
+
+  it("keeps a figure in each, though a line across closes the gaps", () => {
+    const g = shape([...head, ...rows], borders(EDGES, [88, 107, 170]));
+    expect(cells(g)?.[1]).toEqual(["Cost of a house", "0.64", "0.11", "0.40", "0.13"]);
+    expect(cells(g)?.at(-1)).toEqual(["Wages", "0.50", "0.18", "0.44", "0.15"]);
+    // The line across is a row of its own, over the columns it covers.
+    const across = g?.rows.find((r) => r[0]?.lines[0]?.text.startsWith("All the"));
+    expect(across?.[0]?.span).toBeGreaterThan(3);
+  });
+
+  it("sets a heading over the columns it is centred on", () => {
+    const g = shape([...head, ...rows], borders(EDGES, [88, 107, 170]));
+    expect(g?.head).toBe(1);
+    expect(g?.rows[0]?.filter((c) => c.lines.length).map((c) => c.span)).toEqual([2, 2]);
+  });
+
+  it("leaves the columns alone where a row's words run over an edge", () => {
+    const wide = at(180, [54, "Interest"], [160, "from 0.31 to 0.95"], [310, "0.16"]);
+    const g = shape([...head, ...rows, ...wide], borders(EDGES, [88, 107, 185]));
+    expect(g?.rows.some((r) => r.length === 5)).toBeFalsy();
+  });
+
+  it("makes no heading of the first row under the borders when the names stand over them", () => {
+    const names = at(
+      84,
+      [54, "Item"],
+      [152, "Coefficient"],
+      [210, "p"],
+      [252, "Coefficient"],
+      [310, "p"],
+    );
+    const body = rows.filter((l) => l.baseline !== 135);
+    const g = shape([...names, ...body], borders(EDGES, [107, 125, 140, 155, 170]), 74);
+    const first = cells(g)?.findIndex((r) => r[0] === "Cost of a house") ?? -1;
+    expect(first).toBeGreaterThanOrEqual(g?.head ?? 9);
+  });
+});
+
+describe("W-2211 two rows of headings over rows bordered one by one", () => {
+  it("are both headings where the corner over the rows' names is empty", () => {
+    const lines = [
+      ...at(97, [160, "2023"], [230, "2024"], [310, "2025"]),
+      ...at(112, [210, "Q3"], [260, "Q4"], [310, "Q1"]),
+      ...at(127, [54, "Prices, change on the year"]),
+      ...at(142, [54, "Rents"], [160, "3.4"], [210, "3.1"], [260, "3.0"], [310, "2.9"]),
+      ...at(157, [54, "Wages"], [160, "1.8"], [210, "1.7"], [260, "1.6"], [310, "1.5"]),
+      ...at(172, [54, "Loans"], [160, "2.8"], [210, "2.7"], [260, "2.6"], [310, "2.5"]),
+    ];
+    const g = shape(lines, borders(EDGES, [88, 117, 132, 147, 162, 177]));
+    expect(g?.head).toBe(2);
+    expect(cells(g)?.[3]).toEqual(["Rents", "3.4", "3.1", "3.0", "2.9"]);
+  });
+});

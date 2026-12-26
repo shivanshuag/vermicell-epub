@@ -5874,6 +5874,26 @@ a cut label still tells the figures apart ("Last 3 months"). Where one row alone
 table. *Could go wrong:* rows of figures under an indented label ("Male"
 under "Sex") have no text that is set in, so they stay rows.
 
+**W-2210 Columns drawn by the borders of the cells.** *(New in WP-IF; S16 `drawnColumns`, `headReach`.)*
+Without upright rules the columns were read from the white gaps between the words. A line across the
+table (the name of a group of rows, a wide cell) closes them, and two to eight columns became one cell
+with all their figures. Many such tables draw their level borders one piece per cell, and the pieces
+meet at the edges of the columns. A chain of `BORDER_PIECES` pieces or more across the whole table
+gives the columns when it shows more of them than the gaps do, each holds text on two lines or more,
+and no text runs over an edge but a line alone or the first two lines of the headings. A line alone
+is one phrase: its pieces stand close together and no edge lies in a clear space between them. It is
+a row of its own that spans the columns it covers. A heading that runs over an edge spans the columns
+it is centred on, up to its neighbours or to the upright strokes beside it; two or more headings
+under it, over parts of its columns, are a second row. When the gaps were found only by leaving out
+the labels of groups (W-2039), as many drawn columns are enough. When this leaves no grid, the gaps
+decide as before.
+
+**W-2211 Two rows of headings over rows bordered one by one.** *(New in WP-IF; S16 `gridOf`.)* A border
+drawn cell by cell under the second line of a table ends the headings only when they are bold, as it
+may end a first row of data cut over two lines. It ends them too when the corner over the rows' names
+is empty and most rows below are bordered one by one: there no row is cut. The years stood over the
+quarters, and the quarters were a row of data.
+
 **W-2213 A sign drawn apart from its figure starts a cell.** *(New in WP-IF; S16 `startsRow`.)* A line on
 which most columns start a cell begins a row (W-130), and a signed figure starts one (W-1248). Many
 papers draw the minus sign in a maths font, a piece of its own: such a line did not count, and where its first column
