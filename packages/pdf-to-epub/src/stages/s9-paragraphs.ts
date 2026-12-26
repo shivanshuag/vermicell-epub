@@ -30,6 +30,7 @@ import type {
   Box,
   ItemMarker,
   Line,
+  LineRun,
   MarginStats,
   PageLayout,
   PageZones,
@@ -487,6 +488,8 @@ interface LineInfo {
   turnover?: number;
   /** W-2186: this numbered item is an entry of a list of references. */
   entry?: boolean;
+  /** W-2264: a piece of the line stands apart, at an edge it shares with other lines. */
+  parted?: boolean;
 }
 
 /**
@@ -1010,6 +1013,7 @@ const DASH_MARKER = /^[-–—]$/u;
 function markTurnovers(infos: LineInfo[], bodySize: number) {
   const items = infos.flatMap((b, k) => (b.item?.family === "digit" ? [k] : []));
   if (items.length < 2) return;
+  markParted(infos);
   const done = new Set<number>();
   for (const k of items) {
     if (done.has(k)) continue;
@@ -1018,7 +1022,8 @@ function markTurnovers(infos: LineInfo[], bodySize: number) {
     for (const j of list) done.add(j);
     const seconds = list.flatMap((j) => {
       const next = infos[j + 1];
-      const dx = next && !next.item ? next.left - at : 0;
+      const own = next && !next.item && !ownLine(infos[j] as LineInfo, infos[j] as LineInfo, next);
+      const dx = own ? next.left - at : 0;
       return next && dx > SAME_LEFT_TOL && dx <= TURNOVER_MAX_EM * bodySize ? [next.left] : [];
     });
     const turnover = seconds.find(
@@ -1046,9 +1051,48 @@ function atTurnover(infos: LineInfo[], start: number, k: number, frame: Frame): 
   const a = infos[k - 1] as LineInfo;
   const b = infos[k] as LineInfo;
   if (first.turnover === undefined || b.item || DOTTED.test(b.line.text)) return false;
+  if (ownLine(first, a, b)) return false;
   if (!near(b.left, first.turnover)) return false;
   return first.entry === true || !hadRoom(a.line, b.line, frameAt(frame, a));
 }
+/**
+ * W-2264: line `b` under line `a` is no turnover of the numbered item `first`: both end in a
+ * piece set apart (the page number of a contents entry, a line of the column beside the list), so
+ * each is a line of its own, or `b` opens with a deeper number of the item ("2.1" under "2.").
+ */
+function ownLine(first: LineInfo, a: LineInfo, b: LineInfo): boolean {
+  if (a.parted && b.parted) return true;
+  const number = /\d+/.exec(first.item?.marker ?? "")?.[0];
+  const deeper = /^\s*(\d+)\.\d+(?:\.\d+)*\.?\s/u.exec(b.line.text)?.[1];
+  return number !== undefined && deeper === number;
+}
+/**
+ * W-2264: marks the lines whose last piece, after a gap of an em or more, starts or ends where
+ * that of PARTED_MIN lines does. The gap after an item's own number does not count, and the wide
+ * spaces of a justified line fall where they like.
+ */
+function markParted(infos: LineInfo[]) {
+  const pieces = infos.map((info) => {
+    const runs = info.line.runs;
+    const label = info.item && !/\s\S/u.test(runs[0]?.text.trim() ?? "") ? 1 : 0;
+    for (let i = runs.length - 1; i > label; i--) {
+      const [prev, run] = [runs[i - 1] as LineRun, runs[i] as LineRun];
+      if (run.x - (prev.x + prev.width) < info.line.size) continue;
+      const last = runs.at(-1) as LineRun;
+      return [run.x, last.x + last.width] as const;
+    }
+    return undefined;
+  });
+  for (const [k, p] of pieces.entries()) {
+    if (!p) continue;
+    const shared = (e: 0 | 1) => pieces.filter((q) => q && near(p[e], q[e])).length;
+    // Lines of running text end at one edge too: there the piece is short, a number.
+    const end = shared(1) >= PARTED_MIN && p[1] - p[0] <= 3 * (infos[k] as LineInfo).line.size;
+    if (shared(0) >= PARTED_MIN || end) (infos[k] as LineInfo).parted = true;
+  }
+}
+/** W-2264: the lines, at least, that share the edge of what stands apart. */
+const PARTED_MIN = 3;
 /** W-2185: a line that opens with a dot of its own ("·Kim, Lee, eds."), under a book's title. */
 const DOTTED = /^\s*[·・‧•]/u;
 /** W-2185: how far in from its number an item's second line may stand, × the body size. */
@@ -1683,6 +1727,7 @@ function entryRunsOn(seg: LineInfo[], k: number, start = 0): boolean {
   const first = seg[start] as LineInfo;
   const b = seg[k] as LineInfo;
   if (!first.entry || b.item || DOTTED.test(b.line.text)) return false;
+  if (ownLine(first, seg[k - 1] as LineInfo, b)) return false;
   if (sizeChange((seg[k - 1] as LineInfo).line.size, b.line.size)) return false;
   for (let j = start + 1; j <= k; j++)
     if (!near((seg[j] as LineInfo).left, first.turnover)) return false;

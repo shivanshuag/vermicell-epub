@@ -44,6 +44,23 @@ describe("W-115 reference lists (new in paper round)", () => {
     expect((r.blocks[0] as ParagraphBlock).className).toBeUndefined();
   });
 
+  it("W-2263: a copyright notice after the list joins no part of it", () => {
+    const at = (id: string, x: number, y: number, words: string) => {
+      const box = { x, y, width: 200, height: 8 };
+      const own = { pageIndex: 5, text: words, size: 8, baseline: y + 8, box, runs: [] };
+      return para(id, words, { lines: [own as unknown as Line] });
+    };
+    const notice = "© 2026 by the authors. This is an open article.";
+    const blocks: Block[] = [
+      heading("References"),
+      at("r1", 50, 100, "[1] A. Smith, “A study of things,” J. Things, 2020."),
+      at("e1", 50, 200, "Editor of this article: B. Jones, PhD (EIC)"),
+      // Set further in, as the turnover of an entry is.
+      at("c1", 120, 660, notice),
+    ];
+    expect(markReferences(blocks, 10).blocks.map(text)).toContain(notice);
+  });
+
   it("finds an unheaded run of numbered entries at the end", () => {
     const body = Array.from({ length: 10 }, (_, i) =>
       para(`b${i}`, `Body paragraph ${i} goes on.`),

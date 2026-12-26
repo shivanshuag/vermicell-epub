@@ -48,6 +48,83 @@ describe("W-2185 the items of a list share their hanging indent", () => {
   });
 });
 
+describe("W-2264 what is no turnover of a numbered item", () => {
+  /** A line with a piece set apart, its left edge at `to`. */
+  const parted = (text: string, x: number, piece: string, to: number): Item => {
+    const l = { text, x };
+    const pad = { c: [{ text: l.text }, { text: piece, gap: "tab" }], s: { x: l.x } } as Item;
+    return Object.assign(pad, { to });
+  };
+  const build = (items: Item[]) => {
+    const lines = stack(items);
+    for (const [k, it] of items.entries()) {
+      const to = (it as { to?: number }).to;
+      const l = lines[k] as (typeof lines)[number];
+      const last = l.runs.at(-1);
+      if (to === undefined || !last) continue;
+      last.x = to;
+      l.box.width = to + last.width - l.box.x;
+    }
+    const zone = { pageIndex: 0, regions: [region(lines)], notes: [], continuesNote: false };
+    return buildParagraphs(zone, stats({})).map((p) => p.lines.map((l) => l.text));
+  };
+  it("a contents entry takes in no entry under it (should fire)", () => {
+    const row = (text: string, x: number, page: number) => parted(text, x, `p. ${page}`, 325);
+    const got = build([
+      row("1. The start of it", 60, 10),
+      row("2. The festival as it is", 60, 11),
+      row("In search of a word", 90, 11),
+      row("From the rite on", 90, 15),
+      row("3. A short history", 60, 27),
+      row("When all began", 90, 27),
+      row("4. What it is for", 60, 42),
+      row("What it does", 90, 42),
+    ]);
+    for (const n of ["1.", "2.", "3.", "4."])
+      expect(got.find((p) => p[0]?.startsWith(n))).toHaveLength(1);
+  });
+  it("the rest of an entry under wide spaces that meet goes on with it (should not fire)", () => {
+    const got = build(
+      [1, 2, 3].flatMap((n) => [
+        parted(`[${n}] A. Name and others, 200${n}, pp. 3-4`, 50, "and", 335),
+        at("Development.", 78),
+      ]),
+    );
+    expect(got.map((p) => p.length)).toEqual([2, 2, 2]);
+  });
+  it("nor does an item go on with its own deeper number (should fire)", () => {
+    const got = build(
+      [1, 2, 3].flatMap((n) => [
+        at(`${n}. Heading ${words(44)} at`, 60, 350),
+        at(`${n}.1. Under ${words(44)} at`, 90, 350),
+      ]),
+    );
+    for (const n of ["1. ", "2. ", "3. "])
+      expect(got.find((p) => p[0]?.startsWith(n))).toHaveLength(1);
+  });
+  it("an entry takes in no line that the column beside it is read into (should fire)", () => {
+    const got = build(
+      [1, 2, 3].flatMap((n) => [
+        parted(`[${n}] A. Name and others, 200${n}, pp. 3-4 and`, 50, "Address of", 300),
+        parted("Study of the things we saw of", 90, "12 Garden", 300),
+        at("in the end.", 90),
+      ]),
+    );
+    for (const n of ["[1]", "[2]", "[3]"])
+      expect(got.find((p) => p[0]?.startsWith(n))).toHaveLength(1);
+  });
+  it("an entry with one wide space is whole (should not fire)", () => {
+    const got = build([
+      ...entry(1, `the ${words(50)}`),
+      parted("[2] A. Name and others, 2002, pp. 3-4", 50, "or", 340),
+      at(`Alava, ${words(48)}`, 78, 350),
+      at("rest of it (2002).", 78),
+      ...entry(3, `Alava, ${words(48)}`),
+    ]);
+    expect(got.map((p) => p.length)).toEqual([3, 3, 3]);
+  });
+});
+
 /** A full line, which gives the region its measure. */
 const wide = at(`${words(58)}.`, 50, 350);
 

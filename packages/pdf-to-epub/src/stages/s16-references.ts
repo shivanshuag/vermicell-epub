@@ -286,6 +286,8 @@ function continues(prev: Para, next: Para, bodySize: number): boolean {
   const text = inlineText(next.content).trim();
   const before = inlineText(prev.content).trim();
   if (!text) return true;
+  // W-2263: a copyright notice at the foot of the list's last page is nobody's turnover.
+  if (text.startsWith("©")) return false;
   const p0 = prev.lines?.[0];
   const n0 = next.lines?.[0];
   const sameColumn =

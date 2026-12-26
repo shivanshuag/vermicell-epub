@@ -381,6 +381,34 @@ describe("S6 reading order and columns", () => {
     expect(build((k) => `${(k * 7) % 5}`).length).toBeGreaterThan(1);
   });
 
+  it("W-2263: two gutters of the book that meet in one gap of a page are one", () => {
+    // Odd and even pages have their gutters 34 pt apart; this page's column runs through one.
+    const gutters = [
+      { mid: 231, left: 224, right: 238, fromText: 181 },
+      { mid: 265, left: 258, right: 272, fromText: 181 },
+    ];
+    const grid = { gutters, pages: [0, 1, 2, 3], eligible: 5 };
+    const beside = ["Address of the author", "Institute of Botany", "12 Garden Street, Town"];
+    const lines: Line[] = [];
+    for (let k = 0; k < 40; k++) {
+      const y = 100 + 12 * k;
+      const own = run(`L${k} ${bodyText(0, k, 40)}`, 50, y, { width: 207.5 });
+      const text = beside[k];
+      // The two columns share their rows, and S3 has one line for both.
+      const other = text ? [run(text, 272.4, y, { width: 110, gapBefore: "tab" as const })] : [];
+      lines.push(line("", 50, y, { runs: [own, ...other], row: k }));
+    }
+    // The foot, set flush right: its first line is short, but it is not the column's.
+    lines.push(line("© by the authors.", 400, 640, { width: 80, row: 50 }));
+    lines.push(line("This is an open article under a licence.", 200, 650, { width: 280, row: 51 }));
+    const layout = orderPage(page(3, lines), { grid });
+    expect(layout.columns).toBe(2);
+    const t = textOf(layout);
+    expect(t.slice(0, 40).every((s) => /^L\d/.test(s))).toBe(true);
+    expect(t.slice(40, 43)).toEqual(beside);
+    expect(layout.regions.at(-1)?.lines).toHaveLength(2);
+  });
+
   it("reads a full-width caption set close above two columns as a band (W-23, WP-C)", () => {
     const caption = [0, 1, 2, 3, 4, 5].map((k) =>
       line(`Cap${k} ${bodyText(4, k, 90)}`, 50, 60 + 10 * k, { width: 430, size: 8 }),

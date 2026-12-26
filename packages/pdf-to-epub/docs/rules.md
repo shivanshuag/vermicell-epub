@@ -3540,6 +3540,14 @@ no entry is verse. A gap still does. *Why:* names, title and journal are often s
 or in ragged lines ("Koch A et al." / "Electroanatomic reconstruction …" / "Heart Rhythm 2006;…"), and each
 stood apart from its entry.
 
+**W-2264 What is no turnover of a numbered item.** *(New in WP-HR; S9 `ownLine`, `markParted`; changes
+W-2185, W-2186.)* A line at the hanging indent does not go on with the item when both it and the line above
+end in a piece set apart: after a gap of an em or more it starts at an edge that `PARTED_MIN` lines share, or is
+short and ends at one. That is the page number of a contents entry, or a line of the column beside the
+list. A line with no such piece is the rest of a title, or of an entry with one wide space. Nor does a line that opens with a deeper number of the item ("2.1" under "2."). Such lines give no
+hanging indent either. *Why:* a page number set at the right margin fills its line, so "2. The festival p. 11" had no room left
+and took in all the entries under it ("2.1 In search of a definition p. 11 2.2 …").
+
 **W-2187 A list of authors runs on.** *(New in WP-HR; S9 `namesRunOn`; changes W-36, W-38, W-62.)* A line
 with two names with initials or more (one after an item's number) that stops at a comma or an "and" goes on
 in a line that opens with initials and a name, followed by a comma, an "and" or the line's end. The
@@ -11212,6 +11220,17 @@ A paragraph with no number of its own, in the entry's type size, between entry N
 rest of N when it brings what N lacks: N has no year and the paragraph has one, or N stops mid-phrase and
 the paragraph holds a year or a page range. *Why:* only a paragraph that opened in lower case or with a
 digit was joined to a list's last item. A running title between two entries brings no year, and what W-2182 sets apart is passed over.
+
+**W-2263 Two of the book's gutters in one gap of a page.** *(New in WP-HR; S6 `fitGrid` and
+`regionsFor`, S16 `continues`.)* Odd and even pages with mirrored margins give the book two gutters
+(W-117). On a last page both can come to stand for the same gap, one of them moved there (W-384);
+gutters that overlap are one. *Why:* counted as two, they asked for a third column between them, so
+a page whose right column holds a few lines only (an address beside the last references) had no
+columns, and each of those lines was read into the reference beside it. On such a page the short
+first line of a notice set flush right at the foot ("© by the authors." over the licence) stays with
+the line below it, and S16 joins no block that opens with "©" to the block before it.
+*How it could go wrong:* a small table on a page with no other columns, whose cells part exactly at
+the book's gutter, is read by columns; before, that already held for books with one gutter.
 
 **W-1334 A numbered turnover in an author-year list.** *(New in WP-DQ; S16 `markRange`.)* A
 one-item numbered list right after an entry that opens with an author and has no number of its own

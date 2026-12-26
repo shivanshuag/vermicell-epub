@@ -957,7 +957,11 @@ function fitGrid(
     1,
     Math.round((within.length >= 2 ? COLUMN_CROSS_FACTOR : GRID_SOLO_CROSS) * rowCount),
   );
-  const inside = within.filter((g) => crossing(g) <= allowed);
+  // W-2263: the odd and the even pages' gutters can both have moved to one gap of this page: one
+  // gutter. Counted as two, they asked for a third column between them, and none was found.
+  const inside = within
+    .filter((g) => crossing(g) <= allowed)
+    .filter((g, i, all) => !all.slice(0, i).some((h) => g.left < h.right && h.left < g.right));
   if (inside.length === 0) return [];
   inside.sort((a, b) => a.mid - b.mid);
   if (rowCount >= COLUMN_MIN_ROWS && validColumns(lines, inside, em)) return inside;
@@ -2336,6 +2340,22 @@ function regionsFor(
     if (!next || "barrier" in next || next.spanning) return true;
     return next.line.baseline - piece.line.baseline > 1.5 * pitch;
   };
+  // W-2263: the short first line of a band set flush right at the page's foot (the owner over the
+  // sentence of a licence) stands in the last column, but it is the band's: it ends where the
+  // band ends, starts away from the column's edge, and has blank space above it on the page.
+  const headOfBand = (i: number, piece: Piece): boolean => {
+    const next = pieces[i + 1];
+    const g = gutters.at(-1);
+    if (!g || !next || "barrier" in next || !next.spanning) return false;
+    const [a, b] = [piece.line, next.line];
+    const end = (l: Line) => l.box.x + l.box.width;
+    if (Math.abs(end(a) - end(b)) > 0.1 * em || a.box.x - g.right <= em) return false;
+    if (b.baseline - a.baseline > 1.5 * a.size || Math.abs(a.size - b.size) > 0.1 * em)
+      return false;
+    const last = pieces[i - 1];
+    if (!last || "barrier" in last) return false;
+    return a.box.y - (last.line.box.y + last.line.box.height) > FOOT_GAP_LINES * a.size;
+  };
   const inBetween = betweenColumns(
     pieces.filter((p): p is Piece => !("barrier" in p)),
     em,
@@ -2346,7 +2366,7 @@ function regionsFor(
       flushSpanning();
     } else if (inBetween.has(piece)) {
       between.push(piece.line);
-    } else if (piece.spanning || tailOfBand(i, piece)) {
+    } else if (piece.spanning || tailOfBand(i, piece) || headOfBand(i, piece)) {
       flushColumns();
       spanning.push(piece.line);
     } else {
