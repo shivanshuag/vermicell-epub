@@ -1244,7 +1244,8 @@ only where the step found is wider than the book's and most of the region's line
 it that ran out of room: below any other line the gap is read against the book's own step, so a
 heading or a line set short keeps its place. Nor does it join a line lettered in the script itself
 ("ב. …"), or one that starts more than `ITEM_HANG_MAX_EM` from the start of the line above (prose
-below half a line of verse). Not in a region with a line in pieces. *Origin:* new. *Why:* a list or a page
+below half a line of verse), nor a line under one that starts past the middle of the column: that
+was set to the far side (a name and an office under a letter). Not in a region with a line in pieces. *Origin:* new. *Why:* a list or a page
 set looser than the book's body came out one line to a paragraph in those scripts only.
 
 **W-741 A line set short mid-sentence ends no paragraph.** *(New in WP-AK; S9 `softBreak`;
@@ -3758,7 +3759,8 @@ once the items "c." and "ii)" stood whole in one list, "iii)" was left over as a
 **W-1909 Text under a wrapped list item does not open its page.** *(New in WP-GR; S10
 `classifyBlocks`; changes W-42.)* The first paragraph of a page after a short page is a heading
 candidate by its place alone (W-42(e)). Where a list item on two or more lines stands above it, it
-has no such cue. *Origin:* new. *Why:* once an item was whole, the line under its table ("The
+has no such cue, unless each of its words, two or more, opens with a capital and no stop ends it
+("Real Rates"). *Origin:* new. *Why:* once an item was whole, the line under its table ("The
 forecast for the portfolio is:") was the page's first paragraph and became a chapter.
 
 ### S12 Cross-page joins (whole book)
@@ -3893,7 +3895,11 @@ N's part by the length of P's lines (`unmarkedTail`). A paragraph W-640 joined i
 it is whole, or when larger text after it (`textRunsOn`: the text after a quotation) stops in
 mid-sentence; one that ends its page's text is the paragraph the next page or column may go on with.
 Text set apart under a paragraph that is whole now (a quotation that ends in "[my emphasis]") still does
-not run on into a capital in that paragraph's own type on the next page.
+not run on into a capital in that paragraph's own type on the next page. A paragraph joined over blocks
+set apart stands before them; when it still stops in mid-sentence
+(after a letter, a comma or a hyphen) and text in its type comes later, the
+blocks on the page it began on go before it (`standNextToRest`), so that they do not part it from what
+may be its rest.
 *Origin:* new. *Why:* a column that ends early
 over notes, a box or white space, and one that starts low under a picture or beside a pull quote,
 cut the paragraph in the middle of a sentence. *How it could go wrong:* where a line of the text

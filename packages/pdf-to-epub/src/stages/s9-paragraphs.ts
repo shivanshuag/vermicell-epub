@@ -956,7 +956,7 @@ function withRegionPitch(infos: LineInfo[], stats: BookStats, frame: Frame): Reg
     // came out near zero, and every line of its paragraphs stood alone.
     if (d < SAME_ROW_EM * R) continue;
     // W-1903: in a script without case, a line that ran out of room is inside a sentence.
-    if (noRoom && caselessGoesOn(a, b)) caseless.push(d);
+    if (noRoom && caselessGoesOn(a, b, frame)) caseless.push(d);
     if (!/^\p{Ll}/u.test(start)) continue;
     steps.push(d);
     if (noRoom) wraps.push(d);
@@ -999,18 +999,26 @@ type RegionStats = BookStats & { caselessPitch?: number };
 /**
  * W-1903: line b opens with a letter of a script without case and may go on line a: it is no item
  * (nor one lettered in that script, "ב. …"), and it starts near a's start, not across the page
- * from it as prose does below half a line of verse.
+ * from it as prose does below half a line of verse. A line that starts past the middle of the
+ * column was set to its far side (a name and an office under a letter) and did not run out of room.
  */
-function caselessGoesOn(a: LineInfo, b: LineInfo): boolean {
+function caselessGoesOn(a: LineInfo, b: LineInfo, frame: Frame): boolean {
+  if (a.left > (frame.left + frame.right) / 2) return false;
   const text = b.line.text.trimStart();
   if (b.item || !/^\p{Lo}/u.test(text) || /^\p{Lo}\p{M}*[.)]\s/u.test(text)) return false;
   return Math.abs(b.left - a.left) <= ITEM_HANG_MAX_EM * a.line.size;
 }
 
 /** The stats to read the gap between two lines with: W-1903's step where it holds. */
-function gapStats(a: LineInfo, b: LineInfo, noRoom: boolean, stats: RegionStats): BookStats {
+function gapStats(
+  a: LineInfo,
+  b: LineInfo,
+  noRoom: boolean,
+  frame: Frame,
+  stats: RegionStats,
+): BookStats {
   const linePitch = stats.caselessPitch;
-  if (linePitch === undefined || !noRoom || !caselessGoesOn(a, b)) return stats;
+  if (linePitch === undefined || !noRoom || !caselessGoesOn(a, b, frame)) return stats;
   return { ...stats, linePitch, spaced: stats.spaced && linePitch < stats.paraPitch };
 }
 
@@ -1466,7 +1474,8 @@ function boundarySignal(
       OPEN_RELATION_END.test(a.line.text) ||
       (noRoom && tallInk(a.line, b.line)));
   const wrapped = inSentence && noRoom;
-  if (gapAbove(a.line, b.line, gapStats(a, b, noRoom, stats), inSentence, wrapped)) return "a";
+  if (gapAbove(a.line, b.line, gapStats(a, b, noRoom, frame, stats), inSentence, wrapped))
+    return "a";
   // W-81 (changed in paper round): a float's caption (W-114) is a paragraph of its own.
   if (a.line.caption !== b.line.caption) return "a";
   // (c) size, bold or mono change against the paragraph.

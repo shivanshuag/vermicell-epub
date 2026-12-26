@@ -87,6 +87,8 @@ interface Held {
   size: number;
   /** The blocks after it in its segment, all set apart from it (or skippable). */
   after: Block[];
+  /** The blocks of whole segments set apart from it that came since. */
+  over?: Block[];
 }
 
 export function joinPages(input: CrossPageInput): CrossPageResult {
@@ -131,6 +133,8 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
   let outer: Held | undefined;
   // W-1901: the held paragraph that this segment's text ended, for the next segment alone.
   let whole: Held | undefined;
+  // W-1901: the paragraphs W-640 joined, with their type size and the blocks between their parts.
+  const passed = new Map<ParagraphBlock, { size: number; over: Block[] }>();
   const counted = (seg: Segment) => {
     if (seg.column) joins.crossColumn++;
     else joins.crossPage++;
@@ -181,6 +185,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     if (held && k < 0) {
       // The whole segment is set apart (a box, a pull quote, a caption): the held paragraph
       // may still go on after it.
+      held.over = [...(held.over ?? []), ...seg.blocks];
       keepOpen(seg);
       // W-2037: the text set apart may be the one that runs on. One that stops in the middle of a
       // sentence is held in its turn, until a segment that ends whole gives the first one back.
@@ -200,6 +205,8 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       });
       if (verdict === true) {
         appendParagraph(held.p, m);
+        const over = [passed.get(held.p)?.over, held.after, held.over, seg.blocks.slice(0, k)];
+        passed.set(held.p, { size: held.size, over: over.flatMap((bs) => bs ?? []) });
         seg.blocks.splice(k, 1);
         fire("W-640");
         counted(seg);
@@ -331,6 +338,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       outer = undefined;
     }
   }
+  for (const [p, { size, over }] of passed) standNextToRest(p, size, over, segments);
   return { blocks: segments.flatMap((s) => s.blocks), joins, rules };
 
   /** (Changed with W-1776) a paragraph that filled the whole segment is held past its end too. */
@@ -362,6 +370,46 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       }
     }
   }
+}
+
+/**
+ * W-1901: W-640 joined P over blocks set apart from it, which now stand after it. When P still stops
+ * in mid-sentence (after a letter, a comma or a hyphen) and text of its own type comes later, that may be its rest, and those blocks would
+ * stand between the two; they go before P (where P began a new page, after its mark). Only
+ * blocks on the page P began on: a block of a later page would come before that page's mark.
+ */
+function standNextToRest(p: ParagraphBlock, size: number, over: Block[], segments: Segment[]) {
+  // Not "… nobody else reports it.)12": a note's number may close the sentence.
+  if (!/[\p{L}\p{M},\-‐]$/u.test(inlineText(p.content).trimEnd())) return;
+  const home = segments.find((s) => s.blocks.includes(p));
+  if (!home) return;
+  const later = segments
+    .slice(segments.indexOf(home))
+    .flatMap((seg) => seg.blocks.map((b) => ({ b, seg })));
+  later.splice(0, later.findIndex((x) => x.b === p) + 1);
+  const rest = later.findIndex(({ b }) => {
+    const own = typeSize(b);
+    return (
+      b.kind === "paragraph" &&
+      !skippable(b) &&
+      !over.includes(b) &&
+      own !== undefined &&
+      sameSize(own, size)
+    );
+  });
+  const moved = later
+    .slice(0, Math.max(rest, 0))
+    .filter(({ b }) => over.includes(b) && !skippable(b));
+  if (!moved.length || moved.some((x) => x.seg.page !== home.page)) return;
+  const mark = p.content[0];
+  if (mark?.kind === "page") {
+    const top = markerHome((moved[0] as { b: Block }).b);
+    if (!top) return;
+    p.content = p.content.slice(1);
+    top.unshift(mark);
+  }
+  for (const { b, seg } of moved) seg.blocks.splice(seg.blocks.indexOf(b), 1);
+  home.blocks.splice(home.blocks.indexOf(p), 0, ...moved.map((x) => x.b));
 }
 
 /** W-2037: running text of two lines or more that stops in the middle of a sentence. */

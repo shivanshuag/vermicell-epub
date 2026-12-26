@@ -473,6 +473,10 @@ function isContentsPage(
 // ---------------------------------------------------------------------------------------------
 // S10
 
+/** Two words or more, each opening with a capital, and no stop at the end. */
+const inTitleCase = (text: string) =>
+  /^\s*\p{Lu}[\p{L}’'-]*(?:\s+\p{Lu}[\p{L}’'-]*)+\s*$/u.test(text);
+
 /** S10 for one page: S9's paragraphs → typed, styled blocks and the page's flags. */
 export function classifyBlocks(
   zones: PageZones,
@@ -683,10 +687,16 @@ export function classifyBlocks(
   // W-42/W-43: heading candidates (off on a contents page except its title).
   const firstText = blocks.find((b) => b.kind === "paragraph" || b.kind === "verse");
   // W-2161, W-1909: under a bulleted list, or an item that wraps, no line opens the page, though it
-  // is the first set as a paragraph.
+  // is the first set as a paragraph. A title in capitals and small letters ("Real Rates") may still
+  // open it under a numbered item.
+  const titled = firstText?.kind === "paragraph" && inTitleCase(inlineText(firstText.content));
   const underList = blocks
     .slice(0, firstText ? blocks.indexOf(firstText) : 0)
-    .some((b) => b.kind === "list" && (!b.ordered || (b.lines?.length ?? 0) > itemCount(b.items)));
+    .some(
+      (b) =>
+        b.kind === "list" &&
+        (!b.ordered || (!titled && (b.lines?.length ?? 0) > itemCount(b.items))),
+    );
   const pageCtx = underList ? { ...ctx, previousShort: false } : ctx;
   let previous: Block | undefined;
   for (const b of blocks) {

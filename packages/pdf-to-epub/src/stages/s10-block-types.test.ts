@@ -62,11 +62,11 @@ describe("S10 block types", () => {
   });
 
   it("gives a line under a wrapped item no title for its place on the page (W-1909)", () => {
-    const heading = (item: Item[]) =>
+    const heading = (item: Item[], text = "The forecast for the portfolio is:") =>
       page(
         [
           ...item,
-          { c: "The forecast for the portfolio is:", s: { x: 70, y: 200 } },
+          { c: text, s: { x: 70, y: 200 } },
           { c: words(56), s: { x: 65, y: 230, right: 350 } },
           full(words(60)),
           short(`${words(30)}.`),
@@ -79,6 +79,7 @@ describe("S10 block types", () => {
       { c: "and the rest of it:", s: { x: 70 } },
     ];
     expect(heading(wrapped)).toBeUndefined();
+    expect(heading(wrapped, "Real Rates")).toBeDefined();
     expect(heading([{ c: "18. A short item", s: { x: 50, y: 100 } }])).toBeDefined();
     expect(heading([])).toBeDefined();
   });

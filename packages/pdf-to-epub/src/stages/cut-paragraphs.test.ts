@@ -168,6 +168,16 @@ describe("W-1903 loosely set lines in a script without case", () => {
     );
     expect(all.at(-1)).toBe("בגדהו זחטיכ.");
   });
+
+  it("parts a name and an office set to the far side under a letter (should not fire)", () => {
+    const heb = "אבגדה וזחטי כלמנס עפצקר שתאבג דהוזח טיכלמ נסעפצ קרשתא בגדהו";
+    const far = (c: string, x: number): Item => ({ c, s: { x, right: 350 } });
+    const letter = [full(heb), full(heb), full(heb), full(heb), short("בגדהו זחטיכ.")];
+    const all = texts(
+      zonesOf(stack([...letter, far("אבגדה וזחטי", 280), far("כלמנס עפצקר שתא", 255)], { lp: 18 })),
+    );
+    expect(all.slice(-2)).toEqual(["אבגדה וזחטי", "כלמנס עפצקר שתא"]);
+  });
 });
 
 describe("W-1901 a sentence that visibly runs over a page", () => {
@@ -600,6 +610,74 @@ describe("W-1901 a quotation closed by a bracket at a page's end", () => {
     }).blocks.map((b) => (b.kind === "paragraph" ? inlineText(b.content) : ""));
     expect(texts).toHaveLength(4);
     expect(texts[3]).toMatch(/^It is hard/);
+  });
+});
+
+describe("W-1901 a joined paragraph that still stops in mid-sentence", () => {
+  const { line, para } = stream;
+  const two = (a: string, b: string, y: number, page: number, size = 12) =>
+    para([
+      line(a, 50, y, { page, width: 300, size }),
+      line(b, 50, y + 12, { page, width: 300, size }),
+    ]);
+  const opens = (end: string) => {
+    const note = two(
+      "The library of the institute holds",
+      "books on the law of all states.",
+      612,
+      0,
+      9,
+    );
+    const pages: Block[][] = [
+      [two("The treaty meant a turn for the old", "rule, for with it the state had", 588, 0)],
+      [
+        two("not only turned down the claim of the", end, 60, 1),
+        para([
+          line("“even below the step of a full treaty.”", 50, 100, {
+            page: 1,
+            width: 300,
+            size: 12,
+          }),
+        ]),
+      ],
+    ];
+    pages[0]?.push(note);
+    return joinPages({
+      pages: pages.map((blocks, index) => ({ index, label: `${index + 1}`, blocks })),
+      stats: stream.stats({ bodySize: 12 }),
+      targets: [],
+    }).blocks.map((b) => (b.kind === "paragraph" ? inlineText(b.content).slice(0, 11) : ""));
+  };
+
+  it("stands next to the text that may be its rest, after the blocks it was joined over", () => {
+    expect(opens("others but said that a state might")).toEqual([
+      "The library",
+      "The treaty ",
+      "“even below",
+    ]);
+  });
+
+  it("stands after a box that fills a column of its own between its two parts", () => {
+    const at = (x: number, y: number, size: number, ...texts: string[]) =>
+      para(texts.map((t, i) => line(t, x, y + 12 * i, { width: 140, size })));
+    const blocks: Block[] = [
+      at(50, 588, 12, "Iron from the red mud", "pays off when the power"),
+      at(210, 60, 9, "Common in the trade: the", "arc melts scrap for new use."),
+      at(370, 60, 12, "comes from the wind, and", "this could be for the"),
+      at(370, 100, 12, "“steel trade” of more use."),
+    ];
+    const joined = joinPages({
+      pages: [{ index: 0, label: "1", blocks }],
+      stats: stream.stats({ bodySize: 12 }),
+      targets: [],
+    }).blocks.map((b) => (b.kind === "paragraph" ? inlineText(b.content).slice(0, 9) : ""));
+    expect(joined).toEqual(["Common in", "Iron from", "“steel tr"]);
+  });
+
+  it("stays before them when its sentence is whole (should not fire)", () => {
+    // A note's number after the stop hides it.
+    for (const end of ["others but said that it was wrong.", "others (which was all wrong.)12"])
+      expect(opens(end)).toEqual(["The treaty ", "The library", "“even below"]);
   });
 });
 
