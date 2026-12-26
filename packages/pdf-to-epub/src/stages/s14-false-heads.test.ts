@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Block, HeadingBlock, Line, ParagraphBlock } from "../types.ts";
 import { inlinesText } from "./s14-headings.ts";
 import { loneNumbers } from "./s14-lone-numbers.ts";
+import { signatures } from "./s14-signatures.ts";
 
 const BODY = 10;
 interface Look {
@@ -80,6 +81,30 @@ describe("W-2273 numbers alone", () => {
     // A year, the only one of its book; a number that opens its page.
     expect(numbers([prose(), head("1861"), prose(), ...chapter("7", 3)])).toEqual(["1861", "7"]);
     expect(numbers([prose(), head("36", {}, "tags"), prose()])).toEqual(["36"]);
+  });
+});
+
+describe("W-2274 signatures and quoted capitals", () => {
+  const signed = (blocks: Block[]) => {
+    signatures(blocks, entries(blocks), BODY, none);
+    return left(blocks);
+  };
+  const book = ["One", "Two", "Three"].map((t) => head(t, { size: 16 }));
+
+  it("are text again, as printed", () => {
+    const blocks = [...book, para("“Yours truly,"), head("“VIOLET HUNTER.”", { bold: true })];
+    expect(signed(blocks)).toEqual(["One", "Two", "Three"]);
+    expect(blocks[4]).toMatchObject({ kind: "paragraph", className: "bold" });
+    expect(signed([...book, para("Yours sincerely,"), head("LORD MOOR")])).toHaveLength(3);
+    expect(signed([...book, para("The notice said:"), head("“LOST A DOG”")])).toHaveLength(3);
+  });
+
+  it("other capitals stay headings", () => {
+    expect(signed([...book, prose(), head("THE LETTER")])).toHaveLength(4);
+    expect(signed([...book, para("Yours truly,"), head("ANNEX 2")])).toHaveLength(4);
+    // A book that titles its parts with quotations; one that opens a page.
+    expect(signed([prose(), head("“LOST”"), prose(), head("“FOUND”")])).toHaveLength(2);
+    expect(signed([...book, para("It ended."), head("“LOST”", { page: 1 })])).toHaveLength(4);
   });
 });
 

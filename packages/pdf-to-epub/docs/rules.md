@@ -4522,6 +4522,13 @@ at one height on two pages (a page number); or where no other heading opens with
 the axis of a chart filled the contents list. *Could go wrong:* the one chapter number that was found in the
 middle of a page.
 
+**W-2274 Signatures and quoted capitals.** *(New in WP-HX; S14, `signatures` in
+`s14-signatures.ts`; with W-42.)* A line in capitals at the text's size is text again where it opens with a
+quotation mark (“VIOLET HUNTER.”), or where the block above ends in a letter's closing words
+("Yours truly,") and it has `NAME_MAX_WORDS` words at most and no number. Not where more than `QUOTED_SHARE` of the headings open with a quotation mark, nor
+where a quoted line opens its page after a finished sentence: there it may be a title. *Why:* who signs a letter in a novel stood in
+the contents list as a chapter. *Could go wrong:* a lone title in quotation marks and capitals at the text's size.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

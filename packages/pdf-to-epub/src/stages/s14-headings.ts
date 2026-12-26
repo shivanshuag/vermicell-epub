@@ -38,6 +38,7 @@ import { chapterSeries, numberValue } from "./s14-chapter-series.ts";
 import { loneNumbers } from "./s14-lone-numbers.ts";
 import { missedHeads } from "./s14-missed-heads.ts";
 import { evenSeries } from "./s14-series-levels.ts";
+import { signatures } from "./s14-signatures.ts";
 import { speakerLabels } from "./s14-speaker-labels.ts";
 import { isContentsTitle } from "./s16-contents.ts";
 import { CAPTION_OPENS, CAPTION_START } from "./s16-floats.ts";
@@ -521,6 +522,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
 
   navFlat = speakerLabels(blocks, navFlat, fire);
   navFlat = loneNumbers(blocks, navFlat, stats.bodySize, fire);
+  navFlat = signatures(blocks, navFlat, stats.bodySize, fire);
   navFlat = referenceHeads(blocks, navFlat, stats.bodySize, fire);
   navFlat = numberGaps(blocks, navFlat, inText, fire);
   navFlat = missedHeads(
