@@ -4,91 +4,12 @@
 // the words it would give.
 
 import { RTL_LETTER } from "../script/number-order.ts";
+import { type BareLetter, bareLetters, readAccented } from "./accent-marks.ts";
+import { FOOT, fatter, type Ink, inkOf, ROWS } from "./ink.ts";
 import { contours, outlineSign } from "./math-fonts.ts";
 
 /** A glyph's outline in em, as pdf.js draws it. */
 type Path = ArrayLike<number>;
-
-/** W-2075: the side of a square of the grid that outlines are compared on (em). */
-const CELL_EM = 0.02;
-/** The grid's lowest row, and how many rows it has: from under the descenders to over accents. */
-const FOOT = -15;
-const ROWS = 70;
-/** W-2075: three letters joined are no wider than this (cells). */
-const MAX_COLUMNS = 70;
-
-/** The cells an outline fills, column by column from `left`, and its box in cells. */
-export interface Ink {
-  left: number;
-  columns: number;
-  low: number;
-  high: number;
-  cells: Uint8Array;
-  count: number;
-}
-
-/** Where the ink ends on the right (em) in the rows from `low` to `high` (em), or undefined. */
-export function inkEnd(ink: Ink, low: number, high: number): number | undefined {
-  const [from, to] = [low, high].map((y) => Math.round(y / CELL_EM) - FOOT) as [number, number];
-  for (let c = ink.columns - 1; c >= 0; c--)
-    for (let r = from; r < to; r++)
-      if (ink.cells[c * ROWS + r]) return (ink.left + c + 1) * CELL_EM;
-  return undefined;
-}
-
-/** W-2075: the cells whose middle the outline's fill covers (non-zero winding). */
-export function inkOf(path: Path | undefined): Ink | undefined {
-  const cs = contours(path);
-  if (!cs?.length) return undefined;
-  const left = Math.floor(Math.min(...cs.map((c) => c.x0)) / CELL_EM);
-  const right = Math.ceil(Math.max(...cs.map((c) => c.x1)) / CELL_EM);
-  const columns = right - left;
-  if (columns < 1 || columns > MAX_COLUMNS) return undefined;
-  const cells = new Uint8Array(columns * ROWS);
-  let low = ROWS;
-  let high = -1;
-  let count = 0;
-  for (let row = 0; row < ROWS; row++) {
-    const y = (FOOT + row + 0.5) * CELL_EM;
-    const at: Array<[number, number]> = [];
-    for (const { trace } of cs)
-      for (let i = 0; i < trace.length; i++) {
-        const [x0, y0] = trace[i] as [number, number];
-        const [x1, y1] = trace[(i + 1) % trace.length] as [number, number];
-        if (y0 <= y === y1 <= y) continue;
-        at.push([x0 + ((y - y0) * (x1 - x0)) / (y1 - y0), y1 > y0 ? 1 : -1]);
-      }
-    if (!at.length) continue;
-    at.sort((a, b) => a[0] - b[0]);
-    let winding = 0;
-    for (let i = 0; i + 1 < at.length; i++) {
-      winding += (at[i] as [number, number])[1];
-      if (!winding) continue;
-      const from = Math.ceil((at[i] as [number, number])[0] / CELL_EM - 0.5) - left;
-      const to = Math.ceil((at[i + 1] as [number, number])[0] / CELL_EM - 0.5) - left;
-      for (let c = Math.max(0, from); c < Math.min(columns, to); c++) {
-        if (cells[c * ROWS + row]) continue;
-        cells[c * ROWS + row] = 1;
-        count++;
-        low = Math.min(low, row);
-        high = Math.max(high, row);
-      }
-    }
-  }
-  return count ? { left, columns, low, high, cells, count } : undefined;
-}
-
-/** The ink one cell fatter every way, over the same columns. */
-function fatter(ink: Ink): Uint8Array {
-  const out = new Uint8Array(ink.cells.length);
-  for (let c = 0; c < ink.columns; c++)
-    for (let r = 0; r < ROWS; r++) {
-      if (!ink.cells[c * ROWS + r]) continue;
-      for (let k = Math.max(0, c - 1); k <= Math.min(ink.columns - 1, c + 1); k++)
-        for (let q = Math.max(0, r - 1); q <= Math.min(ROWS - 1, r + 1); q++) out[k * ROWS + q] = 1;
-    }
-  return out;
-}
 
 /** W-2075: the ligatures that ordinary text faces draw as one glyph, longest first. */
 export const JOINED = ["ffi", "ffl", "ff", "fi", "fl", "fj", "ft", "tt", "ti", "tf"] as const;
@@ -410,6 +331,12 @@ function shapeOf(path: Path | undefined): string | undefined {
   return path?.length ? Array.from(path, (v) => Math.round(v * 1000)).join() : undefined;
 }
 
+interface Bare {
+  letters: BareLetter[];
+  had: Set<string>;
+  judged: Map<number, number>;
+}
+
 /** W-2201: what the pages looked at tell of the fonts without a table and of their sister fonts. */
 export interface WordMemory {
   /** For each face, the text of each outline that its fonts with a table draw. */
@@ -424,6 +351,8 @@ export interface WordMemory {
   spaced: Set<string>;
   /** The sister fonts' glyphs already looked at. */
   seen: Set<string>;
+  /** W-2202: the bare letters read in each font without a table, and by how many a code was judged. */
+  bare: Map<string, Bare>;
 }
 export const wordMemory = (): WordMemory => ({
   shapes: new Map(),
@@ -432,6 +361,7 @@ export const wordMemory = (): WordMemory => ({
   unread: new Map(),
   spaced: new Set(),
   seen: new Set(),
+  bare: new Map(),
 });
 
 /** W-2078: a font whose codes pdf.js gives as they are, control codes among them. */
@@ -633,11 +563,36 @@ function readRest(
       if (its && alike(half, its) >= TURNED_MIN) read(g, other);
     }
   }
+  readMarked(font, texts, rest(), read, memory);
   const face = faceOf(font.name);
   for (const [id, other] of memory.read) {
     // another subset of the same face would have shown the glyph's own outline
     if (id === font.id || other.face === face || familyOf(other.face) !== familyOf(face)) continue;
     for (const g of rest()) read(g, byNumber(g.code, out, other.codes));
+  }
+}
+
+/** W-2202: the accented letters among the glyphs left, by the font's own bare letters read so far. */
+function readMarked(
+  font: WordFont,
+  texts: readonly WordGlyph[],
+  rest: readonly WordGlyph[],
+  read: (g: WordGlyph, text: string | undefined) => void,
+  memory: WordMemory,
+) {
+  const id = font.id ?? "";
+  const bare: Bare = memory.bare.get(id) ?? { letters: [], had: new Set(), judged: new Map() };
+  if (font.id !== undefined) memory.bare.set(id, bare);
+  for (const { text, path } of texts)
+    if (/^[A-Za-zı]$/.test(text) && !bare.had.has(text)) {
+      bare.had.add(text);
+      bare.letters.push(...bareLetters(text, path()));
+    }
+  for (const g of rest) {
+    const by = bare.judged.get(g.code) ?? 0;
+    if (by === bare.letters.length) continue;
+    bare.judged.set(g.code, bare.letters.length);
+    read(g, readAccented(g.path(), bare.letters.slice(by))[0]?.text);
   }
 }
 

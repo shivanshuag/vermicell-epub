@@ -2,7 +2,7 @@
 // smaller than the letter drawn. The producer sets the next letter where the drawn one ends, by a
 // move or by character spacing, and pdf.js reads that way as a space: "espé cies", "á gua", "aç ão".
 
-import { inkEnd, inkOf } from "./word-glyphs.ts";
+import { inkEnd, inkOf } from "./ink.ts";
 
 /** W-2200: the letter's body reaches at least this far past its advance width (em). */
 const REACH_MIN_EM = 0.05;
@@ -11,6 +11,9 @@ const BODY_LOW_EM = 0;
 const BODY_HIGH_EM = 0.42;
 /** W-2200: the same for a capital, whose serifs at the top are its widest part (em). */
 const CAPITAL_HIGH_EM = 0.68;
+/** W-2200: letters that lean right over their body, by an arm or a caron, and how high (em). */
+const TOP_RIGHT = /^[rdltL]\p{M}/u;
+const TOP_HIGH_EM = 0.75;
 /** W-2200: the next letter of the word starts at most this far after the body's ink (em). */
 const NEXT_MAX_EM = 0.1;
 /** W-2200: and at most this far before it, or above or under its baseline (em). */
@@ -37,12 +40,15 @@ export function isAccented(text: string): boolean {
 export function bodyPastWidth(
   path: ArrayLike<number> | undefined,
   width: number,
-  capital = false,
+  text: string,
 ): number | undefined {
   const ink = inkOf(path);
-  const end = ink && inkEnd(ink, BODY_LOW_EM, BODY_HIGH_EM);
+  const high = TOP_RIGHT.test(text.normalize("NFD")) ? TOP_HIGH_EM : BODY_HIGH_EM;
+  const end = ink && inkEnd(ink, BODY_LOW_EM, high);
   if (!ink || end === undefined || end - width / 1000 < REACH_MIN_EM) return undefined;
-  return capital ? inkEnd(ink, BODY_LOW_EM, CAPITAL_HIGH_EM) : end;
+  return high === BODY_HIGH_EM && /^\p{Lu}/u.test(text)
+    ? inkEnd(ink, BODY_LOW_EM, CAPITAL_HIGH_EM)
+    : end;
 }
 
 /** W-2200: an accented letter of a too small width, in the order drawn. */

@@ -61,6 +61,7 @@ import type {
   RawItem,
   RenderOptions,
 } from "../types.ts";
+import { type AccentFont, type AccentGlyph, accentReader } from "./accent-marks.ts";
 import { accentsToLetters, type BackAccent, backAccents } from "./accents.ts";
 import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
@@ -341,6 +342,8 @@ async function openSession(
         }
       }
     };
+    // W-2202: what the pages before show of each font's letters
+    const letters = accentReader();
     for (let i = 0; i < doc.numPages; i++) {
       signal?.throwIfAborted();
       const page = await doc.getPage(i + 1);
@@ -356,6 +359,7 @@ async function openSession(
           ownText,
           words,
           lookAhead,
+          letters,
         );
         imageIds.set(
           i,
@@ -896,6 +900,7 @@ async function readPage(
   ownText = false,
   words?: WordMemory,
   lookAhead?: (index: number, page: PDFPageProxy, ops: DrawnOps) => Promise<void>,
+  letters?: ReturnType<typeof accentReader>,
 ): Promise<ItemsPage> {
   const text: TextContent = withText
     ? await page.getTextContent({ includeMarkedContent: true })
@@ -917,7 +922,7 @@ async function readPage(
   // W-1181 (WP-BP): glyphs pdf.js misread, read from their names.
   // W-1740: and glyphs their fonts' own tables read as other than their ToUnicode maps say.
   if (withText) await lookAhead?.(index, page, ops);
-  const drawn = pageGlyphs(pdfjs, page, ops, text.items, words);
+  const drawn = pageGlyphs(pdfjs, page, ops, text.items, words, letters);
   // The spans' own text (W-119) is asked for by the items pdf.js gave, whatever the tables read.
   const given = text.items;
   const reread =
@@ -2251,6 +2256,7 @@ export function pageGlyphs(
   ops: { fnArray: number[]; argsArray: unknown[] },
   items: readonly TextEntry[] = [],
   words?: WordMemory,
+  accented?: ReturnType<typeof accentReader>,
 ): PageGlyphs {
   const OPS = pdfjs.OPS;
   const glyphs: NamedGlyph[] = [];
@@ -2285,6 +2291,8 @@ export function pageGlyphs(
   const pen = textPen(OPS);
   const accents = backAccents();
   const narrow = narrowLetters();
+  // W-2202: each font's glyphs seen on the page
+  const looked = new Map<string, AccentGlyph[]>();
   const MOVES = new Set([
     OPS.beginText,
     OPS.moveText,
@@ -2379,9 +2387,27 @@ export function pageGlyphs(
             facts.bodyEnd = bodyPastWidth(
               glyphPath(page, font, (g as { fontChar?: string }).fontChar),
               width,
-              /^\p{Lu}/u.test(unicode),
+              unicode,
             );
           known.set(g, facts);
+          // W-2202: invisible text draws nothing to read
+          if (accented && originalCharCode !== undefined && !pen.hidden()) {
+            let list = looked.get(font);
+            if (!list) {
+              list = [];
+              looked.set(font, list);
+            }
+            // pdf.js gives a glyph the font lacks its bare code, which may stand for another's
+            // outline; those it loaded are in the private use areas
+            const { fontChar = "" } = g as { fontChar?: string };
+            const id = font;
+            const loaded = /^[\ue000-\uf8ff\u{100000}-\u{10fffd}]$/u.test(fontChar);
+            list.push({
+              code: originalCharCode,
+              text: text ?? unicode,
+              path: () => (loaded ? glyphPath(page, id, fontChar) : undefined),
+            });
+          }
           if (width !== undefined && width <= NO_WIDTH) maybeLegacy = true;
         }
         narrow.show(font, unicode, pen.hidden() ? undefined : facts.bodyEnd, pen.step);
@@ -2429,6 +2455,7 @@ export function pageGlyphs(
     glyphs[i] = rest;
     names.delete(g);
   }
+  const renamed = accented && nameAccentedLetters(page, accented, looked, glyphs, drawnAs, names);
   const hyphens = nameWordGlyphs(page, wordy, glyphs, drawnAs, names, words);
   const maths = readMathGlyphs(page, suspects, glyphs, names);
   readLetterGlyphs(page, suspects, letters, wordy, glyphs, names);
@@ -2440,7 +2467,7 @@ export function pageGlyphs(
     ...(maths.size ? { maths } : {}),
     maybeLegacy,
     accents: accents.found,
-    narrow: narrow.found,
+    narrow: renamed?.size ? narrowNamed(page, OPS, ops, renamed, factsOf, names) : narrow.found,
     hyphens,
   };
 }
@@ -3088,6 +3115,87 @@ function wordFonts(pdfjs: Pdfjs, page: PDFPageProxy, ops: DrawnOps): WordFont[] 
       out.push({ id, name: face.name ?? "", words: false, glyphs: [...codes.values()] });
   }
   return out;
+}
+
+/**
+ * W-2202: accented letters that the font's table names as another letter, as a sign or as nothing
+ * a reader can use, read from their outlines and the bare letters of the font (`accentReader`).
+ */
+function nameAccentedLetters(
+  page: PDFPageProxy,
+  reader: ReturnType<typeof accentReader>,
+  looked: ReadonlyMap<string, AccentGlyph[]>,
+  glyphs: NamedGlyph[],
+  drawnAs: readonly object[],
+  names: Map<object, string>,
+): Set<object> {
+  const renamed = new Set<object>();
+  const fonts: AccentFont[] = [];
+  for (const [id, list] of looked) {
+    const face = page.commonObjs.has(id)
+      ? (page.commonObjs.get(id) as {
+          isType3Font?: boolean;
+          vertical?: boolean;
+          name?: string;
+        } | null)
+      : null;
+    if (face && !face.isType3Font && !face.vertical)
+      fonts.push({ id, name: face.name ?? "", glyphs: list });
+  }
+  const read = reader.read(fonts);
+  if (!read.size) return renamed;
+  for (const [i, g] of glyphs.entries()) {
+    const glyph = drawnAs[i] as { originalCharCode?: number };
+    const text = read.get(g.font)?.get(glyph.originalCharCode ?? -1);
+    if (text === undefined) continue;
+    glyphs[i] = { ...g, named: text, outline: true };
+    names.set(glyph, text);
+    renamed.add(glyph);
+  }
+  return renamed;
+}
+
+/** W-2200: the page's narrow letters once more, with those `nameAccentedLetters` has named. */
+function narrowNamed(
+  page: PDFPageProxy,
+  OPS: Pdfjs["OPS"],
+  ops: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> },
+  renamed: ReadonlySet<object>,
+  factsOf: ReadonlyMap<string, ReadonlyMap<object, GlyphFacts>>,
+  names: ReadonlyMap<object, string>,
+): NarrowLetter[] {
+  for (const [font, known] of factsOf)
+    for (const [g, facts] of known) {
+      const { width, fontChar } = g as { width?: number; fontChar?: string };
+      if (renamed.has(g) && width !== undefined)
+        facts.bodyEnd = bodyPastWidth(
+          glyphPath(page, font, fontChar),
+          width,
+          names.get(g) as string,
+        );
+    }
+  const narrow = narrowLetters();
+  const pen = textPen(OPS);
+  let font = "";
+  const stack: string[] = [];
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i] as number;
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    pen.follow(fn, args);
+    if (fn === OPS.save) stack.push(font);
+    else if (fn === OPS.restore) font = stack.pop() ?? font;
+    else if (fn === OPS.setFont) font = String(args[0]);
+    else if (fn === OPS.showText && Array.isArray(args[0]))
+      for (const g of args[0] as unknown[]) {
+        pen.show(g);
+        if (!g || typeof g !== "object") continue;
+        const { unicode } = g as { unicode?: string };
+        if (!unicode || unicode === OBJECT_MARK) continue;
+        const end = pen.hidden() ? undefined : factsOf.get(font)?.get(g)?.bodyEnd;
+        narrow.show(font, names.get(g) ?? unicode, end, pen.step);
+      }
+  }
+  return narrow.found;
 }
 
 /**

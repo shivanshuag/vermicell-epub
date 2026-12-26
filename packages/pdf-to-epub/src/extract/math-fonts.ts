@@ -43,9 +43,17 @@ const INK_MIN_EM = 0.005;
 /** W-1793: the most points an outline may hold to be read here (a sign is simple). */
 const MAX_PATH_NUMBERS = 2048;
 
+/** The contours of outlines already traced; the same glyph is asked for by several rules. */
+const traced = new WeakMap<Path, readonly Contour[] | undefined>();
+
 /** The outline's contours, or undefined for a path these ops do not describe. */
-export function contours(path: Path | undefined): Contour[] | undefined {
+export function contours(path: Path | undefined): readonly Contour[] | undefined {
   if (!path || path.length > MAX_PATH_NUMBERS) return undefined;
+  if (!traced.has(path)) traced.set(path, trace(path));
+  return traced.get(path);
+}
+
+function trace(path: Path): Contour[] | undefined {
   const out: Contour[] = [];
   let cur: Contour | undefined;
   const add = (x: number, y: number) => {

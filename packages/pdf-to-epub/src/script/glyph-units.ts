@@ -127,6 +127,8 @@ export interface NamedGlyph {
   font: string;
   /** The glyph name's text, to use in place of `text`. */
   named?: string;
+  /** W-2202: `named` is an accented letter read from the glyph's outline. */
+  outline?: boolean;
   /** W-1743: `named` is an Arabic mark, which belongs to the letter drawn before it. */
   mark?: boolean;
   /** The first glyph drawn after the text position was set (a new line, or a move in one). */
@@ -187,8 +189,9 @@ export function renameByGlyphs<
   // mark, so every item is followed through the stream.
   // W-2076: so is it where a font draws one text both rightly and wrongly named (a comma, and a
   // hyphen the font calls a comma): a "," alone in its item says nothing of which it is.
+  // W-2202: and so where letters were read from outlines, which a file may call white space.
   const inStep =
-    glyphs.some((g) => g.mark) ||
+    glyphs.some((g) => g.mark || g.outline) ||
     glyphs.some((g) => g.named === undefined && !!misread.get(g.font)?.has(g.text));
   // Two items never take the same invisible glyph: `used` holds those already read into one.
   // pdf.js gives a white glyph after an item's last one an item of its own (" "): when the
@@ -338,6 +341,9 @@ function renamed(
     }
     const g = s.glyph[k++] as number;
     const name = glyphs[g]?.named;
+    // W-2202: white space that was part of the renamed glyph's own text went with it
+    const ended = glyphs[prev];
+    if (g !== prev && ended?.outline && isNamed(prev) && /\S\s+$/u.test(ended.text)) run.shift();
     // pdf.js's spaces before the first glyph are the white glyphs before it, if any.
     if (prev < 0) units.push(...run.slice(whites(lead, first)), ...between(lead, first, []));
     else if (g !== prev) units.push(...between(prev + 1, g, run));

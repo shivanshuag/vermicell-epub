@@ -7181,6 +7181,30 @@ read between the two are dropped, and the letter's item is widened to the next. 
 stroke that leans over the next letter, as in italics, doesn't count, nor does unseen text, as under a scan, whose outlines mean nothing. A font whose
 letters stand in the items in another order than drawn is left as it is. *Why:* "espé cies", "á gua", "aç ão", thousands of times in a book.
 *How it could go wrong:* a word space that is only a move, not a glyph, and under 0.1 em wide would close.
+*(Changed in WP-IE, 2)* A letter that W-2202 names is measured under its new name, so a letter with both
+faults ("a gua" for "água") comes right. The arm of an "ŕ" and the caron beside a "ď", "ľ" or "ť" count as body.
+A width 0.05 to 0.1 em too small isn't told from a sound italic's, and is left.
+
+**W-2202 An accented letter whose name can't be right is read from its outline.** *(New in
+WP-IE; `src/extract/accent-marks.ts`; before W-2075.)* A table of characters may name an "á" as a control
+character, white space, a character of no width, a private one or U+FFFD, or give the bytes of its
+UTF-8 form ("Ã¡" for one glyph, which is "á" whatever its outline). In a font that has such a name, each
+glyph's outline is looked at, once in the book. The font's own bare letters are laid over it (a grid
+of 0.02 em, then 0.01 em); where one of them covers and little is left over inside it, what stands
+over, under or across it is the mark, told by its shape and place: acute, grave, circumflex, tilde,
+diaeresis, ring, caron, breve, macron, dot, double acute, cedilla, ogonek, comma, stroke. "¿" and "¡"
+are the font's "?" and "!" turned round. A font with fewer than 8 bare letters of its own is judged by
+those of its face's other parts. Where fewer than half of a font's nameless letters can be read,
+none is: they are signs, or another script's. **A name that could be a letter's always stands:** another accent, the
+bare "a", or a sign. A font whose space is a control code is left to W-2078 and W-2201; there, a code
+that nothing else reads is read in the same way, by the letters of the font read so far, when no other
+code of the font has that letter. *Why:* a magazine had "\x04" for "ť" among right names, and a book
+without a table had "rbol" for "Árbol". On sampled pages of some 1,700 files no sound name was
+found wrong, and an outline alone took "µ" for "ų" and a rounded "ě" for "ĕ".
+*How it could go wrong:* a face whose own letter carries what looks like a mark. *What it cannot
+tell:* a font that names "á" as "a" or "à": the text stays as the file
+gives it; letters with outlines of their own (ß æ œ þ ð ŋ ª º « »), "ş" from "ș" and "ţ" from "ț"; fonts
+that aren't embedded, Type 3 fonts, and the text under a scan.
 
 **W-281 Hidden lines cut by a hyphen go to the ledger whole.** *(New in WP-K3; extractor,
 W-150.)* Consecutive W-133 drops, the first ending in a letter and a hyphen and the next

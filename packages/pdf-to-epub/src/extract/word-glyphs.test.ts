@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { inkOf } from "./ink.ts";
 import {
-  inkOf,
   learnWordFonts,
   readJoined,
   readWordGlyphs,
@@ -278,6 +278,29 @@ describe("readWordGlyphs (W-2075, W-2076)", () => {
       const subset = style("i", "GHIJKL+Text-Regular", 0, slanted);
       expect(read(subset)?.get(400)).toBe("a");
       expect(read(subset)?.has(406)).toBe(false);
+    });
+
+    it("reads an accented letter by the font's own bare letters (W-2202)", () => {
+      const A = boxes([0.05, 0, 0.15, 0.65], [0.45, 0, 0.55, 0.65], [0.05, 0.6, 0.55, 0.7]);
+      // a stroke over it that climbs to the right, and a sign over it that is no accent
+      const stroke = [0, 0.26, 0.75, 1, 0.32, 0.75, 1, 0.42, 0.9, 1, 0.34, 0.9, 4];
+      const box = boxes([0.2, 0.75, 0.42, 0.9]);
+      const read = (over: number[], more: Record<string, number[]> = {}) => {
+        const coded = face("c", "ABCDEF+Face", [
+          ...words,
+          [4, A],
+          [5, [...A, ...over]],
+          ...Object.values(more).map((path, i): [number, number[]] => [600 + i, path]),
+        ]);
+        return readWordGlyphs([
+          coded,
+          sister("s", "BCDEFG+Face", { ...LETTER, A, ...more }),
+        ])[0]?.get(5);
+      };
+      expect(read(stroke)).toBe("Á");
+      expect(read(box)).toBeUndefined();
+      // another of its glyphs is that letter already
+      expect(read(stroke, { Á: boxes([0.05, 0, 0.5, 0.95]) })).toBeUndefined();
     });
 
     it("reads a face of right-to-left letters by its own page alone", () => {

@@ -41,13 +41,16 @@ describe("accented letters of a too small width (W-2200)", () => {
       false,
       false,
     ]);
-    expect(bodyPastWidth(letter(), 280)).toBeCloseTo(0.5);
-    expect(bodyPastWidth(letter(), 520)).toBeUndefined();
-    expect(bodyPastWidth(letter(0.8), 520)).toBeUndefined();
+    expect(bodyPastWidth(letter(), 280, "á")).toBeCloseTo(0.5);
+    expect(bodyPastWidth(letter(), 520, "á")).toBeUndefined();
+    expect(bodyPastWidth(letter(0.8), 520, "á")).toBeUndefined();
     // a capital's serifs, over the middle of its stem
     const capital = [...box(0.05, 0, 0.6, 0.6), ...box(0, 0.6, 0.7, 0.68)];
-    expect(bodyPastWidth(capital, 400, true)).toBeCloseTo(0.7);
-    expect(bodyPastWidth(undefined, 280)).toBeUndefined();
+    expect(bodyPastWidth(capital, 400, "Í")).toBeCloseTo(0.7);
+    // a caron right of the stem
+    const caron = [...box(0.05, 0, 0.5, 0.7), ...box(0.55, 0.5, 0.62, 0.7)];
+    expect(bodyPastWidth(caron, 280, "ď")).toBeCloseTo(0.62);
+    expect(bodyPastWidth(undefined, 280, "á")).toBeUndefined();
   });
 
   it("joins the next letter where it starts at the drawn letter's end", () => {

@@ -2691,6 +2691,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `HIDING_HEIGHT` (WP-IB) | 30 pt | src/stages/s3-struck.ts | the least height of a ground that hides a rule | points | W-2164 | taller than two lines of text, so a highlight laid over a strike does not count |
 | `REACH_MIN_EM` (WP-IE) | 0.05 | src/extract/narrow-letters.ts | how far a letter's body is drawn past its advance width, at least | × em (relative) | W-2200 | sound fonts reach 0.04 at most, in italics; broken ones 0.1 to 0.3 |
 | `BODY_LOW_EM`, `BODY_HIGH_EM` (WP-IE) | 0, 0.42 | src/extract/narrow-letters.ts | the rows judged as a letter's body | × em (relative) | W-2200 | the small letters' height, without accents |
+| `TOP_HIGH_EM` (WP-IE) | 0.75 | src/extract/narrow-letters.ts | the same for a letter with an arm or a caron on its right | × em (relative) | W-2200 | |
 | `CAPITAL_HIGH_EM` (WP-IE) | 0.68 | src/extract/narrow-letters.ts | the same for where a capital ends | × em (relative) | W-2200 | the top serifs are a capital's widest part |
 | `NEXT_MAX_EM`, `NEXT_BACK_EM` (WP-IE) | 0.1, 0.1 | src/extract/narrow-letters.ts | how far from the drawn end the word's next letter starts | × em (relative) | W-2200 | a word space is 0.2 em or more |
 | `LEVEL_EM` (WP-IE) | 0.05 | src/extract/narrow-letters.ts | how far the next letter's baseline may differ | × em (relative) | W-2200 | |
@@ -2722,3 +2723,13 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `PANEL_TEXT_WORDS` (WP-HV) | 6 | src/stages/s16-lettered-panels.ts | words that make a line at the text's size the page's text, not a panel's | count | W-2115 | an axis title has fewer |
 | `PANEL_WORDS_MIN` (WP-HV) | 5 | src/stages/s16-lettered-panels.ts | fewest words and marks in a panel whose drawing was not read | count | W-2115 | the ticks of one axis |
 | (shares; WP-HV) | 0.5, 2, 4 | src/stages/s16-lettered-panels.ts | a panel is at least 4 × the label's size wide and 2 × high, and shares half the narrower's width with its label | × size, share | W-2115 | an inline picture or a bullet is smaller |
+| `FINER` (WP-IE) | 2 | src/extract/accent-marks.ts | how many times finer the grid is that marks are judged on | count | W-2202 | a mark is 0.05 to 0.3 em |
+| `COVERED_MIN` (WP-IE) | 0.95 | src/extract/accent-marks.ts | share of the bare letter's ink that the glyph has | share | W-2202 |  |
+| `AMONG_MAX` (WP-IE) | 0.06 | src/extract/accent-marks.ts | most ink inside the letter that isn't its own, unless a stroke crosses it | share | W-2202 | of the letter's ink |
+| `MARK_MIN`, `MARK_PAST_MIN` (WP-IE) | 24, 3 | src/extract/accent-marks.ts | least ink of a mark (fine cells), and how far it reaches past the letter (cells) | count | W-2202 | a dot is about 80 cells |
+| `MARK_HEIGHT_MAX`, `MARK_WIDTH_MAX` (WP-IE) | 0.3, 0.5 | src/extract/accent-marks.ts | largest mark | × em (relative) | W-2202 |  |
+| `LETTER_MIN_EM` (WP-IE) | 0.35 | src/extract/accent-marks.ts | lowest outline that may be an accented letter | × em (relative) | W-2202 | small letters are 0.4 or more, without a mark |
+| `OWN_LETTERS_MIN` (WP-IE) | 8 | src/extract/accent-marks.ts | bare letters under which a font is judged by its face's other parts too | count | W-2202 |  |
+| `READ_MIN` (WP-IE) | 0.5 | src/extract/accent-marks.ts | share of a font's nameless letters that must be read for any to be named | share | W-2202 | else they are signs, or letters of another script |
+| `TURNED_FOOT` (WP-IE) | 0.1 | src/extract/accent-marks.ts | how far under the baseline a turned sign reaches at least | × em (relative) | W-2202 |  |
+| shapes of the marks (WP-IE) | shares of the mark's own box | src/extract/accent-marks.ts | what tells one mark from another (`markAbove`, `markBelow`, `isDot`, `struck`) | share | W-2202 | set on some 300 faces, in which no right letter changes |
