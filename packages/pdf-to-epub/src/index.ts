@@ -110,6 +110,7 @@ import {
 import { placePhotoCredits } from "./stages/s16-photo-credits.ts";
 import { posterFlow } from "./stages/s16-posters.ts";
 import { markReferences, unlinkReferenceNumbers } from "./stages/s16-references.ts";
+import { placeSideNames } from "./stages/s16-side-names.ts";
 import { findSidewaysFloats, placeSideways, type SidewaysFloat } from "./stages/s16-sideways.ts";
 import { continuedTables, cutBelowHeadings } from "./stages/s16-table-continued.ts";
 import {
@@ -819,6 +820,12 @@ async function convertOnce(
     inspect?.("floats", floats);
     // W-1850/W-1851: tables and captioned figures printed sideways beside upright text.
     const sideFloats: Array<SidewaysFloat & { pageIndex: number }> = [];
+    // W-2212: first the names of groups of rows, printed sideways in cells of an upright table.
+    for (const page of sideways.size ? pages : []) {
+      const lines = sideways.get(page.index);
+      const names = lines && !picturedPages.has(page.index) ? placeSideNames(page, lines) : 0;
+      if (names) addRules({ "W-2212": names });
+    }
     if (sideways.size && session.render) {
       const m = timed("s16", () => floatMetrics(pages));
       for (const page of pages) {

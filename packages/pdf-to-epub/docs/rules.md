@@ -5894,6 +5894,13 @@ may end a first row of data cut over two lines. It ends them too when the corner
 is empty and most rows below are bordered one by one: there no row is cut. The years stood over the
 quarters, and the quarters were a row of data.
 
+**W-2212 A group's name printed sideways beside its rows.** *(New in WP-IF; `s16-side-names.ts`
+`placeSideNames`.)* Turned text is kept apart from the page's lines (W-04), so a tall cell with the
+name of a group of rows printed sideways was empty, and the name was nowhere in the book. Its lines,
+read turned back (W-1850), go into the first row beside the cell. The cell is drawn on all four
+sides (one that goes on over the page ends with the table), with no stroke through the name, stands
+beside two rows or more, and is empty in all of them.
+
 **W-2213 A sign drawn apart from its figure starts a cell.** *(New in WP-IF; S16 `startsRow`.)* A line on
 which most columns start a cell begins a row (W-130), and a signed figure starts one (W-1248). Many
 papers draw the minus sign in a maths font, a piece of its own: such a line did not count, and where its first column
