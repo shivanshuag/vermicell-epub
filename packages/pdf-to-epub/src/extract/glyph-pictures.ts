@@ -145,10 +145,17 @@ export function sumSquares(
 ) {
   out.fill(0, to, to + ACROSS * ACROSS);
   for (let k = 0; k < CELLS; k++) {
-    const at = to + ((((k / SIDE) | 0) / SQUARE) | 0) * ACROSS + (((k % SIDE) / SQUARE) | 0);
-    out[at] = (out[at] as number) + (cells[from + k] as number) / SQUARE;
+    const cell = cells[from + k] as number;
+    if (!cell) continue;
+    const at = to + (SQUARE_OF[k] as number);
+    out[at] = (out[at] as number) + cell / SQUARE;
   }
 }
+/** The square that each cell is in. */
+const SQUARE_OF = Uint8Array.from(
+  { length: CELLS },
+  (_, k) => ((((k / SIDE) | 0) / SQUARE) | 0) * ACROSS + (((k % SIDE) / SQUARE) | 0),
+);
 
 /** Puts a crossing in its place among a line's, left to right. */
 function insert(list: number[], at: number, way: number) {
@@ -211,9 +218,10 @@ export function unpackPictures(bytes: Uint8Array): References {
     const list = of.get(c);
     if (list) list.push(i);
     else of.set(c, [i]);
-    for (let k = 0; k < CELLS; k++) {
+    for (let k = 0; k < CELLS; k += 2) {
       const b = bytes[from + 10 + (k >> 1)] as number;
-      cells[to + k] = levels[k & 1 ? b & 15 : b >> 4] as number;
+      cells[to + k] = levels[b >> 4] as number;
+      cells[to + k + 1] = levels[b & 15] as number;
     }
     for (let k = 0; k < 4; k++)
       outlines[OUTLINE * i + k] = (v.getInt16(from + 2 + 2 * k) / PACKED_EM) * BOX_WEIGHT;
@@ -225,9 +233,12 @@ export function unpackPictures(bytes: Uint8Array): References {
 let loaded: References | undefined;
 /** The references, unpacked when the first glyph is compared. */
 export function references(): References {
-  loaded ??= unpackPictures(
-    inflateSync(Uint8Array.from(atob(REFERENCE_DATA), (c) => c.charCodeAt(0))),
-  );
+  if (!loaded) {
+    const packed = atob(REFERENCE_DATA);
+    const bytes = new Uint8Array(packed.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = packed.charCodeAt(i);
+    loaded = unpackPictures(inflateSync(bytes));
+  }
   return loaded;
 }
 

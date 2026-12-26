@@ -33,6 +33,8 @@ const FAR = 60;
 const CLEARLY = 4;
 /** Two unlike characters are told apart if the second lies this many times farther. */
 const APART = 1.6;
+/** Added to a limit that is still within it: the limit itself is checked afterwards. */
+const ROUNDING = 1e-6;
 /** A distance no less than this (two pixels' worth) is used where one is nearly nothing. */
 const FLOOR = 1;
 /** W-2296: a letter its glyph is named may be drawn this far from its reference, ... */
@@ -177,8 +179,11 @@ export function oneCharacter(text: string): string | undefined {
 }
 
 let byTrait: Map<string, number[]> | undefined;
+const alikeTo = new Map<string, Set<number>>();
 /** The references of the characters drawn like one. */
 function referencesLike(refs: References, text: string): Set<number> {
+  const known = alikeTo.get(text);
+  if (known) return known;
   if (!byTrait) {
     byTrait = new Map();
     for (const [c, of] of refs.of)
@@ -186,6 +191,7 @@ function referencesLike(refs: References, text: string): Set<number> {
   }
   const all = new Set(refs.of.get(text));
   for (const t of traits(text)) for (const i of byTrait.get(t) ?? []) all.add(i);
+  alikeTo.set(text, all);
   return all;
 }
 
@@ -207,17 +213,22 @@ export function compareShape(draw: () => Float32Array | undefined, text: string)
       if (own <= NEAR) return AGREES;
     }
   }
-  // nothing is nearer than its own: a face unlike the references', but the same letter
-  let best = Math.min(own, FAR);
+  // Once another is nearer than its own the text is in doubt, and only one this near can say more.
+  const telling = Math.min(NEAR, own / CLEARLY) + ROUNDING;
+  let doubted = own >= FAR;
+  let best = doubted ? telling : own;
   let at = -1;
   for (let i = 0; i < refs.count; i++) {
     const d = distance(picture, refs, i, best);
     if (d >= best) continue;
-    best = d;
-    at = i;
+    doubted = true;
+    best = Math.min(d, telling);
+    if (d < telling) at = i;
   }
+  // nothing is nearer than its own: a face unlike the references', but the same letter
+  if (!doubted) return AGREES;
   const shape = refs.text[at];
-  if (shape === undefined) return own < FAR ? AGREES : UNSURE;
+  if (shape === undefined) return UNSURE;
   if (best > NEAR || own < CLEARLY * Math.max(best, FLOOR)) return UNSURE;
   if (claimed && kin(claimed, shape)) return UNSURE;
   const box = pictureBox(picture);
@@ -373,31 +384,90 @@ export interface GlyphSource {
   signs?(font: string, drawn: string): string[];
 }
 
+/** One outline, in however many fonts of the file: a file often embeds a font again on each page. */
+interface Outline {
+  path: ArrayLike<number>;
+  /** Its picture once it was asked for; null where it draws nothing. */
+  picture?: Float32Array | null;
+  /** What it says of each text it was given. */
+  verdicts: Map<string, Verdict>;
+}
+
+/** The outlines of a file, each kept once. */
+class Outlines {
+  #byHash = new Map<number, Outline[]>();
+
+  of(path: ArrayLike<number>): Outline {
+    let hash = path.length;
+    for (let i = 0; i < path.length; i++)
+      hash = (Math.imul(hash, 31) + (path[i] as number) * HASH_STEPS) | 0;
+    const same = this.#byHash.get(hash);
+    const known = same?.find((o) => equal(o.path, path));
+    if (known) return known;
+    const outline: Outline = { path, verdicts: new Map() };
+    if (same) same.push(outline);
+    else this.#byHash.set(hash, [outline]);
+    return outline;
+  }
+}
+/** Steps of an em that an outline's hash tells apart. */
+const HASH_STEPS = 8192;
+const equal = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+const NO_OUTLINE: ArrayLike<number> = [];
+
+/** What one font's glyphs are drawn as. */
+interface FontShapes {
+  inPieces: boolean;
+  glyphs: Map<string, Outline>;
+}
+
 /** The shapes of a document's glyphs: each outline is drawn once, each of its texts asked once. */
 export class GlyphShapes {
-  #pictures = new Map<string, Float32Array | undefined>();
-  #verdicts = new Map<string, Verdict>();
+  #drawings = new Outlines();
+  #fonts = new Map<string, FontShapes>();
   #masked = new Map<string, MaskedFont>();
   #greek = new Map<string, string[]>();
   /** W-2290: what each outline was read as in any font of the file; null where it was two things. */
   #outlines = new Map<string, string | null>();
 
+  #font(id: string, from: GlyphSource): FontShapes {
+    let font = this.#fonts.get(id);
+    if (!font) {
+      font = { inPieces: IN_PIECES.test(from.fontName(id)), glyphs: new Map() };
+      this.#fonts.set(id, font);
+    }
+    return font;
+  }
+
+  #outline(e: GlyphEvidence, from: GlyphSource): Outline {
+    const { glyphs } = this.#font(e.font, from);
+    let outline = glyphs.get(e.drawn);
+    if (!outline) {
+      outline = this.#drawings.of(from.outline(e.font, e.drawn) ?? NO_OUTLINE);
+      glyphs.set(e.drawn, outline);
+    }
+    return outline;
+  }
+
   /** A glyph's outline, drawn once. */
   #picture(e: GlyphEvidence, from: GlyphSource): Float32Array | undefined {
-    const key = `${e.font}\n${e.drawn}`;
-    if (!this.#pictures.has(key))
-      this.#pictures.set(key, glyphPicture(from.outline(e.font, e.drawn)));
-    return this.#pictures.get(key);
+    const outline = this.#outline(e, from);
+    if (outline.picture === undefined) outline.picture = glyphPicture(outline.path) ?? null;
+    return outline.picture ?? undefined;
   }
 
   /** What a glyph's shape says of its text. */
   verdict(e: GlyphEvidence, from: GlyphSource): Verdict {
-    const asked = `${e.font}\n${e.drawn}\n${e.text}`;
-    let verdict = this.#verdicts.get(asked);
+    if (this.#font(e.font, from).inPieces) return UNCHECKED;
+    const { verdicts } = this.#outline(e, from);
+    let verdict = verdicts.get(e.text);
     if (!verdict) {
-      if (IN_PIECES.test(from.fontName(e.font))) verdict = UNCHECKED;
-      else verdict = compareShape(() => this.#picture(e, from), e.text);
-      this.#verdicts.set(asked, verdict);
+      verdict = compareShape(() => this.#picture(e, from), e.text);
+      verdicts.set(e.text, verdict);
     }
     return verdict;
   }
@@ -504,7 +574,7 @@ export class GlyphShapes {
     tally: GlyphTally,
   ) {
     for (const e of evidence) {
-      if (!e.text || !UNUSABLE.test(e.text) || IN_PIECES.test(from.fontName(e.font))) continue;
+      if (!e.text || !UNUSABLE.test(e.text) || this.#font(e.font, from).inPieces) continue;
       const signs = from.signs?.(e.font, e.drawn) ?? [];
       const picture = signs.length ? this.#picture(e, from) : undefined;
       const text = picture && namedSign(picture, signs);

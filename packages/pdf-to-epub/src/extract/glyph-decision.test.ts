@@ -156,6 +156,53 @@ describe("W-2295: the tally of a document", () => {
   });
 });
 
+describe("W-2295: one outline in several fonts of a file", () => {
+  const glyph = (font: string, drawn: string, text: string) => ({
+    ...{ glyph: {}, font, drawn, given: text, text, uses: 1 },
+  });
+  /** An outline that counts how often its points are looked at. */
+  const counting = (path: number[]) => {
+    const seen = { reads: 0 };
+    const outline = new Proxy(path, {
+      get(of, key) {
+        seen.reads++;
+        return Reflect.get(of, key);
+      },
+    });
+    return { seen, outline };
+  };
+
+  it("is drawn and judged once, however often the file embeds the font", () => {
+    const fonts = Array.from({ length: 3 }, () => counting([...T]));
+    const from = {
+      outline: (font: string) => (fonts[+font] as { outline: number[] }).outline,
+      fontName: () => "ABCDEF+Some",
+    };
+    const shapes = new GlyphShapes();
+    const kinds = ["0", "1", "2"].map((font) => shapes.verdict(glyph(font, "t", "T"), from).kind);
+    expect(kinds).toEqual(["agrees", "agrees", "agrees"]);
+    // the later two are only compared with the first; drawing one reads each point again
+    const [first, second, third] = fonts.map(({ seen }) => seen.reads) as [number, number, number];
+    expect(second).toBeLessThan(first);
+    expect(third).toBe(second);
+  });
+
+  it("is judged for each text it is given, and for a font of brackets in pieces not at all", () => {
+    const from = {
+      outline: (_: string, drawn: string) => (drawn === "e" ? [...EQUALS] : [...T]),
+      fontName: (font: string) => (font === "big" ? "ABCDEF+CMEX10" : "ABCDEF+Some"),
+    };
+    const shapes = new GlyphShapes();
+    const kind = (font: string, drawn: string, text: string) =>
+      shapes.verdict(glyph(font, drawn, text), from).kind;
+    expect(kind("big", "t", "k")).toBe("unchecked");
+    expect(kind("f", "t", "k")).toBe("differs");
+    expect(kind("g", "t", "T")).toBe("agrees");
+    expect(kind("g", "e", "T")).toBe("differs");
+    expect(kind("big", "t", "k")).toBe("unchecked");
+  });
+});
+
 describe("W-2296: a Greek capital read as its code", () => {
   const TRIANGLE: Point[] = [
     [0.05, 0],

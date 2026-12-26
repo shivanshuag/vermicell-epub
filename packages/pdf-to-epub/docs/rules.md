@@ -1848,7 +1848,8 @@ pieces). An accent alone never makes two letters differ, nor does a mirror image
 or dot is only taken for one where its box has the proportions of one: any small slanted mark fills
 its box. *Nothing is changed by this rule*: the glyphs whose shape is not their text's are listed in
 `report.glyphs`, with counts of the drawn glyphs by answer. It is the one place where later rules
-let a shape decide. An outline is drawn once for a document, and each of its texts asked once.
+let a shape decide. An outline is drawn once for a document, and each of its texts asked once, in
+however many fonts it stands: a magazine can embed one font again for every article.
 *Origin:* new. *Why:* PDFs name glyphs in tables that can be wrong while the page looks right
 ("218.1" for "−18.1"), and nothing else in the file says so.
 
