@@ -746,6 +746,14 @@ own (a fraction's lower row on the number's baseline, a hat set apart left of th
 numbers lost from their displays. *Could go wrong:* a second display left of the first on the
 same row would give the first its number; a number between them is still the nearer one's.
 
+**W-2297 A column reaches to its equation numbers.** *(New in WP-IG; S16 `frames`.)* On a page of
+displays few lines fill the column, and three that end short together (ends of paragraphs, long
+displays) were taken for a column of their own. The numbers at the margin then lay outside it, and
+"(7.10)" was left as a line of text away from its display. Where a line from the frame's left edge
+ends level with a number set past the frame's right edge, and no prose starts beyond the frame, the
+frame reaches to the number. *Why:* numbers lost from their displays. *Could go wrong:* nothing seen;
+a page of two columns has prose beyond the frame and is left as it was.
+
 **W-1867 A row with a limit stacked under or over a big sign.** *(New in WP-GJ, floats, the
 display test of `equations`; changed W-92 and W-1420.)* A row with a script that S3 found
 stacked under or over a big sign (`stackedLimit`: the "x" under a sum), with no word of prose

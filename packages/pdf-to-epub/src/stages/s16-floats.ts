@@ -300,6 +300,8 @@ const MATH_FONT =
   /CMMI|CMSY|CMEX|CMBSY|MSAM|MSBM|EUFM|EUSM|rsfs|Symbol|STIX.*Math|Cambria ?Math|Math|MTMI|MTSY|MTEX|MT ?Extra|Euclid|LMMath|TeXGyre.*Math|NewCM.*Math|txsy|txex|pxsy|pxex|esint|wasy|stmary|bbm|dsrom/i;
 const MATH_SYMBOL = /[∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}±×÷=<>^|∼≈≤≥∑∏∫√∂∇]/u;
 const GREEK = /[Ͱ-Ͽ]/u;
+/** W-2297: how far a column's line and an equation number may differ at the column's edge. */
+const NUMBER_EDGE_EM = 0.5;
 /** An equation number at the margin: "(1)", "(1.2)", "(A.3)", "(2a)", "(*)". */
 // MathType's private encoding draws the brackets as "ð" and "Þ" (W-92 garble, paper round).
 const EQ_NUMBER = /^[(ð]\s*((?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?|[ivx]+|\*+|[A-Z])\s*[)Þ]$/;
@@ -539,6 +541,22 @@ export function frames(lines: Line[], m: FloatMetrics, tabs = false): Box[] {
   // A column is many lines with one left and one right; paragraph-end lines are not.
   const min = Math.max(3, 0.08 * prose.length);
   const kept = out.filter((o) => o.n >= min);
+  // W-2297: a frame of paragraph ends or long displays stops short of its column. Where a line
+  // from its left edge ends level with an equation number set past its right edge, and no
+  // prose starts there, the column reaches to the number.
+  for (const f of kept)
+    for (const n of lines)
+      if (
+        n.box.x > right(f.box) - m.bodySize &&
+        EQ_NUMBER.test(n.text.trim()) &&
+        lines.some(
+          (l) =>
+            Math.abs(l.box.x - f.box.x) <= NUMBER_EDGE_EM * m.bodySize &&
+            Math.abs(right(l.box) - right(n.box)) <= NUMBER_EDGE_EM * m.bodySize,
+        ) &&
+        !prose.some((l) => l.box.x > right(f.box) - m.bodySize)
+      )
+        f.box = { ...f.box, width: right(n.box) - f.box.x };
   // A narrower frame inside a fuller one is a run of short lines (list items, paragraph
   // ends), not a column, unless a sibling column stands beside it.
   // W-1306: beside it means level with it: some line of the one shares its height with a line

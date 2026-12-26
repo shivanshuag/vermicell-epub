@@ -2751,6 +2751,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `WORD_SPACE` (WP-IG) | 1.5 | src/extract/minus-signs.ts | how many times farther a minus stands from the word before it than from its number, to be the number's sign | ratio | W-2291 | an operator stands midway |
 | `SCRIPT` / `SCRIPT_GAP_EM` (WP-IG) | 0.85 / 0.3 | src/extract/minus-signs.ts | the size of a script's minus against its base; the widest gap between them | ratio, em | W-2291 | scripts are set at 0.6 to 0.8; a word space is wider |
 | `LEVEL_EM` (WP-IG) | 0.05 | src/extract/minus-signs.ts | how far apart in height two glyphs of one line may stand | em | W-2291 | rounding of positions |
+| `NUMBER_EDGE_EM` (WP-IG) | 0.5 | src/stages/s16-floats.ts | how far a line of a column and an equation number may differ at the column's edge | em | W-2297 | both are set flush to one edge; a justified line ends within a point of it |
 | `REPORT_MAX` (WP-IG) | 200 | src/extract/glyph-decision.ts | most entries in each list of the glyph report | count | W-2295 | keeps the report small |
 | `TAIL` / `TALL` (WP-IG) | −0.1 / 0.58 | src/extract/masked-maths.ts | where a letter reaches below the line, and is as tall as a capital or a digit | em (relative) | W-2290 | an x is near 0.45 high, a capital near 0.65 |
 | `REACH` / `PAST` (WP-IG) | 8 / 5 | src/extract/masked-maths.ts | how far apart two known glyphs' numbers may lie for the letters between them to be counted; and past the last known one | glyph numbers | W-2290 | a shape must still agree |

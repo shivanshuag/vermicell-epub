@@ -158,3 +158,28 @@ describe("W-92 a big bracket hanging in an unnumbered row run on under a display
     expect(Math.max(...eqs.map((f) => f.box.y + f.box.height))).toBeGreaterThan(245);
   });
 });
+
+describe("W-2297 a column whose lines mostly end short, with numbers at its edge", () => {
+  // Lines of one width that end 90 pt short of the column's right edge, where the display's
+  // number stands; one line fills the column. `beside`: prose of a second column there instead.
+  const ends = [...Array(10).keys(), ...[13, 14, 15, 16, 17, 18]]
+    .map((i) => 54 + i * 12)
+    .map((y) => line(bodyText(0, y, 46), 50, y, { width: 230 }));
+  const eq = [
+    line("‖f‖ ≤ C‖g‖ + ‖h‖", 140, 186, { width: 100 }),
+    line("(7)", 352, 186, { width: 18, row: 186 }),
+  ];
+  const number = (lines: ReturnType<typeof line>[]) => {
+    const p = page(0, lines);
+    return detectPageFloats(p, floatMetrics([p])).find((f) => f.kind === "equation")?.number;
+  };
+
+  it("gives the display its number (should fire)", () => {
+    expect(number([prose(42), ...ends, ...eq])).toBe("7");
+  });
+
+  it("does not reach into a second column (should not fire)", () => {
+    const beside = line(bodyText(0, 9, 30), 300, 210, { width: 130 });
+    expect(number([prose(42), ...ends, ...eq, beside])).toBeUndefined();
+  });
+});
