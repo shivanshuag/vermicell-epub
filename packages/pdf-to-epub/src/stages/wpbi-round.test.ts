@@ -287,6 +287,16 @@ describe("W-47 (changed) a numbered item after a short last line starts anew", (
     ).toBe(false);
   });
 
+  it("keeps the next entry of a numbered list apart after a full line (should fire)", () => {
+    const entries = (next: string) => {
+      const p = endingPage(0, "https://www.example.org/plans-for-the-harbour-27-03-2025/", 300);
+      p.content.unshift({ kind: "text", text: "14 Harbour News. (2025). " });
+      return joined(p, startingPage(1, next));
+    };
+    expect(entries("15 Marsh, H. (2024). The ferry group and the towns it serves.")).toBe(false);
+    expect(entries("2025 Marsh wrote that the ferry group served the towns.")).toBe(true);
+  });
+
   it("still joins a number after a full line (should not fire)", () => {
     expect(
       joined(

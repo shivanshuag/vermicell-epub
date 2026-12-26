@@ -1055,7 +1055,16 @@ function shouldJoin(
   // item ("4.102 Witness evidence …", "444 Bratzler, D. W.", "3 Recommendation 5"): P ended
   // short where a note mark or a closing bracket hid its stop, and N starts the next item.
   if (room && NUMBERED_START.test(nText)) return undefined;
+  // Nor, room or not, when P opens with a number and N with the next one: two entries of a list,
+  // the first of which ends in a web address and so shows no stop.
+  if (nextNumber(pText, nText)) return undefined;
   return true;
+}
+
+/** P opens with a number and a capital ("14 New Civil Engineer …"), and N with the next number. */
+function nextNumber(p: string, n: string): boolean {
+  const of = (text: string) => Number(/^\s*(\d{1,3})\.?\s+\p{Lu}/u.exec(text)?.[1] ?? Number.NaN);
+  return of(n) === of(p) + 1;
 }
 
 /**

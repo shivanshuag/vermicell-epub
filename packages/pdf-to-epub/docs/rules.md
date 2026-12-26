@@ -3974,6 +3974,11 @@ W.", "3 Recommendation 5"). P ended short where a note mark or a closing bracket
 *Why:* numbered paragraphs, recommendations and reference entries were glued onto the item
 before them over page and column turns.
 
+*(Changed in WP-HR.)* Nor, whether P's last line had room or not, when P opens with a number of up to
+three digits and a capital, and N with the next number and a capital: two entries of one list.
+*Why:* a reference that ends in a web address fills its last line and shows no stop, and the next
+entry, at the top of the next column, was glued onto it.
+
 **W-48 Page anchors.** Before joining, record a page marker at the start of each PDF page's
 first text, *inside* the paragraph if it joins. A join never deletes a marker, and neither does
 removing a page. *Why:* page markers (W-88) and outline
