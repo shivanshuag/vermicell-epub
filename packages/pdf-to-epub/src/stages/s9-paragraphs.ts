@@ -1289,8 +1289,12 @@ function authoredRun(infos: LineInfo[], from: number, turnover: number) {
   return { entries, end };
 }
 
-/** W-2269: a line that opens with a surname, a comma and a first name or an initial. */
-export const AUTHORED = /^\p{Lu}[\p{L}'’‐-]+(?: [\p{L}'’‐-]+){0,2}, \p{Lu}(?:\.|\p{Ll}+[\s,.])/u;
+/**
+ * W-2269: a line that opens with a surname, a comma and a first name or an initial, or with a surname
+ * and bare initials before the next name or the year ("Bates D, Maechler M", "Comstock RE. 1977").
+ */
+export const AUTHORED =
+  /^\p{Lu}[\p{L}'’‐-]+(?: [\p{L}'’‐-]+){0,2}(?:, \p{Lu}(?:\.|\p{Ll}+[\s,.])| \p{Lu}{1,3}(?:, \p{Lu}|\.? \(?(?:1[5-9]|20)\d\d))/u;
 
 /**
  * W-2266: in the entry at line j, a line at the turnover that opens with a letter and a stop under

@@ -3883,7 +3883,8 @@ W-2186.)* In a list of references without numbers nothing said which lines go on
 entry was cut after each short line ("… J. Nutr. Biochem. 42, 1–6. doi:" / "10.1016/…"), and an
 entry whose last line is full took in the next one. The lines of such a list have two left edges: that of
 the first lines, and that of the others, further in by TURNOVER_MAX_EM at most. Three or more lines at the first
-edge are entries when most of them open with a surname, a comma and a first name or an initial, and
+edge are entries when most of them open with a surname, a comma and a first name or an initial (or with a surname and up to three bare initials,
+then the next name or the year: "Bates D, Maechler M", "Comstock RE. 1977"), and
 most have a year and a source (pages, a DOI, a link) before the next one. The other lines then go on
 with their entry, as in a numbered list. A line at the first edge that opens with no name, has no year
 and is followed by another at that edge is text above or below the list and ends it. An index and a list of names have no years and sources and

@@ -334,6 +334,16 @@ describe("W-2269 entries by author and year, with no numbers", () => {
     expect(got.slice(0, 3).map((p) => p.length)).toEqual([3, 3, 3]);
     expect(got.at(-1)?.[0]).toMatch(/^Other text/u);
   });
+  it("go on where names have bare initials and no comma (W-2269, should fire)", () => {
+    const got = paras(
+      names.flatMap((n, k) => [
+        at(`${n} ${k % 2 ? "RE." : "D, Lee M"} 200${k}. ${words(38)} or`, 50, 350),
+        at("its short title.", 62),
+        at("Press of it 4, 11-18.", 62),
+      ]),
+    );
+    expect(got.map((p) => p.length)).toEqual([3, 3, 3, 3]);
+  });
   it("leaves an index and names with a text under each (should not fire)", () => {
     const index = names.flatMap((n) => [
       at(`${n}, Mr., on fossils, 304.`, 50),
