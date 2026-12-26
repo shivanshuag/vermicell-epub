@@ -240,3 +240,9 @@ it("runs with an outline that names the chapter only", () => {
   const r = settleHeadings({ blocks, outline, outlineUsable: true, stats });
   expect(r.rules["W-2270"]).toBe(1);
 });
+
+it("keeps the head of a paragraph below a section found over it", () => {
+  const runIn = { ...head("Cold samples.", 3, 10), className: "run-in" } as Block;
+  const r = run([head("Rivers"), prose(), mark("Summary"), prose(), runIn, prose()]);
+  expect(r.nav).toEqual(["1 Rivers", "2 Summary", "3 Cold samples."]);
+});

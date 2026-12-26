@@ -4487,7 +4487,8 @@ heading set just like it, else one level below the innermost larger one (`LARGER
 never go under a section with a number of two parts, and no section goes under "Introduction". A name that comes
 again in the book is never on the chapters' level. One that looked like no heading ("References" in
 plain bold) opens no reference list (W-115): what follows such a list was joined into its entries. Not a name with a colon (a label in a list or under a table), not the
-open chapter's own name again (a running header), not a row of a list of tables. *Why:* the
+open chapter's own name again (a running header), not a row of a list of tables. The head of a paragraph below such a section stays below it in the contents list.
+*Why:* the
 abstracts, conclusions and references of collected volumes were bold text and in no contents
 list. *Could go wrong:* a form or a page shown inside a chapter has such a name over its text.
 

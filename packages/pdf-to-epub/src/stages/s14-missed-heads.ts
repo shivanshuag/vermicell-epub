@@ -165,7 +165,9 @@ export function missedHeads(
   for (const b of blocks) {
     if (b.kind !== "heading") continue;
     over = opened(over, b);
-    const own = moved.has(b.id) ? out.find((e) => e.target === b.id) : undefined;
+    // The head of a paragraph goes one below a section found here, not beside it.
+    const under = b.className === "run-in" && added.has(over.at(-2)?.id ?? "");
+    const own = moved.has(b.id) || under ? out.find((e) => e.target === b.id) : undefined;
     if (own) out.splice(out.indexOf(own), 1);
     const e = added.get(b.id) ?? (own && { ...own });
     if (!e) continue;
