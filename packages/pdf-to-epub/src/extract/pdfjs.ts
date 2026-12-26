@@ -73,6 +73,7 @@ import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actu
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
 import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
+import { greekCapitals, programNames } from "./font-names.ts";
 import { type GlyphEvidence, GlyphShapes, type GlyphTally } from "./glyph-decision.ts";
 import { closeLetterGaps, letterGapsWanted } from "./letter-gaps.ts";
 import { givenTwice } from "./masked-maths.ts";
@@ -2492,8 +2493,12 @@ export function pageGlyphs(
     outline: (font, drawn) => glyphPath(page, font, drawn),
     fontName: (font) =>
       (page.commonObjs.has(font) && (page.commonObjs.get(font) as { name?: string })?.name) || "",
+    greek: (font) => {
+      const { data } = (page.commonObjs.has(font) && page.commonObjs.get(font)) || {};
+      return data instanceof Uint8Array ? greekCapitals(programNames(data)) : [];
+    },
   });
-  // W-2290: a shape settled what some glyphs are
+  // W-2290, W-2296: a shape settled what some glyphs are
   if (seen?.settled.size)
     glyphs.forEach((g, i) => {
       const text = seen.settled.get(drawnAs[i] as object);

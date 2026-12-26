@@ -1863,6 +1863,17 @@ such formulas read "𝑉𝑉𝑉𝑉𝑉𝑉", and their numbers were lost. Wher
 right, three rules that lived off the broken ones needed care: see W-11 (a table's title under its
 caption) and W-92 (quantities' names; a sentence's line).
 
+**W-2296 A Greek capital read as its code.** *(New in WP-IG, extractor, `font-names.ts`, inside the
+check of W-2295.)* A maths font without an encoding in the PDF can keep its Greek capitals at the
+codes of digits and letters. pdf.js then gives the code itself, "1" for "Δ", though the font
+program names the glyph ("Delta1"). A glyph read as one digit or plain Latin letter becomes a Greek
+capital if two things say so: the font program lists that capital's name, in any of its forms
+("Delta1", "Phi.alt"), and the outline is near that capital (`LOOSELY`) and at least twice as far
+(`LOOSELY_APART`) from the character it was read as. Only the eleven capitals no Latin letter is
+drawn like are taken, and none where two listed ones fit. No layout of a font is assumed, and no
+digit becomes another. The change is listed in the report. *Why:* a table's "%Δ" read "%1".
+*Could go wrong:* nothing seen; a bold "Λ" as near to "A" keeps its wrong text.
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative

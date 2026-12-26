@@ -5,7 +5,7 @@
 // no other's, then what the readers before this one made of the font's tables, names and codes.
 //
 // A shape changes a text only in the classes of glyphs named below, each looked at by eye over many
-// books first (W-2290). Any other glyph whose shape is not its text's keeps its text and is listed
+// books first (W-2290, W-2296). Any other glyph whose shape is not its text's keeps its text and is listed
 // in the conversion report.
 
 import {
@@ -34,6 +34,10 @@ const CLEARLY = 4;
 const APART = 1.6;
 /** A distance no less than this (two pixels' worth) is used where one is nearly nothing. */
 const FLOOR = 1;
+/** W-2296: a letter its font names may be drawn this far from its reference, ... */
+const LOOSELY = 40;
+/** ... if each character of the text lies this many times farther. */
+const LOOSELY_APART = 2;
 
 /** Characters drawn alike: only their size, their place or the words around them differ. */
 const ALIKE = [
@@ -235,6 +239,34 @@ export function compareShape(draw: () => Float32Array | undefined, text: string)
   return { kind: "differs", shape: named };
 }
 
+/** How far a picture is from the nearest reference of a character or of one drawn like it. */
+function nearestTo(picture: Float32Array, c: string): number {
+  const refs = references();
+  let best = Number.POSITIVE_INFINITY;
+  for (const i of referencesLike(refs, c)) best = Math.min(best, distance(picture, refs, i, best));
+  return best;
+}
+
+/** W-2296: the one letter of a font's names that a glyph is drawn like and its text is not. */
+export function namedLetter(
+  picture: Float32Array,
+  text: string,
+  letters: readonly string[],
+): string | undefined {
+  const given = nearestTo(picture, text);
+  const like = letters.filter((letter) => {
+    const own = nearestTo(picture, letter);
+    // a character with no reference proves nothing
+    return (
+      own <= LOOSELY &&
+      given < Number.POSITIVE_INFINITY &&
+      given >= LOOSELY_APART * Math.max(own, FLOOR) &&
+      !sameShape(letter, text)
+    );
+  });
+  return like.length === 1 ? like[0] : undefined;
+}
+
 /** The big signs' fonts of formulas: their brackets come in pieces that no text font draws, and
  * they are read by their places later on (W-1540, W-1712, W-1730). */
 const IN_PIECES = /CMEX|MathExt|txex|pxex|Math\w*Ex(?:$|-)/i;
@@ -270,7 +302,7 @@ export interface GlyphTally {
   unsure: number;
   unchecked: number;
   differ: GlyphDifference[];
-  /** W-2290: the texts changed to what the glyphs are, and those known to be broken that no
+  /** W-2290, W-2296: the texts changed to what the glyphs are, and those known to be broken that no
    * evidence settles. */
   read?: GlyphDifference[];
   open?: Array<Omit<GlyphDifference, "shape">>;
@@ -282,6 +314,8 @@ export const noGlyphs = (): GlyphTally => ({ agree: 0, unsure: 0, unchecked: 0, 
 export interface GlyphSource {
   outline(font: string, drawn: string): ArrayLike<number> | undefined;
   fontName(font: string): string;
+  /** W-2296: the Greek capitals a font's own program names. */
+  greek?(font: string): string[];
 }
 
 /** The shapes of a document's glyphs: each outline is drawn once, each of its texts asked once. */
@@ -289,6 +323,7 @@ export class GlyphShapes {
   #pictures = new Map<string, Float32Array | undefined>();
   #verdicts = new Map<string, Verdict>();
   #masked = new Map<string, MaskedFont>();
+  #greek = new Map<string, string[]>();
   /** W-2290: what each outline was read as in any font of the file; null where it was two things. */
   #outlines = new Map<string, string | null>();
 
@@ -377,6 +412,33 @@ export class GlyphShapes {
     return settled;
   }
 
+  /** W-2296: the digits and plain letters that are Greek capitals by the font's names and by their
+   * shape. */
+  #settleGreek(
+    evidence: GlyphEvidence[],
+    from: GlyphSource,
+    settled: Map<object, string>,
+    tally: GlyphTally,
+  ) {
+    for (const e of evidence) {
+      if (!/^[0-9A-Za-z]$/.test(e.text) || this.#masked.has(e.font)) continue;
+      const { kind } = this.verdict(e, from);
+      if (kind === "agrees" || kind === "unchecked") continue;
+      let letters = this.#greek.get(e.font);
+      if (!letters) {
+        letters = from.greek?.(e.font) ?? [];
+        this.#greek.set(e.font, letters);
+      }
+      const picture = letters.length ? this.#picture(e, from) : undefined;
+      const text = picture && namedLetter(picture, e.text, letters);
+      if (!text) continue;
+      tally.read ??= [];
+      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
+      settled.set(e.glyph, text);
+      e.text = text;
+    }
+  }
+
   /** Looks at a page's distinct glyphs: the texts to change, and the tally of all. */
   check(
     evidence: Iterable<GlyphEvidence>,
@@ -385,6 +447,7 @@ export class GlyphShapes {
     const tally = noGlyphs();
     const all = [...evidence];
     const settled = this.#settleMasked(all, from, tally);
+    this.#settleGreek(all, from, settled, tally);
     for (const e of all) {
       const v = this.verdict(e, from);
       if (v.kind === "agrees") tally.agree += e.uses;

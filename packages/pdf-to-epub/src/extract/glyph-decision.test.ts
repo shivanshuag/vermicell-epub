@@ -154,3 +154,69 @@ describe("W-2295: the tally of a document", () => {
     expect(drawn).toBe(1);
   });
 });
+
+describe("W-2296: a Greek capital read as its code", () => {
+  const TRIANGLE: Point[] = [
+    [0.05, 0],
+    [0.75, 0],
+    [0.44, 0.7],
+    [0.36, 0.7],
+  ];
+  const DELTA = shape(TRIANGLE, [
+    [0.15, 0.06],
+    [0.38, 0.58],
+    [0.61, 0.06],
+  ]);
+  const ONE = shape([
+    [0.22, 0],
+    [0.3, 0],
+    [0.3, 0.68],
+    [0.24, 0.68],
+    [0.1, 0.56],
+    [0.1, 0.49],
+    [0.22, 0.58],
+  ]);
+  /** An "A" whose crossbar is a hair: drawn like "Λ" and like "A". */
+  const BARRED = shape(
+    [
+      [0.02, 0],
+      [0.14, 0],
+      [0.36, 0.56],
+      [0.58, 0],
+      [0.72, 0],
+      [0.43, 0.7],
+      [0.31, 0.7],
+    ],
+    bar(0.2, 0.2, 0.52, 0.24),
+  );
+  const check = (path: number[], text: string, greek: string[]) => {
+    const e = { glyph: {}, font: "f", drawn: "x", given: text, text, uses: 2 };
+    const from = { outline: () => path, fontName: () => "ABCDEF+Maths", greek: () => greek };
+    const { settled, tally } = new GlyphShapes().check([e], from);
+    return { text: settled.get(e.glyph), read: tally.read };
+  };
+
+  it("reads the letter its font names and its outline draws (should fire)", () => {
+    const { text, read } = check(DELTA, "1", ["Δ", "Φ"]);
+    expect(text).toBe("Δ");
+    expect(read).toEqual([{ font: "ABCDEF+Maths", text: "1", shape: "Δ", uses: 2 }]);
+    expect(check(DELTA, "A", ["Δ"]).text).toBe("Δ");
+  });
+
+  it("keeps a digit drawn as one in a font that names Greek capitals (should not fire)", () => {
+    expect(check(ONE, "1", ["Δ", "Γ"]).text).toBeUndefined();
+  });
+
+  it("keeps the text where the font does not name the letter drawn (should not fire)", () => {
+    expect(check(DELTA, "1", []).text).toBeUndefined();
+    expect(check(DELTA, "1", ["Φ"]).text).toBeUndefined();
+  });
+
+  it("keeps the text where the outline could be either letter (should not fire)", () => {
+    expect(check(BARRED, "A", ["Λ"]).text).toBeUndefined();
+  });
+
+  it("leaves other texts to the readers before it (should not fire)", () => {
+    expect(check(DELTA, "∇", ["Δ"]).text).toBeUndefined();
+  });
+});
