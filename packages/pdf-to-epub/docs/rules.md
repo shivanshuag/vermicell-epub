@@ -12407,9 +12407,15 @@ if a right-to-left word stands beside it in type 1.25 times its size or more. (b
 from the right when most of the lines that open with a mark are right to left, though its sources
 are in Latin letters. (c) In any script, a number that was read as a line of its own goes on the line
 beside it on its row (within 3 em), when that has no mark. (d) A number written onto a word of one
-right-to-left letter ("و24", "and 24") is no plain reference. *Origin:* new. *Why:* in a report with
-English sources one note in three was lost in the note before it or stood in the text. *Could go
-wrong:* a page number in small type, wrapped to the start of a line, opens a note.
+right-to-left letter ("و24", "and 24") is no plain reference. (e) Among such notes, one written from
+the left has its number after it, at the right edge ("Annual review. Rome. 10"): a raised or small
+number that ends the line goes before its text (`numbersAtRight`), when it stands where the numbers
+of the right-to-left notes do and counts on from the mark before it or up to the one after it. (f) A
+line written from the left among such notes starts a paragraph when the line above it, from the left
+too, stopped though the first word of this one had room there (`hadRoomAbove`): sources whose
+numbers cannot be read stay apart. *Origin:* new. *Why:* in a report with English sources one note
+in three was lost in the note before it or stood in the text. *Could go wrong:* a page number in
+small type, wrapped to the start of a line, opens a note.
 
 **W-1410 A limit moved for reading order is masked and kept where it is drawn.** *(New in WP-DU;
 S3 `stackedLimit`, S16 `tightBox`; changes W-270.)* When W-270 moves a limit stacked under or

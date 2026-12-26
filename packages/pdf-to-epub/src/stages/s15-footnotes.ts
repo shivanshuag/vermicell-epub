@@ -8,6 +8,7 @@
 
 import { FRONT_MATTER_PAGES, LINK_RECT_OVERLAP, NOTE_MATCH_MIN } from "../constants.ts";
 import type { Block, Box, Inline, Line, NoteBlock, ParagraphBlock, PdfLink } from "../types.ts";
+import { lineText } from "./s2-characters.ts";
 import { cutsPictureMark } from "./s3-inline-pictures.ts";
 import { REFERENCE_HEADING_ANY } from "./s16-references.ts";
 import { isByline } from "./s16-title.ts";
@@ -136,16 +137,30 @@ export function hangingEdge(
   return at >= HANG_SHARE * off.length ? edge : undefined;
 }
 
+/** W-2179: most of the lines, or of the notes whatever script their sources are in, open right. */
+function openFromRight(lines: Line[]): boolean {
+  const mostly = (some: Line[]) => some.filter((l) => l.dir === "rtl").length * 2 > some.length;
+  return mostly(lines) || mostly(lines.filter((l) => lineMarker(l)));
+}
+
+/**
+ * W-2179: among right-to-left notes, does `line`, written from the left, start a paragraph? The
+ * line above it, of such a source too, stopped though the first word of this one had room there.
+ */
+function hadRoomAbove(line: Line, above: Line, width: number, em: number): boolean {
+  if (line.dir !== "ltr" || above.dir !== "ltr") return false;
+  const text = line.text.trim();
+  const word = (line.box.width * (text.split(/\s/u)[0] ?? "").length) / Math.max(1, text.length);
+  return width - above.box.width > word + 2 * em;
+}
+
 /**
  * W-1918: where a note line starts, measured from the left. The notes of a right-to-left page start
  * at the right, so their lines are measured from there, mirrored; one in another script there may
  * start at either edge.
  */
 function lineStarts(lines: Line[]): (l: Line) => number {
-  // W-2179: or most of its notes open from the right, whatever script their sources are in.
-  const mostly = (some: Line[]) => some.filter((l) => l.dir === "rtl").length * 2 > some.length;
-  const rtl = mostly(lines) || mostly(lines.filter((l) => lineMarker(l)));
-  if (!rtl) return (l) => l.box.x;
+  if (!openFromRight(lines)) return (l) => l.box.x;
   const left = Math.min(...lines.map((l) => l.box.x));
   const edge = Math.max(...lines.map((l) => l.box.x + l.box.width));
   return (l) => {
@@ -319,18 +334,72 @@ function numbersOnRows(lines: Line[]): Line[] {
   return out;
 }
 
+/**
+ * W-2179: among right-to-left notes, one written from the left has its number after it, at the right
+ * edge ("FAO. 2025. Damage … 10"). A raised or small number that ends such a line goes before the
+ * text, when it stands where the numbers of the right-to-left notes do and counts on from the mark
+ * before it or up to the one after it.
+ */
+function numbersAtRight(lines: Line[]): Line[] {
+  const end = (b: { x: number; width: number }) => b.x + b.width;
+  const places = lines.flatMap((l) => {
+    const mark = l.dir === "rtl" ? l.runs[0] : undefined;
+    return mark && noteValue(lineMarker(l)) !== undefined && /^\s*\p{Nd}+[.)]?\s*$/u.test(mark.text)
+      ? [end(mark)]
+      : [];
+  });
+  if (!places.length) return lines;
+  const atRight = (l: Line) => {
+    const mark = l.runs.at(-1);
+    const beside = l.runs.at(-2);
+    if (l.dir !== "ltr" || !mark || !beside || !/^\s*\p{Nd}{1,4}\s*$/u.test(mark.text))
+      return undefined;
+    if (mark.script !== "sup" && mark.size >= 0.8 * beside.size) return undefined;
+    const tol = 0.3 * l.size;
+    if (Math.abs(end(mark) - end(l.box)) > tol) return undefined;
+    return places.some((x) => Math.abs(x - end(mark)) <= tol)
+      ? digitValue(mark.text.trim())
+      : undefined;
+  };
+  const marks = lines.flatMap((line) => {
+    const last = atRight(line);
+    const value = last ?? (line.dir === "rtl" ? noteValue(lineMarker(line)) : undefined);
+    return value === undefined ? [] : [{ line, value, last: last !== undefined }];
+  });
+  const moved = new Set(
+    marks
+      .filter(
+        (m, i) =>
+          m.last && (marks[i - 1]?.value === m.value - 1 || marks[i + 1]?.value === m.value + 1),
+      )
+      .map((m) => m.line),
+  );
+  return lines.map((l) => {
+    if (!moved.has(l)) return l;
+    const mark = l.runs.at(-1) as Line["runs"][number];
+    const rest = l.runs.slice(0, -1);
+    const runs = [
+      { ...mark, script: "sup" as const, gapBefore: "none" as const },
+      { ...(rest[0] as Line["runs"][number]), gapBefore: "space" as const },
+      ...rest.slice(1),
+    ];
+    // The note opens from the right, as the others do.
+    return { ...l, runs, text: lineText(runs), dir: "rtl" as const };
+  });
+}
+
 /** W-71 and W-74: split every zone into notes, carrying unfinished notes over the page break. */
 function splitZones(zones: NoteZone[]): RawNote[] {
   const notes: RawNote[] = [];
   let open: RawNote | undefined; // the last note of the previous page with notes
   const geometry = (zone: NoteZone) => {
-    const lines = numbersOnRows(zone.lines.filter((l) => l.text.trim() !== ""));
+    const lines = numbersAtRight(numbersOnRows(zone.lines.filter((l) => l.text.trim() !== "")));
     const startOf = lineStarts(lines);
     const left = lines.length ? Math.min(...lines.map(startOf)) : 0;
     const em = median(lines.map((l) => l.size)) || 10;
     const tol = Math.max(1.5, 0.3 * em);
     const hang = lines.length ? hangingEdge(lines, left, tol, startOf) : undefined;
-    return { lines, left, em, tol, hang, startOf };
+    return { lines, left, em, tol, hang, startOf, fromRight: openFromRight(lines) };
   };
   const shapes = new Map(zones.map((z) => [z, geometry(z)]));
   // W-668: a zone with too few lines to show its hanging edge takes the book's, as an offset
@@ -347,6 +416,7 @@ function splitZones(zones: NoteZone[]): RawNote[] {
       tol,
       hang: own,
       startOf,
+      fromRight,
     } = shapes.get(zone) as ReturnType<typeof geometry>;
     if (!lines.length) continue;
     // The first-line indent: where marker lines start, if not at the margin.
@@ -363,6 +433,7 @@ function splitZones(zones: NoteZone[]): RawNote[] {
         ? borrowed
         : undefined);
     const edge = Math.max(...lines.map((l) => l.box.x + l.box.width));
+    const width = edge - Math.min(...lines.map((l) => l.box.x));
     let current: RawNote | undefined;
     const continuesFrom = open && open.pageIndex === zone.pageIndex - 1 ? open : undefined;
     // W-1846: a note that reached the page before from an earlier one runs on from there.
@@ -447,7 +518,8 @@ function splitZones(zones: NoteZone[]): RawNote[] {
         current.paragraphs.at(-1)?.at(-1) === before &&
         Math.abs(startOf(before) - startOf(line)) <= tol &&
         edge - (before.box.x + before.box.width) <= 3 * em;
-      if (indented && !quoted && (hang === undefined || startOf(line) > hang + tol))
+      const parted = fromRight && !!before && hadRoomAbove(line, before, width, em);
+      if (parted || (indented && !quoted && (hang === undefined || startOf(line) > hang + tol)))
         current.paragraphs.push([line]);
       else (current.paragraphs.at(-1) as Line[]).push(line);
     });

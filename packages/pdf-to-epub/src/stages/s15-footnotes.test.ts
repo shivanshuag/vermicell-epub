@@ -427,6 +427,85 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(found("7 A page, accessed", "11 See.")).toBe(3);
   });
 
+  it("starts a note at a number after its text, in the right-to-left notes' place (W-2179)", () => {
+    const EDGE = 540;
+    const arabic = (y: number, mark: string): Line => ({
+      ...line(`${mark} منظمة دولية`, 400, y, {
+        pageIndex: 0,
+        runs: [
+          run(mark, EDGE - 6, y, { size: 6, width: 6, script: "sup" }),
+          run("منظمة دولية", 400, y, { size: 9, width: 130, gapBefore: "space" }),
+        ],
+      }),
+      dir: "rtl",
+      box: { x: 400, y, width: EDGE - 400, height: 9 },
+    });
+    const latin = (
+      y: number,
+      text: string,
+      mark?: string,
+      over: Partial<Line["runs"][number]> = {},
+    ) => {
+      const runs = [run(text, 150, y, { size: 9, width: 380 })];
+      if (mark)
+        runs.push(
+          run(mark, EDGE - 6, y, { size: 6, width: 6, script: "sup", gapBefore: "space", ...over }),
+        );
+      return {
+        ...line(mark ? `${text} ${mark}` : text, 150, y, { pageIndex: 0, runs }),
+        box: { x: 150, y, width: EDGE - 150, height: 9 },
+      };
+    };
+    const found = (lines: Line[]) => {
+      const out = linkFootnotes({
+        blocks: [para("p1", 0, "نص", "^4", " نص", "^5", " نص", "^6", " نص", "^7", ".")],
+        zones: [{ pageIndex: 0, lines }],
+      });
+      return notes(out.blocks).map((n) => `${n.marker}: ${noteText(n)}`);
+    };
+    const lines = (five: Line) => [
+      arabic(500, "4"),
+      latin(510, "https://example.org/river-report"),
+      five,
+      latin(530, "https://example.org/wells"),
+      latin(540, "Second review of the wells. Rome.", "6", { script: undefined }),
+      arabic(550, "7"),
+    ];
+    const all = found(lines(latin(520, "First review of the wells, 2031.", "5")));
+    expect(all.map((t) => t[0])).toEqual(["4", "5", "6", "7"]);
+    expect(all[1]).toContain("First review of the wells, 2031.");
+    expect(all[1]).toContain("example.org/wells");
+    expect(all[1]).not.toContain("2031. 5");
+    // A source under a line that had room for its first word is a paragraph of its own.
+    const short = { ...latin(520, "Rome."), box: { x: 500, y: 520, width: EDGE - 500, height: 9 } };
+    const parted = linkFootnotes({
+      blocks: [para("p1", 0, "نص", "^4", " نص", "^7", ".")],
+      zones: [
+        {
+          pageIndex: 0,
+          lines: [
+            arabic(500, "4"),
+            latin(510, "A long line of the first source,"),
+            short,
+            latin(530, "Another source of the same foot"),
+            arabic(540, "7"),
+          ],
+        },
+      ],
+    });
+    expect(notes(parted.blocks)[0]?.more).toHaveLength(1);
+    // Not a number out of turn, one in the text's own type, or one that stands elsewhere.
+    const marks = (five: Line) => found(lines(five)).map((t) => t[0]);
+    expect(marks(latin(520, "Review of 10", "2"))).toEqual(["4", "6", "7"]);
+    expect(marks(latin(520, "Pages 4 and", "5", { size: 9, script: undefined }))).toEqual([
+      "4",
+      "6",
+      "7",
+    ]);
+    const inside = latin(520, "First review", "5", { x: 480 });
+    expect(marks({ ...inside, box: { ...inside.box, width: 336 } })).toEqual(["4", "6", "7"]);
+  });
+
   it("reads right-to-left notes on mostly Latin sources, and a number beside its text (W-2179)", () => {
     const rtl = (l: Line, x: number, width: number): Line => ({
       ...l,
@@ -434,10 +513,12 @@ describe("S15 footnotes (W-71…W-76)", () => {
       box: { ...l.box, x, width },
     });
     const latin = (y: number, text: string) => noteLine(0, y, undefined, text, 56);
+    const full = latin(500, "A source in English with a long title, and another source, 2022.");
     const number = rtl(line("35", 532, 540, { pageIndex: 0, size: 6.5 }), 532, 7);
     const lines = [
       rtl(noteLine(0, 490, "33", " انظر:"), 510, 29),
-      latin(500, "A source in English with a long title, and another source, 2022."),
+      // A full line, which its second line goes on from.
+      { ...full, box: { ...full.box, width: 480 } },
       latin(510, "Its second line."),
       rtl(noteLine(0, 520, "34", " انظر:"), 510, 29),
       latin(530, "One more source in English with a long title, 2023."),
