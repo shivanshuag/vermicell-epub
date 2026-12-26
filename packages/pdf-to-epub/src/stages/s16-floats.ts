@@ -4337,12 +4337,14 @@ function equations(
               ([...o.body].sort((x, y) => x.box.x - y.box.x)[0]?.text ?? "").trim(),
             );
           // W-1351: so does a row of nothing but a built-up bracket's pieces ("⎡ ⎤" over the rows
-          // the bracket holds), within a line pitch.
+          // the bracket holds), within a line pitch. (Changed in WP-IG: never a row of prose,
+          // which the narrow bracket is always within the width of.)
           const piecesOnly = (x: Segment[]) =>
             BRACKET_PIECES.test(x.flatMap((t) => t.body.map((l) => l.text)).join(""));
           const within = (a: Box, b: Box) => a.x >= b.x - B && right(a) <= right(b) + B;
           const pieces =
             gapV <= m.linePitch &&
+            !o.pieces.some((p) => inProseRow(p, o.pieces)) &&
             ((piecesOnly([o]) && within(o.box, box)) || (piecesOnly(g) && within(box, o.box)));
           if (gapV > joinGap && !continues && !pieces) continue;
           if (leadIn(o)) continue;
@@ -4919,12 +4921,16 @@ function takeStrays(e: { box: Box; lines: Line[] }, free: Line[], B: number) {
  * W-92 (changed in X4 round): an accent or script drawn on the display's first letter but read
  * into the prose line beside it (the tilde and the "k" of "B̃k" at the end of "… boundary matrix
  * ˜ k") goes back into the display: the short runs at that line's end that reach the display.
+ * (Changed in WP-IG: the line's ink must be level with the display's, not with the font's box of a
+ * tall brace, which hangs over the next line of prose and took the end of its formula.)
  */
 function pullMarks(page: PageLines, e: { box: Box; lines: Line[] }, free: Line[], B: number) {
+  const ink = union(e.lines.map(inkBox));
   for (const l of free) {
     if (e.lines.includes(l) || l.furniture) continue;
     const ov = Math.min(bottom(l.box), bottom(e.box)) - Math.max(l.box.y, e.box.y);
     if (ov < 0.5 * Math.min(l.box.height, e.box.height)) continue;
+    if (yOverlap(inkBox(l), ink) <= 0) continue;
     if (right(l.box) < e.box.x - 0.3 * B || l.box.x >= e.box.x) continue;
     let k = l.runs.length;
     while (k > 0) {

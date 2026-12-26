@@ -9474,6 +9474,12 @@ column: another column's short line parts nothing.
 A line of one or two words that leads into a display ("with", W-1420) parts them as well. And the crop
 of a display stops at a running head or foot clear of its ink: such a box over the page's foot had
 drawn the top of a publisher's mark under the formula.
+*(Changed again in WP-IG.)* A brace on a row of its own takes the rows it holds, being within their
+width (W-1351); it is within the width of any sentence over or under it too, and had drawn the last
+line of a corollary into the display. A row of a sentence is never taken that way. And an accent or
+script goes from the end of a line into the display beside it only where the two are level by their
+ink: the box of a tall brace's font hangs over the next line of prose, and that line's last script and
+full stop had gone into the picture.
 
 **W-121 Give up: broken text layer.** *(New in language round.)* Some PDFs have text that maps
 to Unicode but is wrong, so W-02 does not see it. Give up with code `broken-text` and the message

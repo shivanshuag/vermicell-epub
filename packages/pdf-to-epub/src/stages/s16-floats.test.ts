@@ -363,6 +363,42 @@ describe("W-2290 words of the maths alphabets and maths in a sentence", () => {
     expect(found.length).toBeLessThanOrEqual(1);
   });
 
+  // A brace whose font hangs its glyph from a baseline a row over the rows it holds.
+  const bracedPage = (over: string, x: number, width: number, end = "") => {
+    const brace = line("⎫", 230, 247, { width: 8, style: maths });
+    brace.box = { ...brace.box, y: 240, height: 45 };
+    brace.runs = brace.runs.map((r) => ({ ...r, y: 240, height: 45 }));
+    const rows = [0, 1, 2].map((k) =>
+      line(`|𝑎${k}(𝑡)| + |𝑏(𝑡)| = 𝑐`, 120, 254 + 14 * k, { width: 100, style: maths }),
+    );
+    const text = line(over, x, 230, { width });
+    const last = line("where the sum of all of them is at most", 50, 298, { width: 180 });
+    const script = run("ℝ3", 232, 299, { style: maths, size: 7, script: "sub" });
+    const under = end
+      ? line("", 50, 298, { runs: [...last.runs, script, run(end, 242, 298)], row: last.row })
+      : last;
+    return page(0, [...prose(0, 0, 14, 60), text, brace, ...rows, under, ...prose(0, 20, 14, 316)]);
+  };
+  const drawn = (p: PageLines) => {
+    detectPageFloats(p, metrics(p));
+    return p.lines.filter((l) => l.furniture === "float").map((l) => l.text);
+  };
+
+  it("keeps the sentence over a display's brace as text, and the brace with its rows", () => {
+    const got = drawn(bracedPage("𝑈(𝑡) = 𝑒𝐹 and 𝑢 = 𝑖(𝑈). Then there is 𝐶 such that", 50, 300));
+    expect(got.join(" ")).not.toMatch(/Then there/);
+    expect(got.join(" ")).toMatch(/⎫/);
+    expect(got.filter((t) => /𝑏/u.test(t))).toHaveLength(3);
+  });
+
+  it("keeps a sentence's last script and full stop out of the display over it", () => {
+    const p = bracedPage("and so we have", 50, 80, ".");
+    expect(drawn(p).join(" ")).not.toMatch(/ℝ/u);
+    expect(p.lines.filter((l) => !l.furniture).some((l) => /most.*ℝ3.*\./u.test(l.text))).toBe(
+      true,
+    );
+  });
+
   it("stops a display's crop at the page's foot, however tall its font", () => {
     const row = line("𝑆 = {𝑎 + 𝑏} × 𝑐", 90, 700, { width: 150, style: maths });
     row.box = { ...row.box, y: 664, height: 88 };
