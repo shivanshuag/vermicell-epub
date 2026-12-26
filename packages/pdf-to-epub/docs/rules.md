@@ -12466,7 +12466,7 @@ zone's notes start, however far in. A plain number at the margin, or one that do
 then the end of the line above ("274-" / "300.", "vol." / "13 (January 2013)"). Not when the numbers
 at the margin count up, or come after the last note, themselves, nor when no line at the margin
 stands next to the notes: a page number far under a figure's numbered labels makes no margin for
-them. Three or more lines centred on one axis, none starting or ending right under the one above, have no margin: each number in turn opens a note there (a paper's
+them. Three or more lines centred on one axis, none starting or ending right under the one above and no two as wide as the widest, have no margin: each number in turn opens a note there (a paper's
 affiliations), and the last one ends where such lines end. A wider number that starts a
 little before the others (9, 10) is of their column. The head of the next column (W-2114) is not
 set in. In any zone, a plain number out of

@@ -468,6 +468,23 @@ describe("S15 footnotes (W-71…W-76)", () => {
     });
     expect(full.linked).toBe(2);
     expect(notes(full.blocks).map(noteText)[1]).toMatch(/as far as the last\.$/);
+    // Nor is a note's short end between two full lines, though its middle is theirs.
+    const between = linkFootnotes({
+      blocks: [para("p1", 0, "One", "^84", ", Two", "^85")],
+      zones: [
+        {
+          pageIndex: 0,
+          lines: [
+            span(400, "84 A letter from the office of the town to the regis-", 71, 317),
+            span(410, "try of the town, of the same month of that year.", 100, 259),
+            span(420, "85 A letter from the office of the town to the regis-", 71, 317),
+            span(430, "try of the next town, of the month after.", 100, 200),
+          ],
+        },
+      ],
+    });
+    expect(between.linked).toBe(2);
+    expect(notes(between.blocks).map(noteText)[1]).toMatch(/the month after\.$/);
     // Nor are right-to-left lines that end one right after the other.
     const ragged = [
       {

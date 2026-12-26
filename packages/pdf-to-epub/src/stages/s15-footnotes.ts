@@ -317,7 +317,11 @@ function centredLines(lines: Line[], tol: number): Set<Line> {
       if (Math.abs(line.box.x - above.box.x) <= tol) break;
       if (Math.abs(right(line) - right(above)) <= tol) break;
     }
-    if (to - from > 2) for (const l of lines.slice(from, to)) out.add(l);
+    const row = lines.slice(from, to);
+    // The widest lines fill a measure when two of them start at one place: "84 …", its short end, "85 …".
+    const edge = Math.min(...row.map((l) => l.box.x));
+    const full = row.filter((l) => l.box.x - edge <= tol).length > 1;
+    if (row.length > 2 && !full) for (const l of row) out.add(l);
     from = to;
   }
   return out;
