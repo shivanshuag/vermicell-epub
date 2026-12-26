@@ -7,6 +7,7 @@
 
 import { REFERENCE_MIN_ENTRIES, SAME_SIZE_TOL } from "../constants.ts";
 import type { Block, Inline, Line, ListBlock, ListItem, ParagraphBlock } from "../types.ts";
+import { TURNOVER_MAX_EM } from "./s9-paragraphs.ts";
 import { urlContinues } from "./s11-inline-styles.ts";
 import { blockText, inlineText } from "./s18-inlines.ts";
 
@@ -314,6 +315,13 @@ function continues(prev: Para, next: Para, bodySize: number): boolean {
   }
   // A hanging indent: the entry's first line sticks out; its other lines are indented.
   if (hang) return true;
+  // W-2320: below an entry that came over from the column before, the next one opens to the left of
+  // its last line.
+  const end = prev.lines?.at(-1);
+  const under = !!end && !!n0 && end !== p0 && end.pageIndex === n0.pageIndex && !sameColumn;
+  const inward = under ? end.box.x - n0.box.x : 0;
+  if (inward > 0.4 * bodySize && inward < TURNOVER_MAX_EM * bodySize && AUTHOR_START.test(text))
+    return false;
   if (sameLeft && (AUTHOR_START.test(text) || SAME_AUTHORS.test(text))) return false;
   // W-115 (changed in WP-BI): on one page, a part at the entry's own left that opens with a
   // number ("9’71 Vormundschaftsprotokolle …", a shelf mark, a year in a chronology) after an
@@ -330,6 +338,8 @@ function continues(prev: Para, next: Para, bodySize: number): boolean {
     return false;
   // Across a column or page turn: a line that cannot start an entry.
   if (/^[\p{Ll}\d(–—,;:./]/u.test(text)) return true;
+  // W-2320: a whole address may end in a "/": an author and a year after it open the next entry.
+  if (/:\/\/\S*\/$/u.test(before) && AUTHOR_START.test(text) && ENTRY_YEAR.test(text)) return false;
   if (/[-‐,/]$|\b(?:and|in|of|the|for|on|to|with|&)$/u.test(before)) return true;
   if (/^https?:|^doi:/i.test(text)) return true;
   return false;

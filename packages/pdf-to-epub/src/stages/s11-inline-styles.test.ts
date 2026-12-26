@@ -106,6 +106,32 @@ describe("S11 inline styles", () => {
       ].map((t, i) => (i === 0 ? { ...t, style: { bold: true } } : t)),
     );
   });
+  it("joins an address over four lines, and not the sentence after it (W-2322)", () => {
+    const lines = [
+      "at https://example.org/files/shared/",
+      "pdf/other/",
+      "report.",
+      "en.pdf. The",
+      "next",
+    ];
+    expect(
+      inlineText(
+        inlineContent(
+          lines.map((t) => line(t)),
+          s,
+        ),
+      ),
+    ).toBe("at https://example.org/files/shared/pdf/other/report.en.pdf. The next");
+    const after = ["at https://example.org/files/", "a/report.", "in the next"];
+    expect(
+      inlineText(
+        inlineContent(
+          after.map((t) => line(t)),
+          s,
+        ),
+      ),
+    ).toBe("at https://example.org/files/a/report. in the next");
+  });
   it("joins lines with a space, or a join marker at a hyphen (W-40)", () => {
     const out = inlineContent([line("a long"), line("line with a hy-"), line("phen")], s);
     expect(out).toEqual([

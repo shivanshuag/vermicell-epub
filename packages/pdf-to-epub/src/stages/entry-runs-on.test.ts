@@ -322,6 +322,18 @@ describe("W-2269 entries by author and year, with no numbers", () => {
     );
     expect(got.map((p) => p.length)).toEqual([2, 2, 2, 2]);
   });
+  it("go on where there are two of them only (W-2322, should fire)", () => {
+    const got = paras([...book("Banks", 2001), ...book("Cheng", 2002)]);
+    expect(got.map((p) => p.length)).toEqual([3, 3]);
+  });
+  it("go on where their first lines are indented, but for the last (W-2322)", () => {
+    const got = paras([
+      ...names.flatMap((n, k) => book(n, 2001 + k, 62, 50)),
+      at(`Other text ${words(46)} in`, 50, 350),
+    ]);
+    expect(got.slice(0, 3).map((p) => p.length)).toEqual([3, 3, 3]);
+    expect(got.at(-1)?.[0]).toMatch(/^Other text/u);
+  });
   it("leaves an index and names with a text under each (should not fire)", () => {
     const index = names.flatMap((n) => [
       at(`${n}, Mr., on fossils, 304.`, 50),

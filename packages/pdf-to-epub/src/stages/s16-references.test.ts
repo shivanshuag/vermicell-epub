@@ -75,6 +75,27 @@ describe("W-115 reference lists (new in paper round)", () => {
     expect(markReferences(blocks, 10).blocks.map(text)).toContain(notice);
   });
 
+  it("W-2320: parts the next entry from one that ends in the slash of an address", () => {
+    const whole = "Banks, A. (2025). A study. https://example.org/~banks/slp3/";
+    const entries = (next: string) =>
+      markReferences([heading("References"), para("r1", whole), para("r2", next)], 10).entries;
+    expect(entries("Cheng, H. (2021). Another.")).toBe(2);
+    expect(entries("Report_2021.pdf")).toBe(1);
+  });
+
+  it("W-2320: parts the next entry from one that came over from the column before", () => {
+    const at = (words: string, pageIndex: number, x: number, y: number) =>
+      ({ pageIndex, text: words, size: 8, box: { x, y, width: 200, height: 8 } }) as Line;
+    const whole = "Banks, A. (2025). A study. https://example.org/~banks/ slp3/";
+    const blocks = (x: number): Block[] => [
+      heading("References"),
+      para("r1", whole, { lines: [at("Banks, A.", 5, 50, 500), at("slp3/", 6, x, 50)] }),
+      para("r2", "Cheng, H. (2021). Another.", { lines: [at("Cheng, H.", 6, 50, 62)] }),
+    ];
+    expect(markReferences(blocks(62), 10).entries).toBe(2);
+    expect(markReferences(blocks(50), 10).entries).toBe(1);
+  });
+
   it("keeps the rest of a numbered item whole at a line that opens like an author (W-1907)", () => {
     const line = (t: string, y: number) =>
       ({

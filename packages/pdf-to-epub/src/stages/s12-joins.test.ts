@@ -312,6 +312,46 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(r.joins.crossColumn).toBe(1);
   });
 
+  describe("entries of a list by author and year across columns (W-2320)", () => {
+    const entry = (name: string, x: number, y: number, end = "doi:10.1/x", hang = 10) =>
+      para([
+        line(`${name}, A. B. (2011). A title`, x, y, { width: 140 }),
+        line("that goes on to", x + hang, y + 12, { width: 100 }),
+        line(end, x + hang, y + 24, { width: 60 }),
+      ]);
+    const list = (last: string, top: ParagraphBlock, hang = 10) => [
+      entry("Adams", 50, 60, "doi:10.1/x", hang),
+      entry("Banks", 50, 504, last, hang),
+      top,
+      entry("Evans", 210, 180, "doi:10.1/x", hang),
+      entry("Floyd", 210, 216, "doi:10.1/x", hang),
+    ];
+    it("keeps the next entry apart after a web address (should fire)", () => {
+      expect(run([list("doi:10.1/x", entry("Clark", 210, 60))]).joins.crossColumn).toBe(0);
+    });
+    it("joins the rest of an entry that opens with a capital after a stop (should fire)", () => {
+      const rest = para([line("Hypertension 60, 163-171.", 220, 60, { width: 120 })]);
+      const r = run([list("It ends here.", rest)]);
+      expect(r.joins.crossColumn).toBe(1);
+      expect(show((r.blocks[1] as ParagraphBlock).content)).toMatch(/ends here\. Hypertension/u);
+    });
+    it("joins an address that goes on after its dot with no space (should fire)", () => {
+      const rest = para([line("en.pdf", 220, 60, { width: 40 })]);
+      const r = run([list("https://example.org/a_report.", rest)]);
+      expect(show((r.blocks[1] as ParagraphBlock).content)).toMatch(/a_report\.en\.pdf/u);
+      expect(run([list("https://example.org/a-", rest)]).joins.crossColumn).toBe(0);
+      const file = para([line("Annual_report_on_things", 220, 60, { width: 90 })]);
+      const slash = run([list("https://example.org/other/", file)]);
+      expect(show((slash.blocks[1] as ParagraphBlock).content)).toMatch(/other\/Annual_report/u);
+    });
+    it("leaves text at the edge, and a list with no hanging indent (should not fire)", () => {
+      const text = para([line("Hypertension is common.", 210, 60, { width: 120 })]);
+      expect(run([list("It ends here.", text)]).joins.crossColumn).toBe(0);
+      const flush = para([line("Hypertension 60, 163-171.", 220, 60, { width: 120 })]);
+      expect(run([list("It ends here.", flush, 0)]).joins.crossColumn).toBe(0);
+    });
+  });
+
   it("joins a list that stops at a comma above text across the page (W-2321)", () => {
     const build = (last: string, page = 0) => {
       const col = (x: number, first: string, end: string, page = 0) =>

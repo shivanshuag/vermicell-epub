@@ -1226,6 +1226,9 @@ function markTurnovers(infos: LineInfo[], bodySize: number) {
  * or more lines at the first edge, most of which open with a surname, a comma and a name, and most
  * with a year and a source up to the next, are entries. Lines further out would be the numbered
  * entries of another list, whose second lines may open with a place or a publisher ("Berlin, …").
+ * W-2322: two entries will do, as at the foot of a column, where each is such an entry. And first
+ * lines may be indented instead: the last entry of such a run is left alone, as text below
+ * the list stands at the edge of its other lines.
  */
 function markAuthored(infos: LineInfo[], bodySize: number) {
   for (let from = 0; from < infos.length; from++) {
@@ -1235,8 +1238,11 @@ function markAuthored(infos: LineInfo[], bodySize: number) {
     const turnover = others.find(
       (x) => others.filter((y) => near(x.left, y.left)).length * 2 > others.length,
     )?.left;
-    if (turnover === undefined || turnover < first.left) continue;
-    if (turnover - first.left > TURNOVER_MAX_EM * bodySize) continue;
+    if (turnover === undefined) continue;
+    if (Math.abs(turnover - first.left) > TURNOVER_MAX_EM * bodySize) continue;
+    const numbered = (b: LineInfo) => b.item !== undefined || /^\s*\p{Nd}+\s/u.test(b.line.text);
+    if (turnover < first.left && others.some((b) => near(b.left, turnover) && numbered(b)))
+      continue;
     const { entries, end } = authoredRun(infos, from, turnover);
     const most = (test: (text: string) => boolean) =>
       entries.filter((k, n) =>
@@ -1249,9 +1255,12 @@ function markAuthored(infos: LineInfo[], bodySize: number) {
       ).length *
         2 >
       entries.length;
-    if (entries.length < 3 || !most((t) => AUTHORED.test(t))) continue;
+    if (entries.length < 2 || !most((t) => AUTHORED.test(t))) continue;
     if (!most((t) => YEAR.test(t) && SOURCE.test(t))) continue;
-    for (const k of entries) {
+    // Indented first lines open with a name one and all: the second lines of a hanging list do not.
+    const named = entries.every((k) => AUTHORED.test((infos[k] as LineInfo).line.text));
+    if (turnover < first.left && !named) continue;
+    for (const k of turnover < first.left ? entries.slice(0, -1) : entries) {
       Object.assign(infos[k] as LineInfo, { turnover, entry: true });
       initialsRunOn(infos, k, turnover);
     }
@@ -1281,7 +1290,7 @@ function authoredRun(infos: LineInfo[], from: number, turnover: number) {
 }
 
 /** W-2269: a line that opens with a surname, a comma and a first name or an initial. */
-const AUTHORED = /^\p{Lu}[\p{L}'’‐-]+(?: [\p{L}'’‐-]+){0,2}, \p{Lu}(?:\.|\p{Ll}+[\s,.])/u;
+export const AUTHORED = /^\p{Lu}[\p{L}'’‐-]+(?: [\p{L}'’‐-]+){0,2}, \p{Lu}(?:\.|\p{Ll}+[\s,.])/u;
 
 /**
  * W-2266: in the entry at line j, a line at the turnover that opens with a letter and a stop under
@@ -1369,11 +1378,11 @@ const PARTED_MIN = 3;
 /** W-2185: a line that opens with a dot of its own ("·Kim, Lee, eds."), under a book's title. */
 const DOTTED = /^\s*[·・‧•]/u;
 /** W-2185: how far in from its number an item's second line may stand, × the body size. */
-const TURNOVER_MAX_EM = 4;
+export const TURNOVER_MAX_EM = 4;
 /** W-2186: what a source has besides its year: numbered paragraphs of a report have years too. */
 const SOURCE = /\d[-–]\d|https?:|\bdoi\b|\bet al\b|\bpp?\.\s?\d|\d\s?\(\d+\)|\bvol\./iu;
 /** W-2186: a year, as an entry gives it. */
-const YEAR = /(?<!\p{N})(?:1[5-9]|20)\d\d(?!\p{N})/u;
+export const YEAR = /(?<!\p{N})(?:1[5-9]|20)\d\d(?!\p{N})/u;
 
 /**
  * W-2187: L1 is a line of a list of authors (two names with initials or more, or one after an

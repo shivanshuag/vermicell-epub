@@ -3889,6 +3889,16 @@ with their entry, as in a numbered list. A line at the first edge that opens wit
 and is followed by another at that edge is text above or below the list and ends it. An index and a list of names have no years and sources and
 stay as they are. Test: `entry-runs-on.test.ts`.
 
+**W-2322 Lists by author and year that are short, or indented the other way.** *(New in WP-HR; S9
+`markAuthored`; changes W-2269.)* Two entries make a list too, when each opens with a name and has a year and
+a source: a list that begins at the foot of a column, or ends at the top of one, shows no more there. And
+the first lines may be the ones further in, with the others at the margin: each of them opens with a name
+(the second lines of a list that hangs do not all), no line at the margin opens with a number, and the last entry of the run is not marked, since the text below the list stands at the margin as
+well. The lines of such an entry are joined as text, so a file's name after an address's dot ("…/report." then
+"en.pdf") goes on with no space (`urlContinues`, W-1445), and a line in the middle of an address is read with the
+lines it goes on from (`inlineContent`). *Why:* the first entry of a list was cut before
+"Hypertension 60, 163–171". Test: `entry-runs-on.test.ts`, `wpdw-round.test.ts`.
+
 **W-2264 What is no turnover of a numbered item.** *(New in WP-HR; S9 `ownLine`, `markParted`; changes
 W-2185, W-2186.)* A line at the hanging indent does not go on with the item when both it and the line above
 end in a piece set apart: after a gap of an em or more it starts at an edge that `PARTED_MIN` lines share, or is
@@ -13707,6 +13717,18 @@ ended. *Origin:* new. *Why:* the
 column was compared with the foot of the page, so a sentence was cut in two over a table's title or
 an "Acknowledgments" set across the page. *How it could go wrong:* a label of two lines without a
 full stop at the foot of a column, before a column that opens in lower case.
+
+**W-2320 The next entry and the rest of one, across columns.** *(New in WP-HR; S12 `entryRest`; changes
+W-47.)* The last paragraph of a column or page is an entry by author and year (it opens with a name and has
+a year), and the entries of its column share one hanging indent, of TURNOVER_MAX_EM at most. The first paragraph
+of the next column, in the same size, is the rest of it when all its lines stand at that indent from the
+column's left edge, whatever it opens with and whatever stop came before; it is the next entry when it opens at
+the edge with a name and the entry before it does not stop at a plain word. Otherwise W-47 judges as before. An address goes on after
+its dot with no space, and after its slash before a word with a dot, slash, underscore or another such sign in it; one cut at a hyphen is left to W-115. Nor does W-115 join the next entry,
+one that opens with an author and has a year, to one that ends in the slash of an address; nor one that opens
+with an author, to one that came over from the column before, when it opens to the left of that entry's last line. *Why:* an entry that ends in a web address shows no
+stop, so the next one ran on in it, and the rest of an entry that opens with a capital after a stop ("Nat.
+Genet. 27, …") stood alone. *How it could go wrong:* text at the same indent after the last entry of a list.
 
 **W-2321 A comma at the foot of a column, and an amount with its unit.** *(New in WP-HR; S12 `shouldJoin`,
 S8 `startsWithNoteMarker`; changes W-2252, W-33.)* W-2252 asked for lower case at the top of the next column.

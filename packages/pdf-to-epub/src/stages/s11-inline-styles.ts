@@ -180,15 +180,21 @@ export function inlineContent(lines: Line[], stats: BookStats): Inline[] {
     out.push(...normalise(pieces));
     pieces = [];
   };
+  // W-2322: an address over three lines or more is known by its first ("https://…/shared/", then
+  // "pdf/report.", then "en.pdf"), so a line that goes on with one is read with what it goes on.
+  let before = "";
   lines.forEach((line, i) => {
     const next = lines[i + 1];
     pieces.push(...piecesOf(line, keep));
     if (!next) return;
     const join = lineJoin(line.text, next.text);
+    const text = before + line.text;
+    before = "";
     if (join) {
       flush();
       out.push(join);
-    } else if (!urlContinues(line.text, next.text) && !joinsWithoutSpace(line.text, next.text)) {
+    } else if (urlContinues(text, next.text)) before = text.trimEnd();
+    else if (!joinsWithoutSpace(line.text, next.text)) {
       // W-40 (changed in language round): no space between two CJK characters.
       pieces.push({ text: " ", style: {} });
     }
@@ -207,6 +213,7 @@ export function inlineContent(lines: Line[], stats: BookStats): Inline[] {
  * goes on with the address above it ("…neuroimage.2021" then ".118095, PubMed").
  * W-2311: after a line-final "_", and after a "." when the next line opens with more of an address
  * ("https://doi.org/10.1016/j." then "wsif.2018.03.006"; "…/index." then "php?title=x").
+ * W-2322: so does a file's name after a dot ("…/report." then "en.pdf").
  */
 export function urlContinues(end: string, start: string): boolean {
   const e = end.trimEnd();
@@ -214,7 +221,10 @@ export function urlContinues(end: string, start: string): boolean {
   if (/(?:^|\s)https?:$/i.test(e)) return start.startsWith("//");
   if (!endsInAddress(e)) return false;
   if (/[/_]$/.test(e) || ADDRESS_MARK.test(start)) return true;
-  return e.endsWith(".") && (/^[^\s/]+\/\S/.test(start) || ADDRESS_REST.test(start));
+  return (
+    e.endsWith(".") &&
+    (/^[^\s/]+\/\S/.test(start) || ADDRESS_REST.test(start) || FILE_NAME_END.test(start))
+  );
 }
 
 /**
@@ -224,6 +234,9 @@ export function urlContinues(end: string, start: string): boolean {
  */
 const ADDRESS_REST =
   /^(?:\p{Ll}[^\s\d?=&_]*[\d?=&_]|(?:pdf|html?|php|aspx?|jsp)(?![\p{L}\p{N}])|(?!(?:1[5-9]|20)\d\d(?!\d))\d{4}|\d+\.\d)/u;
+
+/** W-2322: the end of a file's name, which an address goes on with after a dot ("en.pdf"). */
+const FILE_NAME_END = /^[\p{L}\p{N}_-]+\.(?:pdf|html?|php|aspx?)(?![\p{L}\p{N}])/iu;
 
 /** W-1934: the mark an address goes on with on its next line, and a letter or digit after it. */
 const ADDRESS_MARK = /^[./_?=&%#~][\p{L}\p{N}]/u;

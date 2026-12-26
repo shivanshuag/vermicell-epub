@@ -24,7 +24,7 @@ import type {
   ParagraphBlock,
   VerseBlock,
 } from "../types.ts";
-import { isGlossary } from "./s9-paragraphs.ts";
+import { AUTHORED, isGlossary, TURNOVER_MAX_EM, YEAR } from "./s9-paragraphs.ts";
 import { urlContinues } from "./s11-inline-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpace } from "./scripts.ts";
@@ -1039,6 +1039,9 @@ function shouldJoin(
   const nl = firstLine(n);
   if (!pl || !nl) return undefined;
   const lp = stats.linePitch;
+  // W-2320: the edges of a list of references tell the rest of an entry from the next one.
+  const rest = n.className || p.className ? undefined : entryRest(p, pSeg, n, nSeg);
+  if (rest !== undefined) return rest || undefined;
   if (cross) {
     // W-640: the sentence visibly runs on (N starts lower-case) in the same type.
     const ps = typeSize(p);
@@ -1171,6 +1174,49 @@ function shouldJoin(
   // the first of which ends in a web address and so shows no stop.
   if (nextNumber(pText, nText)) return undefined;
   return true;
+}
+
+/**
+ * W-2320: whether N, at the top of a column or a page, is the rest of P, an entry of a list of
+ * references by author and year with a hanging indent (true), or the next entry (false). The
+ * column's left edge tells: the rest stands in from it by the list's own indent, the next entry at
+ * it, opening with a name. Undefined where P is no such entry or N stands at neither.
+ */
+function entryRest(
+  p: ParagraphBlock,
+  pSeg: Segment,
+  n: ParagraphBlock,
+  nSeg: Segment,
+): boolean | undefined {
+  const authored = (b: Block): b is ParagraphBlock =>
+    b.kind === "paragraph" && AUTHORED.test(b.lines?.[0]?.text ?? "");
+  if (!authored(p) || !YEAR.test(inlineText(p.content))) return undefined;
+  // The list's indent: that of the entries in P's column, which agree on it.
+  const hangs = pSeg.blocks.filter(authored).flatMap((b) => {
+    const [first, ...more] = b.lines ?? [];
+    const own = more.filter((l) => l.pageIndex === first?.pageIndex && l.box.y > first.box.y);
+    return first && own.length ? [Math.min(...own.map((l) => l.box.x)) - first.box.x] : [];
+  });
+  const hang = hangs[0];
+  const size = typeSize(p) ?? 0;
+  if (hang === undefined || hang <= SAME_LEFT_TOL || hang > TURNOVER_MAX_EM * size)
+    return undefined;
+  if (hangs.length < 2 || !hangs.every((h) => Math.abs(h - hang) <= SAME_LEFT_TOL))
+    return undefined;
+  const ns = typeSize(n);
+  if (ns === undefined || !sameSize(size, ns)) return undefined;
+  const lines = n.lines ?? [];
+  const edge = Math.min(...nSeg.blocks.flatMap((b) => (b.lines ?? []).map((l) => l.box.x)));
+  const at = (x: number) => lines.every((l) => Math.abs(l.box.x - edge - x) <= SAME_LEFT_TOL);
+  // An address cut at a hyphen is put together with the list's entries (S16), as a link.
+  if (at(hang)) return /:\/\/\S*-$/u.test(inlineText(p.content).trimEnd()) ? undefined : true;
+  const [first, ...more] = lines;
+  // An entry stops at a full stop, a number or an address, not at a word ("…, Sage" / "Publications, …").
+  const stops = !/\s\p{L}+$/u.test(inlineText(p.content).trimEnd());
+  const opens = stops && first && Math.abs(first.box.x - edge) <= SAME_LEFT_TOL && authored(n);
+  return opens && more.every((l) => Math.abs(l.box.x - edge - hang) <= SAME_LEFT_TOL)
+    ? false
+    : undefined;
 }
 
 /** P opens with a number and a capital ("14 New Civil Engineer …"), and N with the next number. */
@@ -1561,12 +1607,14 @@ export function appendParagraph(p: ParagraphBlock, n: ParagraphBlock) {
     if (lastText?.kind === "text") lastText.text = lastText.text.trimEnd();
     if (join) p.content.push(join);
     else if (
-      !(pText.trimEnd().endsWith("/") && /^\S+\.\S/u.test(nText.trimStart())) &&
+      !(pText.trimEnd().endsWith("/") && /^\S+[._/~=?%]\S/u.test(nText.trimStart())) &&
       !(!pText.trimEnd().endsWith("/") && urlContinues(pText, nText.trimStart())) &&
+      !(/:\/\/\S*\.$/u.test(pText.trimEnd()) && /^[\p{Ll}\p{N}]/u.test(nText.trimStart())) &&
       !joinsWithoutSpace(pText, nText)
     ) {
       // W-40: one space, except after a line-final "/" in what looks like a URL, and (changed
-      // in language round) between two CJK characters across a page.
+      // in language round) between two CJK characters across a page, and (W-2320) after the dot of
+      // an address that goes on in lower case or a number ("Annual_report_2020" after a "/").
       p.content.push({ kind: "text", text: " " });
     }
     p.content.push(...markers, ...rest);

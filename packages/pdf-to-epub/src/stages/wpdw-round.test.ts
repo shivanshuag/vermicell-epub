@@ -358,11 +358,14 @@ describe("W-1444 a reference number does not take the small word after it", () =
 describe("W-1445 a URL broken over a line end joins without a space", () => {
   it("joins after a dot before a path and after a bare scheme (should fire)", () => {
     expect(urlContinues("see https://www.example.", "org/abs/1234")).toBe(true);
+    expect(urlContinues("https://example.org/files/report.", "en.pdf")).toBe(true);
     expect(urlContinues("Available at https:", "//example.org/x")).toBe(true);
   });
   it("leaves a sentence's end and plain words alone (should not fire)", () => {
     expect(urlContinues("see https://www.example.org.", "The next sentence")).toBe(false);
     expect(urlContinues("as in the paper.", "org/abs")).toBe(false);
+    expect(urlContinues("see https://www.example.org.", "in the next")).toBe(false);
+    expect(urlContinues("as in the paper.", "en.pdf")).toBe(false);
   });
   it("W-1934: goes on after a DOI with no scheme, and at a mark no sentence opens with", () => {
     expect(urlContinues("doi:10.1038/", "nature10137")).toBe(true);
