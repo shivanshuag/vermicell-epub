@@ -1810,6 +1810,22 @@ ships them as separate files fetched only when a PDF needs one. A caller's `cMap
 `standardFontDataUrl` overrides this. *Why:* without CMaps a GB1-encoded Chinese PDF has no text
 and gives up; the files are in the dependency we already ship.
 
+**W-2295 Every glyph's shape beside its text.** *(New in WP-IG, extractor, `glyph-decision.ts`,
+`glyph-pictures.ts`; the end of `pageGlyphs`.)* After the readers before it (names, layouts, words,
+maths signs) have settled what each glyph is read as, every distinct glyph's outline is drawn into
+a 12 by 12 picture and compared with pictures of 651 letters and signs of open fonts
+(`glyph-references.ts`, written by `scripts/glyph-references.mts`). Four answers: the shape is its
+text's or one drawn alike ("O" and "0", "–" and "−", Latin and Greek "A"); it is clearly another
+character's, and no other's; it could be several; or there is nothing to compare (no outline, a
+script without pictures, a space, joined letters, the big signs' fonts, whose brackets come in
+pieces). An accent alone never makes two letters differ, nor does a mirror image, and a small bar
+or dot is only taken for one where its box has the proportions of one: any small slanted mark fills
+its box. *Nothing is changed by this rule*: the glyphs whose shape is not their text's are listed in
+`report.glyphs`, with counts of the drawn glyphs by answer. It is the one place where later rules
+let a shape decide. An outline is drawn once for a document, and each of its texts asked once.
+*Origin:* new. *Why:* PDFs name glyphs in tables that can be wrong while the page looks right
+("218.1" for "−18.1"), and nothing else in the file says so.
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative

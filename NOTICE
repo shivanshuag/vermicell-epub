@@ -22,6 +22,13 @@ packages/pdf-to-epub/assets/liberation/
   Google Corporation, Copyright (c) 2012 Red Hat, Inc., SIL Open Font License 1.1
   (packages/pdf-to-epub/assets/liberation/LICENSE). The browser build's stand-ins for Helvetica.
 
+packages/pdf-to-epub/src/extract/glyph-references.ts
+  Small pictures (12 by 12 cells) of letters and signs, made from Liberation Sans (above), Noto
+  Serif (Copyright 2022 The Noto Project Authors,
+  https://github.com/notofonts/latin-greek-cyrillic) and Noto Sans Math (Copyright 2022 The Noto
+  Project Authors, https://github.com/notofonts/math), all under the SIL Open Font License 1.1
+  (packages/pdf-to-epub/assets/liberation/LICENSE). Only used to compare a drawn glyph with.
+
 packages/pdf-to-epub/src/stages/s2-glyphs.ts
   A short subset of the glyph-name to Unicode mappings of the Adobe Glyph List
   (https://github.com/adobe-type-tools/agl-aglfn), Copyright 2002-2019 Adobe,

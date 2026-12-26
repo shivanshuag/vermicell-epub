@@ -15,6 +15,7 @@ import {
 import type { EpubBook } from "./epub/model.ts";
 import { keepPngs } from "./epub/png.ts";
 import { SourceCache } from "./extract/cache.ts";
+import { addTally, noGlyphs } from "./extract/glyph-decision.ts";
 import { pdfjsExtractor } from "./extract/pdfjs.ts";
 import { readMirroredTitles } from "./script/mirrored.ts";
 import { turnedRenderer, turnVerticalPage } from "./script/vertical.ts";
@@ -425,6 +426,10 @@ async function convertOnce(
       report.timings.extract += performance.now() - t0;
       if (next.done) break;
       let page: PageInput = next.value;
+      if (page.entry === "items" && page.shapes) {
+        report.glyphs ??= noGlyphs();
+        addTally(report.glyphs, page.shapes);
+      }
       // W-158 (WP-J): a page set in vertical columns is turned so its columns read as lines.
       const turnedPage = page.entry === "items" ? turnVerticalPage(page) : undefined;
       if (turnedPage) {

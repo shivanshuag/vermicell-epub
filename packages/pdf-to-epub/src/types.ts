@@ -234,6 +234,8 @@ export interface ItemsPage extends PageBase {
   legacyFonts?: string[];
   /** W-1750: the text given for each joined sign that the fonts' tables read only in part. */
   unread?: string[];
+  /** W-2295: how the glyphs' shapes agree with their text. */
+  shapes?: import("./extract/glyph-decision.ts").GlyphTally;
   fonts: Record<string, FontInfo>;
 }
 
@@ -1286,6 +1288,8 @@ export interface Report {
   details?: Record<string, unknown>;
   /** W-150: the drop ledger, counts per rule and a sample (`ledgerReport` in s19-ledger.ts). */
   dropped?: import("./stages/s19-ledger.ts").LedgerReport;
+  /** W-2295: drawn glyphs by whether their shapes are their text's, and those that differ. */
+  glyphs?: import("./extract/glyph-decision.ts").GlyphTally;
 }
 
 // ---------------------------------------------------------------------------------------------

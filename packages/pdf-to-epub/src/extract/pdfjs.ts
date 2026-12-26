@@ -73,6 +73,7 @@ import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actu
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
 import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
+import { type GlyphEvidence, GlyphShapes, type GlyphTally } from "./glyph-decision.ts";
 import { closeLetterGaps, letterGapsWanted } from "./letter-gaps.ts";
 import {
   fontLayout,
@@ -328,6 +329,8 @@ async function openSession(
   async function* readPages(signal?: AbortSignal, ownText?: boolean) {
     // W-2201: what the pages before show of the fonts without a table
     const words = wordMemory();
+    // W-2295: the shapes of the document's glyphs
+    const shapes = new GlyphShapes();
     let ahead = 0;
     // reads on from page `i` while a font without a table has codes no page so far explains
     const lookAhead = async (i: number, page: PDFPageProxy, ops: DrawnOps) => {
@@ -364,6 +367,7 @@ async function openSession(
           turns,
           ownText,
           words,
+          shapes,
           lookAhead,
           letters,
         );
@@ -905,6 +909,7 @@ async function readPage(
   turns?: Map<number, number>,
   ownText = false,
   words?: WordMemory,
+  shapes?: GlyphShapes,
   lookAhead?: (index: number, page: PDFPageProxy, ops: DrawnOps) => Promise<void>,
   letters?: ReturnType<typeof accentReader>,
 ): Promise<ItemsPage> {
@@ -928,7 +933,8 @@ async function readPage(
   // W-1181 (WP-BP): glyphs pdf.js misread, read from their names.
   // W-1740: and glyphs their fonts' own tables read as other than their ToUnicode maps say.
   if (withText) await lookAhead?.(index, page, ops);
-  const drawn = pageGlyphs(pdfjs, page, ops, text.items, words, letters);
+  const shown = withText ? shapes : undefined;
+  const drawn = pageGlyphs(pdfjs, page, ops, text.items, words, letters, shown);
   // The spans' own text (W-119) is asked for by the items pdf.js gave, whatever the tables read.
   const given = text.items;
   const reread =
@@ -1053,6 +1059,7 @@ async function readPage(
     ...(reread || legacy.read ? { reread: true } : {}),
     ...(legacy.unread.length ? { legacyFonts: legacy.unread } : {}),
     ...(drawn.unread?.length ? { unread: drawn.unread } : {}),
+    ...(drawn.shapes ? { shapes: drawn.shapes } : {}),
     fonts,
     images,
     paths,
@@ -2228,6 +2235,8 @@ export interface PageGlyphs {
   narrow?: NarrowLetter[];
   /** W-2076: the fonts with a hyphen read from its outline. */
   hyphens?: ReadonlySet<string>;
+  /** W-2295: how the glyphs' shapes agree with their text. */
+  shapes?: GlyphTally;
 }
 
 /** What a glyph is by itself, wherever it is drawn: pdf.js gives a font's glyph as one object. */
@@ -2241,6 +2250,8 @@ interface GlyphFacts {
   bodyEnd?: number;
   /** W-1793, W-1861: its text may stand for a sign, or is one letter or digit. */
   list?: "suspects" | "letters";
+  /** W-2295: how often the page draws it. */
+  uses: number;
 }
 
 /** W-1793: a glyph read as a maths sign: its place in `PageGlyphs.glyphs`, and its object. */
@@ -2264,6 +2275,7 @@ export function pageGlyphs(
   items: readonly TextEntry[] = [],
   words?: WordMemory,
   accented?: ReturnType<typeof accentReader>,
+  shapes?: GlyphShapes,
 ): PageGlyphs {
   const OPS = pdfjs.OPS;
   const glyphs: NamedGlyph[] = [];
@@ -2378,6 +2390,7 @@ export function pageGlyphs(
           }
           const plain = text === undefined && originalCharCode !== undefined;
           facts = {
+            uses: 0,
             letter: LETTER.test(unicode),
             text,
             coded:
@@ -2419,6 +2432,7 @@ export function pageGlyphs(
           }
           if (width !== undefined && width <= NO_WIDTH) maybeLegacy = true;
         }
+        facts.uses++;
         narrow.show(font, unicode, pen.hidden() ? undefined : facts.bodyEnd, pen.step);
         const { text } = facts;
         run = facts.letter ? run + 1 : 0;
@@ -2469,8 +2483,14 @@ export function pageGlyphs(
   const maths = readMathGlyphs(page, suspects, glyphs, names);
   readLetterGlyphs(page, suspects, letters, wordy, glyphs, names);
   accents.end();
+  const seen = shapes?.check(shapeEvidence(factsOf, names), {
+    outline: (font, drawn) => glyphPath(page, font, drawn),
+    fontName: (font) =>
+      (page.commonObjs.has(font) && (page.commonObjs.get(font) as { name?: string })?.name) || "",
+  });
   return {
     glyphs,
+    ...(seen ? { shapes: seen } : {}),
     names,
     objects: coded,
     ...(maths.size ? { maths } : {}),
@@ -2480,6 +2500,18 @@ export function pageGlyphs(
     narrow: renamed?.size ? narrowNamed(page, OPS, ops, renamed, factsOf, names) : narrow.found,
     hyphens,
   };
+}
+
+/** W-2295: a page's distinct glyphs, each with what the readers so far made of it. */
+function* shapeEvidence(
+  fonts: Map<string, Map<object, GlyphFacts>>,
+  names: Map<object, string>,
+): Generator<GlyphEvidence> {
+  for (const [font, glyphs] of fonts)
+    for (const [g, { uses }] of glyphs) {
+      const { unicode = "", fontChar } = g as { unicode?: string; fontChar?: string };
+      if (fontChar) yield { glyph: g, font, drawn: fontChar, text: names.get(g) ?? unicode, uses };
+    }
 }
 
 /** The outline pdf.js loaded for a font's glyph, or undefined. */
