@@ -246,3 +246,37 @@ describe("W-2188 the rest of a numbered entry after a column or page turn", () =
     expect(items(cut(), first(), para("Received 2 May 2010."), last())).toEqual([1, 1, 1]);
   });
 });
+
+describe("W-2266 entries numbered with no stop", () => {
+  const book = (n: number, short: string, rest: string, x = 78): Item[] => [
+    at(`${n} Name, J., ${words(40)} or`, 50, 350),
+    at(`the ${short}`, x),
+    at(`${rest} ${n + 1990}, pp. 3-4.`, x),
+  ];
+  it("go on after a short line, and part from the next one (should fire)", () => {
+    const got = paras([
+      ...book(24, words(46), "rest of it"),
+      ...book(25, "short.", "Press of it"),
+      ...book(26, "short.", "Press of it"),
+    ]);
+    expect(got.map((p) => p.length)).toEqual([3, 3, 3]);
+  });
+  it("go on with a name's initial after a comma (should fire)", () => {
+    const got = paras([
+      ...book(1, words(46), "rest of it"),
+      ...book(2, "Jones, B., & Lee,", "A. The things of it,"),
+      ...book(3, words(46), "rest of it"),
+    ]);
+    expect(got.map((p) => p.length)).toEqual([3, 3, 3]);
+  });
+  it("leaves rows whose numbers do not follow on (should not fire)", () => {
+    const rows = (step: number) =>
+      paras([
+        ...book(24, "short.", "Press of it"),
+        ...book(24 + step, "short.", "Press of it"),
+        ...book(24 + 2 * step, "short.", "Press of it"),
+      ]);
+    expect(rows(1).length).toBe(3);
+    expect(rows(5).length).toBe(1);
+  });
+});

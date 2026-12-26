@@ -3712,6 +3712,13 @@ no entry is verse. A gap still does. *Why:* names, title and journal are often s
 or in ragged lines ("Koch A et al." / "Electroanatomic reconstruction …" / "Heart Rhythm 2006;…"), and each
 stood apart from its entry.
 
+**W-2266 Entries numbered with no stop.** *(New in WP-HR; S9 `bareSeries`, `initialsRunOn`; changes
+W-2185, W-2186.)* Lines at one left that open with a bare number ("25 Mikulić, J., …"), each one more than the
+last, are items for W-2186: when most name a year and a source they are entries, whole after a short line, and the
+next number starts the next one. Without the years and sources they stay what they were. In an entry of any list, a line at the hanging indent that opens with a letter and a stop under a
+line that ends no sentence is a name's initial, not an item "A." *Why:* a bare number is no marker
+(W-62), so such a list never became one: "… 2025." / "European Journal …" was cut in two, and two short entries ran together.
+
 **W-2264 What is no turnover of a numbered item.** *(New in WP-HR; S9 `ownLine`, `markParted`; changes
 W-2185, W-2186.)* A line at the hanging indent does not go on with the item when both it and the line above
 end in a piece set apart: after a gap of an em or more it starts at an edge that `PARTED_MIN` lines share, or is

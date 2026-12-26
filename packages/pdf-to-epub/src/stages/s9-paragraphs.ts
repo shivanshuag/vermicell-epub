@@ -1175,9 +1175,11 @@ const DASH_MARKER = /^[-–—]$/u;
  * W-2186: the items are entries of a list of references when there are three or more of them and
  * most hold a year and a page range, a web address, a DOI, a volume or an "et al.", and
  * have a comma or a stop on their first line, which a title above numbered paragraphs lacks.
+ * W-2266: entries numbered with no stop ("25 Mikulić, J., …") are marked too.
  */
 function markTurnovers(infos: LineInfo[], bodySize: number) {
-  const items = infos.flatMap((b, k) => (b.item?.family === "digit" ? [k] : []));
+  const bare = bareSeries(infos);
+  const items = infos.flatMap((b, k) => (b.item?.family === "digit" || bare.has(k) ? [k] : []));
   if (items.length < 2) return;
   markParted(infos);
   const done = new Set<number>();
@@ -1204,9 +1206,43 @@ function markTurnovers(infos: LineInfo[], bodySize: number) {
       return YEAR.test(text) && SOURCE.test(text) && /[,.:;]/u.test(opening);
     });
     const entry = list.length >= 3 && dated.length * 2 > list.length;
-    for (const j of list) Object.assign(infos[j] as LineInfo, { turnover, entry });
+    for (const j of list)
+      if (entry || !bare.has(j)) Object.assign(infos[j] as LineInfo, { turnover, entry });
+    if (entry) for (const j of list) initialsRunOn(infos, j, turnover);
   }
 }
+
+/**
+ * W-2266: in the entry at line j, a line at the turnover that opens with a letter and a stop under
+ * a line that ends no sentence goes on with a name ("… & Kolesnichenko," / "A. (2025). The …").
+ */
+function initialsRunOn(infos: LineInfo[], j: number, turnover: number) {
+  for (let k = j + 1; k < infos.length; k++) {
+    const b = infos[k] as LineInfo;
+    if (!near(b.left, turnover)) return;
+    if (/^\p{L}+\.$/u.test(b.item?.marker ?? "") && !(infos[k - 1] as LineInfo).ends)
+      b.item = undefined;
+  }
+}
+
+/**
+ * W-2266: the lines that open with a bare number ("25 Mikulić, J., …") one more or one less than
+ * the bare number of the nearest such line at the same left.
+ */
+function bareSeries(infos: LineInfo[]): Set<number> {
+  const found = new Set<number>();
+  const last: Array<{ left: number; k: number; n: number }> = [];
+  for (const [k, info] of infos.entries()) {
+    const n = info.item ? undefined : bareNumber(info.line.text);
+    if (n === undefined) continue;
+    const at = last.find((l) => near(l.left, info.left));
+    if (at?.n === n - 1) found.add(at.k).add(k);
+    if (at) Object.assign(at, { k, n });
+    else last.push({ left: info.left, k, n });
+  }
+  return found;
+}
+
 /**
  * W-2185: line k stands at the hanging indent of the item at `start` and goes on with it: the line
  * above had no room for its first word, or the item is an entry (W-2186). After a short line a line
@@ -1529,6 +1565,8 @@ function boundarySignal(
     Math.abs(b.line.size - B) <= SAME_SIZE_TOL * B
   )
     return "c";
+  // W-2266: the next entry of a list of references numbered with no stop.
+  if (b.entry && !b.item) return "d";
   // (d) a new list item, scene-break symbol or contents entry.
   // W-62 guard (changed in paper round): a number after a full line that does not end a
   // sentence continues it ("…(Touvron et al.," / "2023) do not…"); no item starts mid-sentence.
@@ -1554,6 +1592,7 @@ function boundarySignal(
     !near(b.left, hanging?.hangingIndent, hangTol(b.line)) &&
     !(first.line.entry && near(b.left, first.line.runs[1]?.x, hangTol(b.line))) &&
     !(hanging && atTurnover(infos, segStart ?? k - 1, k, frame)) &&
+    !inEntry &&
     !hangingIndent(infos, k, frame)
   )
     return "b";
