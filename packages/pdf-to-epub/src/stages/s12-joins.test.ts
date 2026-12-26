@@ -50,6 +50,25 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(result.joins.crossPage).toBe(joins);
   });
 
+  // Page 2 opens with an equation (y 60 to 90) and its text starts under it.
+  it.each([
+    ["in the column, right above the text", { x: 120, y: 60, width: 150, height: 30 }, 1],
+    ["wider than the column", { x: 50, y: 60, width: 500, height: 30 }, 0],
+    ["in the other column", { x: 380, y: 60, width: 150, height: 30 }, 0],
+    ["below the text's first line", { x: 120, y: 200, width: 150, height: 30 }, 0],
+  ])("an equation %s keeps its place at the top of a column, or not (W-2298)", (_, box, kept) => {
+    const lines = [full(1, 100, "which is a function of the distance and of"), full(1, 112)];
+    const result = joinPages({
+      pages: [
+        { index: 0, blocks: [endingPage(0, "and as was shown before we use")] },
+        { index: 1, blocks: [para(lines)], equations: [box] },
+      ],
+      stats: stats(),
+    });
+    expect(result.rules["W-2298"] ?? 0).toBe(kept);
+    if (kept) expect(result.joins.crossPage).toBe(0);
+  });
+
   it("joins a sentence that continues on the next page, with the page marker inside", () => {
     const r = run([
       [endingPage(0, "and so we walked on towards the")],

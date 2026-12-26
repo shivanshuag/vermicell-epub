@@ -766,6 +766,13 @@ ends level with a number set past the frame's right edge, and no prose starts be
 frame reaches to the number. *Why:* numbers lost from their displays. *Could go wrong:* nothing seen;
 a page of two columns has prose beyond the frame and is left as it was.
 
+**W-2298 An equation at the top of a column keeps its place.** *(New in WP-IG; S12, beside the W-80
+test for an equation at a column's foot.)* A column that ended "We use" was joined to the text under
+the equation that opens the next column, and the equation came after the whole paragraph. A display
+right above the next text, no wider than its column and with no other text between, stops the join.
+*Why:* an equation out of the sentence it belongs to. *Could go wrong:* a paragraph that runs on past
+an equation set between its lines becomes two, with the equation between them, as inside a column.
+
 **W-1867 A row with a limit stacked under or over a big sign.** *(New in WP-GJ, floats, the
 display test of `equations`; changed W-92 and W-1420.)* A row with a script that S3 found
 stacked under or over a big sign (`stackedLimit`: the "x" under a sum), with no word of prose

@@ -833,6 +833,38 @@ export function equationBelow(last: Line, seg: { blocks: Block[]; equations?: Bo
 }
 
 /**
+ * W-2298: a display equation stands right above `first` in the column of `seg`, no wider than the
+ * column, with no other text between the two.
+ */
+export function equationAbove(
+  first: Line,
+  seg: { blocks: Block[]; onPage?: Block[]; equations?: Box[] },
+): boolean {
+  const eqs = seg.equations ?? [];
+  if (!eqs.length) return false;
+  const boxesOf = (blocks: Block[]) =>
+    blocks.flatMap((b) =>
+      b.kind === "note"
+        ? []
+        : (b.lines ?? []).filter((l) => l.pageIndex === first.pageIndex).map((l) => l.box),
+    );
+  const own = [first.box, ...boxesOf(seg.blocks)];
+  const left = Math.min(...own.map((b) => b.x)) - first.size;
+  const right = Math.max(...own.map((b) => b.x + b.width)) + first.size;
+  const mid = (b: Box) => b.y + b.height / 2;
+  const all = boxesOf(seg.onPage ?? seg.blocks);
+  return eqs.some(
+    (e) =>
+      e.x >= left &&
+      e.x + e.width <= right &&
+      mid(e) < first.box.y &&
+      !all.some(
+        (b) => mid(b) > mid(e) && mid(b) < first.box.y && b.x < right && b.x + b.width > left,
+      ),
+  );
+}
+
+/**
  * W-47 (WP-J): the first float region below `last` that overlaps its column's span
  * across the page, or undefined.
  */
@@ -927,7 +959,7 @@ function shouldJoin(
   targets: Destination[],
   /** W-640: the blocks set apart that lie between P and N (after P, before N). */
   cross?: { after: Block[]; before: Block[] },
-): true | "W-49" | "W-80" | undefined {
+): true | "W-49" | "W-80" | "W-2298" | undefined {
   const pl = lastLine(p);
   const nl = firstLine(n);
   if (!pl || !nl) return undefined;
@@ -958,6 +990,8 @@ function shouldJoin(
   // W-80 (changed in round A): a display equation below the paragraph's last line, in its
   // column, comes between it and the next column; the text after the equation starts anew.
   if (equationBelow(pl, pSeg)) return "W-80";
+  // W-2298: so does one at the top of the next column, right above N.
+  if (equationAbove(nl, nSeg)) return "W-2298";
   // The earlier page or column is full; a short page is a chapter boundary (W-49, W-45).
   // Our reading: S7 measures the body bottom before S8 takes the notes out, so on a page with
   // notes the body ends at the note zone's top.
