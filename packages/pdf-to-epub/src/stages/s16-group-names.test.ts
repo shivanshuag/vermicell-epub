@@ -169,3 +169,81 @@ describe("W-2216 dashes between the two lines of a cell", () => {
     ).toEqual(["–", "–", "–"]);
   });
 });
+
+describe("W-2216 a border drawn in pieces, their joints as dots", () => {
+  // Each cell's border is a short piece and a long one, with a dot at every joint; the boxes are
+  // [left, width] as the page gives them.
+  const HEAD: [number, number][] = [
+    [325.4, 122.9],
+    [448.3, 0.5],
+    [448.8, 1.7],
+    [450.5, 0.5],
+    [451, 66],
+    [517, 0.5],
+    [517.4, 2.9],
+    [520.3, 0.5],
+    [520.8, 53.5],
+    [574.3, 0.5],
+    [574.8, 3.1],
+    [577.9, 0.5],
+    [578.4, 107.8],
+    [686.2, 0.5],
+    [686.6, 3.8],
+    [690.5, 0.5],
+    [691, 62.9],
+  ];
+  const BODY: [number, number][] = [
+    [72, 89.3],
+    [233.3, 89.3],
+    [322.6, 0.5],
+    [323, 125.3],
+    [448.3, 0.5],
+    [448.8, 68.2],
+    [517, 0.5],
+    [517.4, 56.9],
+    [574.3, 0.5],
+    [574.8, 111.4],
+    [686.2, 0.5],
+    [686.6, 70.8],
+  ];
+  const drawn = (pieces: [number, number][], y: number) =>
+    pieces.map(([x, width]) => ({
+      box: { x, y, width, height: 0.48 },
+      stroke: false,
+      fill: true,
+    }));
+  const word = (text: string, x: number, width: number, baseline: number): Line => ({
+    ...line(text, x, baseline, { width, size: 9 }),
+    float: "t",
+  });
+
+  it("is the line under all the headings, not one line per group of them", () => {
+    const lines = [
+      word("Way it is made", 328.1, 99.6, 115),
+      word("Size", 453.6, 18.1, 115),
+      word("Introduced", 522.2, 46.6, 115),
+      word("Notes", 579.6, 25.1, 115),
+      word("Reference", 691.4, 43.6, 115),
+      word("Glass, in layers", 239.5, 73.1, 134),
+      word("Pressed by a machine", 330.2, 103.1, 134),
+      word("9 ft to 13.1", 456, 55.1, 134),
+      word("Since 2007", 525.6, 45.1, 134),
+      word("800 ribs in each one", 583.2, 93.9, 134),
+      word("[54, 67]", 696, 30.1, 134),
+      word("welding of the rest", 238.1, 77.6, 446.5),
+      word("Reported", 522.2, 46.6, 482),
+      word("[54]", 691.4, 15.1, 482),
+    ];
+    const paths = [...drawn(HEAD, 123.1), ...drawn(BODY, 404.4), ...drawn(BODY, 471.1)];
+    const box = { x: 77.3, y: 106.9, width: 657.7, height: 387.2 };
+    const g = tableGrid(page(0, lines, { paths, width: 842 }), "t", box, 11);
+    expect(heads(g)?.[0]).toEqual([
+      ["", 1],
+      ["Way it is made", 1],
+      ["Size", 1],
+      ["Introduced", 1],
+      ["Notes", 1],
+      ["Reference", 1],
+    ]);
+  });
+});

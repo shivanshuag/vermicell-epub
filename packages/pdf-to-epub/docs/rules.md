@@ -6053,6 +6053,13 @@ dates, as they do in the rows below. Under bold names that stand over several co
 that is not bold is still their second row. In a list of cases, the
 first case's dates stood in the names of the columns.
 
+**W-2217 Raised stars go with the figure they touch.** *(New in WP-IF; S16 `raisedMarks`.)* Where the stars
+of a figure's significance are lines of their own, their baseline over the figure's, a table had
+them in a row above its values, or in the row of the errors before. A line of stars or daggers alone
+that starts at the end of a figure (`MARK_GAP_EM`) and stands over its baseline, by `MARK_RAISE_EM`
+at most, is a raised term on the figure's line. *Could go wrong:* a star that touches no figure keeps
+its line.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

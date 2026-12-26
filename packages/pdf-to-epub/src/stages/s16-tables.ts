@@ -1084,7 +1084,7 @@ function gridOf(
       })),
   );
   if (atoms.length < 4) return undefined;
-  atoms = splitFigures(atoms);
+  atoms = raisedMarks(splitFigures(atoms));
   const inside = (p: Box) =>
     p.x < right(box) + 1 &&
     right(p) > box.x - 1 &&
@@ -3278,6 +3278,34 @@ function splitFigures(atoms: Atom[]): Atom[] {
       const run = { ...a.run, text: w, x, width, ...(i ? { gapBefore: "space" as const } : {}) };
       return { run, line: a.line, box: { ...a.box, x, width } };
     });
+  });
+}
+
+const MARKS_ONLY = /^[*∗⁎⋆†‡]+$/u;
+/** How far a mark stands from the end of its figure, and over its baseline, in ems of the figure. */
+const MARK_GAP_EM = 0.15;
+const MARK_RAISE_EM = 0.7;
+
+/**
+ * W-2217: stars or daggers on a line of their own, raised over the end of a figure they touch,
+ * are the figure's mark: they go on its line as a raised term, and start no row above it.
+ */
+function raisedMarks(atoms: Atom[]): Atom[] {
+  return atoms.map((a) => {
+    if (a.run.script || a.line.dir === "rtl" || !MARKS_ONLY.test(a.line.text.replace(/\s/gu, "")))
+      return a;
+    const host = atoms.find((o) => {
+      const up = o.run.baseline - a.run.baseline;
+      return (
+        o.line !== a.line &&
+        !o.run.script &&
+        /[\d%)\]]$/u.test(o.run.text.trim()) &&
+        Math.abs(a.box.x - right(o.box)) <= MARK_GAP_EM * o.run.size &&
+        up > 0.1 * o.run.size &&
+        up <= MARK_RAISE_EM * o.run.size
+      );
+    });
+    return host ? { ...a, line: host.line, run: { ...a.run, script: "sup" as const } } : a;
   });
 }
 

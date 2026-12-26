@@ -174,3 +174,55 @@ describe("W-2391 a check mark or a cross as a table's value", () => {
     ]);
   });
 });
+
+describe("W-2217 raised stars on a line of their own", () => {
+  const mark = (text: string, x: number, y: number): Line => ({
+    ...line(text, x, y, { size: 7, width: 4 * text.length }),
+    float: "t",
+  });
+  const cell = (text: string, x: number, y: number): Line => ({ ...line(text, x, y), float: "t" });
+  const row = (y: number, name: string, figure: string, stars: string, last: string) => [
+    cell(name, 54, y),
+    cell(figure, 200, y),
+    ...(stars ? [mark(stars, 200 + 5 * figure.length, y - 3.6)] : []),
+    cell(last, 260, y),
+    cell("247", 320, y),
+  ];
+  const edge = (y: number) => ({
+    box: { x: 50, y, width: 300, height: 0 },
+    stroke: true,
+    fill: false,
+  });
+  const read = (rows: Line[][]) => {
+    const head = [
+      cell("Sample", 54, 100),
+      cell("Effect", 200, 100),
+      cell("p", 260, 100),
+      cell("N", 320, 100),
+    ];
+    const g = tableGrid(
+      page(0, [...head, ...rows.flat()], { paths: [edge(88), edge(106), edge(172)] }),
+      "t",
+      { x: 50, y: 88, width: 300, height: 84 },
+      10,
+    );
+    return g?.rows.map((r) =>
+      r.map((c) => c.lines.map((l) => l.runs.map((x) => x.text).join("")).join(" ")),
+    );
+  };
+
+  it("stand after the figure they touch, and make no row", () => {
+    const rows = [
+      row(119, "As reported", "0.063", "∗∗∗", "0.001"),
+      row(133, "Within a stratum", "0.071", "∗∗∗", "—"),
+      row(147, "Within an arm", "0.056", "", "0.004"),
+      row(161, "Without the rest", "0.053", "∗∗", "0.008"),
+    ];
+    expect(read(rows)?.slice(1)).toEqual([
+      ["As reported", "0.063∗∗∗", "0.001", "247"],
+      ["Within a stratum", "0.071∗∗∗", "—", "247"],
+      ["Within an arm", "0.056", "0.004", "247"],
+      ["Without the rest", "0.053∗∗", "0.008", "247"],
+    ]);
+  });
+});

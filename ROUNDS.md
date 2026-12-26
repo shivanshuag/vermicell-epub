@@ -402,3 +402,4 @@ out.
 | WP-IF, wrapped names | 2026-12-26 | PDF, tables. A row's name that wraps left its second line as a row with no values; where the drawn lines or the steps between the rows show it, it is one name (W-2214). |
 | WP-IF, names of groups | 2026-12-26 | PDF, tables. The name of a group of columns covers just the columns under its line, a first row of data is no heading, and a table read from drawn cells stays a picture where a name is cut or a value has none (W-2216). |
 | WP-IF, first row of data | 2026-12-27 | PDF, tables. A first row of data over the first border is no second row of headings when only the names over it are bold, or when it holds dates as the rows below do (W-2219). |
+| WP-IF, stars of figures | 2026-12-26 | PDF, tables. Raised stars that a paper sets as lines of their own stood in a row above their figures, or among the errors of the row before; each now follows its figure (W-2217). |
