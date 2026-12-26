@@ -284,6 +284,11 @@ export function detectFurniture(
       }
   }
 
+  for (const line of artifactFeet(pages)) {
+    delete line.artifactSentence;
+    fire("W-2267");
+  }
+
   // W-160 (new in WP-K2): line numbers printed down a margin beside the text (a manuscript's
   // or a preprint's 1, 2, 3 … on every line).
   for (const page of pages)
@@ -1094,6 +1099,7 @@ function findCandidates(pages: PageLines[], loose: Line[][]): Candidate[] {
   const top = (i: number) => tops[i % 2] ?? tops[1 - (i % 2)];
   const bottom = (i: number) => bottoms[i % 2] ?? bottoms[1 - (i % 2)];
 
+  const feet = countedFeet(rowsByPage);
   const out: Candidate[] = [];
   info.forEach((shape, i) => {
     const { rows } = shape;
@@ -1101,7 +1107,12 @@ function findCandidates(pages: PageLines[], loose: Line[][]): Candidate[] {
     const bodyBottom = bottom(i);
     const n = rows.length;
     const seen = new Set<Row>();
-    const notes = noteRows(rows, citedMarks(pages[i] as PageLines), shape.size, pages.length);
+    const notes = noteRows(
+      rows.filter((r) => !feet.has(r)),
+      citedMarks(pages[i] as PageLines),
+      shape.size,
+      pages.length,
+    );
     for (let k = 0; k < edgeRows(rows, "top"); k++) {
       const row = rows[k] as Row;
       if (bodyTop === undefined || row.baseline >= bodyTop) break;
@@ -1132,6 +1143,101 @@ function findCandidates(pages: PageLines[], loose: Line[][]): Candidate[] {
       below = value ?? below;
     }
   });
+  return out;
+}
+
+/**
+ * W-2267 (new in WP-HR): the lowest rows that are a running foot and not a note, though the page
+ * cites their number ("6 ⇥ Journal. 2020;14(6)" under a text that cites a source 6): a number
+ * that counts with the pages, beside the same two words or more, on most pages of a stretch
+ * (`onMostPages`; "Ibid." under the same number of notes a page, now and then, does not).
+ */
+function countedFeet(rowsByPage: Row[][]): Set<Row> {
+  const found = new Map<string, Array<{ row: Row; page: number }>>();
+  rowsByPage.forEach((rows, page) => {
+    const row = rows.at(-1);
+    if (!row) return;
+    const pieces = [...row.lines].sort((a, b) => a.box.x - b.box.x);
+    const text = pieces.map((l) => l.text.trim()).join(" ");
+    for (const ends of [/^(\d{1,5})\s+(.+)$/u, /^(.+?)\s+(\d{1,5})$/u]) {
+      const m = ends.exec(text);
+      if (!m) continue;
+      const [number, words] = /^\d+$/.test(m[1] as string) ? [m[1], m[2]] : [m[2], m[1]];
+      if (((words as string).match(/\p{L}{2,}/gu)?.length ?? 0) < 2) continue;
+      const key = `${Number(number) - page} ${words}`;
+      found.set(key, [...(found.get(key) ?? []), { row, page }]);
+    }
+  });
+  return new Set(
+    [...found.values()].flatMap((at) =>
+      onMostPages(at.map((a) => a.page)) ? at.map((a) => a.row) : [],
+    ),
+  );
+}
+
+/** W-2267: PAGENUM_MIN_PAGES pages or more, and half or more of those from the first to the last. */
+function onMostPages(pages: number[]): boolean {
+  const n = new Set(pages).size;
+  return n >= PAGENUM_MIN_PAGES && 2 * n >= Math.max(...pages) - Math.min(...pages) + 1;
+}
+
+/** W-2267: a running foot with its page's number, a sign between them ("16 | The title"). */
+const FOOT_NUMBER_FIRST = /^(\d{1,5}|[ivxlcdm]{1,8})\s*[|•·–—]\s*(?=.*\p{L}{2})/iu;
+/** W-2267: the same with the number last ("The title | 17"). */
+const FOOT_NUMBER_LAST = /\p{L}{2}.*\s(\d{1,5}|[ivxlcdm]{1,8})$/iu;
+
+/**
+ * W-2267 (new in WP-HR): Artifact lines at a page's top or bottom edge that hold a title and a
+ * number that counts with the pages, at one height and size on most pages of a stretch, are the
+ * running foot, though the title changes with every section and so prints once or twice (W-200
+ * held those, and S8 read "16 | The title" as note 16). The title's other lines go with it.
+ */
+function artifactFeet(pages: PageLines[]): Line[] {
+  type Foot = { line: Line; page: PageLines; key: string; first: boolean };
+  const feet: Foot[] = [];
+  for (const page of pages)
+    for (const line of page.lines) {
+      if (line.furniture !== "artifact") continue;
+      const top = line.box.y < ARTIFACT_EDGE_SHARE * page.height;
+      const bottom = line.box.y + line.box.height > (1 - ARTIFACT_EDGE_SHARE) * page.height;
+      if (!top && !bottom) continue;
+      const text = line.text.trim();
+      const lead = FOOT_NUMBER_FIRST.exec(text)?.[1];
+      const token = lead ?? FOOT_NUMBER_LAST.exec(text)?.[1];
+      if (!token) continue;
+      const roman = !/^\d/.test(token);
+      if (roman && !isRoman(token)) continue;
+      const value = roman ? romanValue(token) : Number(token);
+      const key = `${top ? "top" : "bottom"} ${roman ? "roman" : "arabic"} ${value - page.index}`;
+      feet.push({ line, page, key, first: lead !== undefined });
+    }
+  const alike = (a: Line, b: Line) => Math.abs(a.size - b.size) <= SAME_SIZE_TOL * a.size;
+  const out: Line[] = [];
+  for (const { line, page, key, first } of feet) {
+    const level = feet.filter(
+      (o) =>
+        o.key === key &&
+        alike(line, o.line) &&
+        Math.abs(o.line.baseline - line.baseline) <= HEAD_WRAP_GAP * line.size,
+    );
+    if (!onMostPages(level.map((o) => o.page.index))) continue;
+    // The title's other lines: under a number that comes first, over one that comes last.
+    for (let at: Line | undefined = line; at; ) {
+      if (at.artifactSentence) out.push(at);
+      const from: Line = at;
+      at = page.lines.find((o) => {
+        const step = first ? o.baseline - from.baseline : from.baseline - o.baseline;
+        return (
+          o.furniture === "artifact" &&
+          alike(line, o) &&
+          step > SLOT_BASELINE_TOL &&
+          step <= HEAD_WRAP_GAP * line.size &&
+          !noteLike(o.text) &&
+          !/\d{4}|©/u.test(o.text)
+        );
+      });
+    }
+  }
   return out;
 }
 

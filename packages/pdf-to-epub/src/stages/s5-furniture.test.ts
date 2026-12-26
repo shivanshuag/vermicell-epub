@@ -1421,3 +1421,61 @@ it("leaves kept notes out of the statistics only where they alone set the text's
   const both = [...plain, ...boxed, line(bodyText(9, 40), 86, 160)];
   expect(seen([...both, ...notes.slice(0, 2)])).toHaveLength(9);
 });
+
+describe("S5 a running foot that reads as a note (W-2267, new in WP-HR)", () => {
+  /** Ten pages of text, each citing source 6, with a foot of its own. */
+  const book = (foot: (i: number) => Line[]) =>
+    detectFurniture(
+      Array.from({ length: 10 }, (_, i) => {
+        const p = bookPage(i, undefined, undefined);
+        const runs = [
+          run("the words of a source", 60, 122),
+          run("6", 260, 118, { size: 6, script: "sup" }),
+        ];
+        return page(i, [...p.lines, line("", 60, 374, { runs }), ...foot(i)]);
+      }),
+    ).pages;
+  const small = { size: 7, row: 400 };
+  const left = (foot: (i: number) => Line[]) =>
+    book(foot).map((p) => p.lines.filter((l) => l.row === 400 && !l.furniture).length);
+
+  it("drops the foot of the page whose number the text cites (should fire)", () => {
+    const got = left((i) => [
+      line(String(i + 1), 60, 400, small),
+      line("Journal of Things. 2020;14(6):e23", 100, 400, small),
+    ]);
+    expect(got).toEqual(Array(10).fill(0));
+  });
+  it("keeps a note that repeats under other numbers (should not fire)", () => {
+    const got = left((i) => [
+      line(String(3 * i + 6), 60, 400, small),
+      line("Smith and Jones, The Things", 70, 400, small),
+    ]);
+    expect(got[0]).toBe(2);
+  });
+
+  const artifact = (text: string, y = 580) => line(text, 60, y, { size: 7, artifact: true });
+  const titles = [
+    "Air we breathe",
+    "Water we drink",
+    "Soil we till",
+    "Food we eat",
+    "Waste we make",
+  ];
+  const held = (foot: (i: number) => Line[]) =>
+    book(foot).map((p) => p.lines.filter((l) => l.artifactSentence).length);
+
+  it("does not hold a foot whose title changes with each section (should fire)", () => {
+    const title = (i: number) => titles[Math.floor(i / 2)] as string;
+    const got = held((i) =>
+      i % 2
+        ? [artifact(`${i + 1} | ${title(i)}`)]
+        : [artifact(`${title(i)} and`, 576), artifact(`all of us | ${i + 1}`, 584)],
+    );
+    expect(got).toEqual(Array(10).fill(0));
+  });
+  it("still holds a line whose number does not count with the pages (should not fire)", () => {
+    const got = held((i) => [artifact(`${titles[i % 5]} and ${NAMES8[i % 8]}, ${7 * i + 3}`)]);
+    expect(got).toEqual(Array(10).fill(1));
+  });
+});

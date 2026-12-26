@@ -12767,6 +12767,16 @@ S8 does not take it into the page's note zone, it stays as small text in place.
 *(Changed in WP-GL, W-1840.)* The mark may have four digits, in any script, and the rule asks more
 rows than these (below).
 
+**W-2267 A running foot that reads as a note.** *(New in WP-HR; S5 `countedFeet`, `artifactFeet`; changes
+W-200, W-1360, W-1840.)* (a) The lowest row of a page is a running foot, whatever the page cites, when it has a number
+at one end that counts with the pages and beside it the same two words or more, on `PAGENUM_MIN_PAGES` pages, and on
+half or more of those from the first to the last. (b) An Artifact line at a page's edge with a number that counts with
+the pages, set first with a sign after it ("16 | The title") or last ("The title | 17"), at one height
+and size on as many pages, is not held (W-200), though its title prints once; nor are the title's other
+lines, under a number set first or over one set last. A line with a year or that reads as a note stays held. *Why:* (a) "6 ⇥ Journal. 2020;14(6)" became a linked note on
+the page that cites a source 6; (b) feet that name short sections stood in the text, in the middle of sentences, or as notes. *Could go wrong:* a book with one
+note a page, numbered as the pages are, with the same text each time.
+
 **W-1840 The last note of a page, however short.** *(New in WP-GL; S5, `noteLead` and `noteRows` in
 `src/stages/s5-furniture.ts`; widens W-1360.)* W-1360 saw only a number set apart from a text of two
 words or more. A bottom row is a note too when it (a) opens with a raised mark (a number, a letter
