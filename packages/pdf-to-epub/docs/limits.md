@@ -2674,6 +2674,8 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `BORDER_PIECES` (WP-IF) | 3 | src/stages/s16-tables.ts | pieces of a border that show the columns | pieces | W-2210 | two may be one rule broken once |
 | `SIGN_GAP_EM` (WP-IF) | 0.25 | src/stages/s16-tables.ts | a sign and the figure it belongs to, at most this far apart | em | W-2213 | less than a word space |
 | `LABEL_ROWS` (WP-IF) | 3 | src/stages/s16-tables.ts | bands, or steps between rows, that show how far a table's rows are apart, at least | rows | W-2214 | two may be chance |
+| `MOST_HEADS` (WP-IF) | 6 | src/stages/s16-tables.ts | rows of headings with no name in the first column, at most | rows | W-2216 | more rows without a name are data |
+| `ROW_BANDS` (WP-IF) | 2 | src/stages/s16-tables.ts | bands with one row of values that show the lines part the rows, at least | rows | W-2216 | one may be chance |
 | `POEM_MIN_PAIRS` (WP-HX) | 6 | src/stages/s9-paragraphs.ts | sentences that run on from line to line before a poem is told by them | lines | W-2128 | two stanzas of four lines; fewer lines say too little |
 | `POEM_PAIRS_SHARE` (WP-HX) | 0.3 | src/stages/s9-paragraphs.ts | share of the lines that such sentences run on from, at least | share | W-2128 | a contents list and its notes 0.14, poems 0.45 to 0.9 |
 | `POEM_MIN_MARKS` (WP-HX) | 8 | src/stages/s9-paragraphs.ts | phrase marks they must hold | marks | W-2128 | shares of fewer marks are chance (captions, credits) |

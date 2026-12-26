@@ -5907,6 +5907,8 @@ papers draw the minus sign in a maths font, a piece of its own: such a line did 
 was empty its figures were set in the cells of the row above ("0.147 −0.338"). The sign and the
 figure at most `SIGN_GAP_EM` after it are read as one. A dash alone in its column stands for a
 value and starts a cell too: a row with a name, a figure and a dash was glued to its neighbours.
+Signs start no row where one cell, the name, between two drawn lines runs from over its only values to under them,
+and a dash starts none where it is all its cell holds, beside cells with lines over it and under it.
 With such rows apart, fewer have a word in the first column when that only names groups: the rows of
 headings over them (W-1252) are then told by the first two columns, both empty over the labels.
 
@@ -5925,6 +5927,23 @@ though its first word would have fitted on the line above, unless that ends in a
 case ("de") or in a mark that needs more ("/", "&"). A line with no letter ("( )") is no part of a name. A band that holds one is a list, and its table is left alone in way (a). *Could go
 wrong:* a table with fewer rows, or with its names set at another height than its values, is left
 as it was: a wrong join is worse than a loose line.
+
+**W-2216 No table read from drawn cells with a wrong name on a value.** *(New in WP-IF; S16
+`misread`, `gridOf`.)* W-2210 and W-2213 made tables of what had been pictures, and some had a value
+under another group's name. A table that only these two rules read stays a picture when one of these is
+certain: a row's name or a bracket is cut in two; two rows of values stand in one band, where the
+lines between the rows hold one elsewhere; a value has no name of its row or column; a group's name
+covers a column its line does not reach, or shares a cell with another's. A table that was one before
+keeps its new cells: the older reading had the same fault. The readings themselves changed too.
+(a) Short lines under two groups or more, though together they cross most of the table, give each
+group its columns, and a run of names over several of them is cut between them. The names of the
+columns stand under those lines, and each belongs where its middle is. The pieces of one border
+that small dots join are one line, not several groups. (b) A lone name in the first
+row, over a full row of names and then figures, spans all the columns of values. (c) A first row of
+data is no row of headings: it has a name in the first column and values that are no years. At most
+`MOST_HEADS` rows without such a name are headings. (d) Dashes alone on a level are signs of the
+figures below: they start no row. *Could go wrong:* a table with a value that has no name in the PDF
+either stays a picture.
 
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of

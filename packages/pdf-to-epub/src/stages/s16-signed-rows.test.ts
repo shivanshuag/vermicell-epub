@@ -72,6 +72,63 @@ describe("W-2213 a sign drawn apart from its figure", () => {
     expect(cells(g)?.map((r) => r[2])).toEqual(["Value", "1.595", "1.596", "31", "29", "35"]);
   });
 
+  it("keeps a name over three lines whole, its values beside the middle one", () => {
+    // The names stand on the right.
+    const xs = [54, 114, 174, 234];
+    const signed = (y: number) => xs.flatMap((x) => at(y, [x, "−"], [x + 5, "5.7"]));
+    const lines = [
+      ...at(100, [54, "One"], [114, "Two"], [174, "Three"], [234, "Four"], [294, "Fund"]),
+      ...at(125, [294, "Pensions"]),
+      ...signed(125),
+      ...at(150, [294, "Funds"]),
+      ...at(165, [294, "Holding"]),
+      ...signed(165),
+      ...at(180, [294, "Shares"]),
+      ...at(205, [294, "Total"]),
+      ...signed(205),
+    ];
+    const paths = borders([50, 110, 170, 230, 290, 380], [88, 110, 135, 190, 215]).concat(
+      [50, 110, 170, 230, 290, 380].map((x) => ({
+        box: { x, y: 88, width: 0, height: 127 },
+        stroke: true,
+        fill: false,
+      })),
+    );
+    const g = tableGrid(
+      page(0, lines, { paths }),
+      "t",
+      { x: 50, y: 88, width: 330, height: 127 },
+      10,
+    );
+    expect(cells(g)?.map((r) => r[4])).toEqual([
+      "Fund",
+      "Pensions",
+      "Funds Holding Shares",
+      "Total",
+    ]);
+  });
+
+  it("is not told by a dash in the middle of a cell beside three lines", () => {
+    const xs = [54, 150, 200, 250, 310];
+    const row = (y: number, ...texts: string[]) =>
+      at(y, ...texts.map((t, i): Piece => [xs[i] as number, t]).filter((q) => q[1]));
+    const lines = [
+      ...row(100, "Property", "Sign", "Unit", "Here", "There"),
+      ...row(120, "Bend", "b", "—", "3.46", "4.2"),
+      ...row(140, "", "d10", "m", "9.0", ""),
+      ...row(150, "Diameter", "d50", "m", "16.3", "—"),
+      ...row(160, "", "d90", "m", "27.0", ""),
+      ...row(180, "Area", "a", "m", "1.2", "1.3"),
+    ];
+    const edges = [50, 145, 195, 245, 305, 380];
+    const paths = borders(edges, [88, 107, 130, 167, 190]).concat(
+      edges.map((x) => ({ box: { x, y: 88, width: 0, height: 102 }, stroke: true, fill: false })),
+    );
+    const box = { x: 50, y: 88, width: 330, height: 102 };
+    const g = tableGrid(page(0, lines, { paths }), "t", box, 10);
+    expect(cells(g)?.map((r) => r[1])).toEqual(["Sign", "b", "d10 d50 d90", "a"]);
+  });
+
   it("keeps two rows of headings where the first column only names groups", () => {
     const xs = [54, 110, 210, 290, 370];
     const row = (y: number, ...texts: string[]) =>
