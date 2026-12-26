@@ -457,6 +457,25 @@ describe("S5 page furniture", () => {
     expect(r.pages.every((p) => p.lines.at(-1)?.furniture !== undefined)).toBe(true);
   });
 
+  it("removes a long running foot above a deep margin (W-2323)", () => {
+    const foot =
+      "Journal of the History of Old Things, Vol. 87, Article 3. Publication date: September 2026.";
+    const build = (opts: { size: number; step?: number; on?: number }) =>
+      detectFurniture(
+        Array.from({ length: 6 }, (_, i) => {
+          const p = bookPage(i, undefined, undefined);
+          if (i < (opts.on ?? 6))
+            p.lines.push(line(foot, 60, 500 + (opts.step ?? 0) * i, { size: opts.size }));
+          return p;
+        }),
+      ).pages.map((p) => p.lines.find((l) => l.text === foot)?.furniture);
+    expect(build({ size: 8 })).toEqual(Array(6).fill("running-head"));
+    // A source line under a figure stands at another height on each page; the text's own size.
+    expect(build({ size: 8, step: 4 })).toEqual(Array(6).fill(undefined));
+    expect(build({ size: 10 })).toEqual(Array(6).fill(undefined));
+    expect(build({ size: 8, on: 2 }).slice(0, 2)).toEqual([undefined, undefined]);
+  });
+
   it("scans a running head drawn on two rows 1 pt apart as one slot (W-805, WP-AN)", () => {
     // At the foot: the folio, then the running head, its date set 1 pt lower.
     const pages = Array.from({ length: 8 }, (_, i) => {

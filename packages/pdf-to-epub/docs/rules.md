@@ -8175,6 +8175,14 @@ See W-22's note. *Origin:* new. *Why:* a fact-sheet series opened each sheet wit
 paragraph, and a report printed the same figure source and note lines under many charts; all were
 removed as watermarks (hundreds of words).
 
+**W-2323 A long running foot over a deep margin.** *(New in WP-HR; S5; changes W-19, W-402.)* A line at the
+bottom edge that is printed at one height (`SLOT_BASELINE_TOL`) on `WATERMARK_MIN_FRACTION` of the
+pages with text or more, and on `RUNNING_HEAD_MIN_REPEAT` at least, in smaller type than the text and clear of any
+paragraph, is a running foot however many words it has. *Why:* a journal's line of thirteen words ("Journal, Vol. 87, Article 3.
+Publication date: …") was too long for W-19, and W-402 kept it as the page's own text, since the page's
+bottom margin is deep: it stood on every page, in the middle of sentences and inside notes. *How it could
+go wrong:* a source line under a chart at the same height on most pages.
+
 **W-403 A sentence beside a folio is no running title.** *(New in WP-S2; S5 `noteLike`.)* W-18's
 folio row is not taken when a piece beside the number holds a web address, or has at least
 `NOTE_MIN_WORDS` words and ends in a full stop after a word: it is a footnote or body line on the

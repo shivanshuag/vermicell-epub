@@ -467,6 +467,26 @@ export function detectFurniture(
     );
     if (near) tag(c.line, "running-head", "W-19");
   }
+  // W-2323: a line longer than a running head that stands at one height at the foot of most pages, in
+  // smaller type than the text and clear of it ("Journal, Vol. 87, Article 3. Publication date: …"),
+  // is the running foot. On a page with a deep bottom margin W-402 read it as the page's own text.
+  const footPages = new Map<string, Set<number>>();
+  const footKey = (c: Candidate, d = 0) =>
+    `${repeatKey(c.line.text)}|${Math.round(c.line.baseline) + d}`;
+  for (const c of open)
+    if (c.edge === "bottom")
+      footPages.set(footKey(c), (footPages.get(footKey(c)) ?? new Set<number>()).add(c.page));
+  for (const c of open) {
+    const l = c.line;
+    if (l.furniture || c.edge !== "bottom" || !repeatKey(l.text)) continue;
+    if (!(l.size < (1 - SAME_SIZE_TOL) * shape.size)) continue;
+    const on = [-SLOT_BASELINE_TOL, 0, SLOT_BASELINE_TOL].reduce(
+      (n, d) => n + (footPages.get(footKey(c, d))?.size ?? 0),
+      0,
+    );
+    if (on < Math.max(RUNNING_HEAD_MIN_REPEAT, WATERMARK_MIN_FRACTION * pagesWithText)) continue;
+    if (!inParagraph(l, pages[c.page]?.lines ?? [])) tag(l, "running-head", "W-2323");
+  }
   // W-2084: the sign between two parts of a running head ("Journal 12 • Spring 2025") goes with
   // them: left alone, it was a break in the scene, inside a sentence that goes on overleaf.
   for (const c of candidates) {
