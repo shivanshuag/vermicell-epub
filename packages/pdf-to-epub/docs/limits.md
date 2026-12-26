@@ -2650,6 +2650,9 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `NAME_MAX_WORDS` (WP-HX) | 5 | src/stages/s14-signatures.ts | words in the name of who signs | words | W-2274 | a title and a full name |
 | `TEXT_SIZE` (WP-HX) | 1.1 | src/stages/s14-signatures.ts | larger words are set as a title | × body size | W-2274 | under HEADING_SIZE_RATIO; a signature has the letter's size |
 | `QUOTED_SHARE` (WP-HX) | 1/3 | src/stages/s14-signatures.ts | with more of its headings in quotation marks, a book titles its parts so | share | W-2274 | novels with letters have a few in many chapters |
+| `SENTENCE_MIN_WORDS` (WP-HX) | 8 | src/stages/s14-outline-text.ts | words that make a line with a stop a sentence, not a title | words | W-2276 | titles that end in a stop have a few words |
+| `TYPE_MIN_SENTENCES` (WP-HX) | 3 | src/stages/s14-outline-text.ts | sentences that show a type to be the text's own | headings | W-2276 | one or two may be slips of the writer |
+| `TEXT_SIZE` (WP-HX) | 1.03 | src/stages/s14-outline-text.ts | larger type is not the text's own | × body size | W-2276 | rounding of sizes |
 | `EDGE_PITCH` (WP-HV) | 1.7 | src/stages/s16-figure-edges.ts | a paragraph's lines are at most this far apart, baseline to baseline | × size | W-2112 | FLOW_PITCH (W-1161) and a tenth, for text set with wide leading |
 | `EDGE_PITCH_TOL` (WP-HV) | 0.12 | src/stages/s16-figure-edges.ts | how much wider the step into the figure may be than the paragraph's own | × size | W-2112 | rounding and a superscript move a baseline by less; a paragraph gap is more |
 | `EDGE_PITCH_ALONE` (WP-HV) | 1.4 | src/stages/s16-figure-edges.ts | the step allowed when no third line shows the paragraph's own | × size | W-2112 | text is set with 1.1 to 1.4 × its size |

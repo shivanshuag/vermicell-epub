@@ -3,6 +3,7 @@ import type { Block, HeadingBlock, Line, ParagraphBlock } from "../types.ts";
 import { bylines } from "./s14-bylines.ts";
 import { inlinesText } from "./s14-headings.ts";
 import { loneNumbers } from "./s14-lone-numbers.ts";
+import { outlineText } from "./s14-outline-text.ts";
 import { signatures } from "./s14-signatures.ts";
 
 const BODY = 10;
@@ -134,6 +135,41 @@ describe("W-2275 bylines", () => {
     for (const t of ["By the River", "Por qué", "By Road and Rail", "di Roma"])
       expect(by([head("Part", { size: 24 }), head(t), prose()])).toHaveLength(2);
     expect(by([prose(), head("by Ada Lake"), prose()])).toHaveLength(1);
+  });
+});
+
+describe("W-2276 paragraphs in the outline", () => {
+  const listed = (t: string, look: Look = {}) => head(t, look, "outline");
+  const long = "The office was asked to look at the figures of the last year.";
+  const rest = (blocks: Block[]) => {
+    outlineText(blocks, entries(blocks), BODY, none);
+    return left(blocks);
+  };
+
+  it("are text, with the short ones set like them", () => {
+    const blocks = [
+      listed("Findings", { bold: true }),
+      ...[long, long, long, "Lake 2020"].map((t) => listed(t)),
+    ];
+    expect(rest(blocks)).toEqual(["Findings"]);
+    expect(blocks[1]).toMatchObject({ kind: "paragraph", listed: true });
+  });
+
+  it("one cut off the paragraph after it stays apart from that", () => {
+    const cut = { ...listed(long), className: "run-in", lines: undefined } as HeadingBlock;
+    const blocks: Block[] = [listed(long), listed(long), listed(long), cut];
+    blocks.push({ ...para("Another office was asked."), id: `${cut.id}-r` });
+    expect(rest(blocks)).toEqual([]);
+    expect(blocks.slice(3)).toMatchObject([
+      { id: cut.id, kind: "paragraph", content: cut.content, listed: true },
+      { id: `${cut.id}-r`, listed: true },
+    ]);
+  });
+
+  it("short plain headings stay in a book of other sentences", () => {
+    const plain = ["Scope", "Method", "Results", "Notes"].map((t) => listed(t));
+    expect(rest([...plain, listed(long)])).toEqual(["Scope", "Method", "Results", "Notes"]);
+    expect(rest([listed(long, { bold: true }), listed(long, { size: 12 })])).toHaveLength(2);
   });
 });
 

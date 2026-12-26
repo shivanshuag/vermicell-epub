@@ -982,6 +982,8 @@ export interface ParagraphBlock extends BlockBase, ParagraphAttrs {
   content: Inline[];
   /** W-126: the opening page's title, or the author line right below it. */
   role?: "title" | "byline";
+  /** W-2276: the outline lists it, so it goes on no paragraph above it. */
+  listed?: true;
 }
 
 export interface HeadingBlock extends BlockBase {

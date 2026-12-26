@@ -740,7 +740,8 @@ function markRange(
           parts.length === 1 &&
           restOfEntry(inlineText(entry.content), number, entry.lines, range, i);
         if (rest) result.rules["W-2188"] = (result.rules["W-2188"] ?? 0) + 1;
-        if (entry && (rest || continues(entry, part, bodySize))) {
+        const whole = part.listed || (entry?.listed && entryLike(part));
+        if (entry && !whole && (rest || continues(entry, part, bodySize))) {
           entry.content = glue(entry.content, part.content);
           entry.lines = [...(entry.lines ?? []), ...(part.lines ?? [])];
           if (part.pageMarkers)

@@ -44,6 +44,20 @@ describe("W-115 reference lists (new in paper round)", () => {
     expect((r.blocks[0] as ParagraphBlock).className).toBeUndefined();
   });
 
+  it("W-2276: joins no paragraph to the entry above that the outline lists", () => {
+    const blocks: Block[] = [
+      heading("References"),
+      para("r1", "Lake Office, 2025. Register of waters. Available at: https://example.org/pdf/"),
+      para("r2", "LOWA, 2023. The analysis of a lake in the north.", { listed: true }),
+    ];
+    expect(markReferences(blocks, 10).entries).toBe(2);
+    const plain = { ...blocks[2], listed: undefined } as Block;
+    expect(markReferences([...blocks.slice(0, 2), plain], 10).entries).toBe(1);
+    // Nor another reference to an entry that the outline lists.
+    const first = { ...blocks[1], listed: true } as Block;
+    expect(markReferences([blocks[0] as Block, first, plain], 10).entries).toBe(2);
+  });
+
   it("W-2263: a copyright notice after the list joins no part of it", () => {
     const at = (id: string, x: number, y: number, words: string) => {
       const box = { x, y, width: 200, height: 8 };

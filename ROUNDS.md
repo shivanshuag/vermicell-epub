@@ -374,3 +374,4 @@ out.
 | WP-HX, lone numbers | 2026-12-26 | PDF, headings. Page numbers, amounts and the numbers of an axis that stood alone in the contents list are text again (W-2273). |
 | WP-HX, signatures | 2026-12-26 | PDF, headings. Who signs a letter in a novel, in capitals, and capitals it quotes are no headings (W-2274). |
 | WP-HX, bylines | 2026-12-26 | PDF, headings. "by A. Writer" under a title is a byline and no heading; the title takes its entry in the contents list (W-2275). |
+| WP-HX, outline paragraphs | 2026-12-26 | PDF, headings. Whole paragraphs that a report's outline lists are paragraphs again (W-2276). |
