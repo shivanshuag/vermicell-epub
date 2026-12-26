@@ -4513,6 +4513,15 @@ fixed order; so are the other labels in a run with one of these names. A label t
 bold where it is printed so. Not tagged headings. *Why:* a contents list was filled with initials. *Could go wrong:* none seen;
 labels that come in one order ("Methods:", "Results:") stay.
 
+**W-2273 A number alone that heads nothing.** *(New in WP-HX; S14, `loneNumbers` in
+`s14-lone-numbers.ts`.)* Chapters do open with a bare "4". A heading that is only a number is text again, in its place, where it
+counts something ("55%", "US$59", "14,900") or is a row of numbers ("10 12"); where it is smaller than the text (`SMALL`); where
+another such number stands right before or after it on the page; where it keeps the page's own count
+at one height on two pages (a page number); or where no other heading opens with a number near it
+(`SERIES_GAP`) and it does not open its page. Years stay, and tagged headings. *Why:* page numbers, the big figures of a report and
+the axis of a chart filled the contents list. *Could go wrong:* the one chapter number that was found in the
+middle of a page.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of
