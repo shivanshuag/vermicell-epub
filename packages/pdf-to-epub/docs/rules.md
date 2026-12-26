@@ -4762,6 +4762,9 @@ is worse than a picture. See Q-05.
 
 **W-66 Contents-page entries.** A line ending in leader dots (3 or more) and a number, or in a
 number at the right edge after a tab gap, is a **contents entry**. Entries are never joined.
+*(Changed in WP-HR, W-2265.)* The number may have its label ("p. 11", "pp. 11") after the tab. *Why:* the lines of a
+contents page set so were no entries but other text (W-360): they ran together in paragraphs, and the page
+fell into several lists, each with a "Contents" title of its own.
 
 **W-67 Index pages.** A page in the back third of the book where most lines are short and end
 in page-number lists ("Darwin, 12, 45–47") is an **index page**. Keep each line as its own

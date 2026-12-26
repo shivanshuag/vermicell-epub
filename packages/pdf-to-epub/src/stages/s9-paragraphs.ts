@@ -405,22 +405,28 @@ export function sceneSymbol(text: string): string | undefined {
   return t;
 }
 
+/** W-2265: the runs, at most, of a page number and its label ("p", ".", "40"). */
+const PAGE_CELL_RUNS = 3;
+/** W-2265: what stands after a line's last tab: a page number, bare or with its label ("p. 11"). */
+const PAGE_CELL = /^(?:pp?\.\s*)?(\d+|[ivxlcdm]+)$/iu;
+
 /** W-66: a line ending in leader dots and a number, or a number at the right edge after a tab. */
 export function contentsEntry(line: Line, frame?: Frame): { title: string; page: string } | null {
   const t = line.text.trim();
   const m = /^(.*?)\s*(?:(?:\.\s?){3,}|…+)\s*([\divxlcdm]+)$/iu.exec(t);
   if (m?.[1]) return { title: m[1].trim(), page: m[2] as string };
   const last = line.runs.at(-1);
-  if (
-    frame &&
-    last &&
-    line.runs.length > 1 &&
-    last.gapBefore === "tab" &&
-    /^([\d]+|[ivxlcdm]+)$/i.test(last.text.trim()) &&
-    Math.abs(last.x + last.width - frame.right) <= 2 * frame.edgeTol
-  ) {
-    const title = line.text.trim().slice(0, -last.text.trim().length).trim();
-    if (title) return { title, page: last.text.trim() };
+  const tab = line.runs.findLastIndex((r, i) => i > 0 && r.gapBefore === "tab");
+  if (frame && last && tab > 0 && line.runs.length - tab <= PAGE_CELL_RUNS) {
+    const cell = line.runs.slice(tab).map((r) => (r.gapBefore === "none" ? r.text : ` ${r.text}`));
+    const page = PAGE_CELL.exec(cell.join("").trim())?.[1];
+    if (page && Math.abs(last.x + last.width - frame.right) <= 2 * frame.edgeTol) {
+      const title = t
+        .slice(0, -page.length)
+        .replace(/\s+pp?\.\s*$/iu, "")
+        .trim();
+      if (title) return { title, page };
+    }
   }
   return null;
 }

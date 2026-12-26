@@ -4,6 +4,7 @@ import {
   first,
   full,
   line,
+  type RunSpec,
   region,
   short,
   stack,
@@ -109,6 +110,20 @@ describe("S9 helpers", () => {
   it("W-68 and W-66 symbols and entries", () => {
     expect(sceneSymbol("* * *")).toBeTruthy();
     expect(sceneSymbol("Hello")).toBeUndefined();
+    // W-2265: the number with its label, in one piece or three.
+    const frame = regionFrame(region(stack([full(words(60))])), stats());
+    const cell = (...runs: RunSpec[]) => {
+      const l = line([{ text: "2.1 In search of a word" }, ...runs]);
+      return contentsEntry(l, { ...frame, right: l.box.x + l.box.width });
+    };
+    const entry = { title: "2.1 In search of a word", page: "11" };
+    expect(cell({ text: "p. 11", gap: "tab" })).toEqual(entry);
+    expect(
+      cell({ text: "p", gap: "tab" }, { text: ".", gap: "none" }, { text: "11", gap: "space" }),
+    ).toEqual(entry);
+    // The end of a sentence or a reference is no page number.
+    expect(cell({ text: "p. 11", gap: "space" })).toBeNull();
+    expect(cell({ text: "see p. 11", gap: "tab" })).toBeNull();
     expect(contentsEntry(line("Down the Rabbit-Hole . . . . . 12"))).toEqual({
       title: "Down the Rabbit-Hole",
       page: "12",
