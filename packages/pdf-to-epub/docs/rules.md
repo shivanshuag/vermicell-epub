@@ -4729,6 +4729,17 @@ bibliography, whose list it would cut in two. *Why:* papers and chapters by seve
 sections in one style, and only "Introduction" and "References" were found by their names. *Could go wrong:* the names of
 writers set in the style of the headings, each over a paragraph.
 
+**W-2330 A bold first sentence is not cut into a heading.** *(New in WP-HX; S14, `leadSentences` in
+`s14-lead-sentences.ts`; with W-141 and W-2277.)* A paragraph that opens with a bold sentence is cut
+where the lines that are bold throughout end. The bold lines and the paragraph under them are one
+again when the bold goes on in it: same font and size, at the paragraph's own line pitch
+(`STEP_TOL`; the book's where the page ends after one line), the bold line with no room left for the
+next word, no stop at its end and no capital after it. The first lines keep their bold. Not in
+scripts without word spaces, nor where the paragraph is bold to its end (a title of two lines).
+*Why:* reports that open each paragraph with its finding in bold had the first half of every finding
+in the contents list. *Could go wrong:* a run-in title of two lines leaves the contents list with
+its wrong half; it stands in bold at the start of its paragraph, as printed.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

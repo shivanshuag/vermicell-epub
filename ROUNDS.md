@@ -404,3 +404,4 @@ out.
 | WP-IF, first row of data | 2026-12-27 | PDF, tables. A first row of data over the first border is no second row of headings when only the names over it are bold, or when it holds dates as the rows below do (W-2219). |
 | WP-IF, stars of figures | 2026-12-26 | PDF, tables. Raised stars that a paper sets as lines of their own stood in a row above their figures, or among the errors of the row before; each now follows its figure (W-2217). |
 | WP-HX, letters moved apart | 2026-12-26 | PDF, characters. Titles letter-spaced by a pen move after each letter keep their words whole over a kerned pair (W-2332). |
+| WP-HX, bold first sentences | 2026-12-26 | PDF, headings. A paragraph that opens with a bold sentence keeps it: the lines that were bold throughout had become a heading, with the rest of the sentence under it (W-2330). |

@@ -1,10 +1,10 @@
 /** Headings that are none go back to text, in place and as they are printed (W-2272 and after). */
 
-import type { Block, HeadingBlock, Inline } from "../types.ts";
+import type { Block, HeadingBlock, Inline, ParagraphBlock } from "../types.ts";
 import { demote } from "./s14-headings.ts";
 
-/** A label's own text, bold again where its line opens in bold: a heading's text carries no style. */
-function asPrinted(h: HeadingBlock): Inline[] {
+/** A block's own text, bold again where its line opens in bold: a text all bold carries no style. */
+export function asPrinted(h: HeadingBlock | ParagraphBlock): Inline[] {
   const first = h.lines?.[0]?.runs.find((r) => r.text.trim());
   if (!first?.style.bold) return h.content;
   return h.content.map((x) =>

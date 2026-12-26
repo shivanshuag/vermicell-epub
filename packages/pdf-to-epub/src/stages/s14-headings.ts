@@ -36,6 +36,7 @@ import type {
 import { allBold } from "./s9-paragraphs.ts";
 import { bylines } from "./s14-bylines.ts";
 import { chapterSeries, numberValue } from "./s14-chapter-series.ts";
+import { leadSentences } from "./s14-lead-sentences.ts";
 import { loneNumbers } from "./s14-lone-numbers.ts";
 import { missedHeads } from "./s14-missed-heads.ts";
 import { outlineText } from "./s14-outline-text.ts";
@@ -407,6 +408,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
   rightToLeftHeads(blocks, stats, fire);
   besideTitles(blocks, fire);
   respaceHeadings(blocks, fire);
+  leadSentences(blocks, stats.linePitch, fire);
 
   // Style keys are taken before W-44 merges, so a merged heading keeps its label's key: the
   // label ("III.", "CHAPTER I.") is the part every chapter of a book shares.
