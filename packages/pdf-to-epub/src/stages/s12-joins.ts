@@ -89,6 +89,8 @@ interface Held {
   after: Block[];
   /** The blocks of whole segments set apart from it that came since. */
   over?: Block[];
+  /** W-2299: it stands over small print, so only a lower-case letter goes on with it. */
+  overSmall?: boolean;
 }
 
 export function joinPages(input: CrossPageInput): CrossPageResult {
@@ -198,7 +200,12 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     }
     const m = seg.blocks[k];
     let joined: Held | undefined;
-    if (held && m?.kind === "paragraph" && (k > first || held.p !== open)) {
+    // A quotation in small print under "… represents" is its rest, not the "Moreover" after it.
+    const opensAnew =
+      held?.overSmall &&
+      m?.kind === "paragraph" &&
+      !/^\p{Ll}/u.test(inlineText(m.content).trimStart());
+    if (held && !opensAnew && m?.kind === "paragraph" && (k > first || held.p !== open)) {
       const verdict = shouldJoin(held.p, held.seg, m, seg, stats, input.targets ?? [], {
         after: held.after,
         before: [...ended, ...seg.blocks.slice(0, k)],
@@ -216,6 +223,8 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     }
     const n = seg.blocks[first] as Block;
     let ranOn: ListBlock | undefined;
+    // W-2299: the paragraph this segment's first text was joined to, no longer among its blocks.
+    let ranIn: ParagraphBlock | undefined;
     if (joined) {
       // Done: the blocks set apart stay where they are, after the whole paragraph.
     } else if (
@@ -304,6 +313,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
         appendParagraph(open, n);
         seg.blocks.splice(first, 1);
         fire("W-47");
+        ranIn = open;
         counted(seg);
       } else if (verdict) {
         fire(verdict);
@@ -331,7 +341,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
       !textRunsOn(open, joined) &&
       joined.after.every((b) => apart(b, joined as Held, seg, stats))
         ? joined
-        : (heldIn(seg, stats) ?? throughout(seg));
+        : (heldIn(seg, stats, ranIn) ?? throughout(seg));
     whole = joined && held !== joined ? joined : undefined;
     if (outer && !(held && midSentence(held.p))) {
       held = outer;
@@ -701,7 +711,7 @@ function apart(b: Block, h: Held, seg: Segment, stats: BookStats): boolean {
  * W-640: the paragraph of a segment that a later one may continue past blocks set apart from
  * it: the earliest paragraph after which every block is skippable or set apart from it.
  */
-function heldIn(seg: Segment, stats: BookStats): Held | undefined {
+function heldIn(seg: Segment, stats: BookStats, ranIn?: ParagraphBlock): Held | undefined {
   let found: Held | undefined;
   for (let j = seg.blocks.length - 1; j >= 0; j--) {
     const p = seg.blocks[j] as Block;
@@ -715,7 +725,32 @@ function heldIn(seg: Segment, stats: BookStats): Held | undefined {
     }
     found = h;
   }
-  return found;
+  return found && (overSmallPrint(found, seg, stats, ranIn) ?? found);
+}
+
+/**
+ * W-2299: two or more blocks of small print at the foot of a column (the rows of a table, an address
+ * and a licence) are set apart from the body text above them, not from each other. The body text
+ * right above them is the one held when it stops in mid-sentence.
+ */
+function overSmallPrint(
+  foot: Held,
+  seg: Segment,
+  stats: BookStats,
+  ranIn: ParagraphBlock | undefined,
+): Held | undefined {
+  const small = (b: Block) => {
+    const size = typeSize(b);
+    return size === undefined || (size < stats.bodySize && !sameSize(size, stats.bodySize));
+  };
+  if (!small(foot.p)) return undefined;
+  const j = seg.blocks.findLastIndex((b) => !skippable(b) && !small(b));
+  const p = j < 0 ? ranIn : seg.blocks[j];
+  const size = p && typeSize(p);
+  if (p?.kind !== "paragraph" || size === undefined || !sameSize(size, stats.bodySize))
+    return undefined;
+  const h: Held = { p, seg, size, after: seg.blocks.slice(j + 1), overSmall: true };
+  return midSentence(p) && h.after.every((b) => apart(b, h, seg, stats)) ? h : undefined;
 }
 
 // ---------------------------------------------------------------------------------------------

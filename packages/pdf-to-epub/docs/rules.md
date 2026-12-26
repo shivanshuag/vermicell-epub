@@ -773,6 +773,17 @@ right above the next text, no wider than its column and with no other text betwe
 *Why:* an equation out of the sentence it belongs to. *Could go wrong:* a paragraph that runs on past
 an equation set between its lines becomes two, with the equation between them, as inside a column.
 
+**W-2299 Body text runs on past several blocks of small print.** *(New in WP-IG; S12, W-640.)* A
+paragraph that stops in mid-sentence may go on past blocks set apart from it (W-640), but the search
+for it from the foot of the column stopped at the second block of small print: those are apart from
+the text, not from each other. The first page of a paper ends like that (an address, a citation, a
+licence), and so does a column under a table drawn as lines. The body text right above such blocks
+is now the one held, if it stops in mid-sentence; also when it was itself joined to the page or
+column before. Only text that opens in lower case goes on with it: the small print may be a
+quotation that ends the sentence. *Why:* a sentence cut in two, or its rest joined to a licence note. *Could go
+wrong:* a paragraph that ends without a stop and is followed, on the next page, by another that
+opens in lower case; the tests of W-640 for the two sides stay as they are.
+
 **W-1867 A row with a limit stacked under or over a big sign.** *(New in WP-GJ, floats, the
 display test of `equations`; changed W-92 and W-1420.)* A row with a script that S3 found
 stacked under or over a big sign (`stackedLimit`: the "x" under a sum), with no word of prose

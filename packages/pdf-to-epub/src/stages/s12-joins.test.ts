@@ -515,3 +515,48 @@ describe("W-2037 text set apart that runs on itself", () => {
     expect(texts(r)[1]).toMatch(/in the house$/);
   });
 });
+
+describe("W-2299 body text over several blocks of small print", () => {
+  const small = (y: number, text: string, page = 0) =>
+    para([line(text, 50, y, { page, width: 300, size: 8 })], { id: `small${y}` });
+  const body = (page: number, from: number, last: string) => {
+    const lines: Line[] = [];
+    for (let y = from; y < 500; y += 12) lines.push(full(page, y));
+    return para([...lines, full(page, 504, last)], { id: "body" });
+  };
+  const foot = (page = 0) => [
+    small(520, "The writer may be reached at the harbour office", page),
+    small(528, "Printed by the harbour press, all copies numbered.", page),
+  ];
+  const go = (last: string, first: string) =>
+    run([
+      [body(0, 60, last), ...foot()],
+      [para([full(1, 60, first), full(1, 72)], { id: "next" })],
+    ]);
+  const ids = (r: ReturnType<typeof run>) => r.blocks.map((b) => b.id);
+
+  it("runs on past them, not they", () => {
+    const r = go("and so we walked on towards the", "river, which was cold.");
+    expect(ids(r)).toEqual(["body", "small520", "small528"]);
+    expect(show((r.blocks[0] as ParagraphBlock).content)).toMatch(/towards the (\|\d\|)?river/);
+  });
+
+  it("runs on when it was itself joined to the page before", () => {
+    const r = run([
+      [endingPage(0, "and so we walked on towards the")],
+      [body(1, 60, "river, which ran down to the"), ...foot(1)],
+      [para([full(2, 60, "harbour, where the boats lay."), full(2, 72)], { id: "next" })],
+    ]);
+    expect(r.blocks).toHaveLength(3);
+    expect(show((r.blocks[0] as ParagraphBlock).content)).toMatch(/down to the (\|\d\|)?harbour/);
+  });
+
+  it("does not run on into a capital: the small print may be a quotation that ends it", () => {
+    const r = go("and so the writer says that the river is", "Moreover, it was cold.");
+    expect(ids(r)).toEqual(["body", "small520", "small528", "next"]);
+  });
+
+  it("does not where it ends in a full stop", () => {
+    expect(ids(go("and so we came to the river.", "It was cold."))).toContain("next");
+  });
+});
