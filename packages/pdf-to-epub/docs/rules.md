@@ -746,6 +746,18 @@ own (a fraction's lower row on the number's baseline, a hat set apart left of th
 numbers lost from their displays. *Could go wrong:* a second display left of the first on the
 same row would give the first its number; a number between them is still the nearer one's.
 
+**W-2302 A prime belongs to the letter it touches.** *(New in WP-IG; S3 `primeOwner`, before W-11's
+overlap test.)* A small run of nothing but primes goes to the row of the larger letter, digit or closing
+bracket that ends where it starts (`SCRIPT_TOUCH_EM`) and that it is raised over by less than the
+letter's size, if there is one such row. *Why:* W-11 gives a small run to the row it overlaps most. In
+tightly set lines the box of a sign in the row above can cover the prime of "ϕ′" whole, while its own row
+was measured by the longest piece near it, the letter's low subscript. The prime then hung above as a
+subscript ("r → ∞" with "′" under it), and the integral below lost it, which changes what the
+formula says. A prime after a subscript ("n" with "λ′" under it) stays in that subscript. A prime
+that touches no letter, or letters of two rows, goes by the overlap as before; if it then hangs under
+its line with no subscript before it (`hasStrayPrime`), S16 `equations` keeps that row as a picture. *Could go
+wrong:* a row of prose with such a prime is a picture of words.
+
 **W-2297 A column reaches to its equation numbers.** *(New in WP-IG; S16 `frames`.)* On a page of
 displays few lines fill the column, and three that end short together (ends of paragraphs, long
 displays) were taken for a column of their own. The numbers at the margin then lay outside it, and

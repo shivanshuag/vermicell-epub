@@ -78,7 +78,7 @@ import type {
 import { baseFontName, isFallbackSymbolFont } from "./fonts.ts";
 import { lineText } from "./s2-characters.ts";
 import { PICTURE_MARK } from "./s3-inline-pictures.ts";
-import { hangs as hangingSign } from "./s3-lines.ts";
+import { hangs as hangingSign, hasStrayPrime } from "./s3-lines.ts";
 import { mathReading, plainScripts, termText } from "./s3-scripts.ts";
 import { ARTIFACT_EDGE_SHARE } from "./s5-furniture.ts";
 import { runsOn } from "./s6-flow.ts";
@@ -4027,6 +4027,9 @@ function equations(
     // W-1916: a list's bullet standing apart from its text (at the right of a right-to-left
     // line) is no formula, though its font is one of signs.
     if (s.body.every((l) => LONE_BULLET.test(l.text.trim()))) return false;
+    // W-2302: a prime under the line belongs to a letter that was not found; as text the formula
+    // would say something else, so the row stays a picture.
+    if (s.body.some(hasStrayPrime)) return true;
     const box = union(s.body.map((l) => l.box));
     // W-270: a row that sticks out of the frame at its middle is not in that frame (a stack of
     // displays of body size can make a frame of its own); it is measured against the narrowest
@@ -4133,6 +4136,7 @@ function equations(
   const adjoins = (o: Line, l: Line) =>
     Math.max(o.box.x - right(l.box), l.box.x - right(o.box)) <= 1.5 * B && sameColumn(o, l);
   const inProseRow = (l: Line, group: Line[]) => {
+    if (hasStrayPrime(l)) return false; // W-2302
     const row = [l];
     for (let i = 0; i < row.length; i++)
       for (const o of free)

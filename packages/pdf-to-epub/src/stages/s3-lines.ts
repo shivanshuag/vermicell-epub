@@ -102,7 +102,7 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
       addToCluster(limit.cluster, limit.run);
       continue;
     }
-    const target = bestOverlap(clusters, run);
+    const target = primeOwner(clusters, run) ?? bestOverlap(clusters, run);
     if (target) addToCluster(target, run);
     else leftovers.push(run);
   }
@@ -119,7 +119,7 @@ export function buildLines(clean: CleanRuns, pageIndex: number): Line[] {
     clusters.push(...own);
     leftovers = [];
     for (const run of rest) {
-      const target = bestOverlap(own, run);
+      const target = primeOwner(own, run) ?? bestOverlap(own, run);
       if (target) addToCluster(target, run);
       else leftovers.push(run);
     }
@@ -787,6 +787,39 @@ function labelOver(c: Cluster, run: Run): boolean {
       run.x >= r.x &&
       run.x + run.width <= r.x + r.width,
   );
+}
+
+/** W-2302: primes alone. */
+const PRIMES = /^[′″‴]+$/u;
+
+/** W-2302: a prime set as a subscript that no letter of a subscript stands before. */
+export function hasStrayPrime(line: Line): boolean {
+  return line.runs.some(
+    (r, i) =>
+      r.script === "sub" && PRIMES.test(r.text.trim()) && line.runs[i - 1]?.script !== "sub",
+  );
+}
+
+/**
+ * W-2302: the row of the letter a prime stands on: a larger run that ends where the prime starts,
+ * and that it is raised over. In tight lines the prime of "ϕ′" can overlap the row above more than
+ * its own, and hung there as a subscript of whatever stood over it.
+ */
+function primeOwner(clusters: Cluster[], run: Run): Cluster | undefined {
+  if (!PRIMES.test(run.text.trim())) return undefined;
+  const owners = clusters.filter((c) =>
+    c.runs.some((r) => {
+      const raise = r.baseline - run.baseline;
+      return (
+        r.size * SUPSUB_SIZE_RATIO >= run.size &&
+        /[\p{L}\p{N}\p{M})\]}]$/u.test(r.text) &&
+        Math.abs(run.x - (r.x + r.width)) <= SCRIPT_TOUCH_EM * r.size &&
+        raise > SUPSUB_MIN_SHIFT_EM * r.size &&
+        raise < r.size
+      );
+    }),
+  );
+  return owners.length === 1 ? owners[0] : undefined;
 }
 
 function bestOverlap(clusters: Cluster[], run: Run): Cluster | undefined {
