@@ -67,6 +67,19 @@ describe("W-640 a sentence runs on past a block set apart from it (WP-AF)", () =
     expect(r.blocks[1]).toBe(pq);
   });
 
+  it("joins over two small lines at the foot of the page (W-2324)", () => {
+    const small = (y: number, text: string) =>
+      para([line(text, 50, y, { page: 0, width: 200, size: 7 })]);
+    const rights = [small(545, "© 2024 A. Person."), small(555, "Licence: see the site.")];
+    const next = para([line("as the problem that follows:", 50, 60, { page: 1, width: 150 })]);
+    const r = run([[endingPage(0, "and so the question can be framed"), ...rights], [next]]);
+    expect(r.rules["W-640"]).toBe(1);
+    expect(r.blocks).toHaveLength(3);
+    // Not where the text above them is whole.
+    const whole = [endingPage(0, "and so the question is framed."), ...rights];
+    expect(run([whole, [next]]).rules["W-640"]).toBeUndefined();
+  });
+
   it("joins over a pull quote and its credit line at the top of the next page", () => {
     const credit = para([line("A. Person, Institute", 50, 104, { page: 1, width: 100, size: 7 })]);
     const r = run([

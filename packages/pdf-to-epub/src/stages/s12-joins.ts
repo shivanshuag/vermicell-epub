@@ -710,9 +710,13 @@ function apart(b: Block, h: Held, seg: Segment, stats: BookStats): boolean {
 /**
  * W-640: the paragraph of a segment that a later one may continue past blocks set apart from
  * it: the earliest paragraph after which every block is skippable or set apart from it.
+ * W-2324: the blocks set apart may be more than one of a size (a copyright line over a licence, the
+ * authors' addresses at a page's foot). Whole ones hold nothing back from the text above them, in
+ * the book's own size, that stops in the middle of a sentence.
  */
 function heldIn(seg: Segment, stats: BookStats, ranIn?: ParagraphBlock): Held | undefined {
   let found: Held | undefined;
+  let past = false;
   for (let j = seg.blocks.length - 1; j >= 0; j--) {
     const p = seg.blocks[j] as Block;
     if (p.kind !== "paragraph" || completeGlossary(p)) continue;
@@ -720,9 +724,14 @@ function heldIn(seg: Segment, stats: BookStats, ranIn?: ParagraphBlock): Held | 
     if (size === undefined) continue;
     const h: Held = { p, seg, size, after: seg.blocks.slice(j + 1) };
     if (!h.after.every((b) => apart(b, h, seg, stats))) {
-      if (found) break;
+      if (found && (sameSize(found.size, stats.bodySize) || midSentence(found.p))) break;
+      past ||= found !== undefined;
       continue;
     }
+    const running = (p.lines?.length ?? 0) > 1 && sameSize(size, stats.bodySize);
+    if (past && !(running && midSentence(p))) break;
+    // as over small print (W-2299): what stands between may be a quotation that ends the sentence
+    if (past) h.overSmall = true;
     found = h;
   }
   return found && (overSmallPrint(found, seg, stats, ranIn) ?? found);

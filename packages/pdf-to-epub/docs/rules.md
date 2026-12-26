@@ -8826,6 +8826,11 @@ paragraph, and a figure page with only its caption ended the paragraph before it
 comma and N is set flush in an indented book, in P's size, and opens with no numbered head or
 label (W-960).
 
+*(Changed in WP-HR, W-2324.)* The blocks set apart may be two or more of one size that are no part of
+one another: a copyright line over a licence, the authors' addresses at a page's foot. The search
+for P went no further up than the last of them. It now passes such blocks, when the last does not itself stop
+in the middle of a sentence, up to a paragraph of two lines or more in the book's own size that does.
+
 *(Changed in WP-FU.)* S12 also recognises caption lines supplied by the float detector,
 including those printed below the picture’s box. Immediately beneath a captioned table,
 a paragraph or verse block beginning with a smaller superscript letter, digit or note sign
