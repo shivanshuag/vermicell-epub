@@ -8,8 +8,9 @@
  * "Results:") come in one order, and a field of each piece ("Summary:") only returns by itself.
  */
 
-import type { Block, HeadingBlock, Inline } from "../types.ts";
-import { demote, inlinesText } from "./s14-headings.ts";
+import type { Block, HeadingBlock } from "../types.ts";
+import { inlinesText } from "./s14-headings.ts";
+import { takeBack } from "./s14-take-back.ts";
 
 /** A name or initials ("St2:") before a colon, and nothing after it; "Excerpt 2:" is neither. */
 const LABEL = /^\p{Lu}(?:[\p{L}\p{M}.'’ -]{0,24}|\p{L}{0,2}\d)[:：]$/u;
@@ -21,15 +22,6 @@ const textOf = (h: HeadingBlock) =>
   inlinesText([...(h.label ?? []), ...h.content])
     .replace(/\s+/gu, " ")
     .trim();
-
-/** A label's own text, bold again where its line opens in bold: a heading's text carries no style. */
-function asPrinted(h: HeadingBlock): Inline[] {
-  const first = h.lines?.[0]?.runs.find((r) => r.text.trim());
-  if (!first?.style.bold) return h.content;
-  return h.content.map((x) =>
-    x.kind === "text" ? { ...x, style: { ...x.style, bold: true } } : x,
-  );
-}
 
 /** The labels of a run of headings, if they are turns of a talk. */
 function speakers(run: string[]): Set<string> | undefined {
@@ -70,27 +62,8 @@ export function speakerLabels<T extends { target: string }>(
   }
   if (!names.size) return nav;
   const gone = new Set<string>();
-  const whole = new Map<string, Block | undefined>();
-  for (const [i, b] of blocks.entries()) {
-    if (b.kind !== "heading" || b.source === "tags" || !names.has(textOf(b))) continue;
-    gone.add(b.id);
-    // A label cut off the paragraph it opens (W-1305) goes back to its start.
-    const next = blocks[i + 1];
-    if (b.className === "run-in" && next?.kind === "paragraph" && next.id === `${b.id}-r`) {
-      const content = [...asPrinted(b), { kind: "text" as const, text: " " }, ...next.content];
-      whole.set(b.id, { ...next, id: b.id, content });
-      whole.set(next.id, undefined);
-      continue;
-    }
-    const bold = b.lines?.every((l) => l.runs.every((r) => !r.text.trim() || r.style.bold));
-    blocks[i] = demote(b, bold ? "bold" : undefined);
-  }
-  if (whole.size)
-    blocks.splice(
-      0,
-      blocks.length,
-      ...blocks.flatMap((b) => (whole.has(b.id) ? (whole.get(b.id) ?? []) : b)),
-    );
+  for (const b of blocks)
+    if (b.kind === "heading" && b.source !== "tags" && names.has(textOf(b))) gone.add(b.id);
   fire("W-2272", gone.size);
-  return nav.filter((e) => !gone.has(e.target));
+  return takeBack(blocks, nav, gone);
 }
