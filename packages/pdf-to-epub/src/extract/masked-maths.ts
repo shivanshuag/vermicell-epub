@@ -318,6 +318,13 @@ export class MaskedFont {
       const seen = this.#look(g);
       if (seen && !this.#anchors.has(g.code) && this.#isOne(g.code, seen)) this.#learn(g.code, "1");
     }
+    // W-2304: a letter its shape and the count agree on is certain too, and others count from it
+    const agreed = glyphs.flatMap((g) => {
+      const seen = this.#look(g);
+      const at = seen && !this.#anchors.has(g.code) ? this.#past(g.code, seen) : undefined;
+      return at ? [[g.code, at] as const] : [];
+    });
+    for (const [code, { letter, style }] of agreed) this.#learn(code, letter, style);
   }
 
   /** The certain letters nearest to a number, on one side of it. */
@@ -330,35 +337,38 @@ export class MaskedFont {
     return out;
   }
 
+  /** The letter at a number, counted from two certain ones near it. */
+  #count(code: number, a?: [number, Anchor], b?: [number, Anchor]): Anchor | undefined {
+    const p = a && placeOf(a[1].letter);
+    const q = b && placeOf(b[1].letter);
+    if (!p || !q || p[0] !== q[0] || q[1] - p[1] !== b[0] - a[0]) return undefined;
+    const letter = (ORDERS[p[0]] as string)[p[1] + code - a[0]];
+    const style = a[1].style ?? b[1].style;
+    return letter ? { letter, ...(style ? { style } : {}) } : undefined;
+  }
+
   /** The letter that stands at a number, counted from the certain ones near it. */
   #counted(code: number, seen: Seen): Anchor | undefined {
-    const count = (a?: [number, Anchor], b?: [number, Anchor]): Anchor | undefined => {
-      const p = a && placeOf(a[1].letter);
-      const q = b && placeOf(b[1].letter);
-      if (!p || !q || p[0] !== q[0] || q[1] - p[1] !== b[0] - a[0]) return undefined;
-      const letter = (ORDERS[p[0]] as string)[p[1] + code - a[0]];
-      const style = a[1].style ?? b[1].style;
-      return letter ? { letter, ...(style ? { style } : {}) } : undefined;
-    };
-    const below = this.#beside(code, -1, REACH);
-    const above = this.#beside(code, 1, REACH);
-    const between = count(below[0], above[0]);
-    if (between) return between;
-    // past the last certain letter the font may go on with others: the shape has to agree (two
-    // witnesses, as for the letter named)
+    const [below] = this.#beside(code, -1, REACH);
+    const [above] = this.#beside(code, 1, REACH);
+    return this.#count(code, below, above) ?? this.#past(code, seen);
+  }
+
+  /** The same past the last certain letter, where the font may go on with others: the shape has to
+   * agree (two witnesses, as for the letter named). */
+  #past(code: number, seen: Seen): Anchor | undefined {
     const [c, far] = seen.near[0] ?? ["", LOOKED_AT];
     const clear = seen.near.every(
       ([o, d]) => twin(o, c) || caseOf(o, c) || formOf(o, c) || d >= NAMED_APART * far,
     );
-    for (const [side, two] of [
-      [-1, below],
-      [1, above],
-    ] as const) {
+    if (far > NAMED || !clear) return undefined;
+    for (const side of [-1, 1] as const) {
+      const two = this.#beside(code, side, REACH);
       const past = two.every(([k]) => (k - code) * side <= PAST)
-        ? count(two[0], two[1])
+        ? this.#count(code, two[0], two[1])
         : undefined;
-      if (past && far <= NAMED && clear && (twin(past.letter, c) || caseOf(past.letter, c)))
-        if (fits(past.letter, seen.box)) return past;
+      if (past && (twin(past.letter, c) || caseOf(past.letter, c)) && fits(past.letter, seen.box))
+        return past;
     }
     return undefined;
   }

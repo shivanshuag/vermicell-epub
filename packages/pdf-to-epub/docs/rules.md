@@ -1921,6 +1921,15 @@ such formulas read "𝑉𝑉𝑉𝑉𝑉𝑉", and their numbers were lost. Wher
 right, three rules that lived off the broken ones needed care: see W-11 (a table's title under its
 caption) and W-92 (quantities' names; a sentence's line).
 
+**W-2304 Counting on from a letter that shape and count agree on.** *(New in WP-IG, extractor,
+`MaskedFont.learn`.)* In such a font (W-2290) a letter just past the certain ones is read when its
+shape and its number say the same. That letter is certain too, so the letters between it and the
+others are counted from it: with "s", "t" and then "x" known, the "u" and "v" between them are read,
+however unlike the sample letters this face draws them. *Origin:* new. *Why:* "Outcome" stayed
+"YOYYtcome", its "u" unread, though both its neighbours in the font were known. *Could go wrong:* a
+letter counted wrongly would carry on to those beside it; it needs a clear shape for that, and a
+later contradiction withdraws it.
+
 **W-2296 A Greek capital read as its code.** *(New in WP-IG, extractor, `font-names.ts`, inside the
 check of W-2295.)* A maths font without an encoding in the PDF can keep its Greek capitals at the
 codes of digits and letters. pdf.js then gives the code itself, "1" for "Δ", though the font

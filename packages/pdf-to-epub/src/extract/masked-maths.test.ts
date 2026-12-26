@@ -89,6 +89,21 @@ describe("W-2290: glyphs named after their formula's first letter", () => {
     expect(readAll([...glyphs, glyph(27, "4", given)])[2]).not.toBe("9");
   });
 
+  it("counts from a letter that shape and count agree on as from a certain one (W-2304)", () => {
+    // half a "u" and half a "W": like no letter, so only the letters around it say what it is
+    const [u, w] = [drawn("u"), drawn("W")];
+    const smudge = {
+      ...glyph(73, "u", "𝑌𝑌"),
+      picture: u.map((v, i) => (v + (w[i] as number)) / 2),
+    };
+    const before = [glyph(71, "s", "𝑌𝑌"), glyph(72, "t", "𝑌𝑌")];
+    expect(readAll([...before, smudge])).toEqual(["𝑠", "𝑡", "?"]);
+    // "x" is drawn like the "χ" its text names: neither alone, but it stands four after the "t"
+    expect(readAll([...before, smudge, glyph(76, "x", "𝜒𝜒")])).toEqual(["𝑠", "𝑡", "𝑢", "𝑥"]);
+    // at another number the count does not agree, and nothing is taken from it
+    expect(readAll([...before, smudge, glyph(75, "x", "𝜒𝜒")])).toEqual(["𝑠", "𝑡", "?", "?"]);
+  });
+
   it("takes a comma under the line for one, however much an apostrophe is drawn like it", () => {
     const semicolon = drawn(";");
     const faint = drawn(",").map((v, i) => (i < CELLS ? 0.6 * v + 0.4 * (semicolon[i] ?? 0) : v));
