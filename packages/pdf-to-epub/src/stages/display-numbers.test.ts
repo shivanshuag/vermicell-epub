@@ -183,3 +183,25 @@ describe("W-2297 a column whose lines mostly end short, with numbers at its edge
     expect(number([prose(42), ...ends, ...eq, beside])).toBeUndefined();
   });
 });
+
+describe("W-2300 a display known by the bar of a drawn root", () => {
+  // The row's "≈" came through as nothing readable; the root's bar reads as ligatures.
+  const kinds = (bar: string) => {
+    const p = page(0, [
+      ...text(42, 14),
+      line(`NA scatt ${bar} D/2`, 150, 230, { width: 90 }),
+      line("(14)", 345, 230, { row: 230 }),
+      ...text(260, 14),
+    ]);
+    return detectPageFloats(p, floatMetrics([p])).map((f) => f.kind);
+  };
+
+  it("takes the numbered row as an equation (should fire)", () => {
+    expect(kinds("ffiffiffiffiffiffi")).toEqual(["equation"]);
+    expect(kinds("ﬃﬃﬃﬃ")).toEqual(["equation"]);
+  });
+
+  it("does not take a word with one ligature for a root (should not fire)", () => {
+    expect(kinds("office")).toEqual([]);
+  });
+});

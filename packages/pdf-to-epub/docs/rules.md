@@ -784,6 +784,13 @@ quotation that ends the sentence. *Why:* a sentence cut in two, or its rest join
 wrong:* a paragraph that ends without a stop and is followed, on the next page, by another that
 opens in lower case; the tests of W-640 for the two sides stay as they are.
 
+**W-2300 The bar of a drawn root is maths.** *(New in WP-IG; S16 `mathChars`, W-92.)* Some
+publishers' files draw the bar of a root as a row of short pieces and name each piece "ffi", so the
+row reads "ffiffiffi". Three or more of them in a row count as maths when a line is tested for being a
+displayed equation: no word of any language repeats the ligature. *Why:* a numbered equation whose
+"≈" cannot be read had no other sign of maths, and its parts were printed as lines of text.
+*Could go wrong:* a table of ligatures in a book on type counts as maths.
+
 **W-1867 A row with a limit stacked under or over a big sign.** *(New in WP-GJ, floats, the
 display test of `equations`; changed W-92 and W-1420.)* A row with a script that S3 found
 stacked under or over a big sign (`stackedLimit`: the "x" under a sum), with no word of prose

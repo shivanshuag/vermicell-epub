@@ -470,6 +470,8 @@ const MATH_BLOCK = /[∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}]/u;
 const PARTED_PITCHES = 1.8;
 /** A letter of the mathematical alphabets. */
 const MATHS_ALPHABET = /[\u{1d400}-\u{1d7ff}]/u;
+/** W-2300: the bar of a drawn root, whose pieces read as one ligature after another. */
+const ROOT_BAR = /(?:ffi|\uFB03){3,}/gu;
 
 /**
  * Characters of a line in maths fonts or maths symbols (W-03, W-92). `strict` counts W-03's
@@ -494,6 +496,15 @@ export function mathChars(line: Line, fonts: PageLines["fonts"], strict = false)
     }
     // W-2290: a letter nobody can read among maths letters is one of theirs.
     const unread = !strict && MATHS_ALPHABET.test(text);
+    // W-2300 (new in WP-IG): the bar of a drawn root is maths, though its font names each piece
+    // of it as a ligature of letters: no word repeats one.
+    if (!strict && !m) {
+      const bars = text.match(ROOT_BAR);
+      if (bars) {
+        n += bars.join("").length;
+        text = text.replace(ROOT_BAR, "");
+      }
+    }
     for (const ch of text) {
       if (/\s/.test(ch)) continue;
       if (unread && ch === "\uFFFD") {
