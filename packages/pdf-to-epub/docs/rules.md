@@ -271,6 +271,16 @@ sentence; one up the page's edge that opens with © is a licence line and stays 
 *Why:* photographers' names were in the ledger only, or nowhere. *Could go wrong:* a sideways
 "word: name" that is no credit is read as one; it is a short line and nothing is lost.
 
+**W-2206 A credit is not the running line it reads like.** *(New in WP-IE; S16 `placePhotoCredits`,
+S5 `firstCredits`; changes W-1852, W-19 and W-22.)* A turned line with the words of a running line is one
+only in the page's outer edge (`CREDIT_PAGE_EDGE`); beside a picture further in, it is that
+picture's credit. And a line of a credit's shape at the foot of an album's pages, each with a
+picture over it (`ALBUM_PICTURE_SHARE` of the page's width) and at most `ALBUM_MAX_LINES` other
+lines, is kept at its first printing; the others are its repeats. *Why:* the credit of an album
+was taken for a running foot, all five printings of it, and with it the same credit beside a
+picture elsewhere. *Could go wrong:* a slide deck's foot of that shape ("Unit: name"), on slides
+of pictures only, is written once.
+
 **W-2025 Text that stops at the end of a full line goes on.** *(New in WP-HF; S16
 `s16-sideways.ts` `afterSentence`, with W-1850 and W-1852.)* A credit with no picture in the book,
 and a sideways table, are written after the sentence they stand in. The sentence counted as

@@ -2,6 +2,7 @@
 
 import { ROTATION_TOL } from "../constants.ts";
 import type { Block, Box, FigureBlock, PageLines, ParagraphBlock, Run } from "../types.ts";
+import { ADDRESS, CREDIT_LEAD, CREDIT_SHAPE } from "./credit-text.ts";
 import { normaliseAngle } from "./s1-page-triage.ts";
 import { inlinesText } from "./s14-headings.ts";
 import { turnedBox } from "./s16-floats.ts";
@@ -22,16 +23,6 @@ const SPACED_MIN_GAPS = 4;
 /** W-2029: …and this many letters or fewer to a piece, on average. */
 const SPACED_PIECE_LETTERS = 3;
 
-/** W-1775: what opens a credit: a word for a picture and a colon or "by", or a copyright sign. */
-const CREDIT_LEAD =
-  /^(?:©|\(c\)\s|(?:photo(?:graph)?|foto(?:graf[ií]a|grafie)?|fotografia|bild(?:er)?|image|imagen|immagine|illustration|picture|credit|cr[ée]dit(?:o|os)?)s?(?:\s[^:]{1,40})?\s?:|(?:photo(?:graph)?|image|illustration|picture)s?\sby\s)/iu;
-
-/**
- * W-1852: a credit in any language by its shape: a word or two, a colon and a name, with no figure
- * or address in it.
- */
-const CREDIT_SHAPE = /^\p{L}[\p{L}\p{M}\s/&+,-]{1,40}:\s?\p{L}[^\d@]*$/u;
-const ADDRESS = /https?:|www\.|\d{4}|\d[.,/:]\d|@/iu;
 /** W-1852: such a line is smaller than the text, by this share of its size. */
 const CREDIT_SMALL = 0.85;
 /** W-1852: …and stands at the edge of a picture, or in this outer share of the page's width. */
@@ -187,9 +178,11 @@ export function placePhotoCredits(
   // W-1852: a chapter's title or running head that opens "Words: words" is no credit where it is
   // printed up the side of a wide page.
   const titles = new Set<string>();
+  // W-2206: a running line stands in the page's margin; the same words at a picture's side do not.
+  const running = new Set<string>();
   for (const page of pages)
     for (const l of page.lines ?? [])
-      if (l.furniture && l.furniture !== "float") titles.add(letters(l.text));
+      if (l.furniture && l.furniture !== "float") running.add(letters(l.text));
   for (const b of blocks) if (b.kind === "heading") titles.add(letters(inlinesText(b.content)));
   let kept = 0;
   let placed = 0;
@@ -229,6 +222,7 @@ export function placePhotoCredits(
         !ADDRESS.test(c.text) &&
         !c.runs.every((r) => !letters(r.text) || onPages(r) >= CREDIT_REPEATS) &&
         !titles.has(letters(c.text)) &&
+        !(byEdge(c) && running.has(letters(c.text))) &&
         (byPicture(c) || byEdge(c));
       if (is) shapes++;
       return is;

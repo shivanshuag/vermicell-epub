@@ -37,6 +37,7 @@ import type {
   PageNumbering,
   RawImage,
 } from "../types.ts";
+import { ADDRESS, CREDIT_SHAPE } from "./credit-text.ts";
 import { lineText } from "./s2-characters.ts";
 import { CAPTION_START, FIGURE_MIN_EM, KIND_OF_CAPTION } from "./s16-floats.ts";
 import { LEDGER_EDGE_SHARE } from "./s19-ledger.ts";
@@ -55,6 +56,38 @@ export interface FurnitureOptions {
   outlineTitles?: string[];
   /** Outline entries with the page they point at (W-19: the heading an entry names). */
   outlineTargets?: Array<{ title: string; pageIndex: number }>;
+}
+
+/** W-2206: a page of pictures has at most this many lines beside its credit (a title). */
+const ALBUM_MAX_LINES = 2;
+/** W-2206: …and a picture of at least this share of its width. */
+const ALBUM_PICTURE_SHARE = 0.25;
+
+/**
+ * W-2206: the credit under the pictures of an album ("Photos: the authors"), printed again on each
+ * of its pages: no running line, for it stands on pages of pictures only. Its first printing.
+ */
+function firstCredits(pages: PageLines[]): Set<Line> {
+  const printed = new Map<string, Array<{ page: PageLines; line: Line }>>();
+  for (const page of pages)
+    for (const line of page.lines) {
+      const text = line.text.trim();
+      if (line.furniture || !CREDIT_SHAPE.test(text) || ADDRESS.test(text)) continue;
+      printed.set(text, [...(printed.get(text) ?? []), { page, line }]);
+    }
+  const album = ({ page, line }: { page: PageLines; line: Line }) =>
+    page.images.some(
+      ({ box, mask }) =>
+        !mask &&
+        box.width >= ALBUM_PICTURE_SHARE * page.width &&
+        box.y + box.height <= line.baseline,
+    ) &&
+    page.lines.filter((l) => l !== line && !l.furniture && /\p{L}/u.test(l.text)).length <=
+      ALBUM_MAX_LINES;
+  const first = new Set<Line>();
+  for (const all of printed.values())
+    if (all[0] && all.length > 1 && all.every(album)) first.add(all[0].line);
+  return first;
 }
 
 /** W-403: words a piece needs before a closing full stop makes it a sentence. */
@@ -350,6 +383,7 @@ export function detectFurniture(
       ) && p.lines.every((o) => o === l || o.furniture || !/\p{L}/u.test(o.text))
     );
   };
+  const albumCredits = firstCredits(pages);
   const open = candidates.filter(
     (c) =>
       !c.line.furniture &&
@@ -357,6 +391,7 @@ export function detectFurniture(
       !labels.has(c.line) &&
       wordCount(c.line.text) > 0 &&
       !headingRows.has(c.line) &&
+      !albumCredits.has(c.line) &&
       !refrain(c),
   );
   const byText = new Map<string, number[]>();
@@ -590,6 +625,7 @@ export function detectFurniture(
       if (
         key &&
         isWatermark(key) &&
+        !albumCredits.has(line) &&
         !inTextRow(line, page.lines) &&
         !inTextFlow(line, page) &&
         !endsRepeatedText(line, page, (o) => isWatermark(normaliseWatermark(o.text))) &&

@@ -177,6 +177,19 @@ describe("W-1852 credits known by their shape, and credits with no picture", () 
       ),
     ).toEqual([]);
   });
+  it("W-2206: a running line's words at a picture's side, inside the page, are its credit", () => {
+    const text = "Rendering: the harbour team";
+    const foot = { text, furniture: "running-head" } as unknown as Line;
+    const at = (x: number) =>
+      placePhotoCredits(
+        [{ ...figure("a", 50, 50, 200, 150), pageIndex: 1 }],
+        [{ ...pageOf(0, []), lines: [foot] }, pageOf(1, [turned(text, x, 190)], [photo])],
+        10,
+      ).blocks[0] as FigureBlock;
+    expect(at(247).caption).toEqual([{ kind: "text", text }]);
+    // up the edge of the page it is the running line
+    expect(at(412).caption).toBeUndefined();
+  });
   it("with no picture in the book, is a line after the page's text and its sentence", () => {
     const blocks = [
       words("p1", 0, "The harbour was built by hand and"),

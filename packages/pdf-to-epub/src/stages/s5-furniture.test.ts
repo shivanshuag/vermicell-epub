@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { corpusPath, hasCorpus } from "../../test/corpus.ts";
 import { bodyText, line, page, run } from "../../test/lines.ts";
 import { extractor } from "../../test/pdf.ts";
-import type { Line, PageLayout, PageLines, PageNumbering } from "../types.ts";
+import type { Line, PageLayout, PageLines, PageNumbering, RawImage } from "../types.ts";
 import { cleanRuns } from "./s2-characters.ts";
 import { buildLines } from "./s3-lines.ts";
 import {
@@ -41,6 +41,25 @@ describe("S5 page furniture", () => {
     const r = detectFurniture(pages);
     const heads = r.pages.map((p) => p.lines[0]);
     expect(heads.map((l) => l?.furniture)).toEqual(Array(6).fill(undefined));
+  });
+
+  it("keeps the credit under an album's pictures once (W-2206)", () => {
+    const album = (credit: string, body = 0) =>
+      Array.from({ length: 5 }, (_, i) => {
+        const lines = Array.from({ length: body }, (_, k) =>
+          line(bodyText(i, k), 60, 320 + 14 * k),
+        );
+        const p = page(i, [...lines, line(credit, 220, 390, { size: 6 })]);
+        const box = { x: 40, y: 60, width: 0.6 * p.width, height: 240 };
+        p.images = [{ id: `i${i}`, box } as RawImage];
+        return p;
+      });
+    const kept = (pages: PageLines[]) =>
+      detectFurniture(pages).pages.map((p) => p.lines.at(-1)?.furniture === undefined);
+    expect(kept(album("Photos: the harbour team"))).toEqual([true, false, false, false, false]);
+    // pages of text, or a line that is no credit
+    expect(kept(album("Photos: the harbour team", 4))).toEqual(Array(5).fill(false));
+    expect(kept(album("The harbour and its team"))).toEqual(Array(5).fill(false));
   });
 
   it("keeps numbered labels side by side even when their numbers count up like folios", () => {
