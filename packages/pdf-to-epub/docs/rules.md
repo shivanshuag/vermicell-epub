@@ -11554,6 +11554,11 @@ rest of N when it brings what N lacks: N has no year and the paragraph has one, 
 the paragraph holds a year or a page range. *Why:* only a paragraph that opened in lower case or with a
 digit was joined to a list's last item. A running title between two entries brings no year, and what W-2182 sets apart is passed over.
 
+**W-2268 The article's own DOI under its last entry.** *(New in WP-HR; S16 `ownLink`; changes W-115,
+W-2182.)* A paragraph in the range of a list of references that is the document's own DOI (W-1992) and
+nothing else is no entry and no part of one. *Why:* a link alone on its line is an entry's (W-2182), so the "doi:10.…"
+that a journal prints with an article's details below the list became the last entry's link, to the wrong article.
+
 **W-2260 A list of references at a page's foot is no zone of notes.** *(New in WP-HR; S8
 `isReferenceList`.)* A zone (W-33, W-1210) that opens with a number stays in the text when most of its
 numbered entries name a year and a source (a page range, a volume and page, an address), the page's

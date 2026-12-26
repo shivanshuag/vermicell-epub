@@ -1085,7 +1085,10 @@ async function convertOnce(
         if (b.kind === "paragraph" && b.className === "title-page") delete b.className;
     }
     // W-115 reference lists: one block per entry.
-    const references = timed("s14", () => markReferences(blocks, stats.bodySize));
+    const references = timed("s14", () => {
+      const own = ownDoi(info.metadata, pages[0], referenceLines(blocks));
+      return markReferences(blocks, stats.bodySize, own);
+    });
     blocks = references.blocks;
     addRules(references.rules);
     // W-882: a wholly bold paragraph keeps its bold look.

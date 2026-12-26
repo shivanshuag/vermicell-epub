@@ -280,3 +280,45 @@ describe("W-2266 entries numbered with no stop", () => {
     expect(rows(5).length).toBe(1);
   });
 });
+
+describe("W-2268 the document's own DOI under the last entry", () => {
+  const text = (t: string) => [{ kind: "text" as const, text: t }];
+  const para = (t: string) =>
+    ({ kind: "paragraph", id: t, pageIndex: 1, content: text(t), lines: [] }) as unknown as Block;
+  const head = {
+    ...para("References"),
+    kind: "heading",
+    level: 1,
+    navLabel: "References",
+    source: "style",
+    chapterStart: false,
+  } as unknown as Block;
+  const list = {
+    kind: "list",
+    id: "l",
+    pageIndex: 1,
+    ordered: true,
+    items: [1, 2, 3].map((n) => ({
+      marker: `${n}.`,
+      content: text(`Roe A. A study of it. J Clin Med 200${n};4:1-9.`),
+    })),
+  } as unknown as Block;
+  const marked = (doi: string | undefined) =>
+    markReferences(
+      [para("Body."), head, structuredClone(list), para("doi:10.1234/ab-6-21")],
+      10,
+      doi,
+    ).blocks;
+  it("stays a line of its own (should fire)", () => {
+    expect(marked("10.1234/AB-6-21").map((b) => b.kind)).toEqual([
+      "paragraph",
+      "heading",
+      "list",
+      "paragraph",
+    ]);
+  });
+  it("another DOI is the entry's link (should not fire)", () => {
+    expect(marked("10.1234/cd-1").length).toBe(3);
+    expect(marked(undefined).length).toBe(3);
+  });
+});

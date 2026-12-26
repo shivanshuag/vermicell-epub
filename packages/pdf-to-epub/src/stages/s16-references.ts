@@ -516,8 +516,8 @@ function splitEntries(p: Para, bodySize: number): Para[] | undefined {
   return out;
 }
 
-/** W-115 over the book (W-1060: every list). `bodySize` is B (S7). */
-export function markReferences(blocks: Block[], bodySize: number): ReferencesResult {
+/** W-115 over the book (W-1060: every list). `bodySize` is B (S7), `doi` the document's own. */
+export function markReferences(blocks: Block[], bodySize: number, doi?: string): ReferencesResult {
   const result: ReferencesResult = { blocks, entries: 0, merged: 0, rules: {} };
   const ranges = referenceRanges(blocks, () => {
     result.rules["W-1064"] = (result.rules["W-1064"] ?? 0) + 1;
@@ -548,7 +548,7 @@ export function markReferences(blocks: Block[], bodySize: number): ReferencesRes
     out.push(...blocks.slice(from, start));
     const before = result.entries;
     const listStart = out.length;
-    markRange(blocks.slice(start, end), out, result, bodySize, outside);
+    markRange(blocks.slice(start, end), out, result, bodySize, outside, doi);
     const isOwn = own !== undefined && own[0] === start;
     spans.push([listStart, isOwn ? undefined : out.length]);
     if (!isOwn) result.rules["W-1060"] = (result.rules["W-1060"] ?? 0) + result.entries - before;
@@ -648,6 +648,19 @@ const ENTRY_SIZE_SHARE = 0.05;
 const LINK = /https?:|\bdoi:/i;
 
 /**
+ * W-2268 (new in WP-HR): a part that is the document's own DOI and nothing else ("doi:10.…" under
+ * the last entry of an article) is a line of the article's own details, not the entry's link.
+ */
+function ownLink(part: Para, doi: string | undefined): boolean {
+  if (!doi) return false;
+  const text = inlineText(part.content)
+    .trim()
+    .replace(/[.,;]$/, "");
+  const link = text.replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi\s*:?\s*)/iu, "");
+  return link !== text && link.toLowerCase() === doi.toLowerCase();
+}
+
+/**
  * W-2182: a part that opens no entry and has no line in a size of the entry before it, or
  * stands word for word outside the lists too (a running title).
  */
@@ -671,6 +684,7 @@ function markRange(
   result: ReferencesResult,
   bodySize: number,
   outside: Set<string>,
+  doi: string | undefined,
 ) {
   let entry: Para | undefined;
   let numbered = false;
@@ -706,7 +720,10 @@ function markRange(
         if (marked) numbered = true;
         apart = numbered && !marked && (apart || range[i - 1]?.kind === "scene-gap");
         const link = inlineText(part.content).trim().search(LINK) === 0;
+        const own = ownLink(part, doi);
+        if (own) result.rules["W-2268"] = (result.rules["W-2268"] ?? 0) + 1;
         if (
+          own ||
           apart ||
           (link && other !== undefined && out.at(-1) === other) ||
           (entry && otherMatter(entry.lines ?? [], part, outside))
@@ -769,7 +786,7 @@ function markRange(
       const last = b.items[b.items.length - 1];
       const matter = (k: number) => {
         const n = range[k];
-        return isPara(n) && otherMatter(b.lines ?? [], n, outside);
+        return isPara(n) && (ownLink(n, doi) || otherMatter(b.lines ?? [], n, outside));
       };
       const rest = (item: ListItem, k: number) => {
         const number = markerNumber(item.marker);
