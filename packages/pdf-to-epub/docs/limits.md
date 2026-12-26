@@ -2718,6 +2718,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `PANEL_LABEL_PITCH` (WP-HV) | 1.6 | src/stages/s16-lettered-panels.ts | farthest apart the lines of one label are, baseline to baseline | × size | W-2115 | text is set with 1.1 to 1.4 × its size |
 | `PANEL_LABEL_WIDER` (WP-HV) | 1.5 | src/stages/s16-lettered-panels.ts | a label's next line is at most this much wider than its first | × width | W-2115 | a wider line is the figure's caption |
 | `PANEL_INK_GAP` (WP-HV) | 2.5 | src/stages/s16-lettered-panels.ts | farthest apart the parts of one drawn panel are | × label size | W-2115 | as PANEL_LABEL_GAP |
+| `DISPLAY_INSET_EM` (WP-HC) | 2 | src/stages/s9-paragraphs.ts | how far in from each side of its column a centred formula stands to end its segment | × the line's size | W-2138 | a paragraph's first-line indent is one to one and a half ems |
 | `PANEL_TEXT_WORDS` (WP-HV) | 6 | src/stages/s16-lettered-panels.ts | words that make a line at the text's size the page's text, not a panel's | count | W-2115 | an axis title has fewer |
 | `PANEL_WORDS_MIN` (WP-HV) | 5 | src/stages/s16-lettered-panels.ts | fewest words and marks in a panel whose drawing was not read | count | W-2115 | the ticks of one axis |
 | (shares; WP-HV) | 0.5, 2, 4 | src/stages/s16-lettered-panels.ts | a panel is at least 4 × the label's size wide and 2 × high, and shares half the narrower's width with its label | × size, share | W-2115 | an inline picture or a bullet is smaller |

@@ -582,6 +582,24 @@ describe("W-2138 (WP-HC) a centred formula keeps the text under it out of its bl
     const out = build("of");
     expect(out.some((t) => t.includes("F(x, y) of") && t.includes("where"))).toBe(true);
   });
+  // (Changed in WP-HC fix) a paragraph's indented first line that falls short of the measure
+  // by about its indent holds a relation but is text.
+  const prose = (spec: { x: number; right: number }) =>
+    buildParagraphs(
+      zonesOf(
+        stack([
+          first(words(60)),
+          short(`${words(30)}.`),
+          { c: "Secondly, to prove if Y ⊆ X then d(Y, X) ≤ r, we have the sum", s: spec },
+          full("for the set Y ⊆ Y' = X + B(0, r), where Y' is the set of those points, and"),
+          short("the bound follows."),
+        ]),
+      ),
+      stats(),
+    ).map((p) => p.lines.map((l) => l.text).join(" / "));
+  it("keeps an indented first line holding a relation with the text under it (should not fire)", () => {
+    expect(prose({ x: 65, right: 335 }).some((t) => t.includes("sum / for the set"))).toBe(true);
+  });
 });
 
 describe("W-1453 a display's first row is not a quotation", () => {

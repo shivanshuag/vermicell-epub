@@ -1546,10 +1546,13 @@ function segmentEnd(
     // W-2138 (new in WP-HC): a centred formula (a relation between spaces, or ":=") over a line
     // back at the margin is a display and the text under it: the sentence goes on there
     // ("…, (3)" / "where F is …"), but in a paragraph of its own: the display is not text
-    // wrapped onto the margin (W-740), nor its first line a second left (h).
+    // wrapped onto the margin (W-740), nor its first line a second left (h). (Changed in
+    // WP-HC fix) The display stands clear of the measure, two ems in on each side: a
+    // paragraph's indented first line, or a full line, that holds a relation is centred within
+    // the tolerance but is text, and its sentence runs on under it.
     if (
       !item &&
-      a.left > frame.left + SAME_LEFT_TOL &&
+      displayInset(a, frame) &&
       centredLine(a, frame) &&
       CENTRED_FORMULA.test(a.line.text) &&
       near(b.left, frame.left)
@@ -2406,6 +2409,15 @@ const WRAP_MIN_WORDS = 4;
 const DISPLAY_RELATION = /\s[=<>≤≥≈≠≡]\s/u;
 /** W-2138: a relation between spaces, or a definition's ":=", as a displayed formula sets it. */
 const CENTRED_FORMULA = /\s(?::=|[=<>≤≥≈≠≡])\s/u;
+
+/** W-2138: how far in from each side of the measure a display stands, in ems of its size. */
+const DISPLAY_INSET_EM = 2;
+
+/** W-2138: the line stands clear of the measure on both sides, as a display does. */
+function displayInset(a: LineInfo, frame: Frame): boolean {
+  const inset = DISPLAY_INSET_EM * a.line.size;
+  return a.left - frame.left >= inset && frame.right - a.right >= inset;
+}
 
 function unionBox(lines: Line[]): Box {
   const x = Math.min(...lines.map((l) => l.box.x));

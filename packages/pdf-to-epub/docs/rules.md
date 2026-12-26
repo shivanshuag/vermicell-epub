@@ -8704,6 +8704,13 @@ made, with the "where" lines under it, a block of three lines that read as verse
 sentence under the display broke at its line end. *Could go wrong:* a centred line of prose
 with " = " in it over text at the margin is set apart from that text.
 
+*(Changed in WP-HC fix.)* The line must stand at least two ems in from each side of its column.
+*Why:* a paragraph's first line, set in by its indent and falling short of the measure by about
+as much, and a line across the whole measure are centred within the tolerance; with a relation
+in them ("we have … ≤ r, …", "(r, r′) = (…)") the sentence under them was cut into a paragraph of
+its own. *Could go wrong:* a long display set within two ems of either side reads on into the
+text under it, as before this rule.
+
 **W-2280 A numbered display set flush with its column is a display.** *(New in WP-HC; S16
 `equations`, W-92.)* A row whose last piece is an equation number, mostly maths (half its
 characters or more), with no word of prose (a word in the maths alphabets, "𝛾𝑝𝑎", is none) and
