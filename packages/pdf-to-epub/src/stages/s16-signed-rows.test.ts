@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { line, page } from "../../test/lines.ts";
+import type { Line, TableGrid } from "../types.ts";
+import { tableGrid } from "./s16-tables.ts";
+
+type Piece = [x: number, text: string];
+/** A line of a table from its pieces, five points a character. */
+const at = (y: number, ...pieces: Piece[]): Line[] =>
+  pieces.map(([x, text]) => ({ ...line(text, x, y), float: "t" }));
+
+/** Borders drawn one piece per cell, at each height. */
+const borders = (edges: number[], ys: number[]) =>
+  ys.flatMap((y) =>
+    edges.slice(1).map((x, i) => ({
+      box: { x: edges[i] as number, y, width: x - (edges[i] as number), height: 0 },
+      stroke: true,
+      fill: false,
+    })),
+  );
+const cells = (g: TableGrid | undefined) =>
+  g?.rows.map((r) => r.map((c) => c.lines.map((l) => l.text).join(" ")));
+
+describe("W-2213 a sign drawn apart from its figure", () => {
+  it("starts a cell, so a line of signed figures is a row", () => {
+    const xs = [210, 260, 310, 360];
+    const all = (y: number, text: string) => at(y, ...xs.map((x): Piece => [x, text]));
+    const group = (y: number, name: string) => [
+      ...at(y, [54, name], [110, "Mean"], [160, "9.62"]),
+      ...all(y, "7.92"),
+      ...at(y + 18, [110, "p"], [160, "—"]),
+      ...all(y + 18, "0.14"),
+      ...at(y + 36, [110, "Effect"]),
+      ...xs.flatMap((x) => at(y + 36, [x - 5, "−"], [x, "0.45"])),
+    ];
+    const lines = [
+      ...at(100, [54, "Band"], [110, "Value"], [160, "Rest"]),
+      ...at(100, [210, "One"], [260, "Two"], [310, "Three"], [360, "Four"]),
+      ...group(120, "Low"),
+      ...group(180, "High"),
+    ];
+    const paths = borders([50, 400], [88, 107, 163, 223]);
+    const box = { x: 50, y: 86, width: 350, height: 140 };
+    const g = tableGrid(page(0, lines, { paths }), "t", box, 10);
+    expect(cells(g)?.map((r) => r[1])).toEqual([
+      "Value",
+      ...["Mean", "p", "Effect"],
+      ...["Mean", "p", "Effect"],
+    ]);
+  });
+
+  it("counts a dash that stands alone for a value", () => {
+    const row = (y: number, ...texts: string[]) =>
+      at(
+        y,
+        ...texts.map((t, i): Piece => [[54, 150, 250, 330][i] as number, t]).filter((q) => q[1]),
+      );
+    const lines = [
+      ...row(100, "Measure", "Method", "Value", "Change"),
+      ...row(120, "Gain", "First", "1.595", "—"),
+      ...row(132, "", "Second", "1.596", "0.08"),
+      ...row(150, "size of set", "Best", "31", "—"),
+      ...row(162, "", "First", "29", "—"),
+      ...row(174, "", "Second", "35", "20.7"),
+    ];
+    const paths = borders([50, 400], [88, 107, 180]);
+    const g = tableGrid(
+      page(0, lines, { paths }),
+      "t",
+      { x: 50, y: 86, width: 350, height: 96 },
+      10,
+    );
+    expect(cells(g)?.map((r) => r[2])).toEqual(["Value", "1.595", "1.596", "31", "29", "35"]);
+  });
+
+  it("keeps two rows of headings where the first column only names groups", () => {
+    const xs = [54, 110, 210, 290, 370];
+    const row = (y: number, ...texts: string[]) =>
+      at(y, ...texts.map((t, i): Piece => [xs[i] as number, t]).filter((q) => q[1]));
+    const lines = [
+      ...row(100, "", "", "", "", "Tested"),
+      ...row(117, "", "", "Rigid", "Flexible", "Test 12,13"),
+      ...row(130, "Low", "Length", "6.70", "6.71", "6.76(4) a"),
+      ...row(141, "", "Width", "3.34", "3.35", "3.38(3) a"),
+      ...row(152, "", "Origin", "-", "2835.8", "2809.8(9) a"),
+      ...row(163, "", "Depth", "-", "6.74", "6.81(4) b"),
+      ...row(174, "High", "Mass", "-", "3.37", "3.41(23) b"),
+      ...row(185, "", "Shift", "-", "2.60", "2.73(38) a"),
+    ];
+    const g = tableGrid(page(0, lines), "t", { x: 50, y: 88, width: 390, height: 104 }, 10);
+    expect(g?.head).toBe(2);
+    expect(cells(g)?.map((r) => r[1])).toEqual([
+      ...["", "", "Length", "Width"],
+      ...["Origin", "Depth", "Mass", "Shift"],
+    ]);
+  });
+});

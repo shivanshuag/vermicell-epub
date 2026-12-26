@@ -2670,6 +2670,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `ROW_REACH` (WP-HU) | 1.35 | src/stages/s16-table-continued.ts | how far over a table's first row a row left outside it stands, at most | × the distance of its first two rows | W-2158 | rows of one table stand evenly |
 | `HANG_EM` (WP-HU) | 0.4 to 3 | src/stages/s16-tables.ts | how far a cell's later lines are set in from its first | × type size | W-2157 | less is rounding; a hanging indent is one or two ems |
 | `SAME_HANG_EM` (WP-HU) | 0.25 | src/stages/s16-tables.ts | lines set in this near each other are set in by the same step | × type size | W-2157 | a word space |
+| `SIGN_GAP_EM` (WP-IF) | 0.25 | src/stages/s16-tables.ts | a sign and the figure it belongs to, at most this far apart | em | W-2213 | less than a word space |
 | `POEM_MIN_PAIRS` (WP-HX) | 6 | src/stages/s9-paragraphs.ts | sentences that run on from line to line before a poem is told by them | lines | W-2128 | two stanzas of four lines; fewer lines say too little |
 | `POEM_PAIRS_SHARE` (WP-HX) | 0.3 | src/stages/s9-paragraphs.ts | share of the lines that such sentences run on from, at least | share | W-2128 | a contents list and its notes 0.14, poems 0.45 to 0.9 |
 | `POEM_MIN_MARKS` (WP-HX) | 8 | src/stages/s9-paragraphs.ts | phrase marks they must hold | marks | W-2128 | shares of fewer marks are chance (captions, credits) |

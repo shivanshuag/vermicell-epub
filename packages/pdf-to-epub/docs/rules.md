@@ -5874,6 +5874,15 @@ a cut label still tells the figures apart ("Last 3 months"). Where one row alone
 table. *Could go wrong:* rows of figures under an indented label ("Male"
 under "Sex") have no text that is set in, so they stay rows.
 
+**W-2213 A sign drawn apart from its figure starts a cell.** *(New in WP-IF; S16 `startsRow`.)* A line on
+which most columns start a cell begins a row (W-130), and a signed figure starts one (W-1248). Many
+papers draw the minus sign in a maths font, a piece of its own: such a line did not count, and where its first column
+was empty its figures were set in the cells of the row above ("0.147 −0.338"). The sign and the
+figure at most `SIGN_GAP_EM` after it are read as one. A dash alone in its column stands for a
+value and starts a cell too: a row with a name, a figure and a dash was glued to its neighbours.
+With such rows apart, fewer have a word in the first column when that only names groups: the rows of
+headings over them (W-1252) are then told by the first two columns, both empty over the labels.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

@@ -84,6 +84,9 @@ function gapSeparators(atoms: Atom[], box: Box, B: number, gap = COLUMN_GAP_EM):
   return seps;
 }
 
+/** W-2213: a sign stands this many ems at most from the figure that it belongs to. */
+const SIGN_GAP_EM = 0.25;
+
 export function tableGrid(
   page: PageLines,
   floatId: string,
@@ -1073,7 +1076,17 @@ function gridOf(
       const c = colOf(o.box);
       const first = level.every((x) => colOf(x.box) !== c || x.box.x >= o.box.x);
       // W-1248 (new in WP-CK): a signed figure ("-0.214") starts a cell too.
-      if (first && /^[-−–+]?[\p{Lu}\p{N}]/u.test(o.run.text.trim())) cols.add(c);
+      // W-2213: also where the sign is a piece of its own, close before its figure.
+      const text = o.run.text.trim();
+      const next =
+        first && /^[-−–+]$/u.test(text)
+          ? level.find(
+              (x) => x !== o && Math.abs(x.box.x - right(o.box)) <= SIGN_GAP_EM * o.run.size,
+            )
+          : undefined;
+      if (first && /^[-−–+]?[\p{Lu}\p{N}]/u.test(text + (next?.run.text.trim() ?? ""))) cols.add(c);
+      // W-2213: a dash alone in its column stands for a value.
+      if (/^[-−–—]$/u.test(text) && level.every((x) => x === o || colOf(x.box) !== c)) cols.add(c);
     }
     return 2 * cols.size > seps.length + 1;
   };
@@ -1888,7 +1901,10 @@ function gridOf(
       (cells[k] as Atom[][]).some((c) => c.length)
     )
       k++;
-    const labelled = cells.slice(k).filter((r) => ((r as Atom[][])[0] as Atom[]).length).length;
+    // W-2213: where the first column only names groups, the labels stand in the next one, and
+    // the rows over them leave both empty.
+    const corner = cells[0]?.findIndex((_, c) => cells.slice(0, k).some((r) => r[c]?.length)) ?? 0;
+    const labelled = cells.slice(k).filter((r) => r.slice(0, corner).some((c) => c.length)).length;
     if (k > head && labelled >= 0.6 * (cells.length - k) && !cells.slice(0, k).some(sentence))
       head = k;
   }
