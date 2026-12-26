@@ -4529,6 +4529,12 @@ quotation mark (“VIOLET HUNTER.”), or where the block above ends in a letter
 where a quoted line opens its page after a finished sentence: there it may be a title. *Why:* who signs a letter in a novel stood in
 the contents list as a chapter. *Could go wrong:* a lone title in quotation marks and capitals at the text's size.
 
+**W-2275 Bylines.** *(New in WP-HX; S14, `bylines` in `s14-bylines.ts`; with W-1063.)* "by Ada Lake"
+right below a heading, or below larger type, is a byline: the word for "by" in small letters, then nothing but names
+of two words or more. Where the title above was left as text, it becomes the heading and takes the entry in
+the contents list. *Why:* a magazine's contents list named the writers and not the articles.
+*Could go wrong:* none seen; one name alone ("di Roma") is not enough.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

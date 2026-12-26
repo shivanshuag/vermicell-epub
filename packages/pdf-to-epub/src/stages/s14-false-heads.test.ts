@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block, HeadingBlock, Line, ParagraphBlock } from "../types.ts";
+import { bylines } from "./s14-bylines.ts";
 import { inlinesText } from "./s14-headings.ts";
 import { loneNumbers } from "./s14-lone-numbers.ts";
 import { signatures } from "./s14-signatures.ts";
@@ -105,6 +106,34 @@ describe("W-2274 signatures and quoted capitals", () => {
     // A book that titles its parts with quotations; one that opens a page.
     expect(signed([prose(), head("“LOST”"), prose(), head("“FOUND”")])).toHaveLength(2);
     expect(signed([...book, para("It ended."), head("“LOST”", { page: 1 })])).toHaveLength(4);
+  });
+});
+
+describe("W-2275 bylines", () => {
+  const by = (blocks: Block[]) => bylines(blocks, entries(blocks), none);
+
+  it("below a title head nothing", () => {
+    const blocks = [head("A Winter Sky", { size: 24 }), head("by Ada Lake", { size: 14 }), prose()];
+    expect(by(blocks).map((e) => e.label)).toEqual(["A Winter Sky"]);
+    expect(blocks[1]).toMatchObject({ kind: "paragraph", role: "byline" });
+  });
+
+  it("give their entry to a title left as text", () => {
+    const blocks = [
+      para("Cielo d’inverno", { size: 24 }),
+      head("di Ada Lago e Ugo de Riva"),
+      prose(),
+    ];
+    expect(by(blocks).map((e) => [e.label, e.target])).toEqual([
+      ["Cielo d’inverno", blocks[0]?.id],
+    ]);
+    expect(blocks[0]).toMatchObject({ kind: "heading" });
+  });
+
+  it("titles that open with such a word stay", () => {
+    for (const t of ["By the River", "Por qué", "By Road and Rail", "di Roma"])
+      expect(by([head("Part", { size: 24 }), head(t), prose()])).toHaveLength(2);
+    expect(by([prose(), head("by Ada Lake"), prose()])).toHaveLength(1);
   });
 });
 

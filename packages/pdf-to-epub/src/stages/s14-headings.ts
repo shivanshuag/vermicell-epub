@@ -34,6 +34,7 @@ import type {
   VerseBlock,
 } from "../types.ts";
 import { allBold } from "./s9-paragraphs.ts";
+import { bylines } from "./s14-bylines.ts";
 import { chapterSeries, numberValue } from "./s14-chapter-series.ts";
 import { loneNumbers } from "./s14-lone-numbers.ts";
 import { missedHeads } from "./s14-missed-heads.ts";
@@ -523,6 +524,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
   navFlat = speakerLabels(blocks, navFlat, fire);
   navFlat = loneNumbers(blocks, navFlat, stats.bodySize, fire);
   navFlat = signatures(blocks, navFlat, stats.bodySize, fire);
+  navFlat = bylines(blocks, navFlat, fire);
   navFlat = referenceHeads(blocks, navFlat, stats.bodySize, fire);
   navFlat = numberGaps(blocks, navFlat, inText, fire);
   navFlat = missedHeads(
