@@ -160,6 +160,15 @@ const DOT = /^[·⋅.•∙●․▪■◼]$/;
 
 const LETTER_OR_DIGIT = /^[\p{L}\p{N}]/u;
 
+/** W-2305: whether a shape is a Latin letter or a digit and no sign is drawn like it, as "|" is
+ * drawn like "l" and "∨" like "v". */
+const onlyALetter = (shape: string) =>
+  /^[0-9A-Za-z]$/.test(shape) &&
+  !ALIKE.some((group) => group.includes(shape) && /[\p{S}\p{P}]/u.test(group));
+
+/** A font's name without the letters that tell its parts apart in a file ("ABCDEF+"). */
+const faceName = (name: string) => name.replace(/^[A-Z]{6}\+/, "");
+
 /** W-2292: what a code number read as Western text gives. Greek and mathematical text is not made
  * that way: somebody named the glyph. */
 const BY_CODE = /^[\u0021-\u007e\u00a1-\u02ff\u2010-\u203a€™]$/;
@@ -468,6 +477,8 @@ export class GlyphShapes {
   #lettered = new Set<string>();
   /** W-2292: the glyphs of the others, and those of them that are drawn like a known character. */
   #signs = new Map<string, { all: Set<string>; known: Set<string> }>();
+  /** W-2305: the faces whose letters are named as other letters, digits or signs. */
+  #shuffled = new Set<string>();
 
   #font(id: string, from: GlyphSource): FontShapes {
     let font = this.#fonts.get(id);
@@ -644,11 +655,17 @@ export class GlyphShapes {
       glyphs.all.add(e.drawn);
       const loosely = kind === "unsure" ? this.verdict(e, from, true).kind : kind;
       if (loosely === "agrees" || loosely === "differs") glyphs.known.add(e.drawn);
-      if (loosely === "differs" && BY_CODE.test(e.text)) others.push(e);
+      if (loosely !== "differs" || !BY_CODE.test(e.text)) continue;
+      others.push(e);
+      const v = this.verdict(e, from, true);
+      if (v.kind === "differs" && onlyALetter(v.shape))
+        this.#shuffled.add(faceName(from.fontName(e.font)));
     }
     for (const e of others) {
       const glyphs = this.#signs.get(e.font);
       if (this.#lettered.has(e.font) || !glyphs) continue;
+      // a sign put right among letters and digits that stay wrong reads as a value ("56−9")
+      if (this.#shuffled.has(faceName(from.fontName(e.font)))) continue;
       if (glyphs.known.size < KNOWN_SHARE * glyphs.all.size) continue;
       const v = this.verdict(e, from, true);
       if (v.kind !== "differs") continue;

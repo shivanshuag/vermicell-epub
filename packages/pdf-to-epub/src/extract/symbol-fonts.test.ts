@@ -110,6 +110,20 @@ describe("W-2292: the fonts it is done in", () => {
     expect(shapes.check([glyph("text", "e", "¼")], from).settled.size).toBe(0);
   });
 
+  it("leaves a face whose letters are named as others: 56−9 would read as a value (W-2305)", () => {
+    // an "H" at "9", as fonts have it that number their glyphs in order of use
+    outlines.H = shape(
+      box(0.08, 0, 0.17, 0.7),
+      box(0.55, 0, 0.64, 0.7),
+      box(0.17, 0.33, 0.55, 0.41),
+    );
+    const shapes = new GlyphShapes();
+    const minus = glyph("signs", "b", "@", 833);
+    expect(shapes.check([minus, glyph("signs", "H", "9")], from).settled.size).toBe(0);
+    expect(shapes.check([minus], from).settled.size).toBe(0);
+    expect(new GlyphShapes().check([minus], from).settled.size).toBe(1);
+  });
+
   it("reads a sign drawn wider than text faces draw it, but not one that could be another", () => {
     const wide = glyph("signs", "l", "5");
     const heavy = glyph("signs", "h", "5");

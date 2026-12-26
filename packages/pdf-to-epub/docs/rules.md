@@ -1981,6 +1981,15 @@ read. *Why:* a value loses its minus sign, a range becomes a longer number, and 
 screen shows it. *Could go wrong:* a font of letters only, all drawn as signs of another kind
 for decoration; those shapes are far from any reference and stay as they are.
 
+**W-2305 A face whose letters are mixed up keeps its signs too.** *(New in WP-IG; a limit to W-2292.)*
+Some programs number a font's glyphs in the order they are used, and the file gives those numbers as
+text: "9" is drawn as "1", "5" as "c", "@" as "−". Once a glyph of a font without letters (W-2292) is
+clearly drawn as another Latin letter or digit, and one that no sign is drawn like ("l" is like "|"),
+none of the signs of that face is read by its shape, in any of the fonts the file cuts it into. *Why:*
+only the signs could be put right, never the digits beside them, so "cm⁻¹", which read "56@9", would
+read "56−9": wrong, and no longer to be seen as wrong. *Could go wrong:* a page before the first such
+letter has its signs read; a font of signs with one glyph drawn just like a letter keeps its wrong text.
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative
