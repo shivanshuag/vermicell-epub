@@ -11516,6 +11516,15 @@ loose small paragraphs without the list, or "notes" linked from numbers that mea
 from the list. Notes that name no sources stay notes. The number of a section ("2.2.3 A village") is
 no entry: it is larger than the notes.
 
+**W-2262 The number of an entry goes with the text beside it.** *(New in WP-HR; S6
+`numbersToEntries`, after `joinRows`.)* A number that opens an entry ("3.", "[3]", "(3)") and stands
+alone on its line, or was read into the row of the line above, opens the line after it when that line
+starts on the number's own baseline, in its size, within `NUMBER_REACH_EM` of it, and another entry
+at the number's left has the number before or after. *Why:* where the columns of a page have different
+line steps, a number took the row of the other column's line, not that of its own text, and ended the
+entry before; the first number of a list stood in its title ("1.References"). *How it could go
+wrong:* a table read as text, whose first cells count up with a full stop, joins its first two cells.
+
 **W-2263 Two of the book's gutters in one gap of a page.** *(New in WP-HR; S6 `fitGrid` and
 `regionsFor`, S16 `continues`.)* Odd and even pages with mirrored margins give the book two gutters
 (W-117). On a last page both can come to stand for the same gap, one of them moved there (W-384);

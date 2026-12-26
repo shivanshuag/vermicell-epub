@@ -147,7 +147,8 @@ function orderWhole(page: PageLines, options: ReadingOrderOptions): PageLayout {
   const initial = withSideBoxes(page, options);
   const layout = options.nested ? initial : sourceColumns(page, initial);
   if (!options.nested) footLast(layout, page);
-  for (const r of layout.regions) r.lines = captionsWhole(r.lines, page.floats ?? []);
+  for (const r of layout.regions)
+    r.lines = numbersToEntries(captionsWhole(r.lines, page.floats ?? []));
   if (options.nested) return layout;
   const parted = referencesBelow(layout);
   return page.index < FRONT_MATTER_PAGES ? sideBySideHeads(parted) : parted;
@@ -2233,6 +2234,64 @@ function entryNumbers(col: Line[], next: Line[], em: number): boolean {
       next.some((m) => m.row === l.row && Math.abs(m.baseline - l.baseline) <= tol),
     )
   );
+}
+
+/** W-2262: how far from its number an entry's text may start, in ems of the number. */
+const NUMBER_REACH_EM = 3;
+/** W-2262: the number that opens an entry ("3.", "[3]", "(3)"). */
+const OPENING_NUMBER = /^(?:(\d{1,3})\.|\[(\d{1,3})\]\.?|\((\d{1,3})\))(?=\s|$)/;
+const openingNumber = (text: string): number | undefined => {
+  const m = OPENING_NUMBER.exec(text.trim());
+  return m ? Number(m[1] ?? m[2] ?? m[3]) : undefined;
+};
+
+/**
+ * W-2262: the number of a list's entry that stands apart from its text opens the text beside it: one
+ * alone on its line, which took the row of the next column's line, or one read into the row of the
+ * list's title above. The text starts on the number's baseline, close after it, and another entry at
+ * the number's left has the number before or after.
+ */
+function numbersToEntries(lines: Line[]): Line[] {
+  const out = [...lines];
+  for (let i = 0; i + 1 < out.length; i++) {
+    const [line, entry] = [out[i] as Line, out[i + 1] as Line];
+    const [number, ...rest] = line.runs;
+    const text = entry.runs[0];
+    const n = number && openingNumber(number.text);
+    // The run is the number alone.
+    if (!number || !text || n === undefined || /[\s\p{L}]/u.test(number.text.trim())) continue;
+    const gap = text.x - (number.x + number.width);
+    if (
+      line.dir === "rtl" ||
+      line.caption !== entry.caption ||
+      Math.abs(text.baseline - number.baseline) > 0.1 * number.size ||
+      Math.abs(text.size - number.size) > SAME_SIZE_TOL ||
+      gap < 0 ||
+      gap > NUMBER_REACH_EM * number.size ||
+      // On a row with more than the number, the number is not on that line's baseline.
+      (rest.length > 0 && Math.abs(line.baseline - number.baseline) <= 0.5 * number.size)
+    )
+      continue;
+    const counts = lines.some((l) => {
+      const m = l === line ? undefined : openingNumber(l.text);
+      return (
+        m !== undefined &&
+        Math.abs((l.runs[0] as LineRun).x - number.x) <= 0.3 * number.size &&
+        m - n === (l.baseline > number.baseline ? 1 : -1)
+      );
+    });
+    if (!counts) continue;
+    const { script: _, ...own } = number;
+    const runs: LineRun[] = [
+      { ...own, gapBefore: "none" },
+      { ...text, gapBefore: "tab" },
+      ...entry.runs.slice(1),
+    ];
+    out[i + 1] = { ...entry, runs, text: lineText(runs), box: unionBox(runs) };
+    if (rest.length) out[i] = subLine(line, rest);
+    else out.splice(i, 1);
+  }
+  return out;
 }
 
 function subLine(line: Line, runs: LineRun[]): Line {

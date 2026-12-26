@@ -381,6 +381,42 @@ describe("S6 reading order and columns", () => {
     expect(build((k) => `${(k * 7) % 5}`).length).toBeGreaterThan(1);
   });
 
+  it("W-2262: the number of an entry that stands apart from its text opens it", () => {
+    const text = (words: string, y: number, row: number) =>
+      line(words, 65, y, { width: 200, size: 7.5, row });
+    const number = (n: string, y: number, extra = {}) =>
+      run(n, 50, y, { width: 5, size: 7.5, ...extra });
+    const build = (third = "3.") =>
+      textOf(
+        orderPage(
+          page(0, [
+            // The first number was read into the row of the title above it.
+            line("", 50, 100, {
+              runs: [
+                number("1.", 109, { script: "sub" }),
+                run("References", 50, 100, { size: 7.5 }),
+              ],
+            }),
+            text("Ahn J: Validation of the arrays", 109, 11),
+            text("in newborns. J Test 2010, 3:9.", 118, 12),
+            line("2. Park S: Clinical arrays", 50, 127, { width: 215, size: 7.5, row: 13 }),
+            text("in cases. J Test 2011, 4:12.", 136, 14),
+            // The next one took the row of a line in the other column.
+            line(third, 50, 145, { width: 5, size: 7.5, row: 15 }),
+            text("Shaffer L: Experience with arrays", 145, 16),
+            text("in cases. J Test 2012, 5:13.", 154, 17),
+          ]),
+        ),
+      );
+    const lines = build();
+    expect(lines[0]).toBe("References");
+    expect(lines[1]).toBe("1. Ahn J: Validation of the arrays");
+    expect(lines[5]).toBe("3. Shaffer L: Experience with arrays");
+    expect(lines).toHaveLength(7);
+    // A number that does not count on from another entry is left alone.
+    expect(build("7.")[5]).toBe("7.");
+  });
+
   it("W-2263: two gutters of the book that meet in one gap of a page are one", () => {
     // Odd and even pages have their gutters 34 pt apart; this page's column runs through one.
     const gutters = [
