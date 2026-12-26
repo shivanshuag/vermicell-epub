@@ -12901,6 +12901,17 @@ first, all in one line ("124 125 126 …"), and the notes had none, so their mar
 is how its rows are read anyway. A listing or a manuscript that numbers its every line is left
 alone; so is a list whose entries take one line each.
 
+**W-2251 A heading of page-wide text under the columns.** *(New in WP-HK; S6 `headUnder`, in
+`regionsFor`.)* A line in the first column, larger or bolder than the page-wide line right under it
+and flush with it, that stands an em or more below the last line of every column, comes after the
+columns, with the text it heads. It holds a word (a figure's label "a" is no heading), and no larger
+line stands close above it in its column: under one it is the second line of a title ("17 / Totem").
+A label alone right over it ("Table 3.1") goes with it (`labelOver`). *Origin:* new. *Why:*
+"Acknowledgments" at the end of a paper, as narrow as a column, was read as the last line of the
+first column, before the text of the others. *How it could go wrong:* a heading of the first column
+whose section goes on at the top of the next one and is followed by a page-wide line would come late;
+it would have to stand below the other columns' last lines.
+
 **W-2252 Columns that end above page-wide text.** *(New in WP-HK; S12 `shouldJoin`.)* When a
 paragraph stops in the middle of a sentence and the next column opens in lower case (a paragraph of
 one line must end in a lower-case word or a comma, which a chart's number does not), text that comes later on the page and stands under the paragraph is the column's foot, as a

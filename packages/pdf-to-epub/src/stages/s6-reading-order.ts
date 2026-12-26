@@ -15,6 +15,7 @@ import {
   COLUMN_MIN_SHARE,
   COLUMN_NARROW_GUTTER_EM,
   FRONT_MATTER_PAGES,
+  HEADING_SIZE_RATIO,
   ROW_OVERLAP,
   SAME_SIZE_TOL,
 } from "../constants.ts";
@@ -2350,12 +2351,71 @@ function regionsFor(
       spanning.push(piece.line);
     } else {
       flushSpanning();
+      if (headUnder(pieces, i, columns, em) || labelOver(pieces, i, columns, em)) flushColumns();
       columns[piece.column] = [...(columns[piece.column] ?? []), piece.line];
     }
   }
   flushColumns();
   flushSpanning();
   return regions;
+}
+
+/**
+ * W-2251: a short line that heads page-wide text under the columns ("Acknowledgments" at the
+ * end of a paper): larger or bolder than the page-wide line right below it, flush with it, and
+ * below everything in all the columns, with a blank line's room above. It parts the bands, or
+ * it was the last line of the first column and came before the text of the others.
+ * A line close under a larger one in its column is a title's second line.
+ */
+function headUnder(
+  pieces: Array<Piece | { barrier: number }>,
+  i: number,
+  columns: Line[][],
+  em: number,
+): boolean {
+  const head = pieces[i];
+  const below = pieces[i + 1];
+  if (!head || !below || "barrier" in head || "barrier" in below) return false;
+  if (head.column !== 0 || head.spanning || !below.spanning) return false;
+  const [h, b] = [head.line, below.line];
+  const bold = (l: Line) => l.runs.every((r) => r.style.bold);
+  if (h.size < 1.05 * b.size && !(bold(h) && !bold(b))) return false;
+  if (Math.abs(h.box.x - b.box.x) > em || b.baseline - h.baseline > 2.5 * h.size) return false;
+  if (!/\p{L}{3}/u.test(h.text)) return false;
+  if (!columns.some((c, k) => k > 0 && c.length > 0)) return false;
+  const above = (columns[0] ?? []).reduce<Line | undefined>(
+    (low, l) => (low && low.baseline >= l.baseline ? low : l),
+    undefined,
+  );
+  if (
+    above &&
+    above.size >= HEADING_SIZE_RATIO * h.size &&
+    h.baseline - above.baseline < 1.5 * above.size
+  )
+    return false;
+  const top = h.baseline - h.size;
+  return columns.every((c) => c.every((l) => top - l.baseline >= em));
+}
+
+/**
+ * W-2251: a line alone over such a heading ("Table 3.1" over the table's title), not in larger
+ * type, goes with it.
+ */
+function labelOver(
+  pieces: Array<Piece | { barrier: number }>,
+  i: number,
+  columns: Line[][],
+  em: number,
+): boolean {
+  const label = pieces[i];
+  const head = pieces[i + 1];
+  if (!label || !head || "barrier" in label || "barrier" in head) return false;
+  if (label.column !== 0 || label.spanning) return false;
+  const [l, h] = [label.line, head.line];
+  if (l.size >= HEADING_SIZE_RATIO * h.size || h.baseline - l.baseline > 3 * h.size) return false;
+  if (Math.abs(l.box.x - h.box.x) > em || !headUnder(pieces, i + 1, columns, em)) return false;
+  const top = l.baseline - l.size;
+  return columns.every((c) => c.every((o) => top - o.baseline >= em));
 }
 
 /**

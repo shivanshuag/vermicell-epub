@@ -324,6 +324,38 @@ describe("S6 reading order and columns", () => {
     expect(build(287).length).toBeGreaterThan(2);
   });
 
+  it("W-2251: a heading of page-wide text under the columns comes after them", () => {
+    const build = (size: number, y: number, text = "Acknowledgments", above: Line[] = []) =>
+      textOf(
+        orderPage(
+          page(0, [
+            ...twoColumns(20),
+            ...above,
+            line(text, 50, y, { width: 80, size }),
+            ...[0, 1, 2].map((k) =>
+              line(`Wide ${k} ${bodyText(2, k, 80)}`, 50, y + 14 + 12 * k, { width: 430 }),
+            ),
+          ]),
+        ),
+      );
+    const foot = Math.max(...twoColumns(20).map((l) => l.baseline));
+    const below = build(11, foot + 40);
+    expect(below.indexOf("Acknowledgments")).toBe(40);
+    // A line in the text's own type is the first column's last.
+    expect(build(10, foot + 40).indexOf("Acknowledgments")).toBe(20);
+    // Nor is a figure's label, or the second line of a title.
+    expect(build(11, foot + 40, "a").indexOf("a")).toBe(20);
+    const number = [line("17", 50, foot + 22, { width: 40, size: 30 })];
+    expect(build(11, foot + 40, "Acknowledgments", number).indexOf("Acknowledgments")).toBe(21);
+    // A label alone over it goes with it.
+    const label = [line("Table 3", 50, foot + 38, { width: 40, size: 9 })];
+    const t = build(11, foot + 60, "Acknowledgments", label);
+    expect([t.indexOf("Table 3"), t.indexOf("Acknowledgments")]).toEqual([40, 41]);
+    // A larger line far above is another heading.
+    const far = [line("Results", 50, foot + 22, { width: 60, size: 14 })];
+    expect(build(11, foot + 80, "Acknowledgments", far).indexOf("Acknowledgments")).toBe(41);
+  });
+
   it("W-2118: the numbers of notes, printed in a column of their own, go with their notes", () => {
     const build = (number: (k: number) => string, every = 3) => {
       const lines: Line[] = [];
