@@ -4549,6 +4549,15 @@ text sets bold phrases within its sentences too (`EMPHASIS_MIN_PLACES` paragraph
 the openings found have `EMPHASIS_MIN_WORDS` words: then the long ones are stressed sentences. *Why:* reports that stress
 their findings had every one of them in the contents list. *Could go wrong:* a report that does both.
 
+**W-2278 Capitals set like the headings.** *(New in WP-HX; S14, `capitalSections` in
+`s14-missed-heads.ts`; with W-56 and W-2270.)* A line of its own wholly in capitals, over text of its own, is a heading where
+`CAPITAL_MIN_HEADS` headings in capitals have its very font, size and weight. It takes their level, at most one
+below the heading it stands under. Not a line that comes twice (a label or a running header), nor one that
+opens with a quotation mark or ends in a comma or colon, nor the second line of a title, nor a part of a
+bibliography, whose list it would cut in two. *Why:* papers and chapters by several writers name their own
+sections in one style, and only "Introduction" and "References" were found by their names. *Could go wrong:* the names of
+writers set in the style of the headings, each over a paragraph.
+
 **W-2014 A reference list goes on through its parts.** *(New in WP-HD; S16 `partEnd`, W-115 and
 W-1060.)* A deeper heading inside a reference list ("Laws", "Published works", "Chapter 2") does
 not end the list where `REFERENCE_MIN_ENTRIES` or more of the paragraphs under it, and a third of

@@ -2656,6 +2656,7 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `EMPHASIS_MIN_WORDS` (WP-HX) | 8 | src/stages/s14-headings.ts | a bold opening as long as a sentence | words | W-2277 | as `SENTENCE_MIN_WORDS` |
 | `EMPHASIS_MIN_PLACES` (WP-HX) | 3 | src/stages/s14-headings.ts | paragraphs with bold words within a sentence that show how the text stresses | paragraphs | W-2277 | one or two are a term or a slip |
 | `STRESS_MIN_WORDS` (WP-HX) | 3 | src/stages/s14-stress.ts | bold words in a row that are stressed, not a term | words | W-2277 | terms and names have one or two |
+| `CAPITAL_MIN_HEADS` (WP-HX) | 3 | src/stages/s14-missed-heads.ts | headings in one style of capitals that a line set like them joins | headings | W-2278 | two may be a title and its part |
 | `EDGE_PITCH` (WP-HV) | 1.7 | src/stages/s16-figure-edges.ts | a paragraph's lines are at most this far apart, baseline to baseline | × size | W-2112 | FLOW_PITCH (W-1161) and a tenth, for text set with wide leading |
 | `EDGE_PITCH_TOL` (WP-HV) | 0.12 | src/stages/s16-figure-edges.ts | how much wider the step into the figure may be than the paragraph's own | × size | W-2112 | rounding and a superscript move a baseline by less; a paragraph gap is more |
 | `EDGE_PITCH_ALONE` (WP-HV) | 1.4 | src/stages/s16-figure-edges.ts | the step allowed when no third line shows the paragraph's own | × size | W-2112 | text is set with 1.1 to 1.4 × its size |

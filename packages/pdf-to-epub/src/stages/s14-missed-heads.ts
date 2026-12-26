@@ -11,6 +11,7 @@ import { HEADING_MAX_LINES, HEADING_MAX_WORDS, NAV_MAX_DEPTH } from "../constant
 import type { Block, HeadingBlock, ParagraphBlock } from "../types.ts";
 import { inlinesText, keyString, promote, type StyleKey, styleKey } from "./s14-headings.ts";
 import { REFERENCE_HEADING_ANY } from "./s16-references.ts";
+import { isAllCaps } from "./scripts.ts";
 
 export interface NavLine {
   label: string;
@@ -150,6 +151,7 @@ export function missedHeads(
     return head;
   };
   namedSections(blocks, bodySize, make, move);
+  capitalSections(blocks, bodySize, make);
   numberedSections(blocks, bodySize, make);
   if (!added.size) {
     blocks.splice(0, blocks.length, ...before);
@@ -327,6 +329,57 @@ function namedSections(
     over = opened(over, head);
     inside.push(head);
     beside = Math.min(beside ?? 6, head.level);
+  }
+}
+
+/** W-2278: headings in one style of capitals that a line set just like them joins. */
+const CAPITAL_MIN_HEADS = 3;
+
+/**
+ * W-2278: a line wholly in capitals, over its own text, is a heading beside the headings in
+ * capitals that are set just like it: the same font, size and weight. Three of them show that the
+ * style is one for headings. A line that comes twice is a label, or a running header.
+ */
+function capitalSections(
+  blocks: Block[],
+  bodySize: number,
+  make: (i: number, level: number, rule: string) => HeadingBlock,
+): void {
+  const lookOf = (b: Block) => {
+    const runs = (b.lines ?? []).flatMap((l) => l.runs).filter((r) => /\p{L}/u.test(r.text));
+    const [first] = runs;
+    if (!first || !isAllCaps(textOf(b)) || runs.some((r) => r.font !== first.font)) return "";
+    return `${keyString(styleKey(b, bodySize))} ${first.font} ${sizeOf(b).toFixed(1)}`;
+  };
+  const times = new Map<string, number>();
+  const heads = new Map<string, { i: number; b: HeadingBlock }[]>();
+  for (const [i, b] of blocks.entries()) {
+    const text = solid(textOf(b));
+    if (text) times.set(text, (times.get(text) ?? 0) + 1);
+    if (b.kind !== "heading" || b.className === "run-in") continue;
+    const look = lookOf(b);
+    if (look) heads.set(look, [...(heads.get(look) ?? []), { i, b }]);
+  }
+  let over: HeadingBlock[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i] as Block;
+    if (b.kind === "heading" && b.className !== "run-in") over = opened(over, b);
+    const open = over.at(-1);
+    const line = open && lineOf(b);
+    if (!line || !setApart(line, styleKey(line, bodySize))) continue;
+    const text = textOf(line);
+    const like = heads.get(lookOf(line)) ?? [];
+    if (like.length < CAPITAL_MIN_HEADS || times.get(solid(text)) !== 1) continue;
+    if (words(text) > HEADING_MAX_WORDS || solid(text).length < 3) continue;
+    if (/^[^\p{L}\p{N}¿¡]|[,;:]$/u.test(text) || !textBelow(blocks[i + 1], TEXT_MIN_WORDS))
+      continue;
+    // The parts of a bibliography would cut its list of references in two.
+    if (over.some((h) => REFERENCE_HEADING_ANY.test(textOf(h)))) continue;
+    // Right below a line set like it, it is the rest of that title.
+    const above = blocks[i - 1];
+    if (above?.pageIndex === b.pageIndex && lookOf(above) === lookOf(line)) continue;
+    const near = like.findLast((h) => h.i < i) ?? (like[0] as { b: HeadingBlock });
+    over = opened(over, make(i, Math.min(near.b.level, open.level + 1), "W-2278"));
   }
 }
 

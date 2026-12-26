@@ -246,3 +246,31 @@ it("keeps the head of a paragraph below a section found over it", () => {
   const r = run([head("Rivers"), prose(), mark("Summary"), prose(), runIn, prose()]);
   expect(r.nav).toEqual(["1 Rivers", "2 Summary", "3 Cold samples."]);
 });
+
+describe("W-2278 capitals set like the headings", () => {
+  const known = () => ["RIVERS", "BANKS", "FLOODS"].flatMap((t) => [head(t, 2), prose()]);
+  const caps = (text: string, size = 16) => mark(text, size);
+
+  it("are a heading beside them", () => {
+    const r = run([head("Water"), ...known(), caps("SPRINGS"), prose()]);
+    expect(r.heads.slice(-1)).toEqual(["2 SPRINGS"]);
+    expect(r.nav.slice(-1)).toEqual(["2 SPRINGS"]);
+    expect(r.rules).toEqual({ "W-2278": 1 });
+  });
+
+  it("are none in another size, twice in the book, or over no text of their own", () => {
+    const none = (...blocks: Block[]) =>
+      expect(run([head("Water"), ...known(), ...blocks]).rules).toEqual({});
+    none(caps("SPRINGS", 12), prose());
+    none(caps("NOTE"), prose(), caps("NOTE"), prose());
+    none(caps("ADA LAKE"), caps("UGO RIVA"));
+    none(caps("SPRINGS:"), prose());
+    none(head("REFERENCES", 1), caps("SPRINGS"), prose());
+    none(caps("THE SPRINGS"), caps("AND WELLS"), prose());
+    none(caps("“SPRINGS”"), prose());
+  });
+
+  it("need three such headings", () => {
+    expect(run([head("RIVERS"), prose(), caps("SPRINGS"), prose()]).rules).toEqual({});
+  });
+});

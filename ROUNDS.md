@@ -376,3 +376,4 @@ out.
 | WP-HX, bylines | 2026-12-26 | PDF, headings. "by A. Writer" under a title is a byline and no heading; the title takes its entry in the contents list (W-2275). |
 | WP-HX, outline paragraphs | 2026-12-26 | PDF, headings. Whole paragraphs that a report's outline lists are paragraphs again (W-2276). |
 | WP-HX, bold sentences | 2026-12-26 | PDF, headings. Sentences a report stresses in bold at the start of paragraphs are no headings (W-2277). |
+| WP-HX, capital sections | 2026-12-26 | PDF, headings. Section titles in capitals that were left as text are headings where three set just like them are (W-2278). |
