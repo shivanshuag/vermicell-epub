@@ -7206,6 +7206,24 @@ tell:* a font that names "á" as "a" or "à": the text stays as the file
 gives it; letters with outlines of their own (ß æ œ þ ð ŋ ª º « »), "ş" from "ș" and "ţ" from "ț"; fonts
 that aren't embedded, Type 3 fonts, and the text under a scan.
 
+**W-2203 An accent of its own goes on the letter it is drawn over.** *(New in WP-IE;
+`src/extract/accents.ts` and S2; with W-116, W-1299, W-2077.)* Two more ways of setting an accent and its letter as
+two glyphs. Drawn before its letter in the same font, the accent ends an item and the letter opens the
+next: the page's glyphs say which letter goes back under it, and whether a word starts there, for
+the accent's raise over a capital is read as a space ("NI ˜" + "NO" is "NIÑO"). Set in another font, the
+accent is an item: it goes on the last letter of the run before when its middle lies over it and
+not over the next item, and else on the next letter as before; a grave accent, a cedilla and an ogonek
+too, when they are over it. Only for letters that Unicode has with the accent. *Why:* the accent went
+to the next letter always ("açoẽs", "U¨ber"), and "Citt`a", "`as", "gar¸con" stayed as they were.
+*How it could go wrong:* a run whose last letter is far wider or narrower than its others.
+
+**W-2205 The space after an accent moved back over its letter starts at the letter's end.** *(New in WP-IE;
+`accentsToLetters` in `src/extract/accents.ts`.)* An accent from another font may be narrower than its
+letter, and pdf.js starts the space after it at the accent's end, still inside the letter. Two letters
+with the next item inside them read as a variable and its subscript (W-127), so "vê" came out as "v" with
+a lowered "ê". The space now starts where the letter ends. *How it could go wrong:* none known; the
+text stays the same.
+
 **W-281 Hidden lines cut by a hyphen go to the ledger whole.** *(New in WP-K3; extractor,
 W-150.)* Consecutive W-133 drops, the first ending in a letter and a hyphen and the next
 starting in lowercase, become one ledger entry with the word joined ("differ-" + "ence" →

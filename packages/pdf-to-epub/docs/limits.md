@@ -2733,3 +2733,5 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `READ_MIN` (WP-IE) | 0.5 | src/extract/accent-marks.ts | share of a font's nameless letters that must be read for any to be named | share | W-2202 | else they are signs, or letters of another script |
 | `TURNED_FOOT` (WP-IE) | 0.1 | src/extract/accent-marks.ts | how far under the baseline a turned sign reaches at least | × em (relative) | W-2202 |  |
 | shapes of the marks (WP-IE) | shares of the mark's own box | src/extract/accent-marks.ts | what tells one mark from another (`markAbove`, `markBelow`, `isDot`, `struck`) | share | W-2202 | set on some 300 faces, in which no right letter changes |
+| `OVER_EM` (WP-IE) | 0.05 | src/extract/accents.ts | how far an accent's middle may stand beyond the letter drawn under it | × em (relative) | W-2203 | |
+| `LAST_LETTER` (WP-IE) | 1.5 | src/stages/s2-characters.ts | how wide a run's last letter may be | × the run's mean letter | W-2203 | |

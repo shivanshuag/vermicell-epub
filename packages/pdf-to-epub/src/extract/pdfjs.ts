@@ -62,7 +62,13 @@ import type {
   RenderOptions,
 } from "../types.ts";
 import { type AccentFont, type AccentGlyph, accentReader } from "./accent-marks.ts";
-import { accentsToLetters, type BackAccent, backAccents } from "./accents.ts";
+import {
+  accentsToLetters,
+  accentsToNext,
+  type BackAccent,
+  backAccents,
+  foreAccents,
+} from "./accents.ts";
 import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actual-text.ts";
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
 import { belowClip, settled } from "./clip-edge.ts";
@@ -939,9 +945,14 @@ async function readPage(
   );
 
   // W-2077: accents drawn after their letter, back over it.
-  if (drawn.accents?.length) text.items = accentsOver(text.items, drawn.accents);
+  if (drawn.accents?.length)
+    text.items = overWords(text.items, (words) => accentsToLetters(words, drawn.accents ?? []));
+  // W-2203: accents drawn before their letter, which goes back under them.
+  if (drawn.fore?.length)
+    text.items = overWords(text.items, (words) => accentsToNext(words, drawn.fore ?? []));
   // W-2200: accented letters wider than their font says, with a space read after them.
-  if (drawn.narrow?.length) text.items = narrowClosed(text.items, drawn.narrow);
+  if (drawn.narrow?.length)
+    text.items = overWords(text.items, (words) => closeNarrowLetters(words, drawn.narrow ?? []));
   // W-119: spans whose glyphs have no Unicode of their own take the span's ActualText.
   const spans = needsActualText(text.items) || (reread && needsActualText(given));
   // W-2132: where only non-joiners may be missing, the other spans stay as they are drawn.
@@ -2170,18 +2181,12 @@ function reorderGlyphItems(drawn: PageGlyphs, items: TextEntry[]): TextEntry[] {
   return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
 }
 
-/** W-2077: `accentsToLetters` over the page's text items, whatever marks stand between them. */
-function accentsOver(items: TextEntry[], accents: readonly BackAccent[]): TextEntry[] {
-  const words = items.filter((e): e is GlyphEntry => !isMarker(e));
-  const fixed = accentsToLetters(words, accents);
-  let k = 0;
-  return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
-}
-
-/** W-2200: `closeNarrowLetters` over the page's text items, whatever marks stand between them. */
-function narrowClosed(items: TextEntry[], narrow: readonly NarrowLetter[]): TextEntry[] {
-  const words = items.filter((e): e is GlyphEntry => !isMarker(e));
-  const fixed = closeNarrowLetters(words, narrow);
+/** The page's text items changed one for one, whatever marks stand between them. */
+function overWords(
+  items: TextEntry[],
+  change: (words: GlyphEntry[]) => readonly GlyphEntry[],
+): TextEntry[] {
+  const fixed = change(items.filter((e): e is GlyphEntry => !isMarker(e)));
   let k = 0;
   return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
 }
@@ -2217,6 +2222,8 @@ export interface PageGlyphs {
   maybeLegacy?: boolean;
   /** W-2077: the accents drawn back over the letter before them. */
   accents?: BackAccent[];
+  /** W-2203: the accents drawn before the letter under them. */
+  fore?: BackAccent[];
   /** W-2200: the accented letters whose font gives them too small a width. */
   narrow?: NarrowLetter[];
   /** W-2076: the fonts with a hyphen read from its outline. */
@@ -2290,6 +2297,7 @@ export function pageGlyphs(
   const factsOf = new Map<string, Map<object, GlyphFacts>>();
   const pen = textPen(OPS);
   const accents = backAccents();
+  const fore = foreAccents();
   const narrow = narrowLetters();
   // W-2202: each font's glyphs seen on the page
   const looked = new Map<string, AccentGlyph[]>();
@@ -2345,6 +2353,7 @@ export function pageGlyphs(
         const { unicode, originalCharCode } = g as { unicode?: string; originalCharCode?: number };
         if (!unicode || unicode === OBJECT_MARK) continue; // W-2036: as in the items
         accents.show(unicode, (g as { width?: number }).width ?? 0, pen.offset);
+        fore.show(unicode, (g as { width?: number }).width ?? 0, pen.offset);
         let facts = known.get(g);
         if (!facts) {
           const { width } = g as { width?: number };
@@ -2467,6 +2476,7 @@ export function pageGlyphs(
     ...(maths.size ? { maths } : {}),
     maybeLegacy,
     accents: accents.found,
+    fore: fore.found,
     narrow: renamed?.size ? narrowNamed(page, OPS, ops, renamed, factsOf, names) : narrow.found,
     hyphens,
   };

@@ -1791,7 +1791,10 @@ function overAccents(runs: LineRun[]): void {
     runs[i] = { ...run, text: before };
     runs[i + 1] = {
       ...next,
-      text: ((chars[0] as string) + mark).normalize("NFC") + chars.slice(1).join(""),
+      // an accent stands on a dotless i as on an "i"
+      text:
+        ((chars[0] === "ı" ? "i" : (chars[0] as string)) + mark).normalize("NFC") +
+        chars.slice(1).join(""),
       gapBefore:
         before.trim() === "" ? run.gapBefore : /\s$/.test(before) ? "space" : next.gapBefore,
     };

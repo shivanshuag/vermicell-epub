@@ -140,6 +140,28 @@ describe("W-116 spacing accents (new in paper round)", () => {
   });
 });
 
+describe("W-2203 an accent of another font goes on the letter it is drawn over", () => {
+  const read = (items: ReturnType<typeof item>[]) =>
+    cleanRuns(itemsPage(items))
+      .runs.map((r) => r.text)
+      .join("");
+  const placed = (text: string, x: number, width: number) => ({ ...item(text, x, 100), width });
+
+  it("takes the letter before when the accent stands over it", () => {
+    expect(read([placed("Citta", 50, 25), placed("`", 71, 3), placed(",", 75, 2)])).toBe("Città,");
+    expect(read([placed("ac¸o", 50, 20), placed("˜", 66, 3), placed("es", 70, 9)])).toBe("ações");
+  });
+
+  it("takes the letter after for a grave accent or a cedilla too", () => {
+    expect(read([placed("Citt", 50, 20), placed("`", 71, 3), placed("a", 70, 5)])).toBe("Città");
+    expect(read([placed("gar", 50, 15), placed("¸", 66, 3), placed("con", 65, 15)])).toBe("garçon");
+  });
+
+  it("leaves a sign beside a letter", () => {
+    expect(read([placed("a", 50, 5), placed("`", 56, 3), placed("b", 60, 5)])).toBe("a`b");
+  });
+});
+
 describe("W-1299 a cedilla drawn back under the item before (new in WP-DN)", () => {
   it("puts the mark on the last letter and closes the word up", () => {
     const { runs } = cleanRuns(

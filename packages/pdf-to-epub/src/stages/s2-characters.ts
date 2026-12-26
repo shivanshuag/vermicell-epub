@@ -185,6 +185,8 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
       !page.fonts[item.font]?.name?.match(/CMSY|CMMI|CMEX|Math|Symbol/i)
     ) {
       const next = page.items[order + 1];
+      // W-2203: drawn over the end of the item before, it is that letter's
+      if (previous && !overStart(item, next) && accentOverEnd(previous, item, text.trim())) return;
       if (
         next &&
         Math.abs(next.baseline - item.baseline) < item.size &&
@@ -192,8 +194,7 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
       ) {
         pendingAccent = text.trim();
         // W-116 (changed in WP-BO): drawn over the letter, its middle above the letter's box.
-        const middle = item.x + item.width / 2;
-        pendingOver = middle >= next.x && middle <= next.x + next.width;
+        pendingOver = overStart(item, next);
         return;
       }
     }
@@ -324,6 +325,37 @@ function hangingAccent(
   previous.text = chars.slice(0, -1).join("") + composed;
   return text.slice(1).replace(/^ (?=\p{Ll})/u, "");
 }
+
+type Placed = { x: number; width: number; baseline: number; size: number; text: string };
+
+/** The width of one letter of an item, as far as its box tells. */
+const letterWidth = (item: { width: number; text: string }) =>
+  item.width / Math.max(1, [...item.text.trim()].length);
+
+/** Whether an accent of its own is drawn over the item after it: over its first letter. */
+function overStart(accent: Placed, next: Placed | undefined): boolean {
+  if (!next) return false;
+  const middle = accent.x + accent.width / 2;
+  return middle >= next.x && middle <= next.x + next.width;
+}
+
+/**
+ * W-2203: an accent of its own, set in another font than its letter's, whose middle lies over
+ * the last letter of the run before goes on that letter, when Unicode has the letter with it.
+ */
+function accentOverEnd(previous: Run, item: Placed, accent: string): boolean {
+  if (Math.abs(previous.baseline - item.baseline) > item.size / 2) return false;
+  const end = previous.x + previous.width;
+  const middle = item.x + item.width / 2;
+  if (middle >= end || middle < end - LAST_LETTER * letterWidth(previous)) return false;
+  const chars = [...previous.text];
+  const composed = accentedLetter(chars.at(-1) ?? "", accent);
+  if (!composed) return false;
+  previous.text = chars.slice(0, -1).join("") + composed;
+  return true;
+}
+/** W-2203: how wide a run's last letter may be, in its letters' mean width. */
+const LAST_LETTER = 1.5;
 
 /**
  * W-1340 (new in WP-DR): the first 32 codes of TeX's OMS encoding (Computer Modern's symbol
@@ -692,6 +724,15 @@ export const ACCENTS: Record<string, string> = {
 const SPACING_ACCENT = /[¨´`ˆ˜ˇ˘˙˚¯˝¸˛]/u;
 const SPACING_ACCENT_ONLY = /^[¨´`ˆ˜ˇ˘˙˚¯˝¸˛]$/u;
 
+/** The letter with the accent on it, when Unicode has it as one character. */
+function accentedLetter(letter: string, accent: string): string | undefined {
+  const mark = ACCENTS[accent];
+  if (!mark || !/^\p{L}$/u.test(letter)) return undefined;
+  // TeX accents a dotless i ("na¨ıve").
+  const c = ((letter === "ı" ? "i" : letter) + mark).normalize("NFC");
+  return [...c].length === 1 ? c : undefined;
+}
+
 /**
  * W-116 (new in paper round): a spacing accent before a letter ("Schr¨odinger", "´ecole"), or a
  * cedilla or ogonek after one ("c¸a"), becomes the precomposed letter ("Schrödinger", "école",
@@ -699,13 +740,7 @@ const SPACING_ACCENT_ONLY = /^[¨´`ˆ˜ˇ˘˙˚¯˝¸˛]$/u;
  * grave accent (the backtick) is taken only between letters, so code keeps its backticks.
  */
 export function composeAccents(text: string): string {
-  const one = (letter: string, accent: string) => {
-    const mark = ACCENTS[accent];
-    if (!mark) return undefined;
-    // TeX accents a dotless i ("na¨ıve").
-    const c = ((letter === "ı" ? "i" : letter) + mark).normalize("NFC");
-    return [...c].length === 1 ? c : undefined;
-  };
+  const one = accentedLetter;
   let out = text.replace(/(\p{L})\s?([¸˛])/gu, (m, l: string, a: string) => one(l, a) ?? m);
   out = out.replace(
     /(^|.)([¨´`ˆ˜ˇ˘˙˚¯˝])\s?(\p{L})/gu,
@@ -730,6 +765,9 @@ function carryAccent(accent: string, text: string, over: boolean): string {
   if (!composed.startsWith(accent) || !over) return composed;
   const mark = ACCENTS[accent];
   const [first, ...rest] = [...text];
+  // W-2203: a grave accent, a cedilla or an ogonek drawn over or under the letter is its own
+  const own = first && /[¸˛`]/u.test(accent) ? accentedLetter(first, accent) : undefined;
+  if (own) return own + rest.join("");
   // Cedilla and ogonek hang under the letter before; a backtick may be an opening quote.
   if (!mark || !first || !/\p{L}/u.test(first) || /[¸˛`]/u.test(accent)) return composed;
   return `${first}${mark}${rest.join("")}`;
