@@ -1446,6 +1446,26 @@ describe("S5 a running foot that reads as a note (W-2267, new in WP-HR)", () => 
     ]);
     expect(got).toEqual(Array(10).fill(0));
   });
+  it("keeps a page's only note over its foot, one note a page (should not fire)", () => {
+    const pages = detectFurniture(
+      Array.from({ length: 10 }, (_, i) => {
+        const p = bookPage(i, undefined, undefined);
+        const runs = [
+          run("the words of a source", 60, 122),
+          run(String(i + 3), 260, 118, { size: 6, script: "sup" }),
+        ];
+        return page(i, [
+          ...p.lines,
+          line("", 60, 374, { runs }),
+          line(`${i + 3} Ibid., p. ${320 - ((7 * i) % 5)}.`, 60, 392, { size: 8, row: 392 }),
+          line(`${i + 1} Anna Author`, 60, 412, { size: 8, row: 412 }),
+        ]);
+      }),
+    ).pages;
+    const kept = (row: number) =>
+      pages.filter((p) => p.lines.some((l) => l.row === row && !l.furniture)).length;
+    expect([kept(392), kept(412)]).toEqual([10, 0]);
+  });
   it("keeps a note that repeats under other numbers (should not fire)", () => {
     const got = left((i) => [
       line(String(3 * i + 6), 60, 400, small),

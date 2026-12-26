@@ -12835,7 +12835,9 @@ at one end that counts with the pages and beside it the same two words or more, 
 half or more of those from the first to the last. (b) An Artifact line at a page's edge with a number that counts with
 the pages, set first with a sign after it ("16 | The title") or last ("The title | 17"), at one height
 and size on as many pages, is not held (W-200), though its title prints once; nor are the title's other
-lines, under a number set first or over one set last. A line with a year or that reads as a note stays held. *Why:* (a) "6 ⇥ Journal. 2020;14(6)" became a linked note on
+lines, under a number set first or over one set last. A line with a year or that reads as a note stays held. The foot stays under the page's last note when notes are
+told from folios (W-1360): with the foot out of the way, a page's only note was its last row and, on three pages in a
+row, its folio (notes 10, 11, 12). *Why:* (a) "6 ⇥ Journal. 2020;14(6)" became a linked note on
 the page that cites a source 6; (b) feet that name short sections stood in the text, in the middle of sentences, or as notes. *Could go wrong:* a book with one
 note a page, numbered as the pages are, with the same text each time.
 

@@ -1107,12 +1107,8 @@ function findCandidates(pages: PageLines[], loose: Line[][]): Candidate[] {
     const bodyBottom = bottom(i);
     const n = rows.length;
     const seen = new Set<Row>();
-    const notes = noteRows(
-      rows.filter((r) => !feet.has(r)),
-      citedMarks(pages[i] as PageLines),
-      shape.size,
-      pages.length,
-    );
+    const cited = citedMarks(pages[i] as PageLines);
+    const notes = noteRows(rows, feet, cited, shape.size, pages.length);
     for (let k = 0; k < edgeRows(rows, "top"); k++) {
       const row = rows[k] as Row;
       if (bodyTop === undefined || row.baseline >= bodyTop) break;
@@ -1343,6 +1339,7 @@ function noteLead(
  */
 function noteRows(
   rows: Row[],
+  feet: ReadonlySet<Row>,
   cited: Set<number>,
   bodySize: number,
   pageCount: number,
@@ -1350,6 +1347,9 @@ function noteRows(
   const out = new Map<Row, Set<Line>>();
   let last: { row: Row; value?: number } | undefined;
   rows.forEach((row, k) => {
+    // W-2267: a running foot is no note, but it stands under the page's last note (which, taken
+    // for the page's last row, counted as its folio: notes 10, 11, 12 on three pages in a row).
+    if (feet.has(row)) return;
     const alike = (o: Row) => Math.abs(o.size - row.size) <= SAME_SIZE_TOL * row.size;
     const above = rows[k - 1];
     const under =
