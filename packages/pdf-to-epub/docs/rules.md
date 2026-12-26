@@ -5910,6 +5910,22 @@ value and starts a cell too: a row with a name, a figure and a dash was glued to
 With such rows apart, fewer have a word in the first column when that only names groups: the rows of
 headings over them (W-1252) are then told by the first two columns, both empty over the labels.
 
+**W-2214 A row's name over two lines.** *(New in WP-IF; S16 `joinWrappedNames`.)* A name that wraps
+in the first column ("Perda de" over "Peso") left its second line as a row with no values, and in a
+record an entry with nothing in it. The line goes to the row whose name it ends when the whole table
+shows it, in one of two ways. (a) By the lines drawn between the rows, over the first column and the
+next: each band between two holds one row of values at most, in `LABEL_ROWS` bands or more, so the
+names in a band are one name, whichever of its lines the values stand level with. (b) By the steps:
+where `LABEL_ROWS` rows or more show how far a row's name stands under the row above, a line in the
+same type, not set further out, that stands closer by `LOOSE_STEP` ends the name above it. A row that is truly
+empty or a group's heading has a band of its own, or stands as far off as the other rows, and stays.
+So does the number or mark of an item ("(b)"), and nothing is joined to the headings. So does a name
+of its own: it is the whole name of another row too, or follows a stop, or starts with a capital
+though its first word would have fitted on the line above, unless that ends in a short word in lower
+case ("de") or in a mark that needs more ("/", "&"). A line with no letter ("( )") is no part of a name. A band that holds one is a list, and its table is left alone in way (a). *Could go
+wrong:* a table with fewer rows, or with its names set at another height than its values, is left
+as it was: a wrong join is worse than a loose line.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

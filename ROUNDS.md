@@ -388,3 +388,4 @@ out.
 | WP-IF, signed figures | 2026-12-26 | PDF, tables. A row that leaves its first column empty and whose figures have their minus signs as pieces of their own is no longer run together with the row above (W-2213). |
 | WP-IF, drawn columns | 2026-12-26 | PDF, tables. Columns are read from the borders drawn around the cells when a name over a group of rows hides the gaps between them: up to eight columns of figures stood in one cell (W-2210). Years over quarters are two rows of headings (W-2211). |
 | WP-IF, sideways names | 2026-12-26 | PDF, tables. The names of groups of rows printed sideways beside a table were missing; they now stand in the first row of their group (W-2212). |
+| WP-IF, wrapped names | 2026-12-26 | PDF, tables. A row's name that wraps left its second line as a row with no values; where the drawn lines or the steps between the rows show it, it is one name (W-2214). |

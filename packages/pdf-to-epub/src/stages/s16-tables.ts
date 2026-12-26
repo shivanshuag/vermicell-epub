@@ -796,6 +796,127 @@ function wrappedLines(at: CellLines, hRules: number[]): Set<Atom> {
   return out;
 }
 
+/** W-2214: as many rows at least must show how far a table's rows are from each other. */
+const LABEL_ROWS = 3;
+/** W-2214: the number or mark of an item, whose row is one of its own. */
+const ITEM_MARK = /^(?:\((?:\d+|\p{L}|[ivx]+)\)|\d+[.)]|[•‣▪–—-])/u;
+
+/**
+ * W-2214: a row's name over two lines or more whose values stand on one of them ("Perda de" with
+ * the values, "Peso" under it) is one row. Two things show it beyond doubt, each for the whole
+ * table: the lines drawn between its rows part it into bands that all hold one row of values at
+ * most, so that the names in a band are one name; or the line stands closer under the name than
+ * any row of values stands under the line above it. A group's heading and a row that is truly
+ * empty stand in a band of their own, or as far from the row above as the other rows.
+ */
+function joinWrappedNames(rows: Atom[][][], horizontal: Box[], kept: Set<Atom>): void {
+  const main = (as: Atom[]) => as.filter((a) => !a.run.script);
+  const names = rows.map((r) => main(r[0] ?? []));
+  const valued = rows.map((r) => r.slice(1).some((c) => c.length > 0));
+  const nameOf = (i: number) => (names[i] ?? []).map((a) => a.run.text.trim()).join(" ");
+  const alone = (i: number) =>
+    !valued[i] && /\p{L}/u.test(nameOf(i)) && !(names[i] as Atom[]).some((a) => kept.has(a));
+  if (!rows.some((_, i) => i > 0 && alone(i) && (valued[i - 1] || valued[i + 1]))) return;
+  const first = (as: Atom[]) => Math.min(...as.map((a) => a.run.baseline));
+  const last = (as: Atom[]) => Math.max(...as.map((a) => a.run.baseline));
+  const item = (i: number) => ITEM_MARK.test((names[i]?.[0]?.run.text ?? "").trim());
+  // A name of its own ("Easy" over "Hard", two answers to one question): it starts with a capital
+  // where its first word would have fitted on the line above, which had come to an end.
+  const own = (i: number) => {
+    const [a, b] = [names[i - 1]?.at(-1), names[i]?.[0]];
+    if (!a || !b || !/^\p{Lu}/u.test(b.run.text.trim())) return false;
+    if (/[/&,(–-]$/u.test(a.run.text.trim())) return false;
+    if (/[.!?]$/u.test(a.run.text.trim())) return true;
+    // Or it is the whole name of another row.
+    if (valued.some((v, j) => v && j !== i && nameOf(j) === nameOf(i))) return true;
+    const line = (names[i - 1] as Atom[]).filter((o) => o.line === a.line);
+    const [text, next] = [b.run.text.trim(), b.run.text.trim().split(/\s+/u)[0] as string];
+    const need = (b.box.width * (next.length + 1)) / text.length;
+    const room = boxOf(names.flat().map((o) => o.box)).width - boxOf(line.map((o) => o.box)).width;
+    return room > need && !/(?:^|\s)\p{Ll}{1,3}$/u.test(a.run.text.trim());
+  };
+  // The second row's name goes under the first's; the row that has the values keeps them.
+  const join = (i: number) => {
+    const [up, down] = [rows[i - 1], rows[i]] as [Atom[][], Atom[][]];
+    const name = [...(up[0] ?? []), ...(down[0] ?? [])];
+    rows.splice(i - 1, 2, [name, ...(valued[i] ? down : up).slice(1)]);
+    for (const l of [bands, names, valued]) l.splice(i - (valued[i] ? 1 : 0), 1);
+  };
+  // The lines drawn over the first column and on over the second.
+  const stub = boxOf(names.flat().map((a) => a.box));
+  const next = Math.min(...rows.flatMap((r) => r.slice(1).flat()).map((a) => a.box.x));
+  const drawn = rules(
+    horizontal,
+    (b) => b.y + b.height / 2,
+    (b) => b.x,
+    right,
+  )
+    .filter((r) =>
+      [stub.x + stub.width / 2, next + 1].every((x) =>
+        horizontal.some(
+          (p) => Math.abs(p.y + p.height / 2 - r.at) <= RULE_JOIN && p.x <= x && right(p) >= x,
+        ),
+      ),
+    )
+    .map((r) => r.at)
+    .sort((a, b) => a - b);
+  const band = (i: number) => {
+    const ys = (rows[i] as Atom[][]).flat().map(midY);
+    const n = drawn.filter((y) => y < Math.min(...ys)).length;
+    return n === drawn.filter((y) => y < Math.max(...ys)).length ? n : undefined;
+  };
+  const bands = rows.map((_, i) => band(i));
+  // The heading's band and what stands over it tell nothing.
+  const head = bands[0];
+  const body = rows.flatMap((_, i) => (i && bands[i] !== head ? [i] : []));
+  const values = new Map<number, number>();
+  for (const i of body)
+    if (valued[i] && bands[i] !== undefined)
+      values.set(bands[i] as number, (values.get(bands[i] as number) ?? 0) + 1);
+  if (
+    head !== undefined &&
+    body.every((i) => bands[i] !== undefined) &&
+    values.size >= LABEL_ROWS &&
+    [...values.values()].every((n) => n === 1)
+  ) {
+    // Where a band holds names of their own, its lines are a list.
+    if (body.some((i) => bands[i] === bands[i - 1] && own(i))) return;
+    for (let i = rows.length - 1; i > 0; i--) {
+      if (bands[i] === head || bands[i] !== bands[i - 1]) continue;
+      if (item(i)) continue;
+      if ((alone(i) && names[i - 1]?.length) || (alone(i - 1) && names[i]?.length)) join(i);
+    }
+    return;
+  }
+  // By the steps: from the lowest line of a row to the name of the next.
+  const steps = rows.map((_, i) => {
+    const over = main((rows[i - 1] ?? []).flat());
+    return over.length && names[i]?.length ? first(names[i] as Atom[]) - last(over) : undefined;
+  });
+  // The first name is a heading's, or has none above it.
+  const top = names.findIndex((n) => n.length);
+  const between = steps.filter((d, i): d is number => i > top && !!valued[i] && d !== undefined);
+  if (between.length < LABEL_ROWS) return;
+  const pitch = Math.min(...between);
+  for (let i = rows.length - 1; i > 1; i--) {
+    if (!alone(i) || !names[i - 1]?.length || item(i) || own(i)) continue;
+    // A name of three lines is joined from its last line up; its first line has the values.
+    let k = i - 1;
+    while (k > top && !valued[k] && names[k]?.length) k--;
+    // The first row is the table's heading.
+    if (!valued[k] || !names[k]?.length || !k) continue;
+    const [a, b] = [(names[k] as Atom[])[0] as Atom, (names[i] as Atom[])[0] as Atom];
+    const same =
+      Math.abs(a.run.size - b.run.size) < 0.05 * a.run.size &&
+      !!a.run.style?.bold === !!b.run.style?.bold &&
+      b.box.x > a.box.x - SAME_HANG_EM * a.run.size;
+    const tight = rows
+      .slice(k + 1, i + 1)
+      .every((_, j) => (steps[k + 1 + j] ?? Infinity) * LOOSE_STEP <= pitch);
+    if (same && tight) join(i);
+  }
+}
+
 const xInside = (a: Box, b: Box) => a.x >= b.x - 1 && right(a) <= right(b) + 1;
 
 function gridOf(
@@ -1650,6 +1771,7 @@ function gridOf(
   for (let r = cells.length - 1; r >= 0; r--)
     if ((cells[r] as Atom[][]).every((c) => !c.length)) cells.splice(r, 1);
   if (cells.length < 2) return undefined;
+  joinWrappedNames(cells, horizontal, groupLabels);
   if (!vRules.length && !hRules.length && cols >= 3) joinCentredTail(cells, B);
   // W-1043 (new in WP-BA): a first row whose every cell runs on into the cell under it (its
   // first line set level with it, at its left edge, centre or right edge, starting in lower
