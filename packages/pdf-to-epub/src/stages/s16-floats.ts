@@ -87,7 +87,6 @@ import { computeBookStats, isSmallType, printedHeads, smallTypeCut } from "./s7-
 import { allMono, buildParagraphs } from "./s9-paragraphs.ts";
 import { speechDashes } from "./s9-speech.ts";
 import { appendParagraph } from "./s12-joins.ts";
-import { buildLexicon, resolveHyphens } from "./s13-hyphenation.ts";
 import {
   boxDiagrams,
   closedGrid,
