@@ -319,6 +319,12 @@ const YEAR_MARKER = /^[([]?(?:1[5-9]|20)\d\d[.)\]]$/;
  */
 const INITIALS = /^\p{Lu}\.(?:[\s-]\p{Lu}\.)+\s(?:\p{Ll}+\s)?\p{Lu}\p{Ll}/u;
 
+/**
+ * W-62 (changed in WP-IG): "■ - cells with the protein" says what a chart's sign stands for. In a
+ * caption such a key can fall at a line start; it opens no item.
+ */
+const CHART_KEY = /^[■□●○▪]\s+[-–—]\s/u;
+
 /** W-62: a list marker at the start of the line, with the left of the text after it. */
 export function listMarker(line: Line): ItemMarker | undefined {
   const first = line.runs[0];
@@ -332,6 +338,7 @@ export function listMarker(line: Line): ItemMarker | undefined {
   if (!m) return undefined;
   const token = m[1] as string;
   let family: ItemMarker["family"] | undefined;
+  if (CHART_KEY.test(text)) return undefined;
   if (token.length === 1 && BULLETS.includes(token)) family = "bullet";
   // W-62 (changed in WP-H round): a year ("(2022) offers …", "2019. Title") at a line start is
   // a citation's date, not an item number.

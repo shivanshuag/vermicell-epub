@@ -239,8 +239,11 @@ describe("W-2296: a Greek capital read as its code", () => {
   );
   const check = (path: number[], text: string, greek: string[]) => {
     const e = { glyph: {}, font: "f", drawn: "x", given: text, text, uses: 2 };
-    const from = { outline: () => path, fontName: () => "ABCDEF+Maths", greek: () => greek };
-    const { settled, tally } = new GlyphShapes().check([e], from);
+    // a true digit beside it: a font without one is a font of signs (W-2292)
+    const one = { glyph: {}, font: "f", drawn: "1", given: "1", text: "1", uses: 1 };
+    const outline = (_: string, drawn: string) => (drawn === "1" ? ONE : path);
+    const from = { outline, fontName: () => "ABCDEF+Maths", greek: () => greek };
+    const { settled, tally } = new GlyphShapes().check([one, e], from);
     return { text: settled.get(e.glyph), read: tally.read };
   };
 

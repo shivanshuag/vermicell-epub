@@ -2555,10 +2555,24 @@ function* shapeEvidence(
 ): Generator<GlyphEvidence> {
   for (const [font, glyphs] of fonts)
     for (const [glyph, { uses }] of glyphs) {
-      const { unicode: given = "", fontChar: drawn, originalCharCode: code } = glyph as DrawnGlyph;
+      const {
+        unicode: given = "",
+        fontChar: drawn,
+        originalCharCode: code,
+        width,
+      } = glyph as DrawnGlyph;
       if (!drawn) continue;
       const text = names.get(glyph) ?? given;
-      yield { glyph, font, drawn, given, text, uses, ...(code === undefined ? {} : { code }) };
+      yield {
+        glyph,
+        font,
+        drawn,
+        given,
+        text,
+        uses,
+        ...(code === undefined ? {} : { code }),
+        ...(width === undefined ? {} : { width }),
+      };
     }
 }
 
@@ -3144,6 +3158,7 @@ function readLetterGlyphs(
 /** A glyph as pdf.js gives it to its painter. */
 interface DrawnGlyph {
   unicode?: string;
+  width?: number;
   originalCharCode?: number;
   fontChar?: string;
   isInFont?: boolean;

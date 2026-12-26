@@ -8,6 +8,7 @@
 // books first (W-2290, W-2291, W-2296). Any other glyph whose shape is not its text's keeps its
 // text and is listed in the conversion report.
 
+import { hasLegacyName } from "../script/legacy-hindi.ts";
 import {
   distance,
   glyphPicture,
@@ -24,6 +25,7 @@ import {
   readElsewhere,
   readMaskedMaths,
 } from "./masked-maths.ts";
+import { signOf } from "./symbol-fonts.ts";
 
 /** A picture this near a character's reference is that character's. */
 const NEAR = 12;
@@ -35,9 +37,12 @@ const CLEARLY = 4;
 const APART = 1.6;
 /** Added to a limit that is still within it: the limit itself is checked afterwards. */
 const ROUNDING = 1e-6;
+/** W-2292: a font fewer of whose glyphs are like any known character holds another script. */
+const KNOWN_SHARE = 0.25;
 /** A distance no less than this (two pixels' worth) is used where one is nearly nothing. */
 const FLOOR = 1;
-/** W-2296: a letter its glyph is named may be drawn this far from its reference, ... */
+/** W-2296, W-2292: a letter its glyph is named, or a sign in a font of signs, may be drawn this far
+ * from its reference, ... */
 const LOOSELY = 40;
 /** ... if each character of the text lies this many times farther. */
 const LOOSELY_APART = 2;
@@ -153,6 +158,15 @@ const kin = (a: string, b: string) =>
 const DASH = /^[-‐‑−–—―‒‾¯ˉ_⎯]$/;
 const DOT = /^[·⋅.•∙●․▪■◼]$/;
 
+const LETTER_OR_DIGIT = /^[\p{L}\p{N}]/u;
+
+/** W-2292: what a code number read as Western text gives. Greek and mathematical text is not made
+ * that way: somebody named the glyph. */
+const BY_CODE = /^[\u0021-\u007e\u00a1-\u02ff\u2010-\u203a€™]$/;
+
+/** W-2292: the signs that some faces draw longer or wider than others do. */
+const STRETCHED = /^[()[\]{}⟨⟩<>≤≥⩽⩾+×≈→←↔↑↓]$/;
+
 /** No text at all: a control or private code, or a character that says "unknown". */
 export const UNUSABLE = /^[\p{Cc}\p{Co}\p{Cn}￰-￿]*$/u;
 
@@ -195,8 +209,15 @@ function referencesLike(refs: References, text: string): Set<number> {
   return all;
 }
 
-/** What a glyph's picture, drawn when it is needed, says of the text the glyph was given. */
-export function compareShape(draw: () => Float32Array | undefined, text: string): Verdict {
+/**
+ * What a glyph's picture, drawn when it is needed, says of the text the glyph was given. `loose`
+ * also takes a sign drawn wider or thinner than its references, if no other is half as near.
+ */
+export function compareShape(
+  draw: () => Float32Array | undefined,
+  text: string,
+  loose = false,
+): Verdict {
   // a font's space often draws its "no such glyph" box, which pdf.js leaves out
   if (!text.trim()) return UNCHECKED;
   const refs = references();
@@ -214,7 +235,8 @@ export function compareShape(draw: () => Float32Array | undefined, text: string)
     }
   }
   // Once another is nearer than its own the text is in doubt, and only one this near can say more.
-  const telling = Math.min(NEAR, own / CLEARLY) + ROUNDING;
+  const telling =
+    (loose ? Math.min(LOOSELY, own / LOOSELY_APART) : Math.min(NEAR, own / CLEARLY)) + ROUNDING;
   let doubted = own >= FAR;
   let best = doubted ? telling : own;
   let at = -1;
@@ -229,19 +251,25 @@ export function compareShape(draw: () => Float32Array | undefined, text: string)
   if (!doubted) return AGREES;
   const shape = refs.text[at];
   if (shape === undefined) return UNSURE;
-  if (best > NEAR || own < CLEARLY * Math.max(best, FLOOR)) return UNSURE;
+  const far = best > NEAR;
+  if (
+    best > (loose ? LOOSELY : NEAR) ||
+    own < (far ? LOOSELY_APART : CLEARLY) * Math.max(best, FLOOR)
+  )
+    return UNSURE;
   if (claimed && kin(claimed, shape)) return UNSURE;
   const box = pictureBox(picture);
   if (DASH.test(shape) && box.width < 2.5 * box.height) return UNSURE;
   if (DOT.test(shape) && Math.abs(box.width - box.height) > 0.2 * box.height) return UNSURE;
   // two square dots fill their box as two bars do
   if (/^[=≡:÷]$/.test(shape) && (shape === ":") !== box.width < 0.8 * box.height) return UNSURE;
-  const other = APART * Math.max(best, FLOOR);
+  const other = (far ? LOOSELY_APART : APART) * Math.max(best, FLOOR);
+  const reach = far ? other : NEAR;
   let named = shape;
-  let nearest = NEAR;
+  let nearest = reach;
   for (let i = 0; i < refs.count; i++) {
-    const d = distance(picture, refs, i, NEAR);
-    if (d >= NEAR) continue;
+    const d = distance(picture, refs, i, reach);
+    if (d >= reach) continue;
     const c = refs.text[i] as string;
     if (!sameShape(c, shape)) {
       if (d < other) return UNSURE;
@@ -347,6 +375,8 @@ export interface GlyphEvidence {
   given: string;
   /** What it is read as. */
   text: string;
+  /** How far the font moves on after it, thousandths of an em. */
+  width?: number;
   /** How often the page draws it. */
   uses: number;
 }
@@ -433,6 +463,11 @@ export class GlyphShapes {
   #greek = new Map<string, string[]>();
   /** W-2290: what each outline was read as in any font of the file; null where it was two things. */
   #outlines = new Map<string, string | null>();
+  /** W-2292: the fonts one of whose glyphs is the letter or digit it is said to be, and those of
+   * Indian layouts. */
+  #lettered = new Set<string>();
+  /** W-2292: the glyphs of the others, and those of them that are drawn like a known character. */
+  #signs = new Map<string, { all: Set<string>; known: Set<string> }>();
 
   #font(id: string, from: GlyphSource): FontShapes {
     let font = this.#fonts.get(id);
@@ -461,13 +496,14 @@ export class GlyphShapes {
   }
 
   /** What a glyph's shape says of its text. */
-  verdict(e: GlyphEvidence, from: GlyphSource): Verdict {
+  verdict(e: GlyphEvidence, from: GlyphSource, loose = false): Verdict {
     if (this.#font(e.font, from).inPieces) return UNCHECKED;
     const { verdicts } = this.#outline(e, from);
-    let verdict = verdicts.get(e.text);
+    const asked = loose ? `${e.text}\nloose` : e.text;
+    let verdict = verdicts.get(asked);
     if (!verdict) {
-      verdict = compareShape(() => this.#picture(e, from), e.text);
-      verdicts.set(e.text, verdict);
+      verdict = compareShape(() => this.#picture(e, from), e.text, loose);
+      verdicts.set(asked, verdict);
     }
     return verdict;
   }
@@ -586,6 +622,48 @@ export class GlyphShapes {
     }
   }
 
+  /** W-2292: the signs of fonts that hold no letters, though their tables name some. */
+  #settleSymbols(
+    evidence: GlyphEvidence[],
+    from: GlyphSource,
+    settled: Map<object, string>,
+    tally: GlyphTally,
+  ) {
+    const others: GlyphEvidence[] = [];
+    for (const e of evidence) {
+      if (this.#lettered.has(e.font) || this.#masked.has(e.font) || !e.text.trim()) continue;
+      // an Indian face's codes are read by its layout (W-1910)
+      if (!this.#signs.has(e.font) && hasLegacyName(from.fontName(e.font))) {
+        this.#lettered.add(e.font);
+        continue;
+      }
+      const { kind } = this.verdict(e, from);
+      if (kind === "agrees" && LETTER_OR_DIGIT.test(e.text)) this.#lettered.add(e.font);
+      const glyphs = this.#signs.get(e.font) ?? { all: new Set(), known: new Set() };
+      this.#signs.set(e.font, glyphs);
+      glyphs.all.add(e.drawn);
+      const loosely = kind === "unsure" ? this.verdict(e, from, true).kind : kind;
+      if (loosely === "agrees" || loosely === "differs") glyphs.known.add(e.drawn);
+      if (loosely === "differs" && BY_CODE.test(e.text)) others.push(e);
+    }
+    for (const e of others) {
+      const glyphs = this.#signs.get(e.font);
+      if (this.#lettered.has(e.font) || !glyphs) continue;
+      if (glyphs.known.size < KNOWN_SHARE * glyphs.all.size) continue;
+      const v = this.verdict(e, from, true);
+      if (v.kind !== "differs") continue;
+      // the others are taken only from a close picture: a stem is drawn like more than one letter,
+      // and a square with an open side like "□"
+      if (!STRETCHED.test(v.shape) && this.verdict(e, from).kind !== "differs") continue;
+      const text = signOf(this.#picture(e, from) as Float32Array, v.shape, e.width);
+      if (text === undefined || text === e.text) continue;
+      tally.read ??= [];
+      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
+      settled.set(e.glyph, text);
+      e.text = text;
+    }
+  }
+
   /** Looks at a page's distinct glyphs: the texts to change, and the tally of all. */
   check(
     evidence: Iterable<GlyphEvidence>,
@@ -596,6 +674,7 @@ export class GlyphShapes {
     const settled = this.#settleMasked(all, from, tally);
     this.#settleGreek(all, from, settled, tally);
     this.#settleSigns(all, from, settled, tally);
+    this.#settleSymbols(all, from, settled, tally);
     for (const e of all) {
       const v = this.verdict(e, from);
       if (v.kind === "agrees") tally.agree += e.uses;

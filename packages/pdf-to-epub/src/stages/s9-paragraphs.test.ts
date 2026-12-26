@@ -100,6 +100,9 @@ describe("S9 helpers", () => {
     expect(listMarker(line("2. pears"))?.family).toBe("digit");
     expect(listMarker(line("(iv) plums"))?.family).toBe("roman");
     expect(listMarker(line("plain text"))).toBeUndefined();
+    // W-2292: the key to a chart's sign.
+    expect(listMarker(line("■ - cells with the protein"))).toBeUndefined();
+    expect(listMarker(line("■ cells with the protein"))?.family).toBe("bullet");
     // W-1081: the dingbat bullets S2 writes as their own characters.
     expect(listMarker(line("❒ Get away from windows"))?.family).toBe("bullet");
     expect(listMarker(line("❖ Item"))?.family).toBe("bullet");

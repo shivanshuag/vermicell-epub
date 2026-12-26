@@ -1947,6 +1947,31 @@ also closed up to its base ("10⁻³"). Between two operands the page's spacing 
 *Why:* a lost minus makes a value another one and nothing shows it. *Could go wrong:* nothing seen;
 a sign whose glyph has no name in the font, only a shape, stays lost and is listed as open.
 
+**W-2292 Signs of fonts without letters.** *(New in WP-IG, extractor, `symbol-fonts.ts`, inside
+the check of W-2295.)* Publishers' symbol fonts put signs at the codes of letters and digits,
+and the file then says "2" for "−", "6" for "×" or "¼" for "=". In a font none of whose glyphs
+so far is the letter or digit its text names, a glyph with usable text whose shape is clearly
+another character's (W-2295) takes the sign it is drawn as. Such fonts draw some signs wider
+than text faces do ("<" said to be "5" in "P < 0.001"), so here a shape farther from its
+reference counts too, if neither an unlike character nor the one its text names is half as near.
+That holds for brackets, "<", "≤", "+", "×", "≈" and arrows only; the others need the closer
+match, because the stem of an arrow is somewhat like an iota, and a square with an open side
+like "□". Only text that a code number read as Western text gives is changed: a glyph said to be
+Greek or a mathematical sign was named by somebody. It never becomes a Latin letter, a digit, an
+accent, or a sign drawn much like others ("[" and "⌈", the quotes); a round or crossed shape is
+the sign ("." on the line, "·" above it, "•" where it is wide, unless it fills its advance, as
+the ground of an icon does; a dot set round the line, not on it, is a drawing's or a radical's and
+is left alone; "×", never "x", if it has the room at its sides that a plus sign
+has: a letter fills its advance). A glyph whose ink is wider than its advance is left alone: it
+is a dot under a letter, a stroke through a sign or a piece of a drawing. A bar is told by its
+advance: it is "−" with room beside it, as a plus sign has, "—" or "–" where it fills its
+advance or is longer than a text face's minus, and is left alone in between. A font few of whose
+glyphs are like any known character holds another script (an Indian one, a bar code) and is left
+alone, as is one named after an Indian layout (W-1910). The conversion report lists what was
+read. *Why:* a value loses its minus sign, a range becomes a longer number, and nothing on the
+screen shows it. *Could go wrong:* a font of letters only, all drawn as signs of another kind
+for decoration; those shapes are far from any reference and stay as they are.
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative
@@ -4834,6 +4859,10 @@ al. / (2022) offers …") cut the paragraph into a one-item list (a preprint); n
 numbers its items past a thousand.
 
 *(Changed in WP-BC.)* W-1081: the dingbat bullets ❍ ❑ ❒ ❖ ◻ ◆ ❏ ✓ are bullet symbols too.
+
+*(Changed in WP-IG, W-2292.)* A square or a circle followed by a dash and a space ("■ - cells with
+the protein") is the key to a sign in a chart, not an item: at a line start inside a caption it
+cut the caption into a list.
 
 *(Changed in WP-AE.)* The mid-sentence guard (a number after a full line that ends no sentence
 continues it) gives way when the line above at the item's left carries the marker just before
