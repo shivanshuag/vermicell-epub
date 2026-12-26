@@ -5,8 +5,8 @@
 // no other's, then what the readers before this one made of the font's tables, names and codes.
 //
 // A shape changes a text only in the classes of glyphs named below, each looked at by eye over many
-// books first (W-2290, W-2296). Any other glyph whose shape is not its text's keeps its text and is listed
-// in the conversion report.
+// books first (W-2290, W-2291, W-2296). Any other glyph whose shape is not its text's keeps its
+// text and is listed in the conversion report.
 
 import {
   distance,
@@ -38,6 +38,11 @@ const FLOOR = 1;
 const LOOSELY = 40;
 /** ... if each character of the text lies this many times farther. */
 const LOOSELY_APART = 2;
+/** W-2291: a sign that is its glyph's own name may be drawn this far from its reference: nearer than
+ * any two signs that stand side by side in a font's order lie from each other. */
+const NAMED = 120;
+/** W-2291: a minus is this many times as wide as it is high; any small mark fills its box as it does. */
+const BAR_WIDE = 2.5;
 
 /** Characters drawn alike: only their size, their place or the words around them differ. */
 const ALIKE = [
@@ -267,6 +272,38 @@ export function namedLetter(
   return like.length === 1 ? like[0] : undefined;
 }
 
+/** W-2291: the relations drawn alike but for the slant or the number of their lower bars. */
+const RELATIONS = ["≤⩽≦⪯", "≥⩾≧⪰"];
+
+/**
+ * W-2291: the sign a glyph with no text is named, if it is drawn as that sign: near it, and no other
+ * character much nearer unless it is drawn alike.
+ */
+export function namedSign(picture: Float32Array, signs: readonly string[]): string | undefined {
+  const refs = references();
+  let best = NAMED;
+  let drawn: string | undefined;
+  for (let i = 0; i < refs.count; i++) {
+    const d = distance(picture, refs, i, best);
+    if (d >= best) continue;
+    best = d;
+    drawn = refs.text[i] as string;
+  }
+  if (drawn === undefined) return undefined;
+  const nearest = drawn;
+  const { width, height } = pictureBox(picture);
+  const like = signs.filter((sign) => {
+    if (DASH.test(sign) && width < BAR_WIDE * height) return false;
+    const own = nearestTo(picture, sign);
+    const alike =
+      sameShape(sign, nearest) ||
+      RELATIONS.some((r) => r.includes(sign) && r.includes(nearest)) ||
+      own <= LOOSELY_APART * Math.max(best, FLOOR);
+    return own < NAMED && alike;
+  });
+  return like.length === 1 ? like[0] : undefined;
+}
+
 /** The big signs' fonts of formulas: their brackets come in pieces that no text font draws, and
  * they are read by their places later on (W-1540, W-1712, W-1730). */
 const IN_PIECES = /CMEX|MathExt|txex|pxex|Math\w*Ex(?:$|-)/i;
@@ -302,7 +339,7 @@ export interface GlyphTally {
   unsure: number;
   unchecked: number;
   differ: GlyphDifference[];
-  /** W-2290, W-2296: the texts changed to what the glyphs are, and those known to be broken that no
+  /** W-2290, W-2291, W-2296: the texts changed to what the glyphs are, and those known to be broken that no
    * evidence settles. */
   read?: GlyphDifference[];
   open?: Array<Omit<GlyphDifference, "shape">>;
@@ -316,6 +353,8 @@ export interface GlyphSource {
   fontName(font: string): string;
   /** W-2296: the Greek capitals a font's own program names. */
   greek?(font: string): string[];
+  /** W-2291: the signs it names that glyph. */
+  signs?(font: string, drawn: string): string[];
 }
 
 /** The shapes of a document's glyphs: each outline is drawn once, each of its texts asked once. */
@@ -439,6 +478,27 @@ export class GlyphShapes {
     }
   }
 
+  /** W-2291: the glyphs with no text that are signs by their own name in the font and by their
+   * shape. A space is a text: its glyph often keeps the outline of a box. */
+  #settleSigns(
+    evidence: GlyphEvidence[],
+    from: GlyphSource,
+    settled: Map<object, string>,
+    tally: GlyphTally,
+  ) {
+    for (const e of evidence) {
+      if (!e.text || !UNUSABLE.test(e.text) || IN_PIECES.test(from.fontName(e.font))) continue;
+      const signs = from.signs?.(e.font, e.drawn) ?? [];
+      const picture = signs.length ? this.#picture(e, from) : undefined;
+      const text = picture && namedSign(picture, signs);
+      if (!text) continue;
+      tally.read ??= [];
+      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
+      settled.set(e.glyph, text);
+      e.text = text;
+    }
+  }
+
   /** Looks at a page's distinct glyphs: the texts to change, and the tally of all. */
   check(
     evidence: Iterable<GlyphEvidence>,
@@ -448,6 +508,7 @@ export class GlyphShapes {
     const all = [...evidence];
     const settled = this.#settleMasked(all, from, tally);
     this.#settleGreek(all, from, settled, tally);
+    this.#settleSigns(all, from, settled, tally);
     for (const e of all) {
       const v = this.verdict(e, from);
       if (v.kind === "agrees") tally.agree += e.uses;

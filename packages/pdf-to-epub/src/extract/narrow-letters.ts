@@ -84,7 +84,7 @@ export function narrowLetters() {
   };
 }
 
-interface Item {
+export interface Item {
   str: string;
   transform: number[];
   width: number;

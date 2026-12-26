@@ -73,11 +73,12 @@ import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actu
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
 import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
-import { greekCapitals, programNames } from "./font-names.ts";
+import { glyphNames, greekCapitals, lostSigns, programNames } from "./font-names.ts";
 import { type GlyphEvidence, GlyphShapes, type GlyphTally } from "./glyph-decision.ts";
 import { closeLetterGaps, letterGapsWanted } from "./letter-gaps.ts";
 import { givenTwice } from "./masked-maths.ts";
 import {
+  contours,
   fontLayout,
   layoutSign,
   MASK_MIN_CODES,
@@ -90,6 +91,7 @@ import {
 } from "./math-fonts.ts";
 import { glyphPageWanted, type MathFont, mathGlyphs } from "./math-glyphs.ts";
 import { restoreMathSymbols } from "./math-symbols.ts";
+import { closeMinusSigns, type MinusBar } from "./minus-signs.ts";
 import {
   bodyPastWidth,
   closeNarrowLetters,
@@ -961,6 +963,9 @@ async function readPage(
   // W-2200: accented letters wider than their font says, with a space read after them.
   if (drawn.narrow?.length)
     text.items = overWords(text.items, (words) => closeNarrowLetters(words, drawn.narrow ?? []));
+  // W-2291: minus signs wider than their font says, with a space read after them.
+  if (drawn.bars)
+    text.items = overWords(text.items, (words) => closeMinusSigns(words, drawn.bars ?? new Map()));
   // W-119: spans whose glyphs have no Unicode of their own take the span's ActualText.
   const spans = needsActualText(text.items) || (reread && needsActualText(given));
   // W-2132: where only non-joiners may be missing, the other spans stay as they are drawn.
@@ -2231,6 +2236,8 @@ export interface PageGlyphs {
   unread?: string[];
   /** W-1793: the glyphs read as maths signs, by their fonts. */
   maths?: Map<string, MathRead[]>;
+  /** W-2291: the fonts whose minus has a bar longer than its advance. */
+  bars?: Map<string, MinusBar>;
   /** W-1910, W-1911: a font that may draw Hindi at the codes of Latin letters is on the page. */
   maybeLegacy?: boolean;
   /** W-2077: the accents drawn back over the letter before them. */
@@ -2489,16 +2496,18 @@ export function pageGlyphs(
   const maths = readMathGlyphs(page, suspects, glyphs, names);
   readLetterGlyphs(page, suspects, letters, wordy, glyphs, names);
   accents.end();
+  const programOf = (font: string): Uint8Array => {
+    const { data } = (page.commonObjs.has(font) && page.commonObjs.get(font)) || {};
+    return data instanceof Uint8Array ? data : new Uint8Array();
+  };
   const seen = shapes?.check(shapeEvidence(factsOf, names), {
     outline: (font, drawn) => glyphPath(page, font, drawn),
     fontName: (font) =>
       (page.commonObjs.has(font) && (page.commonObjs.get(font) as { name?: string })?.name) || "",
-    greek: (font) => {
-      const { data } = (page.commonObjs.has(font) && page.commonObjs.get(font)) || {};
-      return data instanceof Uint8Array ? greekCapitals(programNames(data)) : [];
-    },
+    greek: (font) => greekCapitals(programNames(programOf(font))),
+    signs: (font, drawn) => lostSigns(glyphNames(programOf(font), drawn)),
   });
-  // W-2290, W-2296: a shape settled what some glyphs are
+  // W-2290, W-2291, W-2296: a shape settled what some glyphs are
   if (seen?.settled.size)
     glyphs.forEach((g, i) => {
       const text = seen.settled.get(drawnAs[i] as object);
@@ -2506,9 +2515,11 @@ export function pageGlyphs(
       glyphs[i] = { ...g, named: text };
       names.set(drawnAs[i] as object, text);
     });
+  const bars = seen?.settled.size ? minusBars(page, factsOf, seen.settled) : undefined;
   return {
     glyphs,
     ...(seen ? { shapes: seen.tally } : {}),
+    ...(bars?.size ? { bars } : {}),
     names,
     objects: coded,
     ...(maths.size ? { maths } : {}),
@@ -2518,6 +2529,23 @@ export function pageGlyphs(
     narrow: renamed?.size ? narrowNamed(page, OPS, ops, renamed, factsOf, names) : narrow.found,
     hyphens,
   };
+}
+
+/** W-2291: the minuses read by their shape whose bar is longer than their advance, by font. */
+function minusBars(
+  page: PDFPageProxy,
+  factsOf: ReadonlyMap<string, ReadonlyMap<object, GlyphFacts>>,
+  settled: ReadonlyMap<object, string>,
+): Map<string, MinusBar> {
+  const bars = new Map<string, MinusBar>();
+  for (const [font, known] of factsOf)
+    for (const g of known.keys()) {
+      if (settled.get(g) !== "−") continue;
+      const { width = 0, fontChar } = g as { width?: number; fontChar?: string };
+      const end = Math.max(...(contours(glyphPath(page, font, fontChar)) ?? []).map((c) => c.x1));
+      if (end > width / 1000) bars.set(font, { width: width / 1000, end });
+    }
+  return bars;
 }
 
 /** W-2295: a page's distinct glyphs, each with what the readers so far made of it. */

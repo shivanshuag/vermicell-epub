@@ -1874,6 +1874,24 @@ drawn like are taken, and none where two listed ones fit. No layout of a font is
 digit becomes another. The change is listed in the report. *Why:* a table's "%Δ" read "%1".
 *Could go wrong:* nothing seen; a bold "Λ" as near to "A" keeps its wrong text.
 
+**W-2291 A minus, or another sign a value hangs on, that came through with no text.** *(New in WP-IG,
+extractor, `font-names.ts` and `minus-signs.ts`, inside the check of W-2295.)* A maths font without
+an encoding in the PDF gives its signs as control codes or U+FFFD, and "−145" reads "145". A glyph
+with such a text becomes a minus, "×", "±", "≤", "≥", "⩽", "⩾", "<" or ">" if two things say so: the
+name the font program gives that very glyph ("uni2212.texminus", "C0", "H11003",
+"lessorequalslant"), and its outline, which must be near that sign (`NAMED`) with no other
+character much nearer (`LOOSELY_APART`); a minus must also be a bar (`BAR_WIDE`). No name of a
+hyphen or a dash counts, and no space or readable character is changed. A name and a drawing that
+disagree leave the glyph as it is: fonts are met whose names are one place off. The change is
+listed in the report.
+The minus of such a font can be declared narrower than its bar, the next glyph being set by a move
+that reads as a space ("− 145"). It is given the width it is drawn at, and is closed up to its
+number where it is a sign: after an opening bracket, a comma or another sign; at the start of a
+line, a cell or a script; and after a word when it stands nearer to the number. A script's minus is
+also closed up to its base ("10⁻³"). Between two operands the page's spacing stays ("a − b").
+*Why:* a lost minus makes a value another one and nothing shows it. *Could go wrong:* nothing seen;
+a sign whose glyph has no name in the font, only a shape, stays lost and is listed as open.
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative

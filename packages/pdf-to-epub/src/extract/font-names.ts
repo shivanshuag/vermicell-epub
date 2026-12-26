@@ -1,43 +1,148 @@
-// W-2296: the names a font program gives its own glyphs. pdf.js reads a font's codes with the
+// W-2296, W-2291: the names a font program gives its own glyphs. pdf.js reads a font's codes with the
 // PDF's encoding, and where the PDF has none and the program names a glyph pdf.js doesn't know
 // ("Delta1"), the code itself comes through as a character. The names are still in the CFF table
 // of the font pdf.js hands on.
+
+/** The table of a font that pdf.js hands on: an OpenType font around it, or the bare table. */
+function table(font: Uint8Array, tag: number): number | undefined {
+  const view = new DataView(font.buffer, font.byteOffset, font.byteLength);
+  if (view.getUint32(0) !== 0x4f54544f) return tag === CFF ? 0 : undefined;
+  for (let i = 0; i < view.getUint16(4); i++)
+    if (view.getUint32(12 + 16 * i) === tag) return view.getUint32(12 + 16 * i + 8);
+  return undefined;
+}
+const CFF = 0x43464620;
+const CMAP = 0x636d6170;
+
+/** An index's entries (start and end) in a CFF table, and where it ends. */
+function index(view: DataView, p: number): [Array<[number, number]>, number] {
+  const count = view.getUint16(p);
+  if (!count) return [[], p + 2];
+  const size = view.getUint8(p + 2);
+  const offset = (i: number) => {
+    let n = 0;
+    for (let k = 0; k < size; k++) n = n * 256 + view.getUint8(p + 3 + i * size + k);
+    return n;
+  };
+  const base = p + 2 + (count + 1) * size;
+  const entries: Array<[number, number]> = [];
+  for (let i = 0; i < count; i++) entries.push([base + offset(i), base + offset(i + 1)]);
+  return [entries, base + offset(count)];
+}
 
 /** The names in a CFF font's string table, some of the font itself among them. The usual Latin
  * names ("one", "A") are never in it. Empty for a font of another kind. */
 export function programNames(font: Uint8Array): string[] {
   const view = new DataView(font.buffer, font.byteOffset, font.byteLength);
   try {
-    // an OpenType font around it, or the bare table
-    let at = 0;
-    if (view.getUint32(0) === 0x4f54544f) {
-      const tables = view.getUint16(4);
-      for (let i = 0; i < tables && !at; i++)
-        if (view.getUint32(12 + 16 * i) === 0x43464620) at = view.getUint32(12 + 16 * i + 8);
-      if (!at) return [];
-    }
-    if (font[at] !== 1) return [];
-    /** An index's entries (start and end), and where it ends. */
-    const index = (p: number): [Array<[number, number]>, number] => {
-      const count = view.getUint16(p);
-      if (!count) return [[], p + 2];
-      const size = view.getUint8(p + 2);
-      const offset = (i: number) => {
-        let n = 0;
-        for (let k = 0; k < size; k++) n = n * 256 + view.getUint8(p + 3 + i * size + k);
-        return n;
-      };
-      const base = p + 2 + (count + 1) * size;
-      const entries: Array<[number, number]> = [];
-      for (let i = 0; i < count; i++) entries.push([base + offset(i), base + offset(i + 1)]);
-      return [entries, base + offset(count)];
-    };
+    const at = table(font, CFF);
+    if (at === undefined || font[at] !== 1) return [];
     // the font's name, its dictionary, then the strings
-    const [, dictionary] = index(at + view.getUint8(at + 2));
-    const [, strings] = index(dictionary);
-    return index(strings)[0].map(([a, b]) => String.fromCharCode(...font.subarray(a, b)));
+    const [, dictionary] = index(view, at + view.getUint8(at + 2));
+    const [, strings] = index(view, dictionary);
+    return index(view, strings)[0].map(([a, b]) => String.fromCharCode(...font.subarray(a, b)));
   } catch {
     // a table cut short
+    return [];
+  }
+}
+
+/** How many names every CFF font knows without listing them, and the signs among them. */
+const USUAL_NAMES = 391;
+const USUAL_SIGNS: Record<number, string> = {
+  29: "less",
+  31: "greater",
+  156: "plusminus",
+  166: "minus",
+  168: "multiply",
+};
+
+/** The numbers a CFF dictionary gives for its operator `op`. */
+function operands(view: DataView, from: number, to: number, op: number): number[] | undefined {
+  let numbers: number[] = [];
+  for (let p = from; p < to; ) {
+    const b = view.getUint8(p++);
+    if (b <= 21) {
+      const is = b === 12 ? 1200 + view.getUint8(p++) : b;
+      if (is === op) return numbers;
+      numbers = [];
+    } else if (b === 28) {
+      numbers.push(view.getInt16(p));
+      p += 2;
+    } else if (b === 29) {
+      numbers.push(view.getInt32(p));
+      p += 4;
+    } else if (b === 30) {
+      // a real number, of no use here
+      while ((view.getUint8(p++) & 15) !== 15);
+      numbers.push(Number.NaN);
+    } else if (b <= 246) numbers.push(b - 139);
+    else if (b <= 250) numbers.push((b - 247) * 256 + view.getUint8(p++) + 108);
+    else numbers.push(-(b - 251) * 256 - view.getUint8(p++) - 108);
+  }
+  return undefined;
+}
+
+/** The number of the glyph a font draws for a character. */
+function glyphOf(view: DataView, cmap: number, char: number): number | undefined {
+  for (let i = 0; i < view.getUint16(cmap + 2); i++) {
+    const sub = cmap + view.getUint32(cmap + 4 + 8 * i + 4);
+    if (view.getUint16(sub) === 4) {
+      const twice = view.getUint16(sub + 6);
+      for (let k = 0; k < twice; k += 2) {
+        if (view.getUint16(sub + 14 + k) < char) continue;
+        const start = view.getUint16(sub + 16 + twice + k);
+        if (start > char) break;
+        const delta = view.getUint16(sub + 16 + 2 * twice + k);
+        const range = sub + 16 + 3 * twice + k;
+        const offset = view.getUint16(range);
+        if (!offset) return (char + delta) & 0xffff;
+        const glyph = view.getUint16(range + offset + 2 * (char - start));
+        return glyph && (glyph + delta) & 0xffff;
+      }
+    } else if (view.getUint16(sub) === 12)
+      for (let k = 0; k < view.getUint32(sub + 12); k++) {
+        const group = sub + 16 + 12 * k;
+        const first = view.getUint32(group);
+        if (char >= first && char <= view.getUint32(group + 4))
+          return view.getUint32(group + 8) + char - first;
+      }
+  }
+  return undefined;
+}
+
+/**
+ * W-2291: the name a CFF font's program gives the glyph it draws for `char`. None where the font
+ * doesn't say, or the name is a usual Latin one that is no sign; for the font's last glyph, whose
+ * name pdf.js leaves out of its list, all those that belong to no other.
+ */
+export function glyphNames(font: Uint8Array, char: string): string[] {
+  const view = new DataView(font.buffer, font.byteOffset, font.byteLength);
+  try {
+    const at = table(font, CFF);
+    const cmap = table(font, CMAP);
+    if (at === undefined || cmap === undefined || font[at] !== 1) return [];
+    const glyph = glyphOf(view, cmap, char.codePointAt(0) ?? 0);
+    if (!glyph) return [];
+    const [[dictionary]] = index(view, index(view, at + view.getUint8(at + 2))[1]);
+    // glyphs with numbers in place of names
+    if (!dictionary || operands(view, ...dictionary, 1230)) return [];
+    const [charset = 0] = operands(view, ...dictionary, 15) ?? [];
+    const [outlines = 0] = operands(view, ...dictionary, 17) ?? [];
+    // the usual orders of glyphs, or a list pdf.js didn't write
+    if (charset <= 2 || font[at + charset] !== 0) return [];
+    const count = view.getUint16(at + outlines) - 1;
+    const ids: number[] = [];
+    for (let i = 0; i < count; i++) ids.push(view.getUint16(at + charset + 1 + 2 * i));
+    // pdf.js lists the empty glyph too, which the format leaves out: the rest are one place on
+    if (ids[0] === 0) ids.shift();
+    if (glyph > count) return [];
+    const names = programNames(font);
+    const id = ids[glyph - 1];
+    if (id === undefined) return names.filter((_, i) => !ids.includes(USUAL_NAMES + i));
+    const name = USUAL_SIGNS[id] ?? names[id - USUAL_NAMES];
+    return name === undefined ? [] : [name];
+  } catch {
     return [];
   }
 }
@@ -61,4 +166,28 @@ const CAPITALS = new Map([
 export function greekCapitals(names: readonly string[]): string[] {
   const letters = names.map((name) => CAPITALS.get(name.replace(/(?:\d|\..*)$/, "")));
   return [...new Set(letters.filter((c) => c !== undefined))];
+}
+
+/** W-2291: the signs that make a value another when they are lost, by their glyphs' names: the
+ * usual ones, by their characters' numbers, TeX's places of maths symbols (in decimal, as some
+ * publishers' fonts name them), and the numbers of the Mathematical Pi fonts. */
+const SIGNS = new Map(
+  Object.entries({
+    "−": "minus uni2212 C0 H11002",
+    "×": "multiply uni00D7 C2 H11003",
+    "±": "plusminus uni00B1 C6 H11006",
+    "≤": "lessequal uni2264 C20 H11349",
+    "≥": "greaterequal uni2265 C21 H11350",
+    "⩽": "lessorequalslant uni2A7D",
+    "⩾": "greaterorequalslant uni2A7E",
+    "<": "less uni003C H11021",
+    ">": "greater uni003E H11022",
+  }).flatMap(([sign, names]) => names.split(" ").map((name) => [name, sign] as const)),
+);
+
+/** The signs among names of glyphs, their other forms too ("uni2212.texminus"). A hyphen's or a
+ * dash's name is none of them. */
+export function lostSigns(names: readonly string[]): string[] {
+  const signs = names.map((name) => SIGNS.get(name.replace(/\..*$/, "")));
+  return [...new Set(signs.filter((c) => c !== undefined))];
 }

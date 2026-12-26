@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { greekCapitals, programNames } from "./font-names.ts";
+import { glyphNames, greekCapitals, lostSigns, programNames } from "./font-names.ts";
 
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 /** A CFF index of short entries. */
@@ -46,5 +46,75 @@ describe("W-2296: the names in a font program", () => {
   it("knows the Greek capitals, in a font's other forms too", () => {
     expect(greekCapitals(["Medium", "beta", "Delta1", "Phi.alt", "Delta"])).toEqual(["Δ", "Φ"]);
     expect(greekCapitals(["Deltoid", "delta", "Pi12", "one", "constructor"])).toEqual([]);
+  });
+
+  it("knows the signs a value hangs on, by each way fonts name them (W-2291)", () => {
+    const names = ["Medium", "uni2212.texminus", "minus", "C6", "lessorequalslant", "H11003"];
+    expect(lostSigns(names)).toEqual(["−", "±", "⩽", "×"]);
+    expect(lostSigns(["C0", "C2", "C20", "C21"])).toEqual(["−", "×", "≤", "≥"]);
+  });
+
+  it("takes no hyphen or dash for a minus (W-2291)", () => {
+    const dashes = ["hyphen", "uni00AD", "endash", "emdash", "uni2013", "uni2011", "tatweel"];
+    expect(lostSigns([...dashes, "uniE0D5", "C45", "C0123", "constructor"])).toEqual([]);
+  });
+});
+
+describe("W-2291: the name of one glyph", () => {
+  const u16 = (n: number) => [n >> 8, n & 255];
+  const u32 = (n: number) => [...u16(n >>> 16), ...u16(n & 0xffff)];
+  const long = (n: number) => [29, ...u32(n)];
+  /** A font as pdf.js writes it, its glyphs at U+E000 on; `ids` are the numbers of their names. */
+  const font = (ids: number[], names: string[], drawnBy: "ranges" | "groups" = "ranges") => {
+    const front = (charset: number, outlines: number) => [
+      ...[1, 0, 4, 1],
+      ...index([ascii("ABCDEF+Maths")]),
+      ...index([[...long(charset), 15, ...long(outlines), 17]]),
+      ...index(names.map(ascii)),
+    ];
+    const count = ids.length;
+    const at = front(0, 0).length;
+    const list = [0, ...[0, ...ids].slice(0, count).flatMap(u16)];
+    const outlines = index(Array.from({ length: count + 1 }, () => [14]));
+    const table = [...front(at, at + list.length), ...list, ...outlines];
+    const last = 0xe000 + count - 1;
+    const ranges = [4, 32, 0, 4, 0, 0, 0].flatMap(u16);
+    ranges.push(...[last, 0xffff, 0, 0xe000, 0xffff, 1 - 0xe000 + 0x10000, 1, 0, 0].flatMap(u16));
+    const groups = [...u16(12), 0, 0, ...[28, 0, 1, 0xe000, last, 1].flatMap(u32)];
+    const cmap = [0, 0, 0, 1, 0, 3, 0, 1, ...u32(12), ...(drawnBy === "ranges" ? ranges : groups)];
+    const entry = (tag: string, from: number, length: number) => [
+      ...ascii(tag),
+      ...[0, 0, 0, 0],
+      ...u32(from),
+      ...u32(length),
+    ];
+    const head = [...ascii("OTTO"), 0, 2, 0, 0, 0, 0, 0, 0];
+    const tables = [entry("cmap", 44, cmap.length), entry("CFF ", 44 + cmap.length, table.length)];
+    return new Uint8Array([...head, ...tables.flat(), ...cmap, ...table]);
+  };
+
+  it("finds the name through the font's own list", () => {
+    for (const by of ["ranges", "groups"] as const) {
+      const maths = font([392, 391, 166, 393], ["C20", "C0", "C6"], by);
+      expect(glyphNames(maths, "\uE000")).toEqual(["C0"]);
+      expect(glyphNames(maths, "\uE001")).toEqual(["C20"]);
+      expect(glyphNames(maths, "\uE002")).toEqual(["minus"]);
+    }
+  });
+
+  it("gives the last glyph, which has no place in the list, the names left over", () => {
+    expect(glyphNames(font([392, 393], ["Medium", "C0", "C6"]), "\uE001")).toEqual([
+      "Medium",
+      "C6",
+    ]);
+  });
+
+  it("names nothing for a letter, a character not drawn, or no such font", () => {
+    const maths = font([34, 391, 392], ["C20", "C0"]);
+    expect(glyphNames(maths, "\uE000")).toEqual([]);
+    expect(glyphNames(maths, "a")).toEqual([]);
+    expect(glyphNames(maths.subarray(0, 90), "\uE001")).toEqual([]);
+    expect(glyphNames(new Uint8Array(cff("C0")), "\uE000")).toEqual([]);
+    expect(glyphNames(new Uint8Array(), "\uE000")).toEqual([]);
   });
 });

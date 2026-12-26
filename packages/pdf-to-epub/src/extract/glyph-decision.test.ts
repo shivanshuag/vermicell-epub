@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { lostSigns } from "./font-names.ts";
 import { addTally, compareShape, GlyphShapes, noGlyphs, sameShape } from "./glyph-decision.ts";
 import {
   distance,
@@ -218,5 +219,68 @@ describe("W-2296: a Greek capital read as its code", () => {
 
   it("leaves other texts to the readers before it (should not fire)", () => {
     expect(check(DELTA, "∇", ["Δ"]).text).toBeUndefined();
+  });
+});
+
+describe("W-2291: a sign that came through with no text", () => {
+  const MINUS = shape(bar(0.06, 0.24, 0.66, 0.3));
+  const BOX = shape(bar(0.05, 0, 0.45, 0.65), bar(0.1, 0.05, 0.4, 0.6));
+  const stroke = (x0: number, y0: number, x1: number, y1: number): Point[] => {
+    const [dx, dy] = [x1 - x0, y1 - y0];
+    const [nx, ny] = [-dy, dx].map((d) => (0.03 * d) / Math.hypot(dx, dy)) as Point;
+    return [
+      [x0 - nx, y0 - ny],
+      [x1 - nx, y1 - ny],
+      [x1 + nx, y1 + ny],
+      [x0 + nx, y0 + ny],
+    ];
+  };
+  const TIMES = shape(stroke(0.13, 0.05, 0.53, 0.45), stroke(0.13, 0.45, 0.53, 0.05));
+  const PLUS_MINUS = shape(
+    bar(0.06, 0.33, 0.7, 0.39),
+    bar(0.35, 0.06, 0.41, 0.66),
+    bar(0.06, 0, 0.7, 0.06),
+  );
+  const PLUS = [bar(0.06, 0.29, 0.6, 0.35), bar(0.3, 0.05, 0.36, 0.59)];
+  const check = (path: number[], text: string, names: string[], fontName = "ABCDEF+Maths") => {
+    const e = { glyph: {}, font: "f", drawn: "x", given: text, text, uses: 2 };
+    const from = { outline: () => path, fontName: () => fontName, signs: () => lostSigns(names) };
+    const { settled, tally } = new GlyphShapes().check([e], from);
+    return { text: settled.get(e.glyph), read: tally.read };
+  };
+
+  it("reads the sign its font names and its outline draws (should fire)", () => {
+    const { text, read } = check(MINUS, "\0", ["uni2212.texminus"]);
+    expect(text).toBe("−");
+    expect(read).toEqual([{ font: "ABCDEF+Maths", text: "\0", shape: "−", uses: 2 }]);
+    expect(check(MINUS, "\u0003", ["C0"]).text).toBe("−");
+    expect(check(TIMES, "\u0001", ["C2"]).text).toBe("×");
+    expect(check(MINUS, "\uFFFC", ["minus"]).text).toBe("−");
+    expect(check(PLUS_MINUS, "\u0001", ["C6"]).text).toBe("±");
+    // of all the names no other glyph has, the one it is drawn as
+    expect(check(MINUS, "\0", ["Maths Medium", "lessequal", "minus"]).text).toBe("−");
+  });
+
+  it("keeps a bar no name calls a minus: a hyphen, a dash, a rule (should not fire)", () => {
+    for (const names of [[], ["hyphen", "endash"], ["uniE0D5"], ["C2"], ["C20"]])
+      expect(check(MINUS, "\0", names).text).toBeUndefined();
+  });
+
+  it("keeps a glyph drawn as something else than its name says (should not fire)", () => {
+    expect(check(shape(...PLUS), "\0", ["plusminus"]).text).toBeUndefined();
+    expect(check(PLUS_MINUS, "\0", ["C0"]).text).toBeUndefined();
+    expect(check(shape(...PLUS), "\0", ["minus"]).text).toBeUndefined();
+    expect(check(T, "\0", ["C2"]).text).toBeUndefined();
+    expect(check(SLANTED, "\0", ["minus"]).text).toBeUndefined();
+  });
+
+  it("keeps a space, whatever its glyph's outline, and any text (should not fire)", () => {
+    for (const path of [MINUS, BOX])
+      for (const text of [" ", "\u00A0", "-", "–", "x", "0"])
+        expect(check(path, text, ["minus"]).text).toBeUndefined();
+  });
+
+  it("leaves the fonts of brackets in pieces alone (should not fire)", () => {
+    expect(check(MINUS, "\0", ["minus"], "ABCDEF+CMEX10").text).toBeUndefined();
   });
 });
