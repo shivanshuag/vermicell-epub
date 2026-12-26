@@ -55,6 +55,8 @@ export interface CrossPageResult {
 
 /** One column of one page, in reading order. */
 interface Segment {
+  /** All the blocks of its page (W-2252). */
+  onPage?: Block[];
   page: number;
   noteTop?: number;
   equations?: Box[];
@@ -92,6 +94,7 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     const floatText = captionAndNoteLines(p, stats.linePitch);
     return splitColumns(p.index, p.blocks, stats).map((s) => ({
       ...s,
+      onPage: p.blocks,
       noteTop: p.noteTop,
       equations: p.equations,
       floats: p.floats,
@@ -817,6 +820,15 @@ function shouldJoin(
   let bodyBottom = Math.min(noteBottom, below?.y ?? noteBottom);
   // W-640: a block set apart right below the paragraph, in its column, ends the column there.
   if (cross) bodyBottom = Math.min(bodyBottom, apartBelow(pl, p, cross.after) ?? bodyBottom);
+  // W-2252: later text on the page (a heading over page-wide text) that stands under the
+  // paragraph ends the column there, when the sentence is seen to run on.
+  // Not a line at the text's own step, with which the column goes on; and P is running text, not
+  // a chart's number or a table's row: a line alone must end in a word.
+  const running = (p.lines?.length ?? 0) > 1 || ENDS_IN_WORD.test(inlineText(p.content).trimEnd());
+  if (nSeg.column && running && lowerRunsOn(p, n)) {
+    const foot = apartBelow(pl, p, nSeg.onPage ?? []);
+    if (foot !== undefined && foot > pl.box.y + 1.5 * lp) bodyBottom = Math.min(bodyBottom, foot);
+  }
   // W-2084: columns that end level over an empty foot are both full, when the sentence goes on.
   if (bottom(pl) < bodyBottom - ORPHAN_LINES * lp && !endsLevel(p, pl, n, nl, nSeg, lp))
     return "W-49";
@@ -829,11 +841,10 @@ function shouldJoin(
   // marks the page, not a new start.
   // W-960 (WP-AW): or P stops in a word or a comma and N, set flush in a book that indents its
   // paragraphs, opens with a capital, a number or a quote (a name, "I", a year).
-  const lowerRunsOn =
-    !endsSentence(inlineText(p.content)) && /^\p{Ll}/u.test(inlineText(n.content).trimStart());
+  const lower = lowerRunsOn(p, n);
   // W-1590: joining a row label to the next caption strands the intervening data after it.
-  if (below?.headerless && !lowerRunsOn) return undefined;
-  const runsOn = lowerRunsOn || capitalRunsOn(p, n, nSeg, stats);
+  if (below?.headerless && !lower) return undefined;
+  const runsOn = lower || capitalRunsOn(p, n, nSeg, stats);
   if (
     !nSeg.column &&
     !runsOn &&
@@ -853,14 +864,14 @@ function shouldJoin(
   const pText = inlineText(p.content);
   const nText = inlineText(n.content).trimStart();
   const room = hadRoom(pl, nl, segmentRight(pSeg, pm), stats.bodySize);
-  const lower = /^\p{Ll}/u.test(nText);
+  const small = /^\p{Ll}/u.test(nText);
   // W-1899: a shape after a full stop ends an article where the next text is set in another size
   // or stands on the same page. Overleaf, in the same size, it may be the sign to turn the page.
   const ps = typeSize(p);
   const ns = typeSize(n);
   const marked =
     pl.pageIndex === nl.pageIndex || (ps !== undefined && ns !== undefined && !sameSize(ps, ns));
-  if (endsSentence(marked ? pText.replace(END_MARK, "") : pText) && !(lower && !room))
+  if (endsSentence(marked ? pText.replace(END_MARK, "") : pText) && !(small && !room))
     return undefined;
   // W-38 (changed in WP-HI): a table's list of abbreviations that ends in a stop is complete.
   if (completeGlossary(p)) return undefined;
@@ -906,6 +917,14 @@ function endsLevel(
   return Math.abs(Math.max(bottom(nl), ...ends) - bottom(pl)) <= lp;
 }
 
+/** The text's last word is a lower-case one, with others before it. */
+const ENDS_IN_WORD = /\s\p{Ll}[\p{L}\p{M}]*,?$/u;
+
+/** P stops in the middle of a sentence and N starts in lower case. */
+function lowerRunsOn(p: ParagraphBlock, n: ParagraphBlock): boolean {
+  return !endsSentence(inlineText(p.content)) && /^\p{Ll}/u.test(inlineText(n.content).trimStart());
+}
+
 /** W-36(b): N's first line starts at the first-line indent of an indented book. */
 function indentedStart(n: ParagraphBlock, nl: Line, nSeg: Segment, nm: MarginStats): boolean {
   if (nm.indent === undefined) return false;
@@ -919,8 +938,7 @@ function indentedStart(n: ParagraphBlock, nl: Line, nSeg: Segment, nm: MarginSta
  */
 function fullLine(p: ParagraphBlock, pSeg: Segment, n: ParagraphBlock, stats: BookStats): boolean {
   const [pl, nl] = [lastLine(p), firstLine(n)];
-  if (!pl || !nl || !/\s\p{Ll}[\p{L}\p{M}]*,?$/u.test(inlineText(p.content).trimEnd()))
-    return false;
+  if (!pl || !nl || !ENDS_IN_WORD.test(inlineText(p.content).trimEnd())) return false;
   // Full to the page's margin: a title is the widest line over a chart's labels. A column's own
   // margin is not known from a page that holds one line of text in it.
   return !pSeg.column && !hadRoom(pl, nl, margins(stats, pl.pageIndex).right, stats.bodySize);

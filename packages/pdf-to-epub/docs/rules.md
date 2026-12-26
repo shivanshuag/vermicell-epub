@@ -12901,6 +12901,15 @@ first, all in one line ("124 125 126 …"), and the notes had none, so their mar
 is how its rows are read anyway. A listing or a manuscript that numbers its every line is left
 alone; so is a list whose entries take one line each.
 
+**W-2252 Columns that end above page-wide text.** *(New in WP-HK; S12 `shouldJoin`.)* When a
+paragraph stops in the middle of a sentence and the next column opens in lower case (a paragraph of
+one line must end in a lower-case word or a comma, which a chart's number does not), text that comes later on the page and stands under the paragraph is the column's foot, as a
+figure is (W-47): the two parts are joined if the paragraph ends within `ORPHAN_LINES` of it. Text at
+the paragraph's own line step is no foot: the column goes on with it. *Origin:* new. *Why:* the
+column was compared with the foot of the page, so a sentence was cut in two over a table's title or
+an "Acknowledgments" set across the page. *How it could go wrong:* a label of two lines without a
+full stop at the foot of a column, before a column that opens in lower case.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

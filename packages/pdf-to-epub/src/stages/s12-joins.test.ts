@@ -238,6 +238,44 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(r.joins.crossColumn).toBe(1);
   });
 
+  it("joins columns that end above text across the page (W-2252)", () => {
+    const build = (
+      second: string,
+      wide: number,
+      columns: number,
+      rows = 3,
+      end = "continues into the",
+    ) => {
+      const col = (x: number, first: string, last: string, rows = 3) =>
+        para([
+          ...(rows ? [line(first, x, 48, { width: 140 })] : []),
+          ...[60, 72, 84]
+            .slice(0, rows)
+            .map((y) => line("words in a column", x, y, { width: 140 })),
+          line(last, x, 96, { width: 140 }),
+        ]);
+      const cols = [
+        col(50, "The first of them", end, rows),
+        col(210, second, "the end of it."),
+        col(370, "The last of them", "is here."),
+      ].slice(0, columns);
+      const head = para([line("Thanks", 50, wide, { width: 60 })]);
+      const text = para([line(FULL, 50, wide + 14, { width: 300 })]);
+      return run([[...cols, head, text]]).joins.crossColumn;
+    };
+    expect(build("next column of the band", 124, 2)).toBe(1);
+    expect(build("next column of the band", 124, 3)).toBe(1);
+    // Not when the column goes on with the text, when it stands far below, or when no sentence is
+    // seen to run on.
+    expect(build("next column of the band", 108, 2)).toBe(0);
+    expect(build("next column of the band", 300, 2)).toBe(0);
+    expect(build("Another column of the band", 124, 2)).toBe(0);
+    // From a line alone only when it ends in a word, not from a chart's number.
+    expect(build("next column of the band", 124, 2, 0)).toBe(1);
+    expect(build("next column of the band", 124, 2, 0, "−10")).toBe(0);
+    expect(build("next column of the band", 124, 2, 0, "Passive 8.00% = 4.32")).toBe(0);
+  });
+
   it("puts the page marker before a word hyphenated across the page break (W-104)", () => {
     const blocks = run([
       [endingPage(0, "it was a beauti-")],
