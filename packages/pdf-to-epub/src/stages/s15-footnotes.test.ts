@@ -715,6 +715,24 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(note.more).toHaveLength(2);
   });
 
+  it("keeps notes set in from the margin apart when each has its number (W-2084)", () => {
+    const lines = [
+      noteLine(0, 480, "1", " A first note, which goes on in a second line, at the"),
+      ...[485, 488, 491, 494].map((y) => noteLine(0, y, undefined, "left edge of the notes,")),
+      noteLine(0, 500, "2", " See there."),
+      noteLine(0, 510, undefined, "5 See for one the case of this town: Miller 2010.", 100),
+      noteLine(0, 520, undefined, "6 Miller 2022, p. 479, and the pages after it.", 100),
+    ];
+    const { blocks } = linkFootnotes({
+      blocks: [para("p1", 0, "Text", "^1", " goes on", "^2", " here.")],
+      zones: [{ pageIndex: 0, lines }],
+    });
+    const all = JSON.stringify(blocks);
+    expect(all).toContain("6 Miller 2022");
+    expect(all).not.toMatch(/Miller 2010\.\s*6 Miller/);
+    expect((notes(blocks)[1] as NoteBlock).more).toHaveLength(2);
+  });
+
   it("puts each part of an unlinked note on its own page, and runs it on again (W-1846)", () => {
     const blocks = [para("p1", 0, "One."), para("p2", 1, "Two."), para("p3", 2, "Three.")];
     const zones = [

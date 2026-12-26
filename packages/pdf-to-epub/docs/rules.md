@@ -3238,7 +3238,8 @@ what stood by them came to light. The sign between two parts of a running foot (
 Spring 2025") is furniture with them (S5). One line of small type level with that foot (an
 article's address on its first page) is read after the page's columns (S6 `footLast`, W-1768). In a
 note, a line that starts where the full line before it starts goes on from it, though both are set
-in from the note (S15): a quotation there was a paragraph a line. Two columns of a page
+in from the note (S15), unless it opens with a number of its own, as the next note does: a quotation
+there was a paragraph a line. Two columns of a page
 that end level are both full, however empty the foot under them: a sentence that goes on in lower case
 from one to the next is joined (S12 `endsLevel`), where W-49 took the first for a short page. *Why:* three columns of a table,
 and the title and source of another, went to the notes. *Could go wrong:* a note that holds nothing
