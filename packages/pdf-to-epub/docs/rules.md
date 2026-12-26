@@ -2063,6 +2063,17 @@ S16 finds such a formula by its pieces and shows it as a picture, and with the r
 out as lines of text. No glyph is moved and none is read differently. *Why:* "P = 0.05" became
 "P = 005 .".
 
+**W-2294 A glyph's name against its text.** *(New in WP-IG, extractor, inside the check of W-2295.)*
+A simple font's encoding names each glyph ("endash", "f_i", "semicolon"), and its text table can say
+something else: "o" for "fi", "3" for "–", ":" for ";". The glyph takes its name's text if the shape
+bears the name out: it is near the named character, or nearest to it of all, and at least twice as
+far from every character of the text. Joined letters that no reference has ("Th", "ft") are read by
+their names once three other glyphs of the file proved their names right that way and the shape is
+unlike the text's. A name that is not in the glyph list, a sign and its mirror image, and signs
+drawn alike change nothing, and one digit never becomes another. The conversion report lists what
+was read. *Why:* a book's "fin" read "on", its "1460–1500" read "146031500". *Could go wrong:* a
+font with wrong names for joined letters and right ones for three signs.
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative

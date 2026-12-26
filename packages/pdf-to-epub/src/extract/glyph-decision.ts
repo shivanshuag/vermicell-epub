@@ -5,10 +5,11 @@
 // no other's, then what the readers before this one made of the font's tables, names and codes.
 //
 // A shape changes a text only in the classes of glyphs named below, each looked at by eye over many
-// books first (W-2290, W-2291, W-2296). Any other glyph whose shape is not its text's keeps its
+// books first (W-2290 to W-2296). Any other glyph whose shape is not its text's keeps its
 // text and is listed in the conversion report.
 
 import { hasLegacyName } from "../script/legacy-hindi.ts";
+import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import {
   distance,
   glyphPicture,
@@ -176,6 +177,14 @@ const BY_CODE = /^[\u0021-\u007e\u00a1-\u02ff\u2010-\u203a€™]$/;
 
 /** W-2292: the signs that some faces draw longer or wider than others do. */
 const STRETCHED = /^[()[\]{}⟨⟩<>≤≥⩽⩾+×≈→←↔↑↓]$/;
+
+const JOINED: Record<string, string> = { ﬁ: "fi", ﬂ: "fl", ﬀ: "ff", ﬃ: "ffi", ﬄ: "ffl" };
+
+/** W-2294: the glyphs whose names must have proved right before a file's joined letters that have
+ * no reference ("ft") are read by their names. */
+const NAMES_MIN = 3;
+/** Two letters or more. */
+const LETTERS = /^\p{L}{2,}$/u;
 
 /** No text at all: a control or private code, or a character that says "unknown". */
 export const UNUSABLE = /^[\p{Cc}\p{Co}\p{Cn}￰-￿]*$/u;
@@ -385,6 +394,37 @@ export function codedSign(picture: Float32Array, text: string, sign: string): bo
   return own < NAMED && given >= APART * Math.max(own, FLOOR);
 }
 
+/** Whether no reference of any character is nearer to a picture than this. */
+function isNearest(picture: Float32Array, own: number): boolean {
+  if (own >= FAR) return false;
+  const refs = references();
+  for (let i = 0; i < refs.count; i++) if (distance(picture, refs, i, own) < own) return false;
+  return true;
+}
+
+/** W-2294: whether a glyph is drawn like the character it is named after, and not like any
+ * character of its text. */
+export function isNearer(
+  draw: () => Float32Array | undefined,
+  named: string,
+  text: string,
+): boolean {
+  const sign = Object.keys(JOINED).find((j) => JOINED[j] === named) ?? oneCharacter(named);
+  if (!sign) return false;
+  const given = [...text.normalize("NFKC")];
+  if (given.some((c) => sameShape(c, sign) || kin(c, sign))) return false;
+  const picture = draw();
+  if (!picture) return false;
+  const own = nearestTo(picture, sign);
+  // a sign that varies from face to face must still be the nearest of all
+  if (own > LOOSELY && !isNearest(picture, own)) return false;
+  const others = given.map((c) => nearestTo(picture, c));
+  // a character with no reference proves nothing
+  return others.every(
+    (d) => d < Number.POSITIVE_INFINITY && d >= LOOSELY_APART * Math.max(own, FLOOR),
+  );
+}
+
 /** The big signs' fonts of formulas: their brackets come in pieces that no text font draws, and
  * they are read by their places later on (W-1540, W-1712, W-1730). */
 const IN_PIECES = /CMEX|MathExt|txex|pxex|Math\w*Ex(?:$|-)/i;
@@ -442,6 +482,8 @@ export interface GlyphSource {
   signs?(font: string, drawn: string): string[];
   /** W-2390: the signs it names that glyph where the text is only the sign's number in the font. */
   coded?(font: string, drawn: string, text: string): string[];
+  /** W-2294: what the font's own encoding names a code. */
+  glyphName?(font: string, code: number): string | undefined;
 }
 
 /** One outline, in however many fonts of the file: a file often embeds a font again on each page. */
@@ -491,6 +533,12 @@ interface FontShapes {
 export class GlyphShapes {
   #drawings = new Outlines();
   #fonts = new Map<string, FontShapes>();
+  /** W-2294: the character each code is named after ("" for none), by font. */
+  #named = new Map<string, Map<number, string>>();
+  /** W-2294: whether a glyph is nearer to its name than to its text. */
+  #nearer = new Map<string, boolean>();
+  /** W-2294: the file's glyphs whose names their shapes proved right against their texts. */
+  #proven = new Set<string>();
   #masked = new Map<string, MaskedFont>();
   #greek = new Map<string, string[]>();
   #coded = new Map<string, string[]>();
@@ -561,10 +609,7 @@ export class GlyphShapes {
     const settled = new Map<object, string>();
     const settle = (e: GlyphEvidence, text: string) => {
       if (text === e.text) return;
-      tally.read ??= [];
-      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
-      settled.set(e.glyph, text);
-      e.text = text;
+      this.#read(e, text, from, settled, tally);
     };
     const outline = (e: GlyphEvidence) =>
       Array.from(from.outline(e.font, e.drawn) ?? [], (n) => Math.round(n * 1000)).join();
@@ -633,10 +678,7 @@ export class GlyphShapes {
       const picture = letters.length ? this.#picture(e, from) : undefined;
       const text = picture && namedLetter(picture, e.text, letters);
       if (!text) continue;
-      tally.read ??= [];
-      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
-      settled.set(e.glyph, text);
-      e.text = text;
+      this.#read(e, text, from, settled, tally);
     }
   }
 
@@ -654,10 +696,7 @@ export class GlyphShapes {
       const picture = signs.length ? this.#picture(e, from) : undefined;
       const text = picture && namedSign(picture, signs);
       if (!text) continue;
-      tally.read ??= [];
-      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
-      settled.set(e.glyph, text);
-      e.text = text;
+      this.#read(e, text, from, settled, tally);
     }
   }
 
@@ -732,11 +771,75 @@ export class GlyphShapes {
       if (!STRETCHED.test(v.shape) && this.verdict(e, from).kind !== "differs") continue;
       const text = signOf(this.#picture(e, from) as Float32Array, v.shape, e.width);
       if (text === undefined || text === e.text) continue;
-      tally.read ??= [];
-      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
-      settled.set(e.glyph, text);
-      e.text = text;
+      this.#read(e, text, from, settled, tally);
     }
+  }
+
+  /** W-2294: the glyphs whose name and shape agree against the text the file gives them. */
+  #settleNamed(
+    evidence: GlyphEvidence[],
+    from: GlyphSource,
+    settled: Map<object, string>,
+    tally: GlyphTally,
+  ) {
+    const joined: Array<[GlyphEvidence, string]> = [];
+    for (const e of evidence) {
+      if (e.code === undefined || !e.text.trim() || this.#masked.has(e.font)) continue;
+      const named = this.#nameOf(e.font, e.code, from);
+      if (!named || named === e.text) continue;
+      if (named.normalize("NFKC") === e.text.normalize("NFKC")) continue;
+      if (UNUSABLE.test(e.text) || this.#font(e.font, from).inPieces) continue;
+      // one digit is never made another
+      if (/^\p{Nd}/u.test(named) && /\p{Nd}/u.test(e.text)) continue;
+      const asked = `${e.font}\n${e.drawn}\n${e.text}\n${named}`;
+      let nearer = this.#nearer.get(asked);
+      if (nearer === undefined) {
+        nearer = isNearer(() => this.#picture(e, from), named, e.text);
+        this.#nearer.set(asked, nearer);
+      }
+      if (nearer) {
+        this.#proven.add(`${e.font}\n${e.drawn}`);
+        this.#read(e, named, from, settled, tally);
+      } else if (LETTERS.test(named)) joined.push([e, named]);
+    }
+    // a file whose names are right where they can be checked names its joined letters rightly too
+    for (const [e, named] of this.#proven.size < NAMES_MIN ? [] : joined) {
+      const picture = this.#picture(e, from);
+      const given = oneCharacter(e.text);
+      if (!picture || !given) continue;
+      const own = nearestTo(picture, given);
+      if (own > LOOSELY && own < Number.POSITIVE_INFINITY)
+        this.#read(e, named, from, settled, tally);
+    }
+  }
+
+  /** The character a font names a code after, looked up once. */
+  #nameOf(font: string, code: number, from: GlyphSource): string | undefined {
+    let names = this.#named.get(font);
+    if (!names) {
+      names = new Map();
+      this.#named.set(font, names);
+    }
+    let named = names.get(code);
+    if (named === undefined) {
+      const name = from.glyphName?.(font, code);
+      named = (name && glyphNameToUnicode(name)?.text) || "";
+      names.set(code, named);
+    }
+    return named || undefined;
+  }
+
+  #read(
+    e: GlyphEvidence,
+    text: string,
+    from: GlyphSource,
+    settled: Map<object, string>,
+    tally: GlyphTally,
+  ) {
+    tally.read ??= [];
+    addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: text });
+    settled.set(e.glyph, text);
+    e.text = text;
   }
 
   /** W-2306: the letters and digits the file calls spaces; those left unread go to `unread`. */
@@ -809,6 +912,7 @@ export class GlyphShapes {
     const all = [...evidence];
     const settled = this.#settleMasked(all, from, tally);
     this.#settleGreek(all, from, settled, tally);
+    this.#settleNamed(all, from, settled, tally);
     this.#settleSigns(all, from, settled, tally);
     this.#settleCoded(all, from, settled, tally);
     this.#settleSymbols(all, from, settled, tally);

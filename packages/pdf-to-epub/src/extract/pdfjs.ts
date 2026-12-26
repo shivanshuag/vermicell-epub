@@ -1910,6 +1910,20 @@ export function fontDifferences(page: PDFPageProxy, id: string): Map<number, str
   return loaded.differences.size ? (loaded.differences as Map<number, string>) : undefined;
 }
 
+/** W-2294: the glyph name a simple font gives a code, in its /Differences or its base encoding. */
+function encodedName(page: PDFPageProxy, id: string, code: number): string | undefined {
+  if (!page.commonObjs.has(id)) return undefined;
+  const loaded = page.commonObjs.get(id) as {
+    composite?: boolean;
+    defaultEncoding?: unknown;
+  } | null;
+  if (!loaded || loaded.composite) return undefined;
+  const named = fontDifferences(page, id)?.get(code);
+  if (named) return named;
+  const base = loaded.defaultEncoding;
+  return (Array.isArray(base) && (base[code] as string | undefined)) || undefined;
+}
+
 // biome-ignore lint/suspicious/noControlCharactersInRegex: unmapped codes come as control codes.
 const CONTROL_CODE = /[\u0000-\u001f\u007f-\u009f]/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: as above.
@@ -2539,6 +2553,7 @@ export function pageGlyphs(
     greek: (font, drawn) => greekCapitals(glyphNames(programOf(font), drawn)),
     signs: (font, drawn) => lostSigns(glyphNames(programOf(font), drawn)),
     coded: (font, drawn, text) => codedSigns(glyphNames(programOf(font), drawn), text),
+    glyphName: (font, code) => encodedName(page, font, code),
   });
   // W-2290, W-2291, W-2296: a shape settled what some glyphs are
   if (seen?.settled.size)
