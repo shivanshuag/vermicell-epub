@@ -13708,6 +13708,14 @@ column was compared with the foot of the page, so a sentence was cut in two over
 an "Acknowledgments" set across the page. *How it could go wrong:* a label of two lines without a
 full stop at the foot of a column, before a column that opens in lower case.
 
+**W-2321 A comma at the foot of a column, and an amount with its unit.** *(New in WP-HR; S12 `shouldJoin`,
+S8 `startsWithNoteMarker`; changes W-2252, W-33.)* W-2252 asked for lower case at the top of the next column.
+After a comma, on the same page, a capital will do when both parts have one size and one width ("… SA:
+Investigation, Methodology," / "Validation, Writing"). A line that opens with an amount and its unit ("3.200m:
+effects of age", "2.5% of") is no note 3 or 2. *Why:* the foot of a list of references was taken for notes
+and the entry above it ran on in another. *How it could go wrong:* a note numbered "3." set with no space
+before a number and its unit.
+
 ## 3. Constants
 
 Sizes are in points unless marked "em" (× B unless marked "local", meaning the run or line size).

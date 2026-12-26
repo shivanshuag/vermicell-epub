@@ -312,6 +312,25 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(r.joins.crossColumn).toBe(1);
   });
 
+  it("joins a list that stops at a comma above text across the page (W-2321)", () => {
+    const build = (last: string, page = 0) => {
+      const col = (x: number, first: string, end: string, page = 0) =>
+        para([
+          line(first, x, 48, { page, width: 140 }),
+          line("words in a column", x, 60, { page, width: 140 }),
+          line(end, x, 72, { page, width: 140 }),
+        ]);
+      const text = para([line(FULL, 50, 114, { width: 300 })]);
+      const second = col(210, "Validation, Writing. BC: Resources,", "the end of it.", page);
+      const first = col(50, "AB: Resources, Validation, Writing.", last);
+      const r = page ? run([[first, text], [second]]) : run([[first, second, text]]);
+      return r.joins.crossColumn + r.joins.crossPage;
+    };
+    expect(build("editing. SA: Investigation, Methodology,")).toBe(1);
+    expect(build("editing. SA: Investigation, Methodology.")).toBe(0);
+    expect(build("editing. SA: Investigation, Methodology,", 1)).toBe(0);
+  });
+
   it("joins columns that end above text across the page (W-2252)", () => {
     const build = (
       second: string,

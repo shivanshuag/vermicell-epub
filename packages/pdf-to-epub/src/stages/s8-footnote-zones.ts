@@ -160,6 +160,8 @@ export function startsWithNoteMarker(line: Line): boolean {
   // W-2084: "1 880 000" at the foot of a table is an amount, no note 1.
   if (/^\p{Nd}{1,3}(?:\s\p{Nd}{3})+(?:\s[\p{Nd}.,%–-]+)*$/u.test(t.trimEnd()) && !evenSteps(t))
     return false;
+  // W-2321: nor is an amount with its unit ("3.200m: …", "2.5% of …") a note 3 or 2.
+  if (/^\p{Nd}{1,3}\.\p{Nd}+(?:\p{Ll}{1,2}\b|%)/u.test(t)) return false;
   // A symbol, a number followed by ".", ")" or a space, or a letter followed by "." or ")".
   // Our reading: a plain letter followed only by a space is not a marker ("A note…").
   return /^([*†‡§¶‖]+|\p{Nd}{1,3}[.)\s]|\p{Nd}{1,3}$|[a-zA-Z][.)]\s)/u.test(t);

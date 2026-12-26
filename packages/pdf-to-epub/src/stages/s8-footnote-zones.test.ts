@@ -29,6 +29,12 @@ describe("S8 note markers (W-33)", () => {
     expect(startsWithNoteMarker(line("160 180 200 220 240"))).toBe(true);
     expect(startsWithNoteMarker(line("1 880 people were asked."))).toBe(true);
   });
+  it("rejects an amount with its unit (W-2321)", () => {
+    expect(startsWithNoteMarker(line("3.200m: effects of age and expertise."))).toBe(false);
+    expect(startsWithNoteMarker(line("2.5% of the people were asked."))).toBe(false);
+    expect(startsWithNoteMarker(line("3. A note of the text."))).toBe(true);
+    expect(startsWithNoteMarker(line("3.See the first part."))).toBe(true);
+  });
 });
 
 describe("S8 note zones", () => {

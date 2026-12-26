@@ -1087,7 +1087,10 @@ function shouldJoin(
   const running = (p.lines?.length ?? 0) > 1 || ENDS_IN_WORD.test(inlineText(p.content).trimEnd());
   // The number of a note after the stop does not hide it ("… so it can grow”.81").
   const stops = endsSentence(inlineText(withoutNoteMark(p.content)));
-  if (nSeg.column && running && !stops && lowerRunsOn(p, n)) {
+  // W-2321: a comma says as much as a word in lower case, for a list of names or of duties.
+  const listed =
+    pl.pageIndex === nl.pageIndex && /,$/u.test(pl.text.trimEnd()) && likeText(p, n, nSeg);
+  if (nSeg.column && running && !stops && (listed || lowerRunsOn(p, n))) {
     const foot = apartBelow(pl, p, nSeg.onPage ?? []);
     if (foot !== undefined && foot > pl.box.y + 1.5 * lp) bodyBottom = Math.min(bodyBottom, foot);
   }
