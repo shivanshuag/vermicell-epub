@@ -11230,7 +11230,9 @@ columns, and each of those lines was read into the reference beside it. On such 
 first line of a notice set flush right at the foot ("© by the authors." over the licence) stays with
 the line below it, and S16 joins no block that opens with "©" to the block before it.
 *How it could go wrong:* a small table on a page with no other columns, whose cells part exactly at
-the book's gutter, is read by columns; before, that already held for books with one gutter.
+the book's gutter, is read by columns; before, that already held for books with one gutter. *(Changed with W-2310)* Two gutters count as one
+only when lines of this page moved one of them there. A book whose index and tables have gutters that
+overlap had its pages of one column cut in two where an example has its source at the right margin.
 
 **W-1334 A numbered turnover in an author-year list.** *(New in WP-DQ; S16 `markRange`.)* A
 one-item numbered list right after an entry that opens with an author and has no number of its own
@@ -12477,6 +12479,14 @@ the text there has more than one line and opens with no label and no drop cap, a
 sentence ends comes after the figure it ran past (S16 `insertAt`). *Origin:* new. *Why:*
 a page whose last paragraph had one line over a figure broke the sentence there. *Could go wrong:* a title as wide as the page that stops in a small
 word over a chart, with text of its size that goes on in a small letter overleaf.
+
+**W-2310 What a full line under a full stop does not say.** *(S12 `likeText`, `mayRunOn`)* A paragraph
+that ends in a full stop goes on into text that opens in lower case when its last line has no room for the
+next word ("e.g." or "bzw." at the end of a line). The two sides must now be of one type size, and on
+the same page the first is no more than 1.25 times as wide as the other's column. Before, a caption
+or a note across the page took in the text that came next. A sentence that stops in a full line also
+does not go on past text of two lines or more that opens in lower case, which is more likely its end,
+also when that text stands under a picture and was taken for its caption (changes W-2176).
 
 **W-2177 Notes whose first lines are set in far.** *(New in WP-GL; S15 `notesSetIn`; changes W-71.)*
 W-71 took a first-line indent of up to 3 em. When plain numbers stand at one place right of the

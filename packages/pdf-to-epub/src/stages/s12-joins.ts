@@ -793,7 +793,7 @@ function shouldJoin(
       !/^\p{Ll}/u.test(nStart) &&
       !(
         (capitalRunsOn(p, n, nSeg, stats) ||
-          (fullLineRunsOn(p, pSeg, n, stats) && !cross.before.some(runningText))) &&
+          (fullLineRunsOn(p, pSeg, n, stats) && !cross.before.some(mayRunOn))) &&
         ![...cross.after, ...cross.before].some((b) => displayType(b, stats))
       )
     )
@@ -871,8 +871,12 @@ function shouldJoin(
   const ns = typeSize(n);
   const marked =
     pl.pageIndex === nl.pageIndex || (ps !== undefined && ns !== undefined && !sameSize(ps, ns));
-  if (endsSentence(marked ? pText.replace(END_MARK, "") : pText) && !(small && !room))
+  if (endsSentence(marked ? pText.replace(END_MARK, "") : pText) && !(small && !room)) {
     return undefined;
+  }
+  // W-2310: a full last line under a full stop says little: the text beside a caption or under a
+  // page-wide note may open in lower case too. The two sides are then of one size and one width.
+  if (endsSentence(pText) && !likeText(p, n, nSeg)) return undefined;
   // W-38 (changed in WP-HI): a table's list of abbreviations that ends in a stop is complete.
   if (completeGlossary(p)) return undefined;
   // N is not indented, in an indented book, and starts at the margin.
@@ -915,6 +919,16 @@ function endsLevel(
   if (!/^\p{Ll}/u.test(inlineText(n.content).trimStart())) return false;
   const ends = nSeg.blocks.flatMap((b) => (b.lines ?? []).map(bottom));
   return Math.abs(Math.max(bottom(nl), ...ends) - bottom(pl)) <= lp;
+}
+
+/** W-2310: P and N are of one type size, and P is no wider than N's column on the same page. */
+function likeText(p: ParagraphBlock, n: ParagraphBlock, nSeg: Segment): boolean {
+  const [ps, ns] = [typeSize(p), typeSize(n)];
+  if (ps !== undefined && ns !== undefined && !sameSize(ps, ns)) return false;
+  if (lastLine(p)?.pageIndex !== firstLine(n)?.pageIndex) return true;
+  const widest = (blocks: Block[]) =>
+    Math.max(...blocks.flatMap((b) => (b.lines ?? []).map((l) => l.box.width)));
+  return widest([p]) <= 1.25 * widest(nSeg.blocks);
 }
 
 /** The text's last word is a lower-case one, with others before it. */
@@ -963,11 +977,13 @@ function fullLineRunsOn(
 
 /**
  * W-2176: text of more than one line that is no caption: the sentence may go on there, set in a
- * slightly different size, and not in the paragraph after it.
+ * slightly different size, and not in the paragraph after it. (Changed with W-2310) So may it in
+ * text under a picture taken for its caption, when that opens in lower case.
  */
-function runningText(b: Block): boolean {
-  if (b.kind !== "paragraph" || b.className || b.flow?.captionOf || b.flow?.noJoin) return false;
-  return (b.lines?.length ?? 0) > 1;
+function mayRunOn(b: Block): boolean {
+  if (b.kind !== "paragraph" || (b.lines?.length ?? 0) < 2) return false;
+  if (/^\p{Ll}/u.test(inlineText(b.content).trimStart())) return true;
+  return !b.className && !b.flow?.captionOf && !b.flow?.noJoin;
 }
 
 /**

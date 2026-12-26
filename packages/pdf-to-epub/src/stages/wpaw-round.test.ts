@@ -169,6 +169,21 @@ describe("W-960 a sentence runs on into a capital over a page break (WP-AW)", ()
     const r = join([[p], [between, n]], { odd: flat, even: flat });
     expect(r.rules["W-640"]).toBeUndefined();
     expect(show((r.blocks.at(-1) as ParagraphBlock).content)).toMatch(/^Mary Smith/);
+    // Nor past the sentence's own end under a picture, taken for the caption (W-2310).
+    const rest = (first: string) => {
+      const under = para(
+        [
+          line(first, 50, 60, { size: 8, page: 1 }),
+          line("others came as well.", 50, 72, { size: 8, page: 1 }),
+        ],
+        { flow: { captionOf: "f4" } } as Partial<ParagraphBlock>,
+      );
+      const open = line("and so the book was written with the help of", 50, 536, { width: 300 });
+      const next = opening(1, "Mary Smith, who read it.", { y: 84 });
+      return join([[para([open])], [under, next]], { odd: flat, even: flat }).rules["W-640"];
+    };
+    expect(rest("the people who were there. And")).toBeUndefined();
+    expect(rest("Figure 4: The people there. And")).toBe(1);
   });
 
   it("keeps a capital apart past display type or at a drop cap (should not fire)", () => {

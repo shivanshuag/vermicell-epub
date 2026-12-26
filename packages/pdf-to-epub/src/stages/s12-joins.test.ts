@@ -70,6 +70,32 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     expect(r.blocks).toHaveLength(1);
   });
 
+  it("does not join past a full stop into text of another size or width (W-2310)", () => {
+    // A caption with a full last line at the page's foot, and the body text overleaf.
+    const caption = (size: number) =>
+      para(
+        [full(0, 516), full(0, 528, "a caption that fills the line and ends.")].map((l) => ({
+          ...l,
+          size,
+        })),
+      );
+    const next = startingPage(1, "improved consistency over the years.");
+    expect(run([[caption(8)], [next]]).blocks).toHaveLength(2);
+    expect(run([[caption(10)], [next]]).blocks).toHaveLength(1);
+    // Text across the page under two columns, and the second column.
+    const column = (x: number, y: number, width: number, first: string) =>
+      para([
+        line(first, x, y, { width }),
+        line("words in a column", x, y + 12, { width }),
+        line("that can be held to be responsible for them.", x, y + 24, { width }),
+      ]);
+    const first = column(50, 504, 300, "The programme funded this");
+    const own = column(50, 504, 140, "The programme funded this");
+    const second = column(210, 60, 140, "forecasts of rain, which are costly");
+    expect(run([[first, second]]).joins.crossColumn).toBe(0);
+    expect(run([[own, second]]).joins.crossColumn).toBe(1);
+  });
+
   it("runs a sentence on past a list of abbreviations under a table, not from it (W-38)", () => {
     const p = endingPage(0, "and so we walked on towards the");
     p.lines = p.lines?.slice(0, -6);

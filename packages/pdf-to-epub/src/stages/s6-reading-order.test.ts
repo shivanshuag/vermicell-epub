@@ -409,6 +409,36 @@ describe("S6 reading order and columns", () => {
     expect(layout.regions.at(-1)?.lines).toHaveLength(2);
   });
 
+  it("W-2310: overlapping gutters of the book leave a page of text with an example whole", () => {
+    // The gutters of the book's index and of its tables. This page is one column: a paragraph's
+    // short last line stands over an example whose source is set at the right margin.
+    const gutters = [
+      { mid: 235, left: 218, right: 252, fromText: 177 },
+      { mid: 246.6, left: 229.2, right: 264, fromText: 177.6 },
+    ];
+    const grid = { gutters, pages: [0, 1, 2, 3], eligible: 5 };
+    const text = (from: number, y: number) =>
+      [0, 1, 2, 3, 4, 5].map((k) =>
+        line(`L${from + k} ${bodyText(0, from + k, 70)}`, 58, y + 12 * k, { width: 354 }),
+      );
+    const lines = [
+      ...text(0, 52),
+      line("the last words of it here:", 58, 124, { width: 128 }),
+      line("(3) I hold them", 63, 143, { width: 70 }),
+      line("tight.", 142, 143, { width: 24 }),
+      line("(Source, 2;6)", 349, 143, { width: 64 }),
+      line("I", 83, 155, { width: 3 }),
+      line("hold them tight", 99, 155, { width: 64 }),
+      line("Intended: a sentence.", 83, 170, { width: 116 }),
+      ...text(6, 188),
+    ].map((l, row) => ({ ...l, row }));
+    const layout = orderPage(page(3, lines), { grid });
+    expect(textOf(layout).map((t) => t.split(" ")[0])).toEqual(
+      "L0 L1 L2 L3 L4 L5 the (3) tight. (Source, I hold Intended: L6 L7 L8 L9 L10 L11".split(" "),
+    );
+    expect(layout.regions).toHaveLength(1);
+  });
+
   it("reads a full-width caption set close above two columns as a band (W-23, WP-C)", () => {
     const caption = [0, 1, 2, 3, 4, 5].map((k) =>
       line(`Cap${k} ${bodyText(4, k, 90)}`, 50, 60 + 10 * k, { width: 430, size: 8 }),

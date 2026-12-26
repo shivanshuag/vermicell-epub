@@ -929,12 +929,14 @@ function fitGrid(
   // many rows or fewer cross the gap (one gap taking several grid gutters is one gutter).
   const pageWide = GRID_PAGE_WIDE * textWidth;
   const within: Gutter[] = [];
+  const shifted = new Set<Gutter>();
   const through = Math.max(1, Math.round(COLUMN_CROSS_FACTOR * rowCount));
   for (const g of gridWithin) {
     const across = crossers(g, pageWide);
     const moved =
       groupRows(across).length > through ? movedGutter(lines, across, g, em, pageWide) : undefined;
     const m = moved && groupRows(crossers(moved, pageWide)).length <= through ? moved : g;
+    if (m !== g) shifted.add(m);
     if (!within.some((w) => w.left === m.left && w.right === m.right)) within.push(m);
   }
   // W-780 (WP-AM): grid gutters closer than a column's room (W-24's characters per row at half
@@ -959,9 +961,13 @@ function fitGrid(
   );
   // W-2263: the odd and the even pages' gutters can both have moved to one gap of this page: one
   // gutter. Counted as two, they asked for a third column between them, and none was found.
+  // (Changed with W-2310) Only when lines of this page moved one there: two gutters of a book's
+  // index and tables that overlap say nothing of a page of text with examples set in.
+  const meets = (g: Gutter, h: Gutter) =>
+    (shifted.has(g) || shifted.has(h)) && g.left < h.right && h.left < g.right;
   const inside = within
     .filter((g) => crossing(g) <= allowed)
-    .filter((g, i, all) => !all.slice(0, i).some((h) => g.left < h.right && h.left < g.right));
+    .filter((g, i, all) => !all.slice(0, i).some((h) => meets(g, h)));
   if (inside.length === 0) return [];
   inside.sort((a, b) => a.mid - b.mid);
   if (rowCount >= COLUMN_MIN_ROWS && validColumns(lines, inside, em)) return inside;
