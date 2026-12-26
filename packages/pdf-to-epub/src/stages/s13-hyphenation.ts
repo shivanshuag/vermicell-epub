@@ -4,7 +4,7 @@
 // each marker: join the word, keep the hyphen, or put the book's dash spacing.
 
 import { HYPHEN_BOOK_WORD_EVIDENCE_MIN, HYPHEN_HALF_MIN_COUNT } from "../constants.ts";
-import type { Block, Inline } from "../types.ts";
+import type { Block, Inline, Line } from "../types.ts";
 import { inlineText } from "./s11-inline-styles.ts";
 import { sameStyle, wordStyles } from "./s11-word-styles.ts";
 
@@ -297,6 +297,9 @@ export function resolveHyphens(
   lexicon: Lexicon = buildLexicon(blocks),
   /** W-700: the body's own "does not hyphenate" verdict, for the notes decided after S15. */
   bookUnhyphenated?: boolean,
+  /** W-2260: the lines of references that looked like notes. Like notes, they have no say in the
+   * book's verdict, which is about its text. */
+  listed: ReadonlySet<Line> = new Set(),
 ): HyphenationResult {
   const result: HyphenationResult = {
     joined: 0,
@@ -311,7 +314,9 @@ export function resolveHyphens(
   };
   // W-53: the book's own dash style; unspaced unless spaced dashes are the majority.
   const spacedDashes = lexicon.dashes.spaced > lexicon.dashes.unspaced;
-  const unhyphenated = bookUnhyphenated ?? doesNotHyphenate(blocks, lexicon);
+  const text = listed.size ? withoutLines(blocks, listed) : blocks;
+  const unhyphenated =
+    bookUnhyphenated ?? doesNotHyphenate(text, listed.size ? buildLexicon(text) : lexicon);
   result.unhyphenated = unhyphenated;
   if (unhyphenated && bookUnhyphenated === undefined) fire("W-52.no-hyphenation");
   const titles = new Map(
@@ -446,6 +451,14 @@ function hyphenWords(
   );
   const after = (/^[\p{L}\p{M}\p{N}'’\-‐]+/u.exec(nextText)?.[0] ?? "").replace(/['’\-‐]+$/, "");
   return { before, after };
+}
+
+/** The blocks, and the items of the lists in them, that are not made of these lines alone. */
+function withoutLines(blocks: Block[], lines: ReadonlySet<Line>): Block[] {
+  const kept = (own?: Line[]) => !own?.length || own.some((l) => !lines.has(l));
+  return blocks
+    .filter((b) => kept(b.lines))
+    .map((b) => (b.kind === "list" ? { ...b, items: b.items.filter((i) => kept(i.lines)) } : b));
 }
 
 /**

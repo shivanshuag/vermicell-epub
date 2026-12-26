@@ -200,9 +200,9 @@ export function emptyReport(extractor: string): Report {
 const nonSpace = (text: string) => text.replace(/\s/g, "").length;
 const linesChars = (lines: Line[]) => lines.reduce((n, l) => n + nonSpace(l.text), 0);
 /** The top of a page's notes, or of a list of references that looked like notes: its text ends there. */
-const textEnd = (notes: Line[], listTop = Number.POSITIVE_INFINITY): number | undefined =>
-  notes.length || Number.isFinite(listTop)
-    ? Math.min(listTop, ...notes.map((l) => l.box.y))
+const textEnd = (notes: Line[], listed: Line[] = []): number | undefined =>
+  notes.length || listed.length
+    ? Math.min(...[...notes, ...listed].map((l) => l.box.y))
     : undefined;
 
 /**
@@ -887,7 +887,7 @@ async function convertOnce(
     const noteSize = timed("s8", () => bookNoteSize(layouts));
     let notesPage = -2;
     let previousText: Line[] = [];
-    const listTops = new Map<number, number>();
+    const listed = new Map<number, Line[]>();
     for (const page of pages) {
       if (page.index % 16 === 0) await yieldToEventLoop();
       signal?.throwIfAborted();
@@ -905,7 +905,7 @@ async function convertOnce(
         }),
       );
       previousText = zones.regions.flatMap((r) => r.lines);
-      if (zones.listTop !== undefined) listTops.set(page.index, zones.listTop);
+      if (zones.listed?.length) listed.set(page.index, zones.listed);
       const reference = referencePages.get(page.index);
       if (reference) {
         pageBlocks.push(reference);
@@ -989,7 +989,7 @@ async function convertOnce(
           index: pb.pageIndex,
           label: pageLabel(pb.pageIndex),
           blocks: pb.blocks,
-          noteTop: textEnd(pb.notes, listTops.get(pb.pageIndex)),
+          noteTop: textEnd(pb.notes, listed.get(pb.pageIndex)),
           equations: pageAt
             .get(pb.pageIndex)
             ?.floats?.filter((f) => f.kind === "equation")
@@ -1026,7 +1026,9 @@ async function convertOnce(
 
     // S13 hyphenation: every join marker S9–S12 left is decided and removed here.
     stage("s13");
-    const hyphens = timed("s13", () => resolveHyphens(joined.blocks));
+    const hyphens = timed("s13", () =>
+      resolveHyphens(joined.blocks, undefined, undefined, new Set([...listed.values()].flat())),
+    );
     addRules(hyphens.rules);
     report.hyphens = { joined: hyphens.joined, kept: hyphens.kept };
     inspect?.("hyphens", hyphens);

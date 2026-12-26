@@ -152,3 +152,71 @@ describe("S13 hyphenation (W-50…W-53)", () => {
     expect(show((p as ParagraphBlock).content)).toBe("a beautiful and self-aware day");
   });
 });
+
+describe("S13 references that looked like notes (W-2260)", () => {
+  // Ten real compounds and two broken words: a book set without word breaks, by its text alone.
+  const compounds = "red green blue brown black white grey pink gold teal".split(" ");
+  const broken = (pairs: string[][], y: number): Line[] =>
+    pairs.flatMap(([a, b], i) => [
+      line(`the ${a}-`, 50, y + 24 * i),
+      line(`${b} one.`, 50, y + 12 + 24 * i),
+    ]);
+  const book = () => {
+    const text = para(broken([...compounds.map((c) => [c, "tinted"]), ["beauti", "ful"]], 60));
+    const entries = [
+      para(
+        broken(
+          [
+            ["wonder", "ful"],
+            ["char", "acter"],
+          ],
+          400,
+        ),
+      ),
+      para(
+        broken(
+          [
+            ["pat", "tern"],
+            ["sur", "face"],
+          ],
+          460,
+        ),
+      ),
+    ];
+    const words = textPara("a beautiful wonderful character pattern surface");
+    return { text, entries, words };
+  };
+
+  it("have no say in whether the book hyphenates", () => {
+    const { text, entries, words } = book();
+    const listed = new Set(entries.flatMap((e) => e.lines ?? []));
+    const r = resolveHyphens([text, words, ...entries], undefined, undefined, listed);
+    expect(r.unhyphenated).toBe(true);
+    expect(show(text.content)).toContain("the red-tinted one.");
+    // Their own broken words are still decided by the book's words.
+    expect(show((entries[0] as ParagraphBlock).content)).toContain("wonderful");
+  });
+
+  it("nor as items of a list that the text's own items share", () => {
+    const { text, entries, words } = book();
+    const own = textPara("An item of the text.");
+    const item = (p: ParagraphBlock) => ({ marker: "", content: p.content, lines: p.lines });
+    const list: Block = {
+      kind: "list",
+      id: "l",
+      pageIndex: 0,
+      ordered: true,
+      items: [own, ...entries].map(item),
+      lines: [own, ...entries].flatMap((p) => p.lines ?? []),
+    };
+    const listed = new Set(entries.flatMap((e) => e.lines ?? []));
+    expect(resolveHyphens([text, words, list], undefined, undefined, listed).unhyphenated).toBe(
+      true,
+    );
+  });
+
+  it("while a book's other text has one", () => {
+    const { text, entries, words } = book();
+    expect(resolveHyphens([text, words, ...entries]).unhyphenated).toBe(false);
+  });
+});

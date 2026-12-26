@@ -437,7 +437,7 @@ function noteZone(
   let noteTop = Number.NEGATIVE_INFINITY;
   let references = false;
   const under = new Map<number, { from: number; at: number }>();
-  let listTop: number | undefined;
+  const listed: Line[] = [];
   for (const ri of footRegions(regions)) {
     // W-33 (changed with W-2130): a note goes on in a column beside it or below it, never in text
     // that ends above the note's own first line (the labels of a chart over its source line).
@@ -466,7 +466,7 @@ function noteZone(
       references = true;
       const at = goesOnUnderText(zone.notes, regions[ri + 1]);
       if (at !== undefined) under.set(ri, { from: zone.at, at });
-      listTop = Math.min(listTop ?? Number.POSITIVE_INFINITY, (zone.notes[0] as Line).box.y);
+      listed.push(...zone.notes);
       continue;
     }
     if (notes.length === 0) continuesNote = zone.continues;
@@ -484,7 +484,7 @@ function noteZone(
     for (const [ri, at] of split.cut) cut.set(ri, at);
   }
   if (notes.length === 0 || measures(notes)) {
-    if (!under.size) return { pageIndex, regions, notes: [], continuesNote: false, listTop };
+    if (!under.size) return { pageIndex, regions, notes: [], continuesNote: false, listed };
     notes.length = 0;
     continuesNote = false;
     cut.clear();
@@ -507,7 +507,7 @@ function noteZone(
     }),
     notes,
     continuesNote,
-    listTop,
+    listed,
   };
 }
 

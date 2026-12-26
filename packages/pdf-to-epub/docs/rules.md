@@ -11507,7 +11507,9 @@ text raises fewer than half of their numbers, and the list shows outside the zon
 number before stands, in the same size, in the text above or on the page before; or the list opens with 1 right under its
 heading or with the heading above on its page; or it opens with 1, has three entries or more, and the
 text after the zone goes on with the next. A list under the text of one column that goes on under the
-text of the next is read after the text of both. *Why:* a list set small that goes on at the top of a column or a page, or
+text of the next is read after the text of both. Such a list has no more say than notes have (W-700) in
+whether the book hyphenates (W-52; S13 `withoutLines`): in a short paper the broken words of a few
+entries turned that verdict, and compounds at line ends in the text lost their hyphens. *Why:* a list set small that goes on at the top of a column or a page, or
 that starts under the last lines of the text, has all the signs of a zone of notes. Its entries became
 loose small paragraphs without the list, or "notes" linked from numbers that meant something else.
 *Not:* a note under a list of references has its mark in the text, or a number that does not count on

@@ -785,8 +785,8 @@ export interface BookStats {
 
 /** S8 output: a page's body regions with the note zone taken out (W-33). */
 export interface PageZones {
-  /** W-2260: the top of a list of references that looked like notes: the text ends above it. */
-  listTop?: number;
+  /** W-2260: the lines of a list of references that looked like notes: the text ends above them. */
+  listed?: Line[];
   pageIndex: number;
   /** The body regions, in reading order, without the note lines. */
   regions: Region[];

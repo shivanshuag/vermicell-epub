@@ -444,7 +444,7 @@ describe("S8 reference lists that look like notes (W-2260)", () => {
     const left = region([...body(), ...small(entries(1, 3))]);
     const z = findNoteZone(0, [left, right], s);
     expect(z.notes).toHaveLength(0);
-    expect(z.listTop).toBeDefined();
+    expect(z.listed?.length).toBeGreaterThan(0);
     // The text of both columns first, then the list.
     expect(z.regions.map((r) => r.lines.length)).toEqual([body().length, body().length, 3, 3]);
     expect(z.regions[2]?.lines[0]?.text).toMatch(/^1 /);
