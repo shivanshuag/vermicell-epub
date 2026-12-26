@@ -2858,6 +2858,13 @@ lines and verify every run is accounted for exactly once.
    - is at least `COLUMN_MIN_GUTTER_EM` wide.
 3. The column boundary sits at the middle of the gutter.
 
+*(Changed in WP-IG.)* A line of the same size (`SAME_SIZE_TOL`) that starts within its own size of
+a line of prose's start (W-520's test), its baseline a whole size or more down, is the next line of
+that text and a row of
+its own, however much their boxes overlap: a subscript's font can claim a box that reaches half over
+the next line, and the one word of a paragraph's last line then came before the line it ends. Under a
+fraction's numerator the rows stay one.
+
 *(Changed in paper round.)* The gutter's blank range is narrowed to where no column line starts
 or ends: a run that ends inside the found range moves its left edge right, one that starts
 inside it moves its right edge left. A line whose words meet across the range with less than an

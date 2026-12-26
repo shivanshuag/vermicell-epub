@@ -536,6 +536,20 @@ describe("S6 reading order and columns", () => {
     const rows = groupRows([line("a", 10, 100), line("b", 100, 107), line("c", 200, 114)]);
     expect(rows.map((r) => r.length)).toEqual([2, 1]);
   });
+
+  it("keeps the next line of a paragraph a row of its own under a tall box", () => {
+    // The first line's subscripts come from a font whose box reaches half over the next line.
+    const first = line("where the norm is given by the sum in Theorem", 54, 100, { width: 400 });
+    first.box = { ...first.box, height: first.box.height + 10 };
+    const next = (x: number) => line("2.1.", x, 114, { width: 20 });
+    expect(groupRows([first, next(53.9)]).map((r) => r.length)).toEqual([1, 1]);
+    // The rows of a fraction set as text are one row still.
+    const over = line("Duration", 54, 100, { width: 60 });
+    over.box = { ...over.box, height: over.box.height + 10 };
+    expect(groupRows([over, line("1 + y", 54, 114, { width: 30 })])).toHaveLength(1);
+    // A piece beside the tall one, not under its start, is still in its row.
+    expect(groupRows([first, next(470)]).map((r) => r.length)).toEqual([2]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------

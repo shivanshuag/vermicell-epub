@@ -1337,7 +1337,18 @@ export function groupRows(lines: Line[]): Line[][] {
 
 function sameRow(a: Line, b: Line): boolean {
   const small = Math.min(a.size, b.size);
-  if (Math.abs(a.baseline - b.baseline) < BASELINE_TOL * small) return true;
+  const off = Math.abs(a.baseline - b.baseline);
+  if (off < BASELINE_TOL * small) return true;
+  // W-23 (changed in WP-IG): a line of the same size that starts under the other one's start, a
+  // whole size or more down, is the next line of its text, however far a font's tall box (a
+  // subscript's) makes the first reach. The upper one (`a`) is prose: a fraction's rows stay one.
+  const under =
+    off >= small &&
+    prose(a.text) &&
+    Math.abs(a.size - b.size) <= SAME_SIZE_TOL * small &&
+    Math.abs(a.box.x - b.box.x) <= small &&
+    Math.min(a.box.width, b.box.width) > small;
+  if (under) return false;
   const overlap =
     Math.min(a.box.y + a.box.height, b.box.y + b.box.height) - Math.max(a.box.y, b.box.y);
   return overlap > ROW_OVERLAP * Math.min(a.box.height, b.box.height);
