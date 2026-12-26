@@ -217,6 +217,65 @@ describe("W-2296: a Greek capital read as its code", () => {
     expect(check(BARRED, "A", ["Λ"]).text).toBeUndefined();
   });
 
+  // W-2301
+  const ring = (wide: number, thick: number): Point[][] => {
+    const oval = (rx: number, ry: number, way: number) =>
+      Array.from({ length: 24 }, (_, k): Point => {
+        const turn = (way * k * Math.PI) / 12;
+        return [0.4 + rx * Math.cos(turn), 0.35 + ry * Math.sin(turn)];
+      });
+    return [oval(wide / 2, 0.36, 1), oval(wide / 2 - thick, 0.36 - thick, -1)];
+  };
+
+  it("never reads a ring with nothing inside as Θ (should not fire)", () => {
+    for (const wide of [0.36, 0.44, 0.5, 0.58, 0.66, 0.74, 0.8])
+      for (const thick of [0.03, 0.06, 0.09, 0.12])
+        for (const text of ["z", "3", "l"])
+          expect(check(shape(...ring(wide, thick)), text, ["Θ"]).text).toBeUndefined();
+  });
+
+  it("reads a ring with a bar inside as Θ (should fire)", () => {
+    const theta = shape(...ring(0.7, 0.08), bar(0.25, 0.31, 0.55, 0.39));
+    expect(check(theta, "2", ["Θ"]).text).toBe("Θ");
+  });
+
+  it("keeps the text where another character is clearly nearer (should not fire)", () => {
+    // the letter "u", in a glyph named as "Υ"
+    const U = shape([
+      [0.07, 0.52],
+      [0.07, 0.14],
+      [0.12, 0.02],
+      [0.22, -0.01],
+      [0.33, 0.02],
+      [0.4, 0.08],
+      [0.4, 0],
+      [0.48, 0],
+      [0.48, 0.52],
+      [0.4, 0.52],
+      [0.4, 0.18],
+      [0.33, 0.09],
+      [0.24, 0.06],
+      [0.17, 0.09],
+      [0.15, 0.16],
+      [0.15, 0.52],
+    ]);
+    expect(check(U, "n", ["Υ"]).text).toBeUndefined();
+  });
+
+  it("asks for the name of the very glyph, not for the names in its font", () => {
+    const asked: string[] = [];
+    const e = { glyph: {}, font: "f", drawn: "x", given: "1", text: "1", uses: 1 };
+    new GlyphShapes().check([e], {
+      outline: () => DELTA,
+      fontName: () => "",
+      greek: (font, drawn) => {
+        asked.push(font + drawn);
+        return [];
+      },
+    });
+    expect(asked).toEqual(["fx"]);
+  });
+
   it("leaves other texts to the readers before it (should not fire)", () => {
     expect(check(DELTA, "∇", ["Δ"]).text).toBeUndefined();
   });

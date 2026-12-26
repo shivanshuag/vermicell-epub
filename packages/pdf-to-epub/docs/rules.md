@@ -1875,12 +1875,21 @@ caption) and W-92 (quantities' names; a sentence's line).
 check of W-2295.)* A maths font without an encoding in the PDF can keep its Greek capitals at the
 codes of digits and letters. pdf.js then gives the code itself, "1" for "Δ", though the font
 program names the glyph ("Delta1"). A glyph read as one digit or plain Latin letter becomes a Greek
-capital if two things say so: the font program lists that capital's name, in any of its forms
-("Delta1", "Phi.alt"), and the outline is near that capital (`LOOSELY`) and at least twice as far
-(`LOOSELY_APART`) from the character it was read as. Only the eleven capitals no Latin letter is
+capital if two things say so: the font program gives that very glyph the capital's name, in any of
+its forms ("Delta1", "Phi.alt"), and the outline is near that capital (`LOOSELY`) and at least twice
+as far (`LOOSELY_APART`) from the character it was read as. Only the eleven capitals no Latin letter is
 drawn like are taken, and none where two listed ones fit. No layout of a font is assumed, and no
 digit becomes another. The change is listed in the report. *Why:* a table's "%Δ" read "%1".
-*Could go wrong:* nothing seen; a bold "Λ" as near to "A" keeps its wrong text.
+*Could go wrong:* see W-2301; a bold "Λ" as near to "A" keeps its wrong text.
+
+**W-2301 A plain zero is no "Θ".** *(New in WP-IG, extractor, inside W-2296.)* W-2296 first asked
+only whether the capital's name was anywhere in the font. A full text font names them all, so a font
+whose codes are mixed up had its zero, its "e" and its "u" taken for "Θ" and "Υ". The name must now
+be the glyph's own; a glyph is not read as a capital if any other character, small Greek letters
+included, is clearly nearer (`APART`); and "Θ" needs ink in its middle, so a ring with nothing
+inside is never one. The mixed-up text itself stays as the file gives it and is reported: its digits
+are other digits, and one digit is never changed to another. *Why:* a chart's years 2014, 2015 read
+"lΘS:", "lΘS9". *Could go wrong:* nothing seen; every capital W-2296 was made for is still read.
 
 **W-2291 A minus, or another sign a value hangs on, that came through with no text.** *(New in WP-IG,
 extractor, `font-names.ts` and `minus-signs.ts`, inside the check of W-2295.)* A maths font without

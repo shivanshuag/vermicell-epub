@@ -14,6 +14,7 @@ import {
   pictureBox,
   type References,
   references,
+  SIDE,
 } from "./glyph-pictures.ts";
 import {
   digitTwice,
@@ -34,7 +35,7 @@ const CLEARLY = 4;
 const APART = 1.6;
 /** A distance no less than this (two pixels' worth) is used where one is nearly nothing. */
 const FLOOR = 1;
-/** W-2296: a letter its font names may be drawn this far from its reference, ... */
+/** W-2296: a letter its glyph is named may be drawn this far from its reference, ... */
 const LOOSELY = 40;
 /** ... if each character of the text lies this many times farther. */
 const LOOSELY_APART = 2;
@@ -252,22 +253,37 @@ function nearestTo(picture: Float32Array, c: string): number {
   return best;
 }
 
-/** W-2296: the one letter of a font's names that a glyph is drawn like and its text is not. */
+/** Whether a picture has ink in its middle: a "Θ" has, a ring has not. */
+function inkInside(picture: Float32Array): boolean {
+  const middle = [SIDE / 2 - 1, SIDE / 2];
+  return middle.some((row) => middle.every((column) => (picture[row * SIDE + column] ?? 0) > 1));
+}
+
+/**
+ * W-2296, W-2301: the Greek capital a glyph is named, if it is drawn as that letter and not as its
+ * text, and no other character, nor a small letter, is clearly nearer.
+ */
 export function namedLetter(
   picture: Float32Array,
   text: string,
   letters: readonly string[],
 ): string | undefined {
+  const refs = references();
   const given = nearestTo(picture, text);
+  // a character with no reference proves nothing
+  if (given === Number.POSITIVE_INFINITY) return undefined;
   const like = letters.filter((letter) => {
-    const own = nearestTo(picture, letter);
-    // a character with no reference proves nothing
-    return (
-      own <= LOOSELY &&
-      given < Number.POSITIVE_INFINITY &&
-      given >= LOOSELY_APART * Math.max(own, FLOOR) &&
-      !sameShape(letter, text)
-    );
+    if (sameShape(letter, text) || (letter === "Θ" && !inkInside(picture))) return false;
+    let own = Number.POSITIVE_INFINITY;
+    let other = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < refs.count; i++) {
+      const c = refs.text[i] as string;
+      if (sameShape(c, letter) && !/^\p{Ll}$/u.test(c))
+        own = Math.min(own, distance(picture, refs, i, own));
+      else other = Math.min(other, distance(picture, refs, i, other));
+    }
+    const near = Math.max(own, FLOOR);
+    return own <= LOOSELY && given >= LOOSELY_APART * near && own < APART * Math.max(other, FLOOR);
   });
   return like.length === 1 ? like[0] : undefined;
 }
@@ -351,8 +367,8 @@ export const noGlyphs = (): GlyphTally => ({ agree: 0, unsure: 0, unchecked: 0, 
 export interface GlyphSource {
   outline(font: string, drawn: string): ArrayLike<number> | undefined;
   fontName(font: string): string;
-  /** W-2296: the Greek capitals a font's own program names. */
-  greek?(font: string): string[];
+  /** W-2296, W-2301: the Greek capitals its own program names that glyph. */
+  greek?(font: string, drawn: string): string[];
   /** W-2291: the signs it names that glyph. */
   signs?(font: string, drawn: string): string[];
 }
@@ -451,8 +467,8 @@ export class GlyphShapes {
     return settled;
   }
 
-  /** W-2296: the digits and plain letters that are Greek capitals by the font's names and by their
-   * shape. */
+  /** W-2296: the digits and plain letters that are Greek capitals by their own name in the font and
+   * by their shape. */
   #settleGreek(
     evidence: GlyphEvidence[],
     from: GlyphSource,
@@ -463,10 +479,11 @@ export class GlyphShapes {
       if (!/^[0-9A-Za-z]$/.test(e.text) || this.#masked.has(e.font)) continue;
       const { kind } = this.verdict(e, from);
       if (kind === "agrees" || kind === "unchecked") continue;
-      let letters = this.#greek.get(e.font);
+      const key = `${e.font}\n${e.drawn}`;
+      let letters = this.#greek.get(key);
       if (!letters) {
-        letters = from.greek?.(e.font) ?? [];
-        this.#greek.set(e.font, letters);
+        letters = from.greek?.(e.font, e.drawn) ?? [];
+        this.#greek.set(key, letters);
       }
       const picture = letters.length ? this.#picture(e, from) : undefined;
       const text = picture && namedLetter(picture, e.text, letters);
