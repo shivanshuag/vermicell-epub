@@ -15,6 +15,7 @@ import type {
 import { MAX_PATHS_PER_PAGE, ROTATION_TOL } from "../constants.ts";
 import { encodePng } from "../epub/png.ts";
 import {
+  type ItemPlace,
   type NamedGlyph,
   renameByGlyphs,
   reorderByGlyphs,
@@ -75,6 +76,7 @@ import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
 import { glyphNames, greekCapitals, lostSigns } from "./font-names.ts";
 import { type GlyphEvidence, GlyphShapes, type GlyphTally } from "./glyph-decision.ts";
+import { inkedSpace, isLoaded } from "./inked-spaces.ts";
 import { closeLetterGaps, letterGapsWanted } from "./letter-gaps.ts";
 import { givenTwice } from "./masked-maths.ts";
 import {
@@ -2182,21 +2184,24 @@ function reorderGlyphItems(drawn: PageGlyphs, items: TextEntry[]): TextEntry[] {
   const words = items.filter((e): e is GlyphEntry => !isMarker(e));
   const done = new Set<number>();
   const used = new Set<number>();
-  const named = renameByGlyphs(words, drawn.glyphs, done, used);
+  const places = new Map<number, ItemPlace>();
+  const named = renameByGlyphs(words, drawn.glyphs, done, used, places);
+  const inked = (list: TextEntry[]) => placeInked(drawn, list, places, used);
+  const unplaced = new Set([...used, ...(drawn.inked?.keys() ?? [])]);
   // W-1750: a letter read for a glyph the PDF has as a space, but not placed in the text.
-  const lost = unplacedNames(drawn.glyphs, used).map(writingOrder);
+  const lost = unplacedNames(drawn.glyphs, unplaced).map(writingOrder);
   if (lost.length) drawn.unread = [...(drawn.unread ?? []), ...lost];
   const rest = done.size ? words.filter((_, i) => !done.has(i)) : words;
   const reordered = reorderByGlyphs(
     rest,
     drawn.glyphs.map((g) => g.text),
   );
-  if (named === words && reordered === rest) return items;
+  if (named === words && reordered === rest) return inked(items);
   const fixed = [...named];
   let r = 0;
   for (let i = 0; i < fixed.length; i++) if (!done.has(i)) fixed[i] = reordered[r++] as GlyphEntry;
   let k = 0;
-  return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
+  return inked(items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry))));
 }
 
 /** The page's text items changed one for one, whatever marks stand between them. */
@@ -2238,6 +2243,8 @@ export interface PageGlyphs {
   maths?: Map<string, MathRead[]>;
   /** W-2291: the fonts whose minus has a bar longer than its advance. */
   bars?: Map<string, MinusBar>;
+  /** W-2306: where the letters stand that the file calls spaces, by their place in `glyphs`. */
+  inked?: Map<number, GlyphSpot>;
   /** W-1910, W-1911: a font that may draw Hindi at the codes of Latin letters is on the page. */
   maybeLegacy?: boolean;
   /** W-2077: the accents drawn back over the letter before them. */
@@ -2265,6 +2272,8 @@ interface GlyphFacts {
   list?: "suspects" | "letters";
   /** W-2295: how often the page draws it. */
   uses: number;
+  /** W-2306: drawn at least once where it is seen. */
+  seen?: boolean;
 }
 
 /** W-1793: a glyph read as a maths sign: its place in `PageGlyphs.glyphs`, and its object. */
@@ -2324,6 +2333,7 @@ export function pageGlyphs(
   const accents = backAccents();
   const fore = foreAccents();
   const narrow = narrowLetters();
+  const inked = new Map<number, GlyphSpot>();
   // W-2202: each font's glyphs seen on the page
   const looked = new Map<string, AccentGlyph[]>();
   const MOVES = new Set([
@@ -2436,7 +2446,7 @@ export function pageGlyphs(
             // outline; those it loaded are in the private use areas
             const { fontChar = "" } = g as { fontChar?: string };
             const id = font;
-            const loaded = /^[\ue000-\uf8ff\u{100000}-\u{10fffd}]$/u.test(fontChar);
+            const loaded = isLoaded(fontChar);
             list.push({
               code: originalCharCode,
               text: text ?? unicode,
@@ -2446,11 +2456,12 @@ export function pageGlyphs(
           if (width !== undefined && width <= NO_WIDTH) maybeLegacy = true;
         }
         facts.uses++;
+        facts.seen ||= !pen.hidden();
         narrow.show(font, unicode, pen.hidden() ? undefined : facts.bodyEnd, pen.step);
         const { text } = facts;
         run = facts.letter ? run + 1 : 0;
         if (run >= WORD_MIN_LETTERS) wordy.add(font);
-        const at: Pick<NamedGlyph, "moved" | "near" | "originalCharCode" | "code"> = moved
+        const at: Pick<NamedGlyph, "moved" | "near" | "originalCharCode" | "code" | "apart"> = moved
           ? { moved }
           : {};
         if (at.moved && glyphs.length && near(glyphs.at(-1)?.text ?? "")) at.near = true;
@@ -2473,6 +2484,13 @@ export function pageGlyphs(
             code: originalCharCode as number,
             text: unicode,
           });
+        }
+        // W-2306: glyphs the file calls spaces that draw something
+        const space = !pen.hidden() && inkedSpace(unicode, (g as { fontChar?: string }).fontChar);
+        if (space) inked.set(glyphs.length, pen.at());
+        if (space || inked.has(glyphs.length - 1)) {
+          const from = pen.offset();
+          if (from && Math.abs(from[1]) <= PIECE_GAP && from[0] > WORD_GAP) at.apart = true;
         }
         drawnAs.push(g);
         if (text === undefined) glyphs.push({ text: unicode, font, ...at });
@@ -2512,14 +2530,18 @@ export function pageGlyphs(
     glyphs.forEach((g, i) => {
       const text = seen.settled.get(drawnAs[i] as object);
       if (text === undefined) return;
-      glyphs[i] = { ...g, named: text };
+      const spot = inked.get(i);
+      glyphs[i] = { ...g, named: text, ...(spot ? { inked: true } : {}) };
       names.set(drawnAs[i] as object, text);
     });
+  keepWholeRuns(glyphs, inked, (i) => seen?.unread.has(drawnAs[i] as object) === true);
+  if (inked.size) dropDrawnTwice(pdfjs, ops, glyphs, inked);
   const bars = seen?.settled.size ? minusBars(page, factsOf, seen.settled) : undefined;
   return {
     glyphs,
     ...(seen ? { shapes: seen.tally } : {}),
     ...(bars?.size ? { bars } : {}),
+    ...(inked.size ? { inked } : {}),
     names,
     objects: coded,
     ...(maths.size ? { maths } : {}),
@@ -2529,6 +2551,167 @@ export function pageGlyphs(
     narrow: renamed?.size ? narrowNamed(page, OPS, ops, renamed, factsOf, names) : narrow.found,
     hyphens,
   };
+}
+
+/** W-2306: glyphs called spaces that stand this near each other (em), with nothing else drawn
+ * between them, are one word, phrase or formula. */
+const ONE_PHRASE = 2;
+
+/** W-2306: these are read whole or not at all: with a glyph of it unread, "600" would become "6"
+ * and a fraction the one digit of it that is known. */
+function keepWholeRuns(
+  glyphs: NamedGlyph[],
+  inked: Map<number, GlyphSpot>,
+  unread: (i: number) => boolean,
+) {
+  let run: number[] = [];
+  const close = () => {
+    const whole = !run.some(unread);
+    for (const i of run) {
+      const { named, inked: read, ...rest } = glyphs[i] as NamedGlyph;
+      if (whole && read) continue;
+      if (read) glyphs[i] = rest;
+      inked.delete(i);
+    }
+    run = [];
+  };
+  const end = ({ transform: [a, b, , , e, f], width }: GlyphSpot) => {
+    const long = Math.hypot(a, b) || 1;
+    return [e + (a / long) * width, f + (b / long) * width] as const;
+  };
+  const follows = (last: number, i: number) => {
+    for (let k = last + 1; k < i; k++) if (glyphs[k]?.text.trim()) return false;
+    const [from, to] = [inked.get(last) as GlyphSpot, inked.get(i) as GlyphSpot];
+    const [x, y] = end(from);
+    const em = Math.max(...[from, to].map((s) => Math.hypot(s.transform[2], s.transform[3])));
+    return Math.hypot(to.transform[4] - x, to.transform[5] - y) <= ONE_PHRASE * em;
+  };
+  for (const i of [...inked.keys()]) {
+    const last = run.at(-1);
+    if (last !== undefined && !(inked.has(last) && follows(last, i))) close();
+    run.push(i);
+  }
+  close();
+}
+
+/** W-2306: a letter that the page also draws as itself in the same place is not read again. */
+const SAME_PLACE = 0.25;
+function dropDrawnTwice(
+  pdfjs: Pdfjs,
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  glyphs: NamedGlyph[],
+  inked: Map<number, GlyphSpot>,
+) {
+  const texts = new Set([...inked.keys()].map((i) => glyphs[i]?.named));
+  const spots = new Map<string, Matrix[]>();
+  const pen = textPen(pdfjs.OPS);
+  ops.fnArray.forEach((fn, i) => {
+    const args = (ops.argsArray[i] ?? []) as unknown[];
+    pen.follow(fn, args);
+    if (fn !== pdfjs.OPS.showText || !Array.isArray(args[0])) return;
+    for (const g of args[0]) {
+      pen.show(g);
+      const text = (g as DrawnGlyph | null)?.unicode;
+      if (!text || !texts.has(text)) continue;
+      const list = spots.get(text) ?? [];
+      spots.set(text, list);
+      list.push(pen.at().transform);
+    }
+  });
+  for (const [i, { transform }] of [...inked]) {
+    const { named, ...rest } = glyphs[i] as NamedGlyph;
+    const [, , c, d, e, f] = transform;
+    const near = SAME_PLACE * Math.hypot(c, d);
+    if (!spots.get(named as string)?.some((m) => Math.hypot(m[4] - e, m[5] - f) <= near)) continue;
+    glyphs[i] = rest;
+    inked.delete(i);
+  }
+}
+
+/**
+ * W-2306: puts the letters the file calls spaces in the text. Those read into an item's ends give
+ * it their width; a run that is in no item (pdf.js makes none of white space alone) becomes one,
+ * after the last item drawn before it in the same marked content.
+ */
+function placeInked(
+  drawn: PageGlyphs,
+  items: TextEntry[],
+  places: ReadonlyMap<number, ItemPlace>,
+  used: Set<number>,
+): TextEntry[] {
+  const { inked, glyphs } = drawn;
+  if (!inked) return items;
+  const end = ({ transform: [a, b, , , e, f], width }: GlyphSpot): [number, number] => {
+    const long = Math.hypot(a, b) || 1;
+    return [e + (a / long) * width, f + (b / long) * width];
+  };
+  const out: TextEntry[] = [];
+  /** Per item kept: the last glyph drawn for it, and the marks before it. */
+  const order: Array<{ glyph?: number; marks: number }> = [];
+  let marks = 0;
+  let k = 0;
+  for (const item of items) {
+    if (isMarker(item)) {
+      marks++;
+      out.push(item);
+      order.push({ marks });
+      continue;
+    }
+    const place = places.get(k++);
+    let entry = item;
+    const lead = place && used.has(place.lead) ? inked.get(place.lead) : undefined;
+    const tail = place && used.has(place.tail) ? inked.get(place.tail) : undefined;
+    if (place && lead && place.lead < place.first) {
+      const { transform, width } = entry;
+      const back = Math.hypot(transform[4] - lead.transform[4], transform[5] - lead.transform[5]);
+      const moved = [...transform.slice(0, 4), lead.transform[4], lead.transform[5]];
+      entry = { ...entry, transform: moved, width: width + back };
+    }
+    if (place && tail && place.tail > place.last && !place.closed) {
+      const [x, y] = end(tail);
+      const width = Math.hypot(x - entry.transform[4], y - entry.transform[5]);
+      entry = { ...entry, width: Math.max(entry.width, width) };
+    }
+    out.push(entry);
+    order.push({ marks, ...(place ? { glyph: place.last } : {}) });
+  }
+  const runs: Array<{ from: number; to: number; text: string }> = [];
+  for (const i of inked.keys()) {
+    if (used.has(i)) continue;
+    used.add(i);
+    const text = glyphs[i]?.named as string;
+    const run = runs.at(-1);
+    const next = glyphs[i];
+    const joined =
+      run?.to === i - 1 &&
+      glyphs[run.to]?.font === next?.font &&
+      !next?.apart &&
+      (!next?.moved || next.near) &&
+      inked.get(run.to)?.marks === inked.get(i)?.marks;
+    if (run && joined) Object.assign(run, { to: i, text: run.text + text });
+    else runs.push({ from: i, to: i, text });
+  }
+  for (const { from, to, text } of runs.reverse()) {
+    const first = inked.get(from) as GlyphSpot;
+    const [x, y] = end(inked.get(to) as GlyphSpot);
+    const { transform } = first;
+    let at = 0;
+    order.forEach((o, i) => {
+      const before = o.marks < first.marks || (o.marks === first.marks && (o.glyph ?? -1) < from);
+      if (before && (o.glyph !== undefined || isMarker(out[i] as TextEntry))) at = i + 1;
+    });
+    out.splice(at, 0, {
+      str: text,
+      dir: "ltr",
+      transform,
+      width: Math.hypot(x - transform[4], y - transform[5]),
+      height: Math.hypot(transform[2], transform[3]),
+      fontName: glyphs[from]?.font as string,
+      hasEOL: false,
+    });
+    order.splice(at, 0, { marks: first.marks, glyph: to });
+  }
+  return out;
 }
 
 /** W-2291: the minuses read by their shape whose bar is longer than their advance, by font. */
@@ -2554,7 +2737,7 @@ function* shapeEvidence(
   names: Map<object, string>,
 ): Generator<GlyphEvidence> {
   for (const [font, glyphs] of fonts)
-    for (const [glyph, { uses }] of glyphs) {
+    for (const [glyph, { uses, seen }] of glyphs) {
       const {
         unicode: given = "",
         fontChar: drawn,
@@ -2570,6 +2753,7 @@ function* shapeEvidence(
         given,
         text,
         uses,
+        ...(seen ? {} : { unseen: true }),
         ...(code === undefined ? {} : { code }),
         ...(width === undefined ? {} : { width }),
       };
@@ -2597,6 +2781,17 @@ const movedAlong = (m: Matrix, by: number): Matrix => [
   m[1] * by + m[5],
 ];
 
+/** W-2306: where a glyph stands on the page: a text item's transform and width, and how many
+ * marks of marked content come before it. */
+export interface GlyphSpot {
+  transform: Matrix;
+  width: number;
+  marks: number;
+}
+
+/** W-2306: a gap wider than this next to a letter called a space parts two words (em). */
+const WORD_GAP = 0.18;
+
 /** W-1740: how far (em) a letter may stand after a word space, justified lines included. */
 const SPACE_GAP = 1;
 
@@ -2606,10 +2801,19 @@ const SPACE_GAP = 1;
  * last one ended, or a word space after a white one.
  */
 function textPen(OPS: Pdfjs["OPS"]) {
-  type State = { ctm: Matrix; size: number; tc: number; tw: number; th: number; mode: number };
+  type State = {
+    ctm: Matrix;
+    size: number;
+    tc: number;
+    tw: number;
+    th: number;
+    mode: number;
+    rise: number;
+  };
   const start: Matrix = [1, 0, 0, 1, 0, 0];
-  let st: State = { ctm: start, size: 0, tc: 0, tw: 0, th: 1, mode: 0 };
+  let st: State = { ctm: start, size: 0, tc: 0, tw: 0, th: 1, mode: 0, rise: 0 };
   const stack: State[] = [];
+  let marks = 0;
   let tm = start;
   let line = start;
   let leading = 0;
@@ -2671,6 +2875,13 @@ function textPen(OPS: Pdfjs["OPS"]) {
       else if (fn === OPS.setWordSpacing) st.tw = n(0);
       else if (fn === OPS.setHScale) st.th = (n(0) || 100) / 100;
       else if (fn === OPS.setTextRenderingMode) st.mode = n(0);
+      else if (fn === OPS.setTextRise) st.rise = n(0);
+      else if (
+        fn === OPS.beginMarkedContent ||
+        fn === OPS.beginMarkedContentProps ||
+        fn === OPS.endMarkedContent
+      )
+        marks++;
     },
     show(piece: unknown): (before: string) => boolean {
       if (typeof piece === "number") advance((-piece / 1000) * st.size);
@@ -2687,6 +2898,15 @@ function textPen(OPS: Pdfjs["OPS"]) {
     },
     /** W-2077: how the last glyph shown stands from the end of the one before it. */
     offset: () => (step ? offset(step.from, step.to) : undefined),
+    /** W-2306: where the last glyph shown stands, as a text item says it. */
+    at: (): GlyphSpot => {
+      const from = origin ?? { ctm: st.ctm, tm };
+      const to = end ?? from;
+      const em: Matrix = [st.size * st.th, 0, 0, st.size, 0, st.rise];
+      const at = multiply(multiply(from.ctm, from.tm), em);
+      const [, , , , x, y] = multiply(multiply(to.ctm, to.tm), em);
+      return { transform: at, width: Math.hypot(x - at[4], y - at[5]), marks };
+    },
     /** Whether text is drawn unseen, as the text under a scan is. */
     hidden: () => st.mode === 3 || st.mode === 7,
     /** W-2200: where the last glyph's origin lies from that of the one before it. */

@@ -2793,3 +2793,10 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `HYPHEN_WIDTH` / `EM_DASH_WIDTH` (WP-IG) | 0.4 / 0.8 | src/extract/symbol-fonts.ts | a shorter bar is a hyphen, a longer one an em dash | em | W-2292 | |
 | `BULLET_WIDTH` / `ON_LINE` (WP-IG) | 0.2 / 0.06 | src/extract/symbol-fonts.ts | a wider dot is a bullet; a dot no higher over the line is a full stop | em | W-2292 | |
 | `UNDER_LINE` (WP-IG) | 0.25 | src/extract/symbol-fonts.ts | the least share of a dot under the line for it to be no full stop | share | W-2292 | full stops have 0 to 0.1 under it, the dots of a drawing or a music font, set round the line, 0.5 |
+| `NEAR` / `LOOSELY` / `FAR` (WP-IG) | 12 / 40 / 60 | src/extract/inked-spaces.ts | how near a glyph called a space is drawn to a character to be that one by its shape alone; where its place among the font's digits or letters says the same; where the font is numbered as ASCII is | picture distance | W-2306 | the limits of W-2295; right ones lie 0 to 55 away |
+| `APART` / `FLOOR` (WP-IG) | 1.6 / 1 | src/extract/inked-spaces.ts | how many times farther another character must lie for the shape to be one character's, and the least distance used | ratio, picture distance | W-2306 | as in W-2295 |
+| `IN_ORDER` / `ASCII_ORDER` (WP-IG) | 3 / 5 | src/extract/inked-spaces.ts | the certain glyphs that show the order of a font's digits or letters; that show it is numbered as ASCII | count | W-2306 | none may disagree |
+| `ON_LINE` / `HYPHEN` (WP-IG) | 0.03 / 0.4 | src/extract/inked-spaces.ts | how far from the line a full stop may start; the widest hyphen | em | W-2306 | |
+| `ONE_PHRASE` (WP-IG) | 2 | src/extract/pdfjs.ts | glyphs called spaces this near each other are read whole or not at all | em | W-2306 | wider than a word space of a justified line |
+| `WORD_GAP` (WP-IG) | 0.18 | src/extract/pdfjs.ts | a wider gap next to a letter called a space parts two words | em | W-2306 | a word space is 0.22 or more |
+| `SAME_PLACE` (WP-IG) | 0.25 | src/extract/pdfjs.ts | a letter this near a like one is the same letter drawn twice | em | W-2306 | |

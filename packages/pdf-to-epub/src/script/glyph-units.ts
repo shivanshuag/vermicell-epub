@@ -135,6 +135,20 @@ export interface NamedGlyph {
   moved?: boolean;
   /** W-1740: the same, but it stands where the glyph before it ended, or a word space on. */
   near?: boolean;
+  /** W-2306: a glyph the file calls a space, though it draws something. */
+  inked?: boolean;
+  /** W-2306: a gap as wide as a word space stands before it, next to an inked glyph. */
+  apart?: boolean;
+}
+
+/** W-2306: the glyphs an item was drawn with, the invisible ones read into its ends included. */
+export interface ItemPlace {
+  lead: number;
+  first: number;
+  last: number;
+  tail: number;
+  /** A white item after it gave it its width. */
+  closed?: boolean;
 }
 
 /**
@@ -157,7 +171,13 @@ export function renameByGlyphs<
     fontName: string;
     hasEOL?: boolean;
   },
->(items: T[], glyphs: NamedGlyph[], done?: Set<number>, used = new Set<number>()): T[] {
+>(
+  items: T[],
+  glyphs: NamedGlyph[],
+  done?: Set<number>,
+  used = new Set<number>(),
+  places?: Map<number, ItemPlace>,
+): T[] {
   // The strings pdf.js gave the named glyphs, per font: an item with none is not looked at,
   // unless the font has a named glyph pdf.js leaves out of its items.
   const misread = new Map<string, Set<string>>();
@@ -191,7 +211,7 @@ export function renameByGlyphs<
   // hyphen the font calls a comma): a "," alone in its item says nothing of which it is.
   // W-2202: and so where letters were read from outlines, which a file may call white space.
   const inStep =
-    glyphs.some((g) => g.mark || g.outline) ||
+    glyphs.some((g) => g.mark || g.outline || g.inked) ||
     glyphs.some((g) => g.named === undefined && !!misread.get(g.font)?.has(g.text));
   // Two items never take the same invisible glyph: `used` holds those already read into one.
   // pdf.js gives a white glyph after an item's last one an item of its own (" "): when the
@@ -211,6 +231,8 @@ export function renameByGlyphs<
         const v = (before as { width?: unknown }).width;
         if (typeof w === "number" && typeof v === "number")
           out[owed.at] = { ...before, width: v + w };
+        const place = places?.get(owed.at);
+        if (place) place.closed = true;
         return;
       }
     }
@@ -221,6 +243,7 @@ export function renameByGlyphs<
     if (!inStep && !(set && (hidden.has(item.fontName) || has(set))) && !has(coded)) return;
     const r = renamed(item, glyphs, s, cursor, used, items[i + 1]?.str);
     if (!r) return;
+    places?.set(i, r.place);
     if (!r.named) {
       if (inStep) cursor = r.end;
       return;
@@ -243,7 +266,9 @@ function renamed(
   from: number,
   used: Set<number>,
   following?: string,
-): { text: string; dir: string; end: number; spaces: number; named: boolean } | undefined {
+):
+  | { text: string; dir: string; end: number; spaces: number; named: boolean; place: ItemPlace }
+  | undefined {
   const visual = bidiUnits(item.str.split("")).units;
   if (visual.join("").length !== item.str.length) return undefined;
   if (bidiUnits(visual).units.join("") !== item.str) return undefined;
@@ -290,7 +315,8 @@ function renamed(
   // takes those just after it first.
   const first = s.glyph[at] as number;
   const lastGlyph = s.glyph[end - 1] as number;
-  const moved = (g: number) => glyphs[g]?.moved === true && !glyphs[g]?.near;
+  const moved = (g: number) =>
+    (glyphs[g]?.moved === true && !glyphs[g]?.near) || glyphs[g]?.apart === true;
   let lead = first;
   while (lead > 0 && !moved(lead) && invisible(lead - 1) && !used.has(lead - 1)) lead--;
   while (lead < first && !isNamed(lead)) lead++;
@@ -301,9 +327,10 @@ function renamed(
       ? invisible(g) || (BIDI_DROPS.test(glyphs[g].text) && following !== glyphs[g].text)
       : g < glyphs.length && !moved(g) && invisible(g);
   while (next(tail + 1) && isNamed(tail + 1)) tail++;
+  const place = { lead, first, last: lastGlyph, tail };
   let named = false;
   for (let g = lead; g <= tail && !named; g++) named = isNamed(g);
-  if (!named) return { text: item.str, dir: "", end, spaces: 0, named };
+  if (!named) return { text: item.str, dir: "", end, spaces: 0, named, place };
   // The glyphs from `a` to `b` (not included), all invisible: their names, and a space for each
   // run of unnamed white glyphs; or `run` (pdf.js's spaces there) when none is named.
   const between = (a: number, b: number, run: string[]): string[] => {
@@ -313,6 +340,7 @@ function renamed(
     const out: string[] = [];
     let space = false;
     for (let g = a; g < b; g++) {
+      if (glyphs[g]?.apart && !space) out.push(" ");
       if (isNamed(g)) {
         out.push(glyphs[g]?.named as string);
         used.add(g);
@@ -322,6 +350,7 @@ function renamed(
         space = true;
       }
     }
+    if (glyphs[b]?.apart && !space) out.push(" ");
     return out;
   };
   // The glyphs from `a` to `b` (not included) pdf.js read as white space.
@@ -366,7 +395,7 @@ function renamed(
   const bidi = bidiUnits(units);
   const text = bidi.units.join("");
   const spaces = space ? 0 : Math.max(0, after - run.length);
-  return { text, dir: bidi.ltr ? "ltr" : "rtl", end, spaces, named };
+  return { text, dir: bidi.ltr ? "ltr" : "rtl", end, spaces, named, place };
 }
 
 /** W-1740: the letters and signs named for glyphs pdf.js read as white space, in no item. */

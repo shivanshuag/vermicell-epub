@@ -1993,6 +1993,26 @@ only the signs could be put right, never the digits beside them, so "cm⁻¹", w
 read "56−9": wrong, and no longer to be seen as wrong. *Could go wrong:* a page before the first such
 letter has its signs read; a font of signs with one glyph drawn just like a letter keeps its wrong text.
 
+**W-2306 Letters and digits the file calls spaces are read by their shape.** *(New in WP-IG.)*
+Some programs write "space" in a font's table of characters for glyphs that draw letters and
+digits. The page shows "39%", the text has "%", and pdf.js leaves a run of such glyphs out
+altogether. A true space has no glyph in the font as pdf.js loads it; one that is loaded and draws
+something is such a letter. It is read, in this order: as what the file calls the same outline
+elsewhere; by the order of the font's glyphs, where five or more certain ones are numbered as ASCII
+is and none is not, if it is drawn anything like the character due there; by its place among the
+font's digits, or between the letters before and after it in the alphabet; and last by its shape
+alone, if that is one character's. "0", "O" and "o", "1", "l" and "I", "x" and "X" and the other
+capitals drawn like their small letters are never read by their shape alone. Neither is any letter
+of a face that also writes Greek or Cyrillic. The box of a missing character stays a space. Glyphs
+called spaces that stand within two em of each other, with nothing else drawn between them, are read
+whole or not at all: one unread glyph would make "600" a "6", or a fraction its one known digit. A
+letter the page also draws as itself in that place is not read again. A read glyph goes into the
+item it stands in or next to; a run in no item becomes an item where it is drawn. The conversion
+report lists what was read, and what was not. *Why:* numbers in sentences and tables lose digits
+without a trace, and a chart is cropped without its axis and colour scale, whose labels nobody knows
+of. *Could go wrong:* a font whose glyphs are numbered almost as ASCII is; a letter hidden under a
+shape is read too, and is left out with other hidden text (W-2062).
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative

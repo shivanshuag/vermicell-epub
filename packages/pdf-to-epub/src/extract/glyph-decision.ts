@@ -17,6 +17,7 @@ import {
   references,
   SIDE,
 } from "./glyph-pictures.ts";
+import { InkedSpaces, inkedSpace } from "./inked-spaces.ts";
 import {
   digitTwice,
   givenTwice,
@@ -388,6 +389,8 @@ export interface GlyphEvidence {
   width?: number;
   /** How often the page draws it. */
   uses: number;
+  /** W-2306: every time unseen, as the text under a scan is. */
+  unseen?: boolean;
 }
 
 /** A glyph whose shape is not its text's, for the report. */
@@ -430,6 +433,8 @@ interface Outline {
   picture?: Float32Array | null;
   /** What it says of each text it was given. */
   verdicts: Map<string, Verdict>;
+  /** W-2306: the letter, digit or sign the file calls it; null where it calls it several. */
+  called?: string | null;
 }
 
 /** The outlines of a file, each kept once. */
@@ -477,6 +482,10 @@ export class GlyphShapes {
   #lettered = new Set<string>();
   /** W-2292: the glyphs of the others, and those of them that are drawn like a known character. */
   #signs = new Map<string, { all: Set<string>; known: Set<string> }>();
+  /** W-2306: the fonts whose file calls glyphs spaces that draw something, and the faces that
+   * also write Greek or Cyrillic. */
+  #inked = new Map<string, InkedSpaces>();
+  #foreign = new Set<string>();
   /** W-2305: the faces whose letters are named as other letters, digits or signs. */
   #shuffled = new Set<string>();
 
@@ -681,17 +690,79 @@ export class GlyphShapes {
     }
   }
 
+  /** W-2306: the letters and digits the file calls spaces; those left unread go to `unread`. */
+  #settleSpaces(
+    evidence: GlyphEvidence[],
+    from: GlyphSource,
+    settled: Map<object, string>,
+    tally: GlyphTally,
+  ): Set<object> {
+    const unread = new Set<object>();
+    const fonts = new Map<string, GlyphEvidence[]>();
+    for (const e of evidence) {
+      if (/^(?=\p{L})[\p{Script=Greek}\p{Script=Cyrillic}]$/u.test(e.text))
+        this.#foreign.add(faceName(from.fontName(e.font)));
+      if (e.code === undefined || e.unseen || !inkedSpace(e.text, e.drawn)) continue;
+      const glyphs = fonts.get(e.font) ?? [];
+      fonts.set(e.font, glyphs);
+      glyphs.push(e);
+    }
+    // what the file calls each outline, asked only once it has such glyphs
+    if (fonts.size || this.#inked.size)
+      for (const e of evidence) {
+        if (e.unseen || !/^[!-~]$/.test(e.text)) continue;
+        const outline = this.#outline(e, from);
+        if (outline.called === undefined) outline.called = e.text;
+        else if (outline.called !== e.text) outline.called = null;
+      }
+    for (const [id, glyphs] of fonts) {
+      if (this.#font(id, from).inPieces) continue;
+      const font = this.#inked.get(id) ?? new InkedSpaces();
+      this.#inked.set(id, font);
+      const drawn = glyphs.flatMap((e) => {
+        const picture = this.#picture(e, from);
+        if (!picture) return [];
+        const known = this.#outline(e, from).called ?? undefined;
+        const sure = known && this.verdict({ ...e, text: known }, from).kind !== "differs";
+        return [{ e, code: e.code as number, picture, ...(sure ? { known } : {}) }];
+      });
+      const named = evidence.flatMap((e) =>
+        e.font === id && e.code !== undefined && /^[0-9A-Za-z]$/.test(e.text)
+          ? [{ code: e.code, c: e.text }]
+          : [],
+      );
+      const name = from.fontName(id);
+      const read = font.read(drawn, named, this.#foreign.has(faceName(name)));
+      for (const { e, code } of drawn) {
+        if (font.blank(code)) continue;
+        const text = read.get(code);
+        if (text === undefined) {
+          tally.open ??= [];
+          tally.open.push({ font: name, text: e.text, uses: e.uses });
+          unread.add(e.glyph);
+          continue;
+        }
+        tally.read ??= [];
+        addDifference(tally.read, { ...e, font: name, shape: text });
+        settled.set(e.glyph, text);
+      }
+    }
+    for (const e of evidence) e.text = settled.get(e.glyph) ?? e.text;
+    return unread;
+  }
+
   /** Looks at a page's distinct glyphs: the texts to change, and the tally of all. */
   check(
     evidence: Iterable<GlyphEvidence>,
     from: GlyphSource,
-  ): { tally: GlyphTally; settled: Map<object, string> } {
+  ): { tally: GlyphTally; settled: Map<object, string>; unread: Set<object> } {
     const tally = noGlyphs();
     const all = [...evidence];
     const settled = this.#settleMasked(all, from, tally);
     this.#settleGreek(all, from, settled, tally);
     this.#settleSigns(all, from, settled, tally);
     this.#settleSymbols(all, from, settled, tally);
+    const unread = this.#settleSpaces(all, from, settled, tally);
     for (const e of all) {
       const v = this.verdict(e, from);
       if (v.kind === "agrees") tally.agree += e.uses;
@@ -699,7 +770,7 @@ export class GlyphShapes {
       else if (v.kind === "unchecked") tally.unchecked += e.uses;
       else addDifference(tally.differ, { ...e, font: from.fontName(e.font), shape: v.shape });
     }
-    return { tally, settled };
+    return { tally, settled, unread };
   }
 }
 
