@@ -87,6 +87,7 @@ import { computeBookStats, isSmallType, printedHeads, smallTypeCut } from "./s7-
 import { allMono, buildParagraphs } from "./s9-paragraphs.ts";
 import { speechDashes } from "./s9-speech.ts";
 import { appendParagraph } from "./s12-joins.ts";
+import { buildLexicon, resolveHyphens } from "./s13-hyphenation.ts";
 import {
   boxDiagrams,
   closedGrid,
@@ -156,6 +157,12 @@ const CAPTION_GRID_SLACK = 1.05;
 const CAPTION_RUN_ON_STEP = 2;
 /** W-2166: a hanging caption's lines start within this many ems of the text after its label. */
 const CAPTION_HANG_EM = 0.5;
+/** W-2168: a caption's part in the next column starts its row within this share of a size. */
+const CAPTION_COLUMN_LEVEL_EM = 0.25;
+/** W-2168: full lines of a caption's columns are of one width, within this share. */
+const CAPTION_COLUMN_WIDTH_TOL = 0.05;
+/** W-2168: past a caption's columns, the next line is this many of the caption's steps away. */
+const CAPTION_COLUMN_BLANK = 1.2;
 /** W-940: only a caption in type at most this share of the body size runs on at the body's pitch. */
 const CAPTION_GRID_SMALL = 0.9;
 /** W-941: tiled cell fills cover at least this share of their grid's area. */
@@ -581,6 +588,8 @@ interface Caption {
   used?: boolean;
   /** W-1765: the filled band it is set in. */
   band?: Box;
+  /** W-2168: its first column, when it goes on in the next. */
+  column?: Box;
   /** W-2083: "Table I" in a cell, a pointer to another table. */
   cell?: boolean;
 }
@@ -720,6 +729,192 @@ function drawnMark(l: Line, b: Box): boolean {
   );
 }
 
+/**
+ * W-2168: a caption set in columns of its own under a figure as wide as the page: the lines beside
+ * it that carry it on. The caption stops in the middle of a sentence; level with its first line,
+ * across a gutter, starts a block of its size and width with as many lines, or one fewer, a
+ * line on each of its rows, and blank above and below.
+ */
+function captionColumn(part: Line[], lines: Line[]): Line[] {
+  const [first, second] = part;
+  const last = part.at(-1);
+  if (!first || !second || !last || sentenceEnd(last.text)) return [];
+  const size = second.size;
+  const box = union(part.map((l) => l.box));
+  const pitch = (last.baseline - first.baseline) / (part.length - 1);
+  if (!(pitch > 0)) return [];
+  const level = (a: Line, b: Line) =>
+    Math.abs(a.baseline - b.baseline) <= CAPTION_COLUMN_LEVEL_EM * size;
+  const head = lines
+    .filter((o) => !part.includes(o) && level(o, first) && o.box.x >= right(box) + 0.5 * size)
+    .sort((a, b) => a.box.x - b.box.x)[0];
+  if (!head || CAPTION_START.test(head.text.trim()) || boldLabel(head)) return [];
+  const inColumn = lines
+    .filter((o) => !part.includes(o) && xOverlap(o.box, head.box) > 0)
+    .sort((a, b) => a.baseline - b.baseline);
+  const at = inColumn.indexOf(head);
+  const block = [head];
+  for (const o of inColumn.slice(at + 1)) {
+    if (o.baseline - (block.at(-1) as Line).baseline > CAPTION_COLUMN_BLANK * pitch) break;
+    block.push(o);
+  }
+  if (block.length < 2 || block.length > part.length || block.length < part.length - 1) return [];
+  const above = inColumn[at - 1];
+  if (above && head.baseline - above.baseline <= CAPTION_COLUMN_BLANK * pitch) return [];
+  const same = block.every(
+    (o, i) =>
+      level(o, part[i] as Line) &&
+      Math.abs(o.size - size) <= 0.3 &&
+      Math.abs(o.box.x - head.box.x) <= 0.5 * size,
+  );
+  const wide = union(block.map((o) => o.box)).width;
+  return same && Math.abs(wide - box.width) <= CAPTION_COLUMN_WIDTH_TOL * box.width ? block : [];
+}
+
+/**
+ * W-2168: `part`, a paragraph of its own, is the rest of `caption`: lines of it that stand under its
+ * first line, or in a next column (`nextColumns`), whose lines end the caption. A line there with
+ * lines of the first column after it was taken with the row beside it, and is another caption's.
+ */
+export function restOfCaption(part: Line[], caption: Line[]): boolean {
+  const [first] = caption;
+  if (!first || !part.length || !part.every((l) => l !== first && caption.includes(l)))
+    return false;
+  const at = caption.findIndex((l) => xOverlap(l.box, first.box) <= 0);
+  const beside = at < 0 ? [] : caption.slice(at);
+  const column = beside.length > 1 && beside.every((l) => xOverlap(l.box, first.box) <= 0);
+  return part.every((l) => column || xOverlap(l.box, first.box) > 0);
+}
+
+/** W-2168: the words of `b` that are a caption's, and what is left of it without them. */
+interface CaptionPiece {
+  block: Block;
+  content: Inline[];
+  left?: ParagraphBlock;
+}
+
+/**
+ * W-2168: `b` as a piece of the caption whose missing lines are `rest`: a paragraph, or a list ("B) or
+ * with ..." at the start of a line), that holds nothing else, or the rows of a stanza that are its.
+ */
+function captionPiece(b: Block | undefined, rest: Line[]): CaptionPiece | undefined {
+  const lines = b?.lines ?? [];
+  if (b?.kind === "verse") {
+    if (b.rows.length !== lines.length) return undefined;
+    const mine = (at: number) => rest.includes(lines[at] as Line);
+    const other = {
+      ...b,
+      rows: b.rows.filter((_, i) => !mine(i)),
+      lines: lines.filter((_, i) => !mine(i)),
+    };
+    const own = { ...b, pageMarkers: [], rows: b.rows.filter((_, i) => mine(i)) };
+    return {
+      block: b,
+      content: verseAsParagraph(own).content,
+      ...(other.rows.length ? { left: verseAsParagraph(other) } : {}),
+    };
+  }
+  if (!b || !lines.length || !lines.every((l) => rest.includes(l))) return undefined;
+  if (b.kind === "paragraph") return { block: b, content: b.content };
+  return b.kind === "list" ? { block: b, content: linesToInlines(lines) } : undefined;
+}
+
+/**
+ * W-2168: the pieces that hold the rest of `caption`, in reading order: all that stands between
+ * its first line and its last, or nothing. `have` holds the lines the figure's caption has by now. A
+ * loose line inside the caption's columns that was not known as its line ("of Leish-" at the end
+ * of a row, after a gap) is a piece of it too. Where one cannot go in (a raised letter or a sum's
+ * limit, a block with other text), or belongs before what the caption has, no piece is joined: the
+ * caption would skip words.
+ */
+export function restOfCaptionBlocks(
+  blocks: Block[],
+  caption: Line[],
+  have: Set<Line>,
+): CaptionPiece[] {
+  const [first] = caption;
+  const known = blocks.some((b) => b.kind === "paragraph" && restOfCaption(b.lines ?? [], caption));
+  if (!first || !known) return [];
+  // Its columns: the first, with what stands in its rows, and those W-2168 found beside it.
+  const inFirst = caption.filter((l) => xOverlap(l.box, first.box) > 0);
+  const beside = caption.filter((l) => !inFirst.includes(l));
+  const apart = beside.length > 1 && caption.slice(-beside.length).every((l, i) => l === beside[i]);
+  const columns: Line[][] = [apart ? inFirst : [...caption]];
+  for (const l of apart ? beside : []) {
+    const last = columns.at(-1) as Line[];
+    if (columns.length > 1 && xOverlap(l.box, union(last.map((o) => o.box))) > 0) last.push(l);
+    else columns.push([l]);
+  }
+  const step = CAPTION_COLUMN_LEVEL_EM * first.size;
+  const boxes = columns.map((c) => union(c.map((l) => l.box)));
+  const columnOf = (l: Line) => {
+    const at = columns.findIndex((c) => c.includes(l));
+    if (at >= 0 || l.pageIndex !== first.pageIndex) return at;
+    const x = l.box.x + l.box.width / 2;
+    return boxes.findIndex(
+      (b, i) =>
+        x >= b.x &&
+        x <= right(b) &&
+        columns[i]?.some((o) => l.baseline >= o.baseline - step) &&
+        columns[i]?.some((o) => l.baseline <= o.baseline + step),
+    );
+  };
+  const holder = new Map<Line, Block>();
+  for (const b of blocks) for (const l of b.lines ?? []) if (columnOf(l) >= 0) holder.set(l, b);
+  const lines = [...new Set([...caption, ...have, ...holder.keys()])].sort(
+    (a, b) =>
+      columnOf(a) - columnOf(b) ||
+      (Math.abs(a.baseline - b.baseline) <= step ? a.box.x - b.box.x : a.baseline - b.baseline),
+  );
+  const rest = lines.slice(lines.findLastIndex((l) => have.has(l)) + 1);
+  if (lines.length - rest.length !== have.size) return [];
+  const out: CaptionPiece[] = [];
+  for (const [i, l] of rest.entries()) {
+    const piece = captionPiece(holder.get(l), rest);
+    const next = rest[i + 1];
+    if (
+      !piece ||
+      Math.abs(l.size - first.size) > 0.3 ||
+      // Two pieces printed over each other have no order.
+      (next && Math.abs(next.baseline - l.baseline) <= step && xOverlap(l.box, next.box) > 1)
+    )
+      return [];
+    if (out.at(-1)?.block === piece.block) continue;
+    if (out.some((o) => o.block === piece.block)) return [];
+    out.push(piece);
+  }
+  return out;
+}
+
+/** W-2168: a caption and its next part; a word broken over the two is joined as W-52 decides. */
+export function runTogether(caption: Inline[], part: Inline[], blocks: Block[]): Inline[] {
+  const broken = /\p{L}[-‐]$/u.test(inlineText(caption).trimEnd());
+  const content: Inline[] = [
+    ...caption,
+    broken ? { kind: "join", mark: "hyphen" } : { kind: "text", text: " " },
+    ...part.filter((i) => i.kind !== "page"),
+  ];
+  if (broken)
+    resolveHyphens(
+      [{ kind: "paragraph", id: "", pageIndex: 0, content }],
+      buildLexicon(blocks),
+      false,
+    );
+  return content;
+}
+
+/** W-2168: the lines of every further column of a caption, now taken. */
+function nextColumns(caption: Line[], lines: Line[], taken: Set<Line>): Line[] {
+  const out: Line[] = [];
+  let part = captionColumn(caption, lines);
+  while (part.length && !part.some((o) => taken.has(o))) {
+    for (const o of part) taken.add(o);
+    out.push(...part);
+    part = captionColumn(part, lines);
+  }
+  return out;
+}
+
 function findCaptions(
   lines: Line[],
   m: FloatMetrics,
@@ -820,6 +1015,11 @@ function findCaptions(
       taken.add(n);
       last = n;
     }
+    // W-2168: its text goes on in the next column, and the one after. Looked for before its rows
+    // are completed (below), which would take the next column's lines one by one over a narrow
+    // gutter, and after, when a row of its own is in pieces.
+    const figure = KIND_OF_CAPTION(text) === "figure";
+    let beside = figure ? nextColumns(caption, lines, taken) : [];
     // W-114 (changed in WP-E): pieces of the caption's rows that sit right after it (a tab gap
     // inside the caption: "TABLE 4 | Univariate ..."). The reach is the one that keeps a
     // caption from starting just right of other text above (1.5 em), so the two agree.
@@ -853,11 +1053,15 @@ function findCaptions(
         at = next;
       }
     }
+    const column = union(caption.map((c) => c.box));
+    if (figure && !beside.length) beside = nextColumns(caption, lines, taken);
+    caption.push(...beside);
     out.push({
       lines: caption,
       box: union(caption.map((c) => c.box)),
       kind: KIND_OF_CAPTION(text),
       ...(inBand ? { band: inBand.band } : {}),
+      ...(beside.length ? { column } : {}),
     });
   }
   return out;
@@ -7180,7 +7384,7 @@ export function wrappedTables(
 function growTable(c: Candidate, lines: Line[], captionLines: Set<Line>, m: FloatMetrics): void {
   const B = m.bodySize;
   const fs = frames(lines, m);
-  const span = union([c.box, ...(c.caption ? [c.caption.box] : [])]);
+  const span = union([c.box, ...(c.caption ? [c.caption.column ?? c.caption.box] : [])]);
   // A header wider than its column's cells ("p-value" over "ns") still sits over the table.
   const within = (l: Line) => {
     const cx = l.box.x + l.box.width / 2;
@@ -7547,6 +7751,8 @@ export interface PlaceFloatsInput {
 
 export interface PlaceFloatsResult {
   blocks: Block[];
+  /** W-2168: headings that were a caption's title and went into it: no contents entries. */
+  captionTitles?: string[];
   images: Record<string, EpubImage>;
   placed: number;
   captions: number;
@@ -8099,6 +8305,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
         // A paragraph that ran prose into the caption (a column turn, W-49) gives the caption
         // up and keeps the rest.
         const held = blocks[at] as ParagraphBlock;
+        const have = new Set(held.lines?.filter((l) => f.caption?.includes(l)));
         const parts = cutCaption(held, f.caption ?? []);
         if (parts) {
           blocks.splice(at, 1, ...parts.keep);
@@ -8128,12 +8335,30 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
               ? next.content
               : panelContinuation(next, rest);
           if (!continuation) break;
-          figure.caption = [
-            ...figure.caption,
-            { kind: "text", text: " " } as Inline,
-            ...continuation.filter((i): i is Inline => i.kind !== "page"),
-          ];
+          figure.caption = runTogether(figure.caption, continuation, blocks);
+          for (const l of next.lines ?? []) have.add(l);
           blocks.splice(at, 1);
+        }
+        // W-2168: the part of it in the next column is read after this column's text.
+        const own = cap.lines?.every((l) => f.caption?.includes(l));
+        const pieces = own ? restOfCaptionBlocks(blocks, f.caption ?? [], have) : [];
+        for (const { block: b, content, left } of pieces) {
+          const i = blocks.indexOf(b);
+          // Its title, in bold at the start of the line, may have become a heading by now.
+          const before = blocks[i - 1];
+          const title =
+            before?.kind === "heading" &&
+            !before.lines?.length &&
+            b.lines?.[0]?.text.trim().startsWith(inlineText(before.content).trim())
+              ? before
+              : undefined;
+          for (const part of title ? [title.content, content] : [content])
+            figure.caption = runTogether(figure.caption, part, blocks);
+          if (title) result.captionTitles = [...(result.captionTitles ?? []), title.id];
+          const from = title ? i - 1 : i;
+          const kept = left ? [left] : [];
+          blocks.splice(from, i - from + 1, ...kept);
+          if (from < at) at = Math.max(from, at - (i - from + 1) + kept.length);
         }
         // W-1894: a labelled picture keeps its words; the caption stands under it.
         if (!f.labels) figure.alt = floatAlt({ kind: f.kind, caption: inlineText(figure.caption) });
@@ -8518,12 +8743,13 @@ function cutCaption(
 /**
  * W-114 (changed in X4 round): a contents entry whose block is gone after S16 (a heading drawn
  * inside a float, a gap break W-70 dropped) points at the next block that is still there, in
- * the order before S16.
+ * the order before S16. An entry in `gone` is taken out.
  */
 export function retargetNav<T extends { target: string; children: T[] }>(
   nav: T[],
   before: string[],
   after: Block[],
+  gone: string[] = [],
 ): T[] {
   // Built once for the whole tree (WP-P): a set per entry made long contents slow.
   const kept = new Set(after.map((b) => b.id));
@@ -8538,13 +8764,20 @@ export function retargetNav<T extends { target: string; children: T[] }>(
       if (kept.has(before[j] as string)) return before[j] as string;
     return id;
   };
-  const walk = (entries: T[]): T[] =>
-    entries.map((e) => {
+  const walk = (list: T[]): T[] => {
+    // W-2168: a title that went into its caption has no entry; what was under it moves up.
+    const entries = gone.length
+      ? list.flatMap((e) => (gone.includes(e.target) ? e.children : [e]))
+      : list;
+    return entries.map((e) => {
       const target = kept.has(e.target) ? e.target : next(e.target);
       const children = walk(e.children);
-      return target === e.target && children.every((c, k) => c === e.children[k])
+      return target === e.target &&
+        children.length === e.children.length &&
+        children.every((c, k) => c === e.children[k])
         ? e
         : { ...e, target, children };
     });
+  };
   return walk(nav);
 }

@@ -2697,6 +2697,9 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `RING_GAP_MIN_EM`, `RING_GAP_MAX_EM` (WP-IB) | 0.45, 4 | src/stages/s2-glyphs.ts | space between a ring drawn as "o" and its text | × type size (relative) | W-2160 | a word space is 0.25, 0.4 when stretched; a list's tab is 0.9 to 2 |
 | `RING_TAB_EM` (WP-IB) | 1 | src/stages/s2-glyphs.ts | the same when both are in one font | × type size (relative) | W-2160 | justified text seldom stretches a space so far, and never at the same place on two rows |
 | `CAPTION_HANG_EM` (WP-IC) | 0.5 | src/stages/s16-floats.ts | how far a hanging caption's lines start from the words after its label | × caption size | W-2166 | one left edge |
+| `CAPTION_COLUMN_LEVEL_EM` (WP-IC) | 0.25 | src/stages/s16-floats.ts | how far off a caption's baselines the lines of its next column are | × caption size | W-2168 | the baselines W-24 takes for shared |
+| `CAPTION_COLUMN_WIDTH_TOL` (WP-IC) | 0.05 | src/stages/s16-floats.ts | how much the widths of a caption's columns differ | share | W-2168 | justified columns of one width |
+| `CAPTION_COLUMN_BLANK` (WP-IC) | 1.2 | src/stages/s16-floats.ts | the next line past a caption's column is farther than this | × caption's line step | W-2168 | more than the caption's own leading |
 | `GROUND_TOUCH_PT` | 1 | src/stages/s16-floats.ts | fills this close are painted edge to edge | pt | W-1890 | rounding of coordinates; a gap between two boxes is several points |
 | `POSTER_NUMBER_EM` | 2 | src/stages/s16-floats.ts | a number this large on a ground makes it an infographic | × B | W-1890 | headings with a number are seldom twice the body's size; a poster's counts are |
 | `SIDE_PANEL_MIN_LINES` | 8 | src/stages/s16-floats.ts | lines a side panel has at least | lines | W-1892 | twice SIDE_TEXT_MIN_LINES, as each line proves less |

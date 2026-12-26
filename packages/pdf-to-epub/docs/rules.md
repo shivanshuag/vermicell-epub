@@ -6280,6 +6280,26 @@ caption's text would lose the mark, and set apart the line can be a picture. *Wh
 line, and the rest stood as a paragraph after the figure. *Could go wrong:* a caption of one full
 line over text that is indented by exactly its label's width and set less than two ems below.
 
+**W-2168 A caption set in columns of its own.** *(New in WP-IC; S16 `findCaptions`,
+`captionColumn`, and where the caption's blocks are gathered.)* Under a figure as wide as the page,
+some journals set the caption in two columns. Only the first was the caption, and it ended in the
+middle of a sentence; the rest stood in the second column's text. A figure's caption goes on in the
+next column when it ends in no sentence's end and has two lines or more; when a block starts level with
+its first line, across a gutter, in its size, and as wide within `CAPTION_COLUMN_WIDTH_TOL`; when
+that block has as many lines, or one fewer, each level with one of the caption's
+(`CAPTION_COLUMN_LEVEL_EM`); and when more than `CAPTION_COLUMN_BLANK` of the caption's steps are
+blank above and below it. The next figure's own caption is never taken. The columns are looked for before the caption's rows are completed (W-114),
+which over a narrow gutter would take the next column's lines one by one. A table under such a
+caption grows no wider than the caption's first column. Its parts that the text holds as paragraphs of their
+own go into it (`restOfCaption`): lines under its first line, or in a next column this rule found.
+They go in all together, in reading order, or not at all (`restOfCaptionBlocks`): a loose line inside the
+caption's columns that nobody knew as its line (the end of a row after a gap) goes in at its place, and where
+one cannot (a piece that is no paragraph, no list of its own and no row of a stanza; a sum's limit, a raised letter, a block with other text), every piece stays in the text.
+So does the bold title that opens such a paragraph and had become a heading; its contents entry goes. A
+word broken over two parts is joined as W-52 decides. A table's caption stands over its table, with
+text beside it, so it is left alone. *Could go wrong:* a paragraph of exactly as many lines, beside
+a figure's caption that ends with no stop.
+
 **W-980 A caption label alone over its title.** *(New in WP-AX; S16, `findCaptions`, `labelTitle`.)*
 A caption that is only its label ("Chart 3.8", "Graphique 3.7", "Abbildung 4", "Figura 1.") takes
 the first line under it as its title when that line lies within `LABEL_TITLE_STEP` × the larger

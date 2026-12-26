@@ -1426,7 +1426,7 @@ async function convertOnce(
             : `page-picture-missing: page ${pageLabel(i)} could not be drawn; its text is left out (${rule})`,
         );
     }
-    headings.nav = retargetNav(headings.nav, navBefore, blocks);
+    headings.nav = retargetNav(headings.nav, navBefore, blocks, placedFloats.captionTitles);
     warnings.push(...placedFloats.warnings);
     Object.assign(figures.images, placedFloats.images);
     report.images += placedFloats.placed;
