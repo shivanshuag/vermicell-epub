@@ -2933,7 +2933,9 @@ several columns, stands in a column that is not the last, and nothing else is wi
 `FOOT_GAP_LINES` lines over it, it is a line of the page's foot (a publisher's name level with the
 folio). It is read after the last column, and a paragraph may run on past it to the next page
 (W-47). A box's inset is also measured without marks that hold no word ("1", "©" beside a block of
-notes). *Why:* the publisher's name stood in the middle of a sentence. *Could go wrong:* a line the
+notes). The foot line is no note (S8): a folio such as "18 > 19" opens as one, and with no stop at its
+end the next page's captions ran on in it. *Why:* the publisher's name stood in the middle of a
+sentence. *Could go wrong:* a line the
 producer did not mark as an Artifact is never moved.
 
 **W-25 Order regions.**

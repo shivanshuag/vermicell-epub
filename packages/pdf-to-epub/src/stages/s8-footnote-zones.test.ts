@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hasCorpus, realPages, truth } from "../../test/corpus.ts";
 import { full, line, region, short, stack, stats, words } from "../../test/synthetic-lines.ts";
-import type { Line } from "../types.ts";
+import type { Line, Region } from "../types.ts";
 import { bookNoteSize, findNoteZone, noteOpen, startsWithNoteMarker } from "./s8-footnote-zones.ts";
 
 const body = () => stack([full(words(60)), full(words(60)), short("ends here.")]);
@@ -53,6 +53,36 @@ describe("S8 note zones", () => {
     // Also when one of the notes opens in small capitals.
     const capitals = [...same, ...note([{ c: "11 KEYNES, A Tract", s: { size: 5 } }], 220)];
     expect(findNoteZone(0, [region(capitals)], s, open).notes).toHaveLength(3);
+  });
+  it("takes the page's foot line for no note that the next page's captions go on (W-1768)", () => {
+    const folio = note([{ c: "18 > 19", s: { size: 7 } }], 300);
+    const captions = note([{ c: "The magnet of the first ring.", s: { size: 7 } }], 200);
+    const pages = (pageFoot: boolean) => {
+      for (const l of folio) l.pageFoot = pageFoot;
+      const foot: Region = { ...region(folio), kind: "band", band: 1 };
+      const first = findNoteZone(0, [region(body()), foot], s);
+      const next = [region([...body(), ...captions], 1)];
+      return [first, findNoteZone(1, next, s, { previousNoteOpen: noteOpen(first) })] as const;
+    };
+    const [was, wasNext] = pages(false);
+    expect(was.notes).toEqual(folio);
+    expect(wasNext.notes).toEqual(captions);
+    const [now, next] = pages(true);
+    expect(now.notes).toEqual([]);
+    expect(now.regions.at(-1)?.lines).toEqual(folio);
+    expect(next.notes).toEqual([]);
+  });
+  it("finds the notes at the columns' feet over the page's foot line (W-1768)", () => {
+    const folio = note([{ c: "18 > 19", s: { size: 7 } }], 300);
+    for (const l of folio) l.pageFoot = true;
+    const notes = note([{ c: "3 See the second table.", s: { size: 7 } }], 200);
+    const zones = findNoteZone(
+      0,
+      [region([...body(), ...notes]), { ...region(folio), kind: "band", band: 1 }],
+      s,
+    );
+    expect(zones.notes.map((l) => l.text)).toEqual(["3 See the second table."]);
+    expect(zones.regions.at(-1)?.lines).toEqual(folio);
   });
   it("takes no labels of a plan, all numbers and measures (W-2084)", () => {
     const labels = (last: string) => [

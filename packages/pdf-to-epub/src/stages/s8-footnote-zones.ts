@@ -326,12 +326,31 @@ function measures(lines: Line[]): boolean {
   );
 }
 
-/** S8 for one page. Regions are in reading order (S6); stats come from S7. */
+/**
+ * S8 for one page. Regions are in reading order (S6); stats come from S7. The page's foot line
+ * (W-1768) is no note, though a folio ("18 > 19") opens as one does and stands apart in small
+ * type: with no stop at its end, the next page's captions ran on in it. The notes are looked for
+ * without it.
+ */
 export function findNoteZone(
   pageIndex: number,
   pageRegions: Region[],
   stats: BookStats,
   ctx: NoteZoneContext = {},
+): PageZones {
+  const isFoot = (r: Region) => r.lines.length > 0 && r.lines.every((l) => l.pageFoot);
+  const feet = pageRegions.filter(isFoot);
+  if (!feet.length) return noteZone(pageIndex, pageRegions, stats, ctx);
+  const rest = pageRegions.filter((r) => !isFoot(r));
+  const zones = noteZone(pageIndex, rest, stats, ctx);
+  return { ...zones, regions: [...zones.regions, ...feet] };
+}
+
+function noteZone(
+  pageIndex: number,
+  pageRegions: Region[],
+  stats: BookStats,
+  ctx: NoteZoneContext,
 ): PageZones {
   const regions = rightToLeftFeet(pageRegions, stats);
   const notes: Line[] = [];
