@@ -500,6 +500,41 @@ describe("W-2390: a sign whose text is only its number in a font of signs", () =
   });
 });
 
+describe("W-2396: a sign of TeX's formula fonts whose text is only its number", () => {
+  const UNDER = shape(bar(0.08, -0.14, 0.7, -0.1), [
+    [0.08, 0.63],
+    [0.08, 0.59],
+    [0.64, 0.33],
+    [0.08, 0.07],
+    [0.08, 0.03],
+    [0.7, 0.31],
+    [0.7, 0.35],
+  ]);
+  const MINUS = shape(bar(0.08, 0.23, 0.7, 0.27));
+  const check = (name: string, glyphs: Array<[string, number[], number?]>) => {
+    const all = glyphs.map(([text, path, code = text.charCodeAt(0)], i) => ({
+      ...{ glyph: { i }, font: "f", drawn: `${i}`, given: text, text, uses: 1, path, code },
+    }));
+    const from = {
+      outline: (_font: string, drawn: string) => all[Number(drawn)]?.path,
+      fontName: () => name,
+    };
+    const { settled } = new GlyphShapes().check(all, from);
+    return all.map((e) => settled.get(e.glyph));
+  };
+
+  it("reads the sign the layout has at the number, if it is drawn so (should fire)", () => {
+    expect(check("ABCDEF+Cmsy10", [["¸", UNDER]])).toEqual(["≥"]);
+    expect(check("TeX_CM_Maths_Symbols", [["¡", MINUS]])).toEqual(["−"]);
+  });
+
+  it("keeps a glyph drawn otherwise, another font and a code that is not the text's (should not fire)", () => {
+    expect(check("ABCDEF+Cmsy10", [["¸", T]])).toEqual([undefined]);
+    expect(check("ABCDEF+Cmr10", [["¸", UNDER]])).toEqual([undefined]);
+    expect(check("ABCDEF+Cmsy10", [["¸", UNDER, 7]])).toEqual([undefined]);
+  });
+});
+
 describe("W-2393: Greek letters that have only their number in the Symbol font", () => {
   const PI = shape([
     [0.02, 0],

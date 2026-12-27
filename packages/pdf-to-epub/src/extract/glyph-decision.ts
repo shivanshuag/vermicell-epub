@@ -11,7 +11,7 @@
 import { hasLegacyName } from "../script/legacy-hindi.ts";
 import type { LateLetter } from "../stages/late-letters.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
-import { privateSigns } from "./font-names.ts";
+import { privateSigns, texSigns } from "./font-names.ts";
 import {
   distance,
   glyphPicture,
@@ -597,6 +597,8 @@ export class GlyphShapes {
    * the Symbol font's Greek letters at its numbers. */
   #latin = new Set<string>();
   #numbered = new Set<string>();
+  /** W-2396: the fonts in which a sign was surely read by TeX's own layout. */
+  #tex = new Set<string>();
   /** W-2397: how often the pages so far draw a letter that may be such a one, by font and letter; a
    * letter that one glyph of the font is not is NaN. */
   #waiting = new Map<string, Map<string, number>>();
@@ -763,25 +765,35 @@ export class GlyphShapes {
     settled: Map<object, string>,
     tally: GlyphTally,
   ) {
+    const read = (e: GlyphEvidence, sign: string) =>
+      this.#read(e, usualSign(sign), from, settled, tally);
+    const likely: [GlyphEvidence, string][] = [];
     for (const e of evidence) {
-      if (!CODE_CHARACTER.test(e.text) || this.#masked.has(e.font)) continue;
+      if (this.#masked.has(e.font)) continue;
+      const tex = e.text === e.given ? texSigns(from.fontName(e.font), e.code, e.text) : [];
+      if (!CODE_CHARACTER.test(e.text) && !tex.length) continue;
       const { kind } = this.verdict(e, from);
       if (kind === "agrees") continue;
       const key = `${e.font}\n${e.drawn}\n${e.text}`;
-      let signs = this.#coded.get(key);
+      let signs = tex.length ? tex : this.#coded.get(key);
       if (!signs) {
         signs = from.coded?.(e.font, e.drawn, e.text) ?? [];
         this.#coded.set(key, signs);
       }
       const [sign] = signs;
       const picture = sign && signs.length === 1 ? this.#picture(e, from) : undefined;
-      if (!sign || !picture || !codedSign(picture, e.text, sign)) continue;
-      const usual = usualSign(sign);
-      tally.read ??= [];
-      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: usual });
-      settled.set(e.glyph, usual);
-      e.text = usual;
+      if (!sign || !picture) continue;
+      if (codedSign(picture, e.text, sign)) {
+        if (tex.length) this.#tex.add(e.font);
+        read(e, sign);
+      } else if (
+        tex.length &&
+        nearestTo(picture, sign) < Math.min(NAMED, nearestTo(picture, e.text))
+      )
+        likely.push([e, sign]);
     }
+    // a font laid out as TeX's has all its signs at TeX's numbers
+    for (const [e, sign] of likely) if (this.#tex.has(e.font)) read(e, sign);
   }
 
   /** W-2292: the signs of fonts that hold no letters, though their tables name some. */

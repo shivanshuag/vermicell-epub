@@ -3,6 +3,8 @@
 // ("Delta1"), the code itself comes through as a character. The names are still in the CFF table
 // of the font pdf.js hands on.
 
+import { OML, OMS } from "./math-fonts.ts";
+
 /** The table of a font that pdf.js hands on: an OpenType font around it, or the bare table. */
 function table(font: Uint8Array, tag: number): number | undefined {
   const view = new DataView(font.buffer, font.byteOffset, font.byteLength);
@@ -282,4 +284,27 @@ export function privateSigns(fontName: string, text: string): string[] {
   const font = fontName.replace(/^[A-Z]{6}\+/, "").replace(/[\s_]|[-,].*$/g, "");
   const sign = PRIVATE_SIGNS.get(font)?.get(text.codePointAt(0) ?? 0);
   return sign && [...text].length === 1 ? [sign] : [];
+}
+
+/** W-2396: the names Computer Modern's maths fonts go by: the signs, and the italic letters. */
+const TEX_MATHS = /(?:^|\+)(?:cm(?:b?sy|(mib?))\d+|TeX_CM_Maths_(?:Symbols|(Italic)))$/i;
+/** W-2396: the numbers a TeX font's first signs have a second time: 0 to 9 from 161 on, 10 to 32
+ * from 173 on. Many programs cannot use the numbers of control characters. */
+const plainNumber = (code: number) =>
+  code < 128
+    ? code
+    : code >= 161 && code <= 170
+      ? code - 161
+      : code >= 173 && code <= 195
+        ? code - 163
+        : -1;
+
+/** W-2396: the sign or Greek letter that TeX's own layout has at a glyph's number, where the text
+ * is only the character with that number. */
+export function texSigns(fontName: string, code: number | undefined, text: string): string[] {
+  const font = TEX_MATHS.exec(fontName);
+  if (!font || code === undefined || text !== String.fromCharCode(code)) return [];
+  const sign = (font[1] || font[2] ? OML : OMS)[plainNumber(code)];
+  // the letters are what they are; their form is W-1424's
+  return !sign || sign === text || /^\p{Script=Latin}$/u.test(sign.normalize("NFKC")) ? [] : [sign];
 }

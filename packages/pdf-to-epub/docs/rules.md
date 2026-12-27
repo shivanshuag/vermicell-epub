@@ -1996,6 +1996,16 @@ reference; for them the drawing must be far from the text's (`FAR`). "⩽" and "
 of signs are not in the table. *Why:* "0 6 t" reads as a number, and a table of "3" and "7" for yes
 and no as values.
 
+**W-2396 A sign of TeX's formula fonts whose text is only its number.** *(New in WP-IG; `texSigns`,
+inside the check of W-2295.)* A program that draws charts may put Computer Modern's formula fonts in a
+file without names or a text map. "≥" is then "¸", "−" is "¡" and "α" is "®": the characters with the
+numbers those signs have in TeX's own layout, or have a second time from 161 on. In a font of that
+name (`TEX_MATHS`), a glyph whose text is the very character with its number becomes the sign the layout
+has there, if it is drawn as that sign (the test of W-2390). Once a font has shown one, its others need
+only be nearer to their sign than to their text (`NAMED`). Letters stay what they are. *Why:* "ε ¸ 0"
+says nothing, and "1" for "∞" says something else. *Could go wrong:* a later font of that name with
+another layout: its glyphs are drawn otherwise, and stay.
+
 **W-2397 A font that shows only later what its letters are.** *(New in WP-IG; `late-letters.ts`, adds
 to W-2393.)* Pages are read one after another, and the letter that proves a font to be numbered as the
 Symbol font may stand on a later page than its first "a" or "i". Such letters wait, by font and letter;
