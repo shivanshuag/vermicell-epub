@@ -641,6 +641,22 @@ describe("W-2299 body text over several blocks of small print", () => {
     expect(ids(r)).toEqual(["body", "small520", "small528", "next"]);
   });
 
+  it("W-2371: runs on into a capital over a chart's short label", () => {
+    const label = (text: string, width: number) =>
+      para([line(text, 50, 520, { page: 0, width, size: 8 })], { id: "label" });
+    const over = (l: Block) =>
+      ids(
+        run([
+          [body(0, 60, "and so we asked for the view of the"), l, small(540, "Harbours 41 %")],
+          [para([full(1, 60, "English, who had come first."), full(1, 72)], { id: "next" })],
+        ]),
+      );
+    expect(over(label("agree in full", 60))).toEqual(["body", "label", "small540"]);
+    // a quotation fills its line, or ends in a stop
+    expect(over(label("The harbour was the first that any of us had seen", 300))).toContain("next");
+    expect(over(label("They were cold.", 60))).toContain("next");
+  });
+
   it("does not where it ends in a full stop", () => {
     expect(ids(go("and so we came to the river.", "It was cold."))).toContain("next");
   });

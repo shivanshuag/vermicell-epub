@@ -10,8 +10,12 @@ import type { ItemsPage, RawItem } from "../types.ts";
 const LETTER_TOP_EM = 0.8;
 
 /** A clip's lower edge, `y1`, leaves no letter of a line on `baseline` showing (y down). */
-export const belowClip = (y1: number, baseline: number, size: number): boolean =>
-  size > 0 && y1 <= baseline - LETTER_TOP_EM * size;
+export const belowClip = (
+  y1: number,
+  baseline: number,
+  size: number,
+  top = LETTER_TOP_EM,
+): boolean => size > 0 && y1 <= baseline - top * size;
 
 const solid = (s: string) => s.normalize("NFKC").replace(/\s+/gu, "");
 

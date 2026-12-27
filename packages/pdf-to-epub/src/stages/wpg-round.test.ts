@@ -49,6 +49,61 @@ describe("W-133 text the clip hides (WP-G)", () => {
     expect(page?.dropped?.map((d) => d.text).join(" ")).toContain("hidden words");
   });
 
+  // pdf.js reads the words after a wide blank as an item of their own.
+  const head = "1.6.          Heat Production Efficiency";
+  const formula = { x: 90, y: 336, width: 30, height: 12 };
+
+  it("W-2368: keeps the words after a wide blank beside a formula's hidden sign", async () => {
+    const bytes = await makePdf([
+      {
+        texts: [
+          { text: head, x: 72, y: 293, size: 12 },
+          { text: "Q", x: 91, y: 293.8, size: 9, font: "Courier", clip: formula },
+        ],
+      },
+    ]);
+    const [page] = await readPages(bytes);
+    expect(page?.items.length).toBeGreaterThan(1);
+    expect(page?.items.map((i) => i.text).join(" ")).toContain("Heat Production Efficiency");
+  });
+
+  it("W-2368: drops a hidden line's later words beside a shown sign (should not fire)", async () => {
+    const bytes = await makePdf([
+      {
+        texts: [
+          { text: "Body text of the page.", x: 40, y: 80 },
+          { text: head, x: 72, y: 293, size: 12, clip: formula },
+          { text: "Q", x: 60, y: 293.8, size: 9, font: "Courier" },
+        ],
+      },
+    ]);
+    const [page] = await readPages(bytes);
+    const text = page?.items.map((i) => i.text).join(" ") ?? "";
+    expect(text).toContain("Body text");
+    expect(text).not.toContain("Efficiency");
+  });
+
+  it("W-2368: drops a formula's sign whose clip shows only the empty top of its box", async () => {
+    const band = { x: 60, y: 295, width: 200, height: 7.4 };
+    const page = (hidden: boolean) =>
+      makePdf([
+        {
+          texts: [
+            { text: "Body text of the page.", x: 40, y: 80 },
+            { text: "1,162", x: 185, y: 309.1, size: 9.9, font: "Courier", clip: band },
+            ...(hidden
+              ? [{ text: "100", x: 145, y: 316.7, size: 9.9, font: "Courier" as const, clip: band }]
+              : []),
+          ],
+        },
+      ]);
+    const read = async (hidden: boolean) =>
+      (await readPages(await page(hidden)))[0]?.items.map((i) => i.text).join(" ");
+    expect(await read(true)).toBe("Body text of the page.");
+    // Nothing else is hidden by that band: the text stays.
+    expect(await read(false)).toContain("1,162");
+  });
+
   it("keeps everything when nothing is clipped (should not fire)", async () => {
     const bytes = await makePdf([
       {

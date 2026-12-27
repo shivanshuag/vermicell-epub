@@ -1609,11 +1609,17 @@ function headingStyled(info: LineInfo, stats: BookStats): boolean {
  * W-2110: nor when L1 had no room and ends in a word, and L2 opens with a number of four digits
  * or more in L1's weight ("opened after" / "**1983.** You must"): a year or an amount in the
  * sentence, which no list counts up to.
+ * W-2374: nor when L1 had no room and ends in a comma, and L2 is the end of the sentence in L1's
+ * weight ("See also **Span**, and **Line (Design),**" / "**Chord.**"): a reference in bold.
  */
-function sameWeightAtJoin(a: LineInfo, b: LineInfo, noRoom: boolean): boolean {
+function sameWeightAtJoin(first: LineInfo, a: LineInfo, b: LineInfo, noRoom: boolean): boolean {
   const runsOn =
     /\p{L}\s*$/u.test(a.line.text) && /^\d{4,}(?!\p{L})/u.test(b.line.text.trimStart());
-  if (!a.ends && noRoom && runsOn) {
+  const endsList =
+    !first.bold &&
+    /\p{L}[\p{Pe}”’]*,\s*$/u.test(a.line.text) &&
+    /^[^.,:;]+\.$/u.test(b.line.text.trim());
+  if (!a.ends && noRoom && (runsOn || endsList)) {
     const [end, start] = [visible(a.line).at(-1), visible(b.line)[0]];
     if (end && start && boldRun(end) === boldRun(start)) return true;
   }
@@ -1710,7 +1716,7 @@ function boundarySignal(
     sizeChange(first.line.size, b.line.size) ||
     (first.bold !== b.bold &&
       !inEntry &&
-      !sameWeightAtJoin(a, b, noRoom) &&
+      !sameWeightAtJoin(first, a, b, noRoom) &&
       !boldButBullet(first, b) &&
       // W-806 (WP-AN): nor where the sentence wraps (L1 had no room, ends no sentence, L2 goes
       // on in lower case, one size): an emphasis in bold that starts a line ("… réside

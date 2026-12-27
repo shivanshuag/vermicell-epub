@@ -176,3 +176,45 @@ describe("W-2365 a line under the title in a page's band", () => {
     expect(inBands(plans(() => "A plan for the country"))).not.toContain(undefined);
   });
 });
+
+describe("W-2373 the foot of a document bound into the book", () => {
+  const RIGHTS = "No part of this standard may be printed again without leave.";
+  /** Two documents of five pages with feet of their own, over the feet of a long book. */
+  const lines = (text: (i: number) => string) =>
+    detectFurniture(
+      pagesOf((i) => {
+        const at = [4, 20].find((from) => i >= from && i < from + 5);
+        const foot = at === undefined ? undefined : text(i - at);
+        const own = [540, 552, 564].map((v) => line(`Handbook row ${v}`, 60, v, { size: 8 }));
+        if (!foot) return own;
+        const y = 500 + 3 * (i % 3);
+        return [...own, line(foot, 200, y, { size: 8 }), line(RIGHTS, 60, y + 14, { size: 8 })];
+      }, 120),
+    )
+      .pages.flatMap((p) => p.lines)
+      .filter((l) => l.box.y > 480 && l.furnitureRule === "W-2373");
+  const feet = (text: (i: number) => string) => lines(text).filter((l) => l.text !== RIGHTS).length;
+  it("goes where it counts the document's pages (should fire)", () => {
+    expect(feet((i) => `Page ${i + 1} of 5`)).toBe(10);
+  });
+  it("goes with the same words before it on each page (should fire)", () => {
+    const foot = (i: number) => `Standard 135, Revision 1.4, Page ${i + 1} of 5`;
+    expect(feet(foot)).toBe(10);
+  });
+  it("takes the notice under it, but for the first in each document (should fire)", () => {
+    const foot = (i: number) => `Page ${i + 1} of 5`;
+    expect(lines(foot).filter((l) => l.text === RIGHTS).length).toBe(8);
+  });
+  it("stays where the number does not count with the pages (should not fire)", () => {
+    const told = [2, 4, 5, 3, 1];
+    expect(feet((i) => `Page ${told[i]} of 5`)).toBe(0);
+  });
+  it("stays where each page has words of its own before it (should not fire)", () => {
+    const foot = (i: number) => `The road by ${TOWNS[i]}, sheet ${i + 1} of 5`;
+    expect(feet(foot)).toBe(0);
+  });
+  it("stays when it is a figure's caption (should not fire)", () => {
+    const foot = (i: number) => `Figure 3. The plan, sheet ${i + 1} of 5`;
+    expect(feet(foot)).toBe(0);
+  });
+});

@@ -279,6 +279,24 @@ describe("W-1284 a picture drawn again at the same place", () => {
     expect(out.dropped).toEqual([{ pageIndex: 0, id: "b", reason: "repeat" }]);
   });
 
+  it("shows a picture inside a box drawn from a page with no text once", async () => {
+    const place = (lines: ImagePage["lines"]) =>
+      placeFigures({
+        blocks: [],
+        pages: [
+          page({ images: [img("a", 50, 100, 300, 400), img("b", 80, 150, 200, 150)], lines }),
+        ],
+        source: {
+          image: async (_: number, id: string) => (id === "b" ? rgba(80, 60) : undefined),
+          render: async (_: number, o: { raw?: boolean }) => (o.raw ? undefined : rgba(80, 120)),
+        },
+      });
+    const bare = await place([]);
+    expect(bare.figures).toBe(1);
+    expect(bare.dropped).toEqual([{ pageIndex: 0, id: "b", reason: "repeat" }]);
+    // Beside text, the inner picture keeps its own pixels.
+    expect((await place([line("Words under the picture", 60, 520)])).figures).toBe(2);
+  });
   it("keeps two pictures in different places", async () => {
     const out = await placeFigures({
       blocks: [],

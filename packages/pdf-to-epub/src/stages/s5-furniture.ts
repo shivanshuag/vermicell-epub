@@ -763,6 +763,8 @@ export function detectFurniture(
     tag(piece, "page-number", "W-260");
   }
 
+  for (const line of partCounts(pages)) tag(line, "page-number", "W-2373");
+
   const images = repeatedImages(pages);
   for (const ids of Object.values(images)) for (const _ of ids) fire("W-21");
   for (const { line, underTitle } of bandHeads(pages, images))
@@ -1447,6 +1449,58 @@ function countedFeet(rowsByPage: Row[][], pages: PageLines[], labels?: string[])
     );
   };
   return new Set([...found.values()].flatMap((at) => (isFoot(at) ? at.map((a) => a.row) : [])));
+}
+
+/** W-2373: a page's number and the count of its document's pages, at the end of a row. */
+const PART_COUNT = /^(?:(.*[^\p{L}\p{N}])\s?)?(\p{L}+)\s(\p{Nd}{1,4})\s(\p{L}+)\s(\p{Nd}{1,4})$/u;
+/** W-2373: such a foot stands in this share of the page at its bottom. */
+const PART_COUNT_SHARE = 0.2;
+/** W-2373: and on this many pages or more. */
+const PART_COUNT_PAGES = 3;
+
+/**
+ * W-2373 (new in WP-HR): the feet of a document bound into the book, which count its own pages
+ * ("Page 3 of 8"): rows low on the page whose number goes up by one with each page while the count
+ * after it stays. The words before the number are the same on each of those pages, or there are none.
+ * A line under such a foot that says the same on half of the pages or more goes with it, but for its
+ * first printing: a notice of rights is a paragraph once.
+ */
+function partCounts(pages: PageLines[]): Line[] {
+  const found = new Map<string, Array<{ page: number; lines: Line[]; rest: string }>>();
+  pages.forEach((page, i) => {
+    const low = page.lines.filter((l) => l.box.y > (1 - PART_COUNT_SHARE) * page.height);
+    const done = new Set<Line>();
+    for (const l of low) {
+      if (done.has(l)) continue;
+      const lines = low
+        .filter((o) => Math.abs(o.baseline - l.baseline) <= 0.3 * l.size)
+        .sort((a, b) => a.box.x - b.box.x);
+      for (const o of lines) done.add(o);
+      const m = PART_COUNT.exec(lines.map((o) => o.text.trim()).join(" "));
+      if (!m) continue;
+      const [, rest = "", word = "", number = "", of = "", count = ""] = m;
+      const n = digitsValue(number);
+      if (n < 1 || n > digitsValue(count) || CAPTION_START.test(rest)) continue;
+      const key = [word, of, digitsValue(count), n - i].join(" ");
+      found.set(key, [...(found.get(key) ?? []), { page: i, lines, rest: rest.trim() }]);
+    }
+  });
+  return [...found.values()].flatMap((at) => {
+    const same = at.every((a) => a.rest === at[0]?.rest);
+    const pagesOf = new Set(at.map((a) => a.page));
+    if (!same || pagesOf.size < PART_COUNT_PAGES || pagesOf.size !== at.length) return [];
+    const under = new Map<string, Line[]>();
+    for (const a of at) {
+      const foot = Math.max(...a.lines.map((l) => l.baseline + 0.5 * l.size));
+      for (const l of pages[a.page]?.lines ?? [])
+        if (l.baseline > foot && /\p{L}/u.test(l.text))
+          under.set(l.text.trim(), [...(under.get(l.text.trim()) ?? []), l]);
+    }
+    const again = [...under.values()].filter(
+      (l) => l.length >= PART_COUNT_PAGES && 2 * l.length >= at.length,
+    );
+    return [...at.flatMap((a) => a.lines), ...again.flatMap((l) => l.slice(1))];
+  });
 }
 
 /** W-2267: a row that opens with a raised number, or one smaller than the text after it. */

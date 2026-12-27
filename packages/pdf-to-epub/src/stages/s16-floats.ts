@@ -167,6 +167,8 @@ const CAPTION_COLUMN_BLANK = 1.2;
 const CAPTION_GRID_SMALL = 0.9;
 /** W-941: tiled cell fills cover at least this share of their grid's area. */
 const CELL_TILE_SHARE = 0.95;
+/** W-2372: the next line of a paragraph is at most this many of its size below the last. */
+const CAPTION_POINTER_STEP = 1.6;
 /** W-980: a label's title lies within this many of the larger size below the label's baseline. */
 const LABEL_TITLE_STEP = 2.2;
 /** W-981: a legend key is at most this many body sizes wide (a swatch, a line sample). */
@@ -214,6 +216,25 @@ function opensSentence(l: Line, m: FloatMetrics): boolean {
     Math.abs(l.size - m.bodySize) < 0.5 &&
     !boldLine(l) &&
     words(text) >= FLOAT_PROSE_MIN_WORDS
+  );
+}
+/**
+ * W-2372: a line that holds a float's name alone ("Figure 3.") is the end of a sentence that points
+ * to it when the line right above, at the same start and in the same size, is a sentence's words,
+ * has no stop and had no room for the next one ("… and the farthest point of the section. See").
+ */
+function endsPointer(l: Line, lines: Line[]): boolean {
+  if (!CAPTION_LABEL.test(l.text.trim().replace(/[.:]$/, "")) || boldLine(l)) return false;
+  const above = lines.findLast(
+    (o) => o.baseline < l.baseline - 0.5 * l.size && xOverlap(o.box, l.box) > 0,
+  );
+  return (
+    above !== undefined &&
+    l.baseline - above.baseline <= CAPTION_POINTER_STEP * l.size &&
+    Math.abs(above.box.x - l.box.x) < 0.5 * l.size &&
+    Math.abs(above.size - l.size) < 0.5 &&
+    words(above.text) >= FLOAT_PROSE_MIN_WORDS &&
+    wrapsInto(above, l, lines)
   );
 }
 /** "Figure 3", "Table 1" with nothing after the number: the label part of CAPTION_START. */
@@ -977,7 +998,7 @@ function findCaptions(
     const text = l.text.trim();
     const inBand = bandCaption(l, lines, bands);
     if (!CAPTION_START.test(text) && !boldLabel(l) && !inBand) continue;
-    if (opensSentence(l, m)) continue;
+    if (opensSentence(l, m) || endsPointer(l, sorted)) continue;
     // The caption starts its row within its column: nothing just to its left on the row.
     // (Changed in WP-O2) On its baseline: a column of text beside a figure's caption, its
     // lines at their own pitch, may share the caption's S3 row without sharing its baseline.

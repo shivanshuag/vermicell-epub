@@ -88,6 +88,10 @@ export function sameBox(a: Box, b: Box): boolean {
   );
 }
 
+/** W-1284: `b` lies inside `a`, to `REPEAT_BOX_SHARE` of its longest side. */
+const holds = (a: Box, b: Box) =>
+  intersect(a, b) >= (1 - REPEAT_BOX_SHARE) * b.width * b.height && b.width * b.height > 0;
+
 function intersect(a: Box, b: Box): number {
   const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
@@ -1021,6 +1025,11 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
       // W-1284: the page's drawing of a box shows everything drawn there; a second picture
       // whose box is one already drawn from the page would be the same drawing again.
       if (!bytes && input.source.render && drawnHere.some((b) => sameBox(b, image.box))) {
+        result.dropped.push({ pageIndex: page.index, id: image.id, reason: "repeat" });
+        continue;
+      }
+      // (Changed in WP-HR) So is a picture on a page with no text that lies inside such a box.
+      if (text.length === 0 && drawnHere.some((b) => holds(b, image.box))) {
         result.dropped.push({ pageIndex: page.index, id: image.id, reason: "repeat" });
         continue;
       }

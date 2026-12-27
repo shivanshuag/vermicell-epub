@@ -52,6 +52,13 @@ const SURNAME_START =
  */
 const DATED_START =
   /^(?:\p{Lu}[^()]*(?:\(\p{Lu}[^()\d]{0,20}\)[^()]*)?[\p{L}.)]|[—–]{2,3}[.,]?)\s(?:\((?:1[5-9]|20)\d\d[a-z]?[^()]{0,12}\)|(?:1[5-9]|20)\d\d[a-z]?\.\s)/u;
+/**
+ * W-2369: an entry of any author, a body too, by its year in brackets and the title after it:
+ * "Teaching Office, A University (2018). Lesson plans", "A Board. (n.d.). Checklist for …". A
+ * running title has a volume and a page there, or nothing.
+ */
+const BODY_ENTRY =
+  /^\p{Lu}[^()]{2,120}\s\((?:(?:1[5-9]|20)\d\d[a-z]?|n\.\s?d\.|s\.\s?d\.)[^()]{0,16}\)[.,:]?\s+["“‘]?\p{Lu}[\p{L}'’-]+\s+[^\d\s]/u;
 /** W-2182: a long dash for the authors above, and the year. */
 const SAME_AUTHORS = /^[—–]{2,3}[.,]?\s\(?(?:1[5-9]|20)\d\d/u;
 /** W-2182: how many lines of an entry its authors and year may take. */
@@ -314,7 +321,9 @@ function continues(prev: Para, next: Para, bodySize: number): boolean {
     return hang && !ENTRY_MARKER.test(before) && /\p{L}$/u.test(before);
   }
   // A hanging indent: the entry's first line sticks out; its other lines are indented.
-  if (hang) return true;
+  // W-2370: some lists set a few entries with their first line indented: a part with an author, a
+  // year and a title of its own, below an entry that has a year, is one of them.
+  if (hang) return !(ENTRY_YEAR.test(before) && BODY_ENTRY.test(text));
   // W-2320: below an entry that came over from the column before, the next one opens to the left of
   // its last line.
   const end = prev.lines?.at(-1);
@@ -535,7 +544,7 @@ export function markReferences(blocks: Block[], bodySize: number, doi?: string):
   // An entry printed again outside the lists, and the rest of it below, is no page matter.
   const cites = (b: Block | undefined) => {
     const text = isPara(b) ? inlineText(b.content).trim() : "";
-    return AUTHOR_START.test(text) && ENTRY_YEAR.test(text);
+    return (AUTHOR_START.test(text) && ENTRY_YEAR.test(text)) || BODY_ENTRY.test(text);
   };
   const outside = new Set(
     blocks.flatMap((b, i) =>

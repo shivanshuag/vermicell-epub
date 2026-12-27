@@ -204,7 +204,8 @@ export function joinPages(input: CrossPageInput): CrossPageResult {
     const opensAnew =
       held?.overSmall &&
       m?.kind === "paragraph" &&
-      !/^\p{Ll}/u.test(inlineText(m.content).trimStart());
+      !/^\p{Ll}/u.test(inlineText(m.content).trimStart()) &&
+      !labelBelow(held);
     if (held && !opensAnew && m?.kind === "paragraph" && (k > first || held.p !== open)) {
       const verdict = shouldJoin(held.p, held.seg, m, seg, stats, input.targets ?? [], {
         after: held.after,
@@ -760,6 +761,24 @@ function overSmallPrint(
     return undefined;
   const h: Held = { p, seg, size, after: seg.blocks.slice(j + 1), overSmall: true };
   return midSentence(p) && h.after.every((b) => apart(b, h, seg, stats)) ? h : undefined;
+}
+
+/**
+ * W-2371: the first thing under the paragraph is one short line without a stop, the label of a
+ * chart. A quotation that ends the paragraph's sentence would stand there, and would fill its first
+ * line or end in a stop.
+ */
+function labelBelow(h: Held): boolean {
+  const below = h.after.find((b) => !skippable(b));
+  const last = lastLine(h.p);
+  return (
+    last !== undefined &&
+    below?.kind === "paragraph" &&
+    below.lines?.length === 1 &&
+    2 * (below.lines[0] as Line).box.width < last.box.width &&
+    !endsSentence(inlineText(below.content)) &&
+    ENDS_IN_WORD.test(inlineText(h.p.content).trimEnd())
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

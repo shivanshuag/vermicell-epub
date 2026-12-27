@@ -624,3 +624,44 @@ describe("W-2182 entries run together, by their indents", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("entries of a body that other lists hold too, and mixed indents", () => {
+  const at = (id: string, x: number, y: number, words: string) => {
+    const box = { x, y, width: 200, height: 9 };
+    const own = { pageIndex: 5, text: words, size: 9, baseline: y + 9, box, runs: [] };
+    return para(id, words, { lines: [own as unknown as Line] });
+  };
+  const office =
+    "Teaching Office, Lake University (2018). Lesson plans. https://example.org/plans.pdf";
+  const hill = "Hill, A. (2020). Lakes of the north. https://example.org/lakes";
+  const orr = "Orr, M. (2010). Rivers in winter. Lake Press.";
+  const list = (second: string, third: string) => [
+    // The same words outside the lists, in a chapter with no heading for its sources.
+    para("a", second),
+    heading("References"),
+    at("r1", 50, 100, hill),
+    at("r2", 50, 130, second),
+    at("r3", 60, 160, third),
+  ];
+  const refs = (blocks: Block[]) => {
+    const got = markReferences(blocks, 9).blocks;
+    return got.slice(got.findIndex((b) => b.kind === "heading") + 1).map(text);
+  };
+
+  it("W-2369: keeps a body's entry in its place, printed elsewhere too (should fire)", () => {
+    expect(refs(list(office, orr))).toEqual([hill, office, orr]);
+  });
+
+  it("W-2369: still sets a running title apart (should not fire)", () => {
+    const title = "Journal of Lakes (2018) 12:345";
+    expect(refs(list(title, "Second edition, in the author's own words."))).toEqual([
+      `${hill} Second edition, in the author's own words.`,
+      title,
+    ]);
+  });
+
+  it("W-2370: joins an indented part with no year of its own to its entry (should not fire)", () => {
+    const rest = "Orr, M. and others in the winter school";
+    expect(refs(list(office, rest))).toEqual([hill, `${office} ${rest}`]);
+  });
+});

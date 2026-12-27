@@ -4565,6 +4565,9 @@ function readImages(
           ...(!out && clip && m[1] === 0 && m[2] === 0 && belowClip(clip.y1, y, y - top)
             ? { past: true }
             : {}),
+          ...(!out && clip && m[1] === 0 && m[2] === 0 && lowBand(clip, y, y - top)
+            ? { band: clip }
+            : {}),
           ...(paper ? { paper, paperText: spellRun(glyphs) } : {}),
           ...(font ? { font } : {}),
         });
@@ -4864,6 +4867,8 @@ interface TextOrigin {
   clip?: Clip;
   /** W-2147: near enough to its clip to be kept, but none of its letters show. */
   past?: boolean;
+  /** W-2368: its clip, a band lower than the type, over all but the tops of its letters. */
+  band?: Clip;
   /** W-1784: filled in white, with no stroke (render mode 0): ink only on a painted ground. */
   paper?: boolean;
   /** W-1784: the white run's text, and whether a run in ink follows it without a move. */
@@ -4963,6 +4968,41 @@ export const runsIntoClip = (c: Clip, x: number, y: number, top: number, width: 
   Math.min(x + width, c.x1) - c.x0 >= SHOWN_LINE_SHARE * width;
 
 /**
+ * W-2368: which of the runs beside an entry it may be a part of. Where one in its own font starts
+ * before it on its very baseline, a run in another font and off that baseline (a formula's hidden
+ * sign, just beside the line) is none of them.
+ */
+function ownRuns(runs: TextOrigin[], font: string, x: number, y: number): TextOrigin[] {
+  const level = (o: TextOrigin) => Math.abs(o.y - y) <= SAME_LINE;
+  if (!runs.some((o) => level(o) && o.font === font && o.x <= x + 1)) return runs;
+  return runs.filter((o) => level(o) || o.font === font);
+}
+
+/** W-2368: how far over the baseline (ems) a band of clip ends that shows only letters' tops. */
+const BAND_FOOT_EM = 0.6;
+
+/** W-2368: whether a clip is lower than the type and ends near the tops of its letters or above. */
+const lowBand = (c: Clip, y: number, size: number): boolean =>
+  size > 0 && c.y1 - c.y0 < size && belowClip(c.y1, y, size, BAND_FOOT_EM);
+
+/**
+ * W-2368: a formula pasted under a clip shaped for another one shows none of its signs, though
+ * the empty top of a sign's em box may reach into the clip. Such a sign is out when the same band
+ * hides another in its font.
+ */
+function hideByBand(origins: TextOrigin[]): TextOrigin[] {
+  if (!origins.some((o) => o.band)) return origins;
+  const same = (a: Clip, b: Clip) =>
+    Math.abs(a.y0 - b.y0) <= SAME_LINE && Math.abs(a.y1 - b.y1) <= SAME_LINE;
+  return origins.map((o) => {
+    const { band } = o;
+    if (!band || !origins.some((p) => p.out && p.font === o.font && p.clip && same(p.clip, band)))
+      return o;
+    return { ...o, out: true, clip: band };
+  });
+}
+
+/**
  * W-133 (text, changed in WP-G): drops the text the clip hides. A form XObject's bounding box
  * clips what the form draws: a figure pasted from another PDF (a whole manuscript page cut down
  * to its picture) carries that page's text, which the reader never sees. An entry is dropped when
@@ -4971,11 +5011,12 @@ export const runsIntoClip = (c: Clip, x: number, y: number, top: number, width: 
 function dropClippedText(
   text: TextContent,
   vt: Matrix,
-  origins: TextOrigin[],
+  drawn: TextOrigin[],
 ): Array<{ rule: string; text: string; size?: number }> {
   // W-150: what is left out goes in the drop ledger.
   const dropped: Array<{ rule: string; text: string; size?: number }> = [];
-  if (!origins.some((o) => o.out)) return dropped;
+  if (!drawn.some((o) => o.out)) return dropped;
+  const origins = hideByBand(drawn);
   // W-282: an entry is matched to the runs starting nearest its own start (within a point);
   // a shown run there wins, so only text hidden every time it is drawn is dropped. A hidden
   // copy of a line set a point or so off the shown one (a pasted page's caption over the page's
@@ -5009,16 +5050,19 @@ function dropClippedText(
     const width = level ? e.width * Math.abs(vt[0]) : 0;
     const shows = (o: TextOrigin) =>
       !o.out || (!!o.clip && runsIntoClip(o.clip, x, y, y + o.top - o.y, width));
-    const at = near(x, y);
-    if (at) return at.some(shows);
-    // An entry pdf.js split off further along a run (after a wide space) belongs to the
-    // nearest run starting before it on its baseline: hidden when that run is, and when it also
-    // lies outside that run's clip.
-    let run: TextOrigin | undefined;
-    for (const o of origins)
-      if (Math.abs(o.y - y) <= 1 && o.x <= x + 1 && (!run || o.x > run.x)) run = o;
-    if (!run?.clip || !outsideClip(run.clip, x, y, y + run.top - run.y)) return true;
-    return runsIntoClip(run.clip, x, y, y + run.top - run.y, width);
+    const shown = (runs: TextOrigin[]) => {
+      const at = near(x, y)?.filter((o) => runs.includes(o));
+      if (at?.length) return at.some(shows);
+      // An entry pdf.js split off further along a run (after a wide space) belongs to the
+      // nearest run starting before it on its baseline: hidden when that run is, and when it also
+      // lies outside that run's clip.
+      let run: TextOrigin | undefined;
+      for (const o of runs) if (o.x <= x + 1 && (!run || o.x > run.x)) run = o;
+      if (!run?.clip || !outsideClip(run.clip, x, y, y + run.top - run.y)) return true;
+      return runsIntoClip(run.clip, x, y, y + run.top - run.y, width);
+    };
+    const runs = origins.filter((o) => Math.abs(o.y - y) <= 1);
+    return shown(runs) || shown(ownRuns(runs, e.fontName, x, y));
   };
   text.items = text.items.filter((e) => {
     if (keep(e)) return true;
@@ -5161,6 +5205,8 @@ function dropPaperText(
 /** W-282: runs starting this close (pt) are drawn at the same point: a fake-bold overprint, or
  * the same text drawn twice, once clipped. */
 const SAME_POINT = 0.25;
+/** W-2368: how far (points) a run's baseline may be from that of a part of it: rounding only. */
+const SAME_LINE = 0.05;
 
 /** W-281: hidden lines that follow on, the first ending in a word cut by a hyphen ("differ-",
  * "ence was …"), go to the ledger as one entry with the word whole, as a reader would read it;

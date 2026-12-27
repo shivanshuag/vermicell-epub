@@ -158,6 +158,34 @@ describe("W-2110 a year in a bold sentence's middle is no new weight", () => {
   });
 });
 
+describe("W-2374 the last words of a list of bold references", () => {
+  const col = (right: number, last: string): Row[] => [
+    ["The distance from the first point to the last is given for each wing.", { right: 350 }],
+    [
+      [
+        { text: "Sizes are the finished ones unless told. See also " },
+        { text: "Span", bold: true },
+        { text: ", and " },
+        { text: "Line (Design),", bold: true },
+      ],
+      { right },
+    ],
+    [[{ text: last, bold: true }], { right: 90 }],
+  ];
+
+  it("stay in their sentence (should fire)", () => {
+    expect(paras(rows(col(348, "Chord.")))).toHaveLength(1);
+  });
+
+  it("start a paragraph where the line had room (should not fire)", () => {
+    expect(paras(rows(col(240, "Chord.")))).toHaveLength(2);
+  });
+
+  it("start a paragraph as a term of their own (should not fire)", () => {
+    expect(paras(rows(col(348, "Construction,")))).toHaveLength(2);
+  });
+});
+
 describe("W-808 a hyphen or dash that opens a region mid-sentence", () => {
   const left = rows([
     ["The answer to the shortage was sought and found", { right: 350 }],

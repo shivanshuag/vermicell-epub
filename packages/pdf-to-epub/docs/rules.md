@@ -787,6 +787,14 @@ quotation that ends the sentence. *Why:* a sentence cut in two, or its rest join
 wrong:* a paragraph that ends without a stop and is followed, on the next page, by another that
 opens in lower case; the tests of W-640 for the two sides stay as they are.
 
+**W-2371 Into a capital too, over a chart's label.** *(New in WP-HR; S12 `labelBelow`, W-2299.)* The
+sentence may go on in a capital (in some languages every noun has one) when the first thing under
+the paragraph is one short line without a stop, less than half as wide as the text's last line, and
+the paragraph stops in a word with a small letter. That is a chart's label; a quotation that ends the sentence would fill
+its first line or end in a stop. The tests of W-640 and W-960 for a capital stay as they are. *Why:*
+a sentence cut in two over the page by the labels of the chart under it. *Could go wrong:* a
+paragraph without a stop before a chart, and another in the same type at the top of the next page.
+
 **W-2300 The bar of a drawn root is maths.** *(New in WP-IG; S16 `mathChars`, W-92.)* Some
 publishers' files draw the bar of a root as a row of short pieces and name each piece "ffi", so the
 row reads "ffiffiffi". Three or more of them in a row count as maths when a line is tested for being a
@@ -3780,6 +3788,13 @@ number. *Origin:* new. *Why:* the bold lead of a numbered item was cut there and
 *How it could go wrong:* a bold heading that fills its line over a paragraph that opens with a bold
 year.
 
+**W-2374 The last words of a list of bold references stay in it.** *(New in WP-HR; S9 `sameWeightAtJoin`;
+W-36 (c).)* In a paragraph that opens in regular type, a line that had no room and ends in a comma after
+bold words runs on into a bold line that is the end of the sentence: one stop, at its end, and no comma or colon
+("See also **Span**, and **Line (Design),**" / "**Chord.**"). *Origin:* new. *Why:* the last reference was cut off and
+read as a term of its own. *How it could go wrong:* a full line that ends in a bold term and a comma, over a
+short bold heading with a full stop at the same line step.
+
 **W-2035 Two pieces of one row are no line step.** *(New in WP-HI; W-36 (a).)* A step under
 `SAME_ROW_EM` of the region's main size is left out of the steps the region's pitch is measured
 from. *Origin:* new. *Why:* on a page of formulas, the pieces of cut formulas and lone subscripts
@@ -6770,6 +6785,19 @@ the middle of a sentence. *Could go wrong:* a pasted page cut down to one part s
 lines that begin outside it, and a narrow table cell the ends of its text; those begin further
 out, or show less than half of their width, and stay out.
 
+**W-2368 Words after a wide blank belong to their own line.** *(New in WP-HR; extractor
+`dropClippedText`, `ownRuns`; changes W-133b.)* pdf.js reads the words after a wide blank as a piece of
+their own, and W-133b judges such a piece by the nearest run before it, up to a point off its
+baseline. Before a piece is dropped it is judged again: where a run in its own font starts before it on
+its very baseline (`SAME_LINE`), runs in another font and off that baseline no longer count. The rule
+only gives text back, but for one case. A sign under a clip lower than its type that ends
+`BAND_FOOT_EM` or more over its baseline shows none of itself, though the empty top of its em box
+reaches into the clip: it is left out when the same band hides another run in its font
+(`hideByBand`). *Why:* a formula's hidden sign (drawn far from its clip) stood just beside a numbered
+heading, between the number and the words, and the heading kept only its number. *Could go wrong:* a
+hidden piece whose own run is not known, with shown text in the same font further left on the same
+baseline, comes back.
+
 **W-2127 The text layer of a scan says nothing of the print's type.** *(New in WP-HX; extractor
 `underScan`, `src/extract/scan-layer.ts` `evenScanLayer`; W-59 `fontStyle`.)* Some archives paint a
 page's recognised text first and the scan over it, as a picture or a pattern that fills the page. All
@@ -7421,6 +7449,19 @@ running title; not an entry printed again there, or the line after one), or it f
 W-1334 does not take the next number for a page or an issue. Rows read as verse (W-1062) are small
 type where the list's other entries are.
 
+**W-2369 An entry that other lists hold too is no running title.** *(New in WP-HR; S16 `BODY_ENTRY`,
+`markReferences`; changes W-2182.)* W-2182 sets a part that also stands word for word outside the lists
+apart, and an entry open at that point goes on behind it. Entries by a person were exempt; now those of a
+body are too, known by the year in brackets and a title after it ("Teaching Office, A University (2018).
+Lesson plans", "A Board. (n.d.). Checklist …"). *Why:* in a book with the same sources under several
+chapters, such an entry was set apart and the entries below it were joined to the one above it, before it.
+
+**W-2370 An indented part that is an entry of its own.** *(New in WP-HR; S16 `continues`; changes W-115.)*
+A part set in from the entry above is its turnover, unless that entry has a year and the part opens
+with an author, a year in brackets and a title (`BODY_ENTRY`). *Why:* some lists give a few entries a
+first-line indent and the others a hanging one, and those few were joined to the entry above. *Could go
+wrong:* a turnover that a page break or a blank cut off, and that opens so, is read as an entry.
+
 **W-1907 The rest of a numbered item is not cut.** *(New in WP-GR; S16 `markRange`; changes
 W-1061.)* After an item of a list numbered in brackets ("[6]"), a paragraph is that item's rest and
 is not cut at a line that opens like an author ("Comm." / "Pure Appl. Math. 48 (1995) …"): every
@@ -7993,6 +8034,14 @@ half of each code's uses stand beside a small letter and one of them stands afte
 and print "purification" with no table to say so: "puriWcation". *How it could go wrong:* a
 page on which such a font draws only the "fl" of "flow" keeps its "X", as nothing on that page
 proves the font.
+
+**W-2372 A line with a float's name alone may end a sentence.** *(New in WP-HR; S16 `endsPointer`,
+`findCaptions`, W-114.)* A line that reads "Figure 3." and nothing else was a caption wherever it stood.
+It is the end of a sentence when the line right above, at the same start, in the same size and at most
+`CAPTION_POINTER_STEP` of it away, has a sentence's words, no stop, and no room left for the next word
+("… the farthest point of the section. See"). *Why:* on a page with a picture of a frame under the
+text, that caption made the whole page a picture. *Could go wrong:* a real label alone on its line,
+right under a full line of text that has no stop and with no space between, is no caption.
 
 **W-2076 A comma or a letter drawn as a short level bar is a hyphen.** *(New in WP-HP; same
 file, `isHyphen`.)* In a font that writes words on the page, a glyph whose text is an ASCII
@@ -11770,7 +11819,8 @@ take longer than the cap gives up where it used to finish after a long wait.
 `REPEAT_BOX_SHARE` in S16.)* On one page, a kept picture whose image is one already placed, in
 the same box, is dropped with reason `repeat`; and a picture with no bytes of its own that
 would be drawn from the page (W-65, W-132) in a box already drawn from the page is dropped the
-same way. Two boxes are the same when every edge is within `REPEAT_BOX_SHARE` (1 %) of the
+same way. (Changed in WP-HR) On a page with no text, so is a picture that lies inside a box already drawn
+from the page. Two boxes are the same when every edge is within `REPEAT_BOX_SHARE` (1 %) of the
 larger box's longest side. *Origin:* new. *Why:* layout programs stack one image several times
 (a duplicate layer, a picture placed again over itself for a blend), and a drawing of the page's
 region shows everything drawn there; each copy was a figure of its own, so the book showed the
@@ -13407,6 +13457,15 @@ exponent 2 would pass as a note. A kept note is placed as S8 and S15 find it: wh
 S8 does not take it into the page's note zone, it stays as small text in place.
 *(Changed in WP-GL, W-1840.)* The mark may have four digits, in any script, and the rule asks more
 rows than these (below).
+
+**W-2373 The page count of a document bound into the book.** *(New in WP-HR; S5 `partCounts`; W-18.)* A row
+in the page's lowest `PART_COUNT_SHARE` that ends in a word, a number, a word and a number ("Page 3 of 8") is a
+page number when, on `PART_COUNT_PAGES` pages or more, the first number goes up by one with each page and the
+second stays. The words before it are the same on all of those pages (a standard's name and issue), or there are
+none; a row that opens as a caption stays. A line under such a foot that says the same on `PART_COUNT_PAGES` pages
+and half of them goes with it (a notice of rights), but for its first printing. *Origin:* new. *Why:* W-18 asks for a sequence that runs through the book, and
+the eight pages of an attached standard are too few; their feet became headings and paragraphs. *How it could
+go wrong:* a label at the foot of each of three pages in a row ("Step 2 of 5") goes too.
 
 **W-2267 A running foot that reads as a note.** *(New in WP-HR; S5 `countedFeet`, `artifactFeet`; changes
 W-200, W-1360, W-1840.)* (a) The lowest row of a page is a running foot, whatever the page cites, when it has a number

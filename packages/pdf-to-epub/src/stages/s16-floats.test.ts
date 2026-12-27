@@ -876,6 +876,52 @@ describe("W-1761 figures that each end in a rule", () => {
   });
 });
 
+describe("W-2372 a sentence that ends in a float's name", () => {
+  /** A framed page of definitions in small type; one ends in "See" and "Figure 3." below it. */
+  const framed = (gap: number, above: string) => {
+    const defs = [0, 1, 2, 3, 4, 5, 6].flatMap((k) => [
+      line(
+        `Part ${k}: a loop of tape or webbing that holds one thing to the other`,
+        60,
+        72 + 34 * k,
+        {
+          size: 8,
+          width: 290,
+        },
+      ),
+      line("at the edge of the cloth, and is sewn to it there.", 60, 82 + 34 * k, { size: 8 }),
+    ]);
+    const y = 82 + 34 * 7;
+    const p = page(
+      0,
+      [
+        ...defs,
+        line(above, 60, y, { size: 8, width: 290 }),
+        line("Figure 3.", 60, y + gap, { size: 8 }),
+        line("Upright: a line through the links and the point of the chord.", 60, y + 40, {
+          size: 8,
+        }),
+      ],
+      {
+        triage: { kind: "text" } as PageLines["triage"],
+        images: [
+          { id: "i", box: { x: 30, y: 40, width: 350, height: 360 } },
+        ] as PageLines["images"],
+      },
+    );
+    return detectPageFloats(p, { ...metrics(p), bodySize: 10 }).length;
+  };
+  const points = "The line from the first point to the farthest point of the part. See";
+
+  it("is no caption, and its page no picture", () => {
+    expect(framed(10, points)).toBe(0);
+  });
+  it("is one where it stands apart from the text above, or that ends in a stop", () => {
+    expect(framed(20, points)).toBe(1);
+    expect(framed(10, `${points} it.`)).toBe(1);
+  });
+});
+
 describe("W-2076 a sentence that opens with a float's number", () => {
   const fonts = (readHyphens?: boolean) => ({
     F1: { id: "F1", name: "Body", ...(readHyphens ? { readHyphens } : {}) },
