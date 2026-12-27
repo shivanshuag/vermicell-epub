@@ -48,6 +48,8 @@ import { isUnspaced, joinsWithoutSpace, UNSPACED_CHAR } from "./scripts.ts";
 const REGION_PITCH_MAX_RATIO = 1.6;
 /** W-36 (a) (WP-J): share of a region's wraps at a wide in-sentence step for it to be its pitch. */
 const WIDE_PITCH_MIN_SHARE = 0.8;
+/** W-2450: full lines that go on in lower case at a wide step, for it to be a line step. */
+const WIDE_LINES_MIN = 3;
 /** W-2035: a baseline step under this (em of the region's main size) stays on the row. */
 const SAME_ROW_EM = 0.5;
 /** W-34 (round A): lines in a row ending at one right edge that make a narrower measure. */
@@ -818,7 +820,7 @@ function paragraphsOf(
   infos.forEach((info, k) => {
     if (wrap[k] !== undefined) info.wrapRight = wrap[k];
   });
-  const st = withRegionPitch(infos, stats, frame);
+  const st = withWideLines(infos, withRegionPitch(infos, stats, frame), frame);
 
   const out: Paragraph[] = [];
   // W-2067: a table or a picture between two lines of a listing parts it, and is read there; a
@@ -1019,7 +1021,58 @@ function withRegionPitch(infos: LineInfo[], stats: BookStats, frame: Frame): Reg
 }
 
 /** W-1903: the line step of a region without case; it holds only below a line that ran out of room. */
-type RegionStats = BookStats & { caselessPitch?: number };
+type RegionStats = BookStats & {
+  caselessPitch?: number;
+  /** W-2450: the lines that go on a line of double-spaced text, and the step they are set at. */
+  wide?: { step: number; lines: Set<LineInfo> };
+};
+
+/**
+ * W-2450: double-spaced text on a page with single-spaced quotations. Neither step is the region's
+ * (`withRegionPitch` takes one), and the wide one read as a gap makes every line of the text a
+ * paragraph. The wide step is a line step when full lines go on over it in lower case at least
+ * `WIDE_LINES_MIN` times, and at least as often as they do not. It joins a line to a full one above
+ * it, unless either of the two has its other neighbour at a closer step: that is a quotation's edge.
+ */
+function withWideLines(infos: LineInfo[], stats: RegionStats, frame: Frame): RegionStats {
+  const size = Math.max(stats.bodySize, referenceSize(infos.map((i) => i.line)));
+  const body = (l: Line) => Math.abs(l.size - size) <= SAME_SIZE_TOL * size;
+  const least = (REGION_PITCH_MAX_RATIO * stats.linePitch * size) / stats.bodySize;
+  const stepTo = (k: number) => {
+    const [a, b] = [infos[k - 1]?.line, infos[k]?.line];
+    return a && b && body(a) && body(b) ? b.baseline - a.baseline : undefined;
+  };
+  const full = (k: number) => {
+    const a = infos[k - 1] as LineInfo;
+    return !hadRoom(a.line, (infos[k] as LineInfo).line, frameAt(frame, a));
+  };
+  // Lines that open on the same word one after another are the entries of a list, not one sentence.
+  const opening = (k: number) =>
+    /[\p{L}\p{M}\p{N}]+/u.exec((infos[k] as LineInfo).line.text)?.[0].toLowerCase();
+  const goesOn = (k: number) =>
+    !(infos[k - 1] as LineInfo).ends &&
+    /^\p{Ll}/u.test((infos[k] as LineInfo).line.text.trimStart()) &&
+    opening(k) !== opening(k - 1);
+  const wide = infos.flatMap((_, k) => {
+    const d = stepTo(k);
+    return d !== undefined && d >= least && full(k) && goesOn(k) ? [d] : [];
+  });
+  if (wide.length < WIDE_LINES_MIN) return stats;
+  const step = medianOf(wide);
+  const at = (d: number) => Math.abs(d - step) <= LINE_STEP_TOL * step;
+  const closer = (d: number | undefined) =>
+    d !== undefined && d > SAME_ROW_EM * size && d < (1 - LINE_STEP_TOL) * step;
+  const wraps = infos.flatMap((_, k) => {
+    const d = stepTo(k);
+    return d !== undefined && at(d) && full(k) && !closer(stepTo(k - 1)) && !closer(stepTo(k + 1))
+      ? [k]
+      : [];
+  });
+  const on = wraps.filter(goesOn).length;
+  if (on < WIDE_LINES_MIN || 2 * on < wraps.length) return stats;
+  const lines = new Set(wraps.map((k) => infos[k] as LineInfo));
+  return { ...stats, wide: { step: (step * stats.bodySize) / size, lines } };
+}
 
 /**
  * W-1903: line b opens with a letter of a script without case and may go on line a: it is no item
@@ -1042,6 +1095,7 @@ function gapStats(
   frame: Frame,
   stats: RegionStats,
 ): BookStats {
+  if (stats.wide?.lines.has(b)) return { ...stats, linePitch: stats.wide.step, spaced: false };
   const linePitch = stats.caselessPitch;
   if (linePitch === undefined || !noRoom || !caselessGoesOn(a, b, frame)) return stats;
   return { ...stats, linePitch, spaced: stats.spaced && linePitch < stats.paraPitch };

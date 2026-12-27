@@ -411,3 +411,4 @@ out.
 | WP-HX, bold first sentences | 2026-12-26 | PDF, headings. A paragraph that opens with a bold sentence keeps it: the lines that were bold throughout had become a heading, with the rest of the sentence under it (W-2330). |
 | WP-HX, long titles | 2026-12-26 | PDF, headings. A title of more than 20 words or three lines that the outline names, set larger than the text or in bold, is a heading (W-2279). |
 | WP-HX, numbered titles | 2026-12-26 | PDF, headings. "BOOK TWO", with a title that ends in a full stop, is a heading as "BOOK ONE" is, and no sidebar (W-2333). |
+| WP-GL, double-spaced text | 2026-12-27 | PDF. Text set double-spaced on a page with single-spaced quotations keeps its lines together (W-2450): each line stood as a paragraph, and one thesis was given up for its split sentences once its notes were read as notes. A heading style over running text that would fall past the third level shares it when no style there has a heading under it (W-2451). |

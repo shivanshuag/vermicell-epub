@@ -311,6 +311,72 @@ describe("W-56 keys that nest nothing take no level of their own (WP-H2)", () =>
   });
 });
 
+describe("W-2451 a style past the last level beside one that has nothing under it", () => {
+  const set = (extra: object, align?: "center") => (text: string, page: number) =>
+    candidate([streamLine(text, 50, 100, { page, size: 11, ...extra })], { align });
+  const top = set({ size: 16, bold: true });
+  const bold = set({ size: 14, bold: true });
+  const minor = set({ size: 12, bold: true });
+  const centred = set({ size: 11 }, "center");
+
+  const text = (page: number) =>
+    para([
+      streamLine("The people who answered had been asked before, some of them", 50, 130, { page }),
+      streamLine("more than once, and most said much the same as they had then.", 50, 142, {
+        page,
+      }),
+    ]);
+  const book = (under: (page: number) => Block[], names: [string, string]): Block[] => [
+    top("Findings", 1),
+    bold("The survey", 2),
+    minor("Who answered", 3),
+    bold("The answers", 4),
+    centred(names[0], 5),
+    ...under(5),
+    centred(names[1], 6),
+    ...under(6),
+    top("Appendix", 7),
+    minor("The questions", 8),
+  ];
+
+  it("shares the last level with a style that has no heading under it (should fire)", () => {
+    const names: [string, string] = ["Older rules do not bend", "Learning comes first"];
+    const got = heads(run(book((p) => [text(p)], names)).blocks);
+    expect(got).toContainEqual([3, "Who answered"]);
+    for (const n of names) expect(got).toContainEqual([3, n]);
+  });
+
+  it("leaves names over no text, and formulas, as paragraphs (should not fire)", () => {
+    const people = book(() => [], ["Older Adams", "Learner Brown"]);
+    expect(heads(run(people).blocks)).toHaveLength(6);
+    const maths = book((p) => [text(p)], ["x = 1, 2, …, N", "f(x) = cgi−p"]);
+    expect(heads(run(maths).blocks)).toHaveLength(6);
+    // One name in the same type as lines that do stand over text.
+    const named = [
+      ...book((p) => [text(p)], ["The answers in full", "The people in full"]),
+      top("Conclusion", 8),
+      ...[3, 4, 5].flatMap((k) => [centred(`Older rules, part ${k}`, 8), text(8)]),
+      centred("Older Adams", 9),
+      top("Data", 10),
+    ];
+    expect(heads(run(named).blocks).map(([, t]) => t)).not.toContain("Older Adams");
+  });
+
+  it("leaves a style under the last level's headings as text (should not fire)", () => {
+    const blocks: Block[] = [
+      top("Findings", 1),
+      bold("The survey", 2),
+      minor("Who answered", 3),
+      centred("Older rules do not bend", 4),
+      text(4),
+      centred("Learning comes first", 5),
+      text(5),
+      minor("Who did not", 6),
+    ];
+    expect(heads(run(blocks).blocks)).toHaveLength(4);
+  });
+});
+
 describe("W-23 a narrow side column at its own pitch (WP-H2)", () => {
   // Main text x 160–540 (10pt, 12.5pt pitch); a 10pt gap; a side column x 40–150.
   const main = Array.from({ length: 24 }, (_, k) =>

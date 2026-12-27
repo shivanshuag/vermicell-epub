@@ -68,3 +68,74 @@ describe("W-36 (a) a double-spaced region keeps its lines together (WP-J)", () =
     expect(buildParagraphs(zonesOf(list), stats())).toHaveLength(4);
   });
 });
+
+describe("W-2450 double-spaced text beside single-spaced quotations", () => {
+  const zonesOf = (lines: ReturnType<typeof stack>): PageZones => ({
+    pageIndex: 0,
+    regions: [region(lines)],
+    notes: [],
+    continuesNote: false,
+  });
+  /** A full line of N characters that opens on a word of its own, as lines of prose do. */
+  const prose = (k: number, n = 60) =>
+    `${["of", "and", "in", "that", "for"][k % 5]} ${words(n - 5)}`;
+  const quoted = (text: string, y: number) => full(text, { x: 65, y });
+  const quotation = (y: number) => [
+    quoted("Another writer has said it at more length and more kindly", y),
+    ...[1, 2, 3, 4].map((k) => quoted(words(54), y + 12 * k)),
+    short("so it was.", { x: 65, y: y + 60 }),
+  ];
+
+  it("keeps the text's lines together and the quotation apart (should fire)", () => {
+    const lines = stack(
+      [
+        first(words(56)),
+        ...[0, 1, 2].map((k) => full(prose(k))),
+        short("and it ends."),
+        ...quotation(220),
+        first(words(56), { y: 304 }),
+        full("Nobody asked, and they went on with it as before and"),
+        full(words(60)),
+        short("the end."),
+      ],
+      { lp: 24 },
+    );
+    const texts = buildParagraphs(zonesOf(lines), stats()).map((p) => p.lines.length);
+    expect(texts).toEqual([5, 6, 4]);
+  });
+
+  it("leaves a spaced list of entries that wrap at the closer step (should not fire)", () => {
+    const entry = (name: string, y: number) => [
+      full(`${name} ${words(50)}`, { y }),
+      full(words(60), { y: y + 12 }),
+    ];
+    const lines = stack(
+      ["Alpha", "Beta", "Gamma", "Delta"].flatMap((n, i) => entry(n, 100 + 36 * i)),
+    );
+    expect(buildParagraphs(zonesOf(lines), stats())).toHaveLength(4);
+  });
+
+  it("leaves a list whose full entries all open on the same word (should not fire)", () => {
+    const entry = (k: number) => `answers to the exercises of ${words(28)} volume ${k}`;
+    const lines = stack([...[1, 2, 3, 4, 5, 6].map((k) => full(entry(k))), ...quotation(260)], {
+      lp: 24,
+    });
+    expect(buildParagraphs(zonesOf(lines), stats())).toHaveLength(7);
+  });
+
+  it("does not run a full quotation on into the text under it (should not fire)", () => {
+    const lines = stack(
+      [
+        first(words(56)),
+        ...[1, 2, 3, 4].map((k) => full(prose(k))),
+        short("he wrote:"),
+        ...[0, 1, 2, 3, 4, 5].map((k) => quoted(words(54), 244 + 12 * k)),
+        full(words(60), { y: 328 }),
+        short("the end."),
+      ],
+      { lp: 24 },
+    );
+    const sizes = buildParagraphs(zonesOf(lines), stats()).map((p) => p.lines.length);
+    expect(sizes).toEqual([6, 6, 2]);
+  });
+});

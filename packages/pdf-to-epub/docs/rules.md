@@ -3734,6 +3734,17 @@ from. *Origin:* new. *Why:* on a page of formulas, the pieces of cut formulas an
 outnumbered the text's steps; the pitch came out near zero, and every line of the page's
 paragraphs stood alone.
 
+**W-2450 Double-spaced text beside single-spaced quotations.** *(New in WP-GL; S9 `withWideLines`;
+W-36 (a).)* W-36 (a) gives a region one line step. Where a page holds both double-spaced text and
+single-spaced quotations, a wide step is a line step too when full lines go on over it in lower case
+at least `WIDE_LINES_MIN` times, and at least as often as they do not. A line that opens on the
+same word as the line above it is a list's entry and does not count. The step then joins a line to the
+full line above it. It does not where either of the two has its other neighbour at a closer step:
+that is the edge of a quotation. *Origin:* new. *Why:* in a double-spaced thesis every line of the
+text on such pages was a paragraph, and with so many split sentences the book was given up when its
+notes were read and moved to their paragraphs. *How it could go wrong:* a spaced list of long
+entries that each fill one line and start in lower case on different words.
+
 **W-37 Justified-region test.** A region is **justified** when at least half of its lines reach
 both edges within `JUSTIFY_EDGE_TOL`. We do not require equal word gaps. *Why:* a test of word
 gaps equal within 1 pt fails on rounded per-glyph spacing, which pdf.js output often has.
@@ -4841,6 +4852,15 @@ key that does nest, takes no level of its own but shares the next key's. Back-ma
 ("Acknowledgments", "References") set in a bolder face than the sections took h1, the sections
 h2 and their subsections h3, and the sub-subsections fell past `MAX_HEADING_LEVELS` into bold
 paragraphs; reading the bold suffix in more font names (W-59) made that common.
+
+*(W-2451.)* A key that would fall past `MAX_HEADING_LEVELS` shares the last level when no key there
+nests anything: no heading of the lower style ever follows one of the upper, so it is not under it.
+Three styles of third-level heads, one for the chapters, one for the appendices and one for the
+author's page, took three levels, and the chapters' became bold paragraphs. The key must have
+marks of its own (larger type, bold, capitals, italic or centred lines, not a face alone) and be no
+smaller than the text. `UNLISTED_SHARE` of its heads must hold a written word and stand right
+over running text (W-2012), and none right over another heading: names on a title page and
+formulas stay paragraphs.
 
 *(Changed in WP-AL.)* Larger front and back matter keys share the chapters' level (W-761), part
 keys rank first (W-762), a lone chapter label in its own style takes the chapter key (W-763),
@@ -13885,6 +13905,7 @@ Sizes are in points unless marked "em" (× B unless marked "local", meaning the 
 | NOTE_SIZE_MIN_PAGES | 3 pages | W-1210 | new in WP-BT |
 | FIT_SLACK_EM | 0.25 | W-34 | |
 | LINE_STEP_TOL | 0.2 | W-36 | |
+| WIDE_LINES_MIN | 3 | W-2450 | |
 | SAME_ROW_EM | 0.5 | W-2035 | em of the region's main size |
 | SIZE_CHANGE_RATIO | 0.25 | W-36 | |
 | JUSTIFY_EDGE_TOL | max(1.5 pt, 0.15 em) | W-36, W-37 | |

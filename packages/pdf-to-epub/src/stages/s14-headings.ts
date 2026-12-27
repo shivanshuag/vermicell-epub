@@ -4392,6 +4392,9 @@ function underText(blocks: Block[], i: number, keep: Set<string>): boolean {
   );
 }
 
+/** W-2451: a written word: letters and their marks only, inside its punctuation. */
+const HEAD_WORD = /^\p{P}*[\p{L}\p{M}]{3,}\p{P}*$/u;
+
 const styleRatio = (k: string) => Number.parseFloat(k) || 0;
 
 function rankStyles(
@@ -4560,6 +4563,23 @@ function rankStyles(
     // W-667: a heading followed by a chapter peer ("Preface") nests nothing by it.
     if (!peers.has(next) && (order.get(next) as number) > (order.get(k) as number)) nests.add(k);
   }
+  const at = new Map(blocks.map((b, i) => [b.id, i]));
+  // W-2451: a style of its own marks, no smaller than the text (a face alone is no mark), whose
+  // heads hold words, not formulas, and stand right over running text. None stands right over
+  // another heading: that one heads nothing (a name on an appendix's title page).
+  const introducesText = (k: string) => {
+    const { ratio, bold, caps, italic, centred } = parse(k);
+    if (ratio < 1 || k.includes(" face")) return false;
+    if (!(ratio > 1 || bold || caps || italic || centred)) return false;
+    const heads = candidates.filter((b) => keep.has(b.id) && keys.get(b.id) === k);
+    const under = (b: HeadingBlock) => blocks[(at.get(b.id) as number) + 1];
+    if (heads.some((b) => under(b)?.kind === "heading")) return false;
+    const over = heads.filter((b) => {
+      const words = blockText(b).split(/\s+/u);
+      return words.some((w) => HEAD_WORD.test(w)) && runningText(under(b));
+    });
+    return over.length >= UNLISTED_SHARE * heads.length;
+  };
   const rank = new Map<string, number>();
   let level = 0;
   for (let i = 0; i < kept.length; i++) {
@@ -4567,6 +4587,16 @@ function rankStyles(
     rank.set(k, level);
     if (peers.has(k)) continue;
     const below = kept.slice(i + 1).some((x) => nests.has(x));
+    // W-2451: past the last level, a style whose heads stand over running text shares the last
+    // level when no style there has a heading under it: none of them is its parent.
+    if (level >= MAX_HEADING_LEVELS && !nests.has(k) && introducesText(k)) {
+      const last = [...rank].filter(([, r]) => r === MAX_HEADING_LEVELS - 1).map(([x]) => x);
+      if (last.length > 0 && !last.some((x) => nests.has(x) || peers.has(x))) {
+        rank.set(k, MAX_HEADING_LEVELS - 1);
+        fire("W-2451");
+        continue;
+      }
+    }
     if (nests.has(k) || !below) level++;
   }
   if (level < kept.length) fire("W-56.leaf");
