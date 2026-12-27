@@ -12837,9 +12837,13 @@ the pages, set first with a sign after it ("16 | The title") or last ("The title
 and size on as many pages, is not held (W-200), though its title prints once; nor are the title's other
 lines, under a number set first or over one set last. A line with a year or that reads as a note stays held. The foot stays under the page's last note when notes are
 told from folios (W-1360): with the foot out of the way, a page's only note was its last row and, on three pages in a
-row, its folio (notes 10, 11, 12). *Why:* (a) "6 ⇥ Journal. 2020;14(6)" became a linked note on
+row, its folio (notes 10, 11, 12). Notes with the same text, one on each of three pages or more ("223 Estimates based on
+Table 2", 224, 225), count with the pages as well. The row is therefore kept when its number is raised or smaller
+than its text; when half or more of its pages have another number at an edge that counts with the pages, or a
+label with another number (labels that only count the sheets say nothing); and when each of its pages cites
+the row's own number. When in doubt it is kept: a foot in the text is better than a lost note. *Why:* (a) "6 ⇥ Journal. 2020;14(6)" became a linked note on
 the page that cites a source 6; (b) feet that name short sections stood in the text, in the middle of sentences, or as notes. *Could go wrong:* a book with one
-note a page, numbered as the pages are, with the same text each time.
+note a page with the same text each time, numbered as the pages are, full size, on pages with no number that do not all cite it.
 
 **W-1840 The last note of a page, however short.** *(New in WP-GL; S5, `noteLead` and `noteRows` in
 `src/stages/s5-furniture.ts`; widens W-1360.)* W-1360 saw only a number set apart from a text of two

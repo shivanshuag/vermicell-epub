@@ -1466,6 +1466,43 @@ describe("S5 a running foot that reads as a note (W-2267, new in WP-HR)", () => 
       pages.filter((p) => p.lines.some((l) => l.row === row && !l.furniture)).length;
     expect([kept(392), kept(412)]).toEqual([10, 0]);
   });
+  describe("notes with the same text on pages in a row", () => {
+    /** Ten pages; each of the middle four has one note, 13 to 16, that says the same. */
+    const notes = (o: { raised?: boolean; folio?: boolean; cited?: boolean }) =>
+      detectFurniture(
+        Array.from({ length: 10 }, (_, i) => {
+          const p = bookPage(i, undefined, undefined);
+          const lines = [...p.lines];
+          if (i >= 3 && i < 7) {
+            const n = String(i + 10);
+            const runs = [
+              run("an estimate of costs", 60, 122),
+              run(o.cited || i === 3 ? n : "x", 260, 118, { size: 6, script: "sup" }),
+            ];
+            const words = "See Table Two";
+            lines.push(line("", 60, 374, { runs }));
+            if (o.raised) {
+              const own = [
+                run(`${n} `, 60, 9, { size: 4, script: "sup" }),
+                run(words, 70, 150, small),
+              ];
+              lines.push(line("", 60, 400, { runs: own, row: 400 }));
+            } else lines.push(line(n, 60, 400, small), line(words, 90, 400, small));
+          }
+          if (o.folio) lines.push(line(String(i + 1), 200, 30, { size: 9 }));
+          return page(i, lines);
+        }),
+      ).pages.filter((p) => p.lines.some((l) => l.row === 400 && !l.furniture)).length;
+    it("keeps them when their numbers are raised (should not fire)", () => {
+      expect(notes({ raised: true })).toBe(4);
+    });
+    it("keeps them when the pages have numbers of their own (should not fire)", () => {
+      expect(notes({ folio: true, cited: true })).toBe(4);
+    });
+    it("keeps them when each page cites its own (should not fire)", () => {
+      expect(notes({ cited: true })).toBe(4);
+    });
+  });
   it("keeps a note that repeats under other numbers (should not fire)", () => {
     const got = left((i) => [
       line(String(3 * i + 6), 60, 400, small),

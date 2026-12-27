@@ -296,7 +296,7 @@ export function detectFurniture(
 
   for (const line of typedRules(pages)) tag(line, "running-head", "W-1913");
   const loose: Line[][] = [];
-  const candidates = findCandidates(pages, loose);
+  const candidates = findCandidates(pages, loose, options.pageLabels);
 
   // W-18: page numbers, by a constant offset between the printed number and the page index.
   // (Changed in WP-K) A folio is never display type: a cover's "Key stage 2" in 50 pt counted
@@ -1077,7 +1077,7 @@ function typedRules(pages: PageLines[]): Line[] {
 }
 
 /** `loose` takes the rows of the notes at each page's foot that W-1840 keeps. */
-function findCandidates(pages: PageLines[], loose: Line[][]): Candidate[] {
+function findCandidates(pages: PageLines[], loose: Line[][], labels?: string[]): Candidate[] {
   const rowsByPage = pages.map((p) => rowsOf(p.lines.filter((l) => !l.furniture)));
   const book = bookShape(pages);
   const info = rowsByPage.map((rows, i) => pageShape(rows, pages[i] as PageLines, book));
@@ -1099,7 +1099,7 @@ function findCandidates(pages: PageLines[], loose: Line[][]): Candidate[] {
   const top = (i: number) => tops[i % 2] ?? tops[1 - (i % 2)];
   const bottom = (i: number) => bottoms[i % 2] ?? bottoms[1 - (i % 2)];
 
-  const feet = countedFeet(rowsByPage);
+  const feet = countedFeet(rowsByPage, pages, labels);
   const out: Candidate[] = [];
   info.forEach((shape, i) => {
     const { rows } = shape;
@@ -1147,12 +1147,17 @@ function findCandidates(pages: PageLines[], loose: Line[][]): Candidate[] {
  * cites their number ("6 ⇥ Journal. 2020;14(6)" under a text that cites a source 6): a number
  * that counts with the pages, beside the same two words or more, on most pages of a stretch
  * (`onMostPages`; "Ibid." under the same number of notes a page, now and then, does not).
+ * Notes with the same text on pages in a row ("223 Estimates based on Table 2", 224, 225) count with
+ * the pages too. A foot's number is the page's own, so the row is kept as it was when its number is
+ * raised or smaller than its text, when the pages print another number that counts with them, or
+ * have other labels, and when each page cites the number of its own row. When in doubt it is kept:
+ * a foot in the text is better than a lost note.
  */
-function countedFeet(rowsByPage: Row[][]): Set<Row> {
-  const found = new Map<string, Array<{ row: Row; page: number }>>();
+function countedFeet(rowsByPage: Row[][], pages: PageLines[], labels?: string[]): Set<Row> {
+  const found = new Map<string, Array<{ row: Row; page: number; number: number }>>();
   rowsByPage.forEach((rows, page) => {
     const row = rows.at(-1);
-    if (!row) return;
+    if (!row || markLed(row)) return;
     const pieces = [...row.lines].sort((a, b) => a.box.x - b.box.x);
     const text = pieces.map((l) => l.text.trim()).join(" ");
     for (const ends of [/^(\d{1,5})\s+(.+)$/u, /^(.+?)\s+(\d{1,5})$/u]) {
@@ -1161,14 +1166,58 @@ function countedFeet(rowsByPage: Row[][]): Set<Row> {
       const [number, words] = /^\d+$/.test(m[1] as string) ? [m[1], m[2]] : [m[2], m[1]];
       if (((words as string).match(/\p{L}{2,}/gu)?.length ?? 0) < 2) continue;
       const key = `${Number(number) - page} ${words}`;
-      found.set(key, [...(found.get(key) ?? []), { row, page }]);
+      found.set(key, [...(found.get(key) ?? []), { row, page, number: Number(number) }]);
     }
   });
-  return new Set(
-    [...found.values()].flatMap((at) =>
-      onMostPages(at.map((a) => a.page)) ? at.map((a) => a.row) : [],
-    ),
-  );
+  const own = edgeNumbers(pages);
+  const isFoot = (at: Array<{ row: Row; page: number; number: number }>) => {
+    if (!onMostPages(at.map((a) => a.page))) return false;
+    if (at.every((a) => citedMarks(pages[a.page] as PageLines).has(a.number))) return false;
+    // Labels that only count the sheets say nothing of what is printed.
+    const labelled = at.filter((a) => {
+      const label = labels?.[a.page]?.trim() ?? "";
+      return /^\d+$/.test(label) && Number(label) !== a.page + 1 && Number(label) !== a.number;
+    });
+    if (2 * labelled.length >= at.length) return false;
+    const offset = (at[0]?.number ?? 0) - (at[0]?.page ?? 0);
+    return ![...own].some(
+      ([other, on]) => other !== offset && 2 * at.filter((a) => on.has(a.page)).length >= at.length,
+    );
+  };
+  return new Set([...found.values()].flatMap((at) => (isFoot(at) ? at.map((a) => a.row) : [])));
+}
+
+/** W-2267: a row that opens with a raised number, or one smaller than the text after it. */
+function markLed(row: Row): boolean {
+  const runs = [...row.lines]
+    .sort((a, b) => a.box.x - b.box.x)
+    .flatMap((l) => l.runs)
+    .filter((r) => r.text.trim());
+  const [mark, text] = runs;
+  if (!mark || !NOTE_NUMBER.test(mark.text.trim())) return false;
+  return mark.script === "sup" || (!!text && mark.size < (1 - SAME_SIZE_TOL) * text.size);
+}
+
+/**
+ * W-2267: the numbers at one end of a line at the pages' top and bottom edges, Artifact or not, by
+ * what they are ahead of the page's index, with the pages that print them.
+ */
+function edgeNumbers(pages: PageLines[]): Map<number, Set<number>> {
+  const out = new Map<number, Set<number>>();
+  pages.forEach((page, i) => {
+    for (const l of page.lines) {
+      const top = l.box.y < ARTIFACT_EDGE_SHARE * page.height;
+      const bottom = l.box.y + l.box.height > (1 - ARTIFACT_EDGE_SHARE) * page.height;
+      if (!top && !bottom) continue;
+      const text = l.text.trim();
+      for (const m of [/^(\d{1,5})(?!\S)/u.exec(text), /(?<!\S)(\d{1,5})$/u.exec(text)]) {
+        if (!m) continue;
+        const ahead = Number(m[1]) - i;
+        out.set(ahead, (out.get(ahead) ?? new Set<number>()).add(i));
+      }
+    }
+  });
+  return out;
 }
 
 /** W-2267: PAGENUM_MIN_PAGES pages or more, and half or more of those from the first to the last. */
