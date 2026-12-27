@@ -2013,6 +2013,14 @@ without a trace, and a chart is cropped without its axis and colour scale, whose
 of. *Could go wrong:* a font whose glyphs are numbered almost as ASCII is; a letter hidden under a
 shape is read too, and is left out with other hidden text (W-2062).
 
+**W-2307 A copy of a cluster's text stands on the cluster's line.** *(New in WP-IG; extractor
+`applyActualText`; narrows W-119.)* A glyph whose ActualText is that of the one before it, in the
+same place across the page, is a copy only if its baseline is within `COPY_RISE_EM` (0.6) × size of
+the other's. A program that gives every sign its own text writes a column of decimal points as one
+"." below another; all but the first were dropped, and "12.5" became "125". A mark moved onto its
+letter stays within the limit. In Arabic and Thai text a syllable that stood under a like one went
+missing in the same way. *Why:* a number without its point looks right and is wrong.
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative

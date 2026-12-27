@@ -1266,6 +1266,9 @@ const RTL_TEXT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u;
 /** W-119: how far past a cluster (in em) a zero-width copy of its text still counts as one. */
 const MARK_REACH = 0.25;
 
+/** W-2307: how far off its cluster's baseline a copy of its text may be drawn, × its size. */
+const COPY_RISE_EM = 0.6;
+
 export function applyActualText(
   entries: TextEntry[],
   list: Array<string | undefined>,
@@ -1276,7 +1279,7 @@ export function applyActualText(
   const nonJoiners: number[] = [];
   let k = 0;
   // The last span written: a glyph of the same cluster carrying the same text is a repeat.
-  let last: { text: string; left: number; right: number; at: number } | undefined;
+  let last: { text: string; left: number; right: number; y: number; at: number } | undefined;
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i] as TextEntry;
     out.push(e);
@@ -1353,8 +1356,11 @@ export function applyActualText(
       right - left <= tol &&
       left >= last.left - tol &&
       right <= last.right + reach;
+    // W-2307: a copy is drawn with its cluster, not on the line above or below it.
+    const y = t[5] ?? 0;
     const repeat =
       last !== undefined &&
+      Math.abs(y - last.y) <= COPY_RISE_EM * Math.abs((base.transform as number[])[0] ?? 1) &&
       (tailCopy ||
         (last.text === text &&
           (right - left <= tol || last.right - last.left <= tol
@@ -1373,7 +1379,7 @@ export function applyActualText(
       out[last.at] = { ...wider, transform: t2, width: r - l };
       last = { ...last, left: l, right: r };
     } else if (text.trim() !== "") {
-      last = { text, left, right, at: out.length };
+      last = { text, left, right, y, at: out.length };
       out.push(merged);
     } else {
       // W-720 (WP-AJ): a span whose ActualText is blank writes no item, so it is no cluster a

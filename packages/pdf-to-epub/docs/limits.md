@@ -2800,3 +2800,4 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `ONE_PHRASE` (WP-IG) | 2 | src/extract/pdfjs.ts | glyphs called spaces this near each other are read whole or not at all | em | W-2306 | wider than a word space of a justified line |
 | `WORD_GAP` (WP-IG) | 0.18 | src/extract/pdfjs.ts | a wider gap next to a letter called a space parts two words | em | W-2306 | a word space is 0.22 or more |
 | `SAME_PLACE` (WP-IG) | 0.25 | src/extract/pdfjs.ts | a letter this near a like one is the same letter drawn twice | em | W-2306 | |
+| `COPY_RISE_EM` (WP-IG) | 0.6 | src/extract/pdfjs.ts | how far off its cluster's baseline a copy of its text may be drawn | em | W-2307 | a mark is moved at most 0.3; signs taken for copies stood 1 or more away |
