@@ -2063,6 +2063,8 @@ capitals drawn like their small letters are never read by their shape alone. Nei
 of a face that also writes Greek or Cyrillic. The box of a missing character stays a space. Glyphs
 called spaces that stand within two em of each other, with nothing else drawn between them, are read
 whole or not at all: one unread glyph would make "600" a "6", or a fraction its one known digit. A
+gap parts words only beside a glyph that was read, so where nothing is read the text stays as it was
+(a Devanagari book whose fonts call some letters spaces was refused for the breaks in its words). A
 letter the page also draws as itself in that place is not read again. A read glyph goes into the
 item it stands in or next to; a run in no item becomes an item where it is drawn. The conversion
 report lists what was read, and what was not. *Why:* numbers in sentences and tables lose digits

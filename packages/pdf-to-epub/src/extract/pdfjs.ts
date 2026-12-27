@@ -2588,6 +2588,7 @@ export function pageGlyphs(
     });
   keepWholeRuns(glyphs, inked, (i) => seen?.unread.has(drawnAs[i] as object) === true);
   if (inked.size) dropDrawnTwice(pdfjs, ops, glyphs, inked);
+  closeUnread(glyphs, inked);
   const bars = seen?.settled.size ? minusBars(page, factsOf, seen.settled) : undefined;
   return {
     glyphs,
@@ -2644,6 +2645,16 @@ function keepWholeRuns(
     run.push(i);
   }
   close();
+}
+
+/** W-2306: a gap parts words only beside a glyph that was read: elsewhere the text stays as it is
+ * without this rule. */
+export function closeUnread(glyphs: NamedGlyph[], inked: { has(i: number): boolean }) {
+  glyphs.forEach((g, i) => {
+    if (!g.apart || inked.has(i) || inked.has(i - 1)) return;
+    const { apart: _, ...rest } = g;
+    glyphs[i] = rest;
+  });
 }
 
 /** W-2306: a letter that the page also draws as itself in the same place is not read again. */

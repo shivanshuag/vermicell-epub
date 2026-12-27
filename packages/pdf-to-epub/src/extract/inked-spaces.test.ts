@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { type NamedGlyph, renameByGlyphs } from "../script/glyph-units.ts";
 import { references } from "./glyph-pictures.ts";
 import { InkedSpaces, inkedSpace } from "./inked-spaces.ts";
+import { closeUnread } from "./pdfjs.ts";
 
 /** A character's own reference as a glyph's picture. */
 function drawing(c: string): Float32Array {
@@ -68,5 +70,33 @@ describe("glyphs called spaces that draw something (W-2306)", () => {
 
   it("does not take a Greek or Cyrillic letter for the Latin one drawn like it", () => {
     expect(read("a", () => 7, true)).toBe("?");
+  });
+});
+
+describe("a gap beside a loaded space that nothing reads (W-2306)", () => {
+  // a word in pieces: its second letter and its last are called spaces, the font's tables name the
+  // second, nothing reads the last, and the pen moved before it
+  const word = (): NamedGlyph[] => [
+    { text: "क", font: "f", code: 1 },
+    { text: " ", font: "f", code: 2, named: "्ष" },
+    { text: " ", font: "f", code: 3, apart: true },
+    { text: "ण", font: "f", code: 4, apart: true },
+  ];
+  const plain = () => word().map(({ apart: _, ...g }) => g);
+  const text = (glyphs: NamedGlyph[]) =>
+    renameByGlyphs([{ str: "क ण", dir: "ltr", fontName: "f" }], glyphs).map((i) => i.str);
+
+  it("leaves the text as it is without the rule", () => {
+    const glyphs = word();
+    closeUnread(glyphs, new Set());
+    expect(glyphs).toEqual(plain());
+    expect(text(glyphs)).toEqual(text(plain()));
+    expect(text(word())).not.toEqual(text(plain()));
+  });
+
+  it("still parts words before and after a glyph that was read", () => {
+    const glyphs = word();
+    closeUnread(glyphs, new Set([2]));
+    expect(glyphs).toEqual(word());
   });
 });
