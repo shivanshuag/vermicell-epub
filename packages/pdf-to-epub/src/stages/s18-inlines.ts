@@ -326,6 +326,39 @@ export function repairMarkPieces(blocks: Block[]): Drop[] {
   return drops;
 }
 
+/**
+ * W-2361: an icon drawn as a letter of its own font, with a link to the web ("Ann Lee¹�," with the
+ * link to the author's page): the file has no text for it, so the link's whole text is one U+FFFD.
+ * It goes. A letter lost out of a longer link, or with the rest of its word after it, stays.
+ * Returns how many went.
+ */
+export function dropLinkIcons(blocks: Block[]): number {
+  let n = 0;
+  const isIcon = (list: unknown[], i: number): boolean => {
+    const at = list[i] as Partial<Extract<Inline, { kind: "text" }>> | undefined;
+    if (at?.kind !== "text" || at.text?.trim() !== "\uFFFD") return false;
+    if (!/^https?:/iu.test(at.href ?? "")) return false;
+    const before = list[i - 1] as typeof at;
+    const after = list[i + 1] as typeof at;
+    if (before?.href === at.href || after?.href === at.href) return false;
+    return !/^[\p{L}\p{M}\uFFFD]/u.test(`${at.text.trimStart().slice(1)}${after?.text ?? ""}`);
+  };
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) {
+      for (let i = v.length - 1; i >= 0; i--) {
+        if (isIcon(v, i)) {
+          v.splice(i, 1);
+          n++;
+        } else walk(v[i]);
+      }
+    } else if (v && typeof v === "object") {
+      for (const [k, x] of Object.entries(v)) if (k !== "lines" && k !== "box") walk(x);
+    }
+  };
+  walk(blocks);
+  return n;
+}
+
 const LONE_ORNAMENT = /(^|\s)�{1,3}(?=\s|$)/gu;
 /** W-1861: U+FFFD beside a relation or operator sign, as a formula's lost sign stands. */
 const FORMULA_ORNAMENT = /[=<>≤≥±∓×÷−+≈∼≡∈]\s?�|�\s?[=<>≤≥±∓×÷−+≈∼≡∈]/u;

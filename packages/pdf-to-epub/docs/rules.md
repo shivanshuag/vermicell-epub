@@ -9024,6 +9024,15 @@ A section break whose symbol is U+FFFD or private use is written "* * *". U+FFFD
 no text is dropped. *Origin:* W-463 strips such ornaments after a label in S14 only. *Why:* the
 reader showed a box or "?" after headings and in table cells, and a scene break as a lone box.
 
+**W-2361 An icon that is a link goes.** *(New in WP-HR; S18 `dropLinkIcons`, once W-103 has placed the links.)* A link
+to a web address whose whole text is one U+FFFD is an icon drawn as a letter of its own font, such
+as the badge after an author's name that opens the author's page. It goes, and its link with it,
+since nothing is left to press. It stays when the text beside it has the same link, or when a
+letter follows it at once: then a letter was lost out of a word. *Origin:* new. *Why:* W-705 only
+takes ornaments with a space on both sides; these touch the raised number after the name, so
+readers saw "Ann Lee¹�, Bo Ek²�". *How it could go wrong:* a link on one real character that the
+file has no text for goes too.
+
 **W-706 A chapter title cut into two regions runs on.** *(New in WP-AI; S14 `mergeLabels`,
 `titleRunsOn`.)* A labelled heading whose label opens with a chapter word, whose title has at
 least two lines and does not end a sentence, takes the next heading on its page as the rest of

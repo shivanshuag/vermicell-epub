@@ -11,7 +11,7 @@ import type { Block, HeadingBlock, Line, NoteBlock, OutlineEntry } from "../type
 import { resolveHyphens } from "./s13-hyphenation.ts";
 import { settleHeadings } from "./s14-headings.ts";
 import { linkFootnotes } from "./s15-footnotes.ts";
-import { dropLoneOrnaments, inlineText } from "./s18-inlines.ts";
+import { dropLinkIcons, dropLoneOrnaments, inlineText } from "./s18-inlines.ts";
 
 describe("W-700: a note's line-end hyphens are decided like the body's", () => {
   const marked = (y: number, marker: string, text: string): Line => {
@@ -368,5 +368,38 @@ describe("W-708: a hyphen repeated at the next line's start is one hyphen", () =
 
   it("leaves a line-start dash after a word as a dash (should not fire)", () => {
     expect(joined("the end of the line-", "- and more")).not.toContain("line-and");
+  });
+});
+
+describe("W-2361 an icon that is a link", () => {
+  const url = "https://people.example/0001";
+  const t = (text: string, href?: string) => ({
+    kind: "text" as const,
+    text,
+    ...(href ? { href } : {}),
+  });
+  const para = (...content: ReturnType<typeof t>[]): Block => ({
+    kind: "paragraph",
+    id: "a",
+    pageIndex: 0,
+    content,
+  });
+  const read = (b: Block) => (b.kind === "paragraph" ? inlineText(b.content) : "");
+
+  it("goes after each name (should fire)", () => {
+    const b = para(t("Ann Lee1"), t("\uFFFD", url), t(", Bo Ek2"), t("\uFFFD", `${url}2`));
+    expect(dropLinkIcons([b])).toBe(2);
+    expect(read(b)).toBe("Ann Lee1, Bo Ek2");
+  });
+
+  it("stays as a letter lost from a word, a longer link or unlinked text (should not fire)", () => {
+    const kept = [
+      para(t("see "), t("\uFFFD", url), t("ducation")),
+      para(t("see "), t("\uFFFD", url), t("the site", url)),
+      para(t("see "), t("L\uFFFDage", url)),
+      para(t("at 4"), t("\uFFFD"), t(" (top row)")),
+      para(t("at 4"), t("\uFFFD", "#p4"), t(" (top row)")),
+    ];
+    expect(dropLinkIcons(kept)).toBe(0);
   });
 });

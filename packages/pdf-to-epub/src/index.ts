@@ -123,6 +123,7 @@ import { qualityGate, textInPictures } from "./stages/s17-quality.ts";
 import { assemble } from "./stages/s18-assemble.ts";
 import {
   blockText,
+  dropLinkIcons,
   dropLoneOrnaments,
   joinSignPieces,
   repairMarkPieces,
@@ -1647,6 +1648,9 @@ async function convertOnce(
     );
     blocks = unlinkReferenceNumbers(links.blocks).blocks;
     if (links.addresses) addRules({ "W-1933": links.addresses });
+    // W-2361: icons with no text of their own that are links go. Only now are the links known.
+    const icons = dropLinkIcons(blocks);
+    if (icons) addRules({ "W-2361": icons });
     // W-123: maths italic/bold letters become plain letters in <i>/<b>, in text, alt and nav.
     const mathLetters: MathLetterCounts = { mapped: {}, kept: {} };
     blocks = mapMathLetters(blocks, mathLetters);
