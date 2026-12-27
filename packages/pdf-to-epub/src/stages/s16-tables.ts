@@ -240,11 +240,16 @@ const NO_VALUE = /^n(?:\.\s?a\.?|\/a\.?)$/iu;
 const HEAD_VALUE = /^[<>≤≥~]?[-−–+]?\(?[-−–+]?[£$€¥]?[.,]?\p{N}[\p{N}.,\s]*[%)*†‡a-e\s,]*$/u;
 const YEARS = /^[(*]*(?:1[89]|20)\d\d(?:\s*[-–/]\s*\d{2,4})?\d?[)*]*$/u;
 
+/** W-2219: a cell that starts with the day and the month of a date. */
+const DAY = /^\d{1,2}\.?\s*(?:de\s+)?\p{L}{3,}/u;
+
 /** W-2216: the most rows of headings, none with a name in the first column. */
 const MOST_HEADS = 6;
 
 /** W-2216: as many bands at least show that the lines drawn part a table's rows. */
 const ROW_BANDS = 2;
+
+const textOfCell = (c: Atom[]) => c.map((a) => a.run.text).join(" ");
 
 const textOfLine = (l: Line) =>
   l.runs
@@ -2333,9 +2338,20 @@ function gridOf(
     const corner =
       !(cells[0]?.[0] ?? []).length && (levels || (singles >= 3 && 2 * singles > full.length));
     if (!corner && !unnamed && boldShare(over) < boldShare(under) + 0.5) head = 1;
-    // W-2216: a row with a name and figures of its own is one of the body.
+    // W-2216: a row with a name and figures of its own is one of the body. W-2219: so is one with a
+    // name that is not bold as the names over all its cells are, or with dates in columns that hold dates below.
     else {
-      const first = cells.findIndex((row, i) => i > 0 && figuresRow(row));
+      const bold = cells.map((row) => boldShare(row.flat()));
+      const dates = (row: Atom[][] | undefined) =>
+        new Set(row?.flatMap((c, i) => (i && c[0] && DAY.test(textOfCell(c)) ? [i] : [])));
+      const below = cells.map((row) => dates(row));
+      const first = cells.findIndex((row, i) => {
+        if (!i || figuresRow(row)) return i > 0;
+        if (!(row[0] ?? []).some((a) => /\p{L}/u.test(a.run.text))) return false;
+        const again = [...dates(row)].filter((c) => below.slice(head).some((d) => d.has(c)));
+        const named = row.every((c, k) => !k || !c.length || cells[i - 1]?.[k]?.length);
+        return (named && (bold[i - 1] ?? 0) >= (bold[i] ?? 0) + 0.5) || again.length > 1;
+      });
       if (first > 0) head = Math.min(head, first);
     }
   }

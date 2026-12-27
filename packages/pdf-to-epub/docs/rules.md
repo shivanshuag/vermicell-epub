@@ -5945,6 +5945,14 @@ data is no row of headings: it has a name in the first column and values that ar
 figures below: they start no row. *Could go wrong:* a table with a value that has no name in the PDF
 either stays a picture.
 
+**W-2219 The first row of data is no second row of headings.** *(New in WP-IF; S16 `gridOf`.)* Where
+the first border of a table comes under its first row of data, the rows over it counted as headings
+(W-2211, W-2216), and only a row of figures ended them. A row with a name of its own ends them too
+when it is not bold and bold names stand over all its cells, or when two of its columns or more hold
+dates, as they do in the rows below. Under bold names that stand over several columns each, a row
+that is not bold is still their second row. In a list of cases, the
+first case's dates stood in the names of the columns.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

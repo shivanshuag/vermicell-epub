@@ -85,3 +85,71 @@ describe("W-2211 two rows of headings over rows bordered one by one", () => {
     expect(cells(g)?.[3]).toEqual(["Rents", "3.4", "3.1", "3.0", "2.9"]);
   });
 });
+
+describe("W-2219 the first row of data over the first border", () => {
+  // The names stand over every column but the rows' own, and the first row runs over two lines.
+  const names: Piece[] = [
+    [160, "Date"],
+    [210, "Place"],
+    [260, "Heard"],
+    [310, "Result"],
+  ];
+  const table = (first: Piece[], bold: boolean, name = "D") => {
+    const heads = at(97, ...names).map((l) => ({
+      ...l,
+      runs: l.runs.map((r) => ({ ...r, style: { ...r.style, bold } })),
+    }));
+    const lines = [
+      ...heads,
+      ...at(112, [54, name], ...first),
+      ...at(122, [160, "2020"], [260, "2022"]),
+      ...at(137, [54, "E"], [160, "3 May"], [210, "Street"], [260, "4 June"], [310, "Dropped"]),
+      ...at(152, [54, "F"], [160, "5 May"], [210, "Shop"], [260, "6 June"], [310, "Heard"]),
+      ...at(167, [54, "G"], [160, "7 May"], [210, "Park"], [260, "8 June"], [310, "Heard"]),
+      ...at(182, [54, "H"], [160, "9 May"], [210, "Road"], [260, "9 June"], [310, "Heard"]),
+    ];
+    return shape(lines, borders(EDGES, [88, 127, 142, 157, 172, 187]));
+  };
+  const dates: Piece[] = [
+    [160, "13 May"],
+    [210, "Wood"],
+    [260, "23 June"],
+    [310, "Fined"],
+  ];
+  const words: Piece[] = [
+    [160, "Spring"],
+    [210, "Wood"],
+    [260, "Summer"],
+    [310, "Fined"],
+  ];
+
+  it("names no column when it holds dates as the rows below do", () => {
+    const g = table(dates, false);
+    expect(g?.head).toBe(1);
+    expect(cells(g)?.[1]?.slice(0, 2)).toEqual(["D", "13 May 2020"]);
+  });
+
+  it("names no column when only the names over it are bold", () => {
+    expect(table(words, true)?.head).toBe(1);
+  });
+
+  it("is left a row of headings when nothing sets it apart from them", () => {
+    expect(table(words, false)?.head).toBeGreaterThan(1);
+  });
+
+  it("is a row of headings under bold ones that stand over two columns each", () => {
+    const bold = (l: Line): Line => ({
+      ...l,
+      runs: l.runs.map((r) => ({ ...r, style: { ...r.style, bold: true } })),
+    });
+    const lines = [
+      ...at(97, [190, "Yes"], [290, "No"]).map(bold),
+      ...at(112, [54, "Status"], [170, "n"], [220, "share"], [270, "n"], [320, "share"]),
+      ...["Single", "Married", "Other"].flatMap((name, i) =>
+        at(127 + 15 * i, [54, name], [160, "13"], [210, "22.1"], [260, "9"], [310, "18.3"]),
+      ),
+    ];
+    const g = shape(lines, borders(EDGES, [88, 117, 132, 147, 162]));
+    expect(g?.head).toBe(2);
+  });
+});
