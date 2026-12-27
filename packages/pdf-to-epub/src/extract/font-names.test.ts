@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { glyphNames, greekCapitals, lostSigns, programNames } from "./font-names.ts";
+import { codedSigns, glyphNames, greekCapitals, lostSigns, programNames } from "./font-names.ts";
 
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 /** A CFF index of short entries. */
@@ -59,6 +59,16 @@ describe("W-2296: the names in a font program", () => {
     expect(lostSigns(["afii9825", "C12", "C22", "H9004"])).toEqual([..."αβμΔ"]);
     // the letters and digits of the same fonts are none
     expect(lostSigns(["C49", "C120", "H9999", "afii10017", "a23"])).toEqual([]);
+  });
+
+  it("knows the signs whose text is only their number in a font of signs (W-2390)", () => {
+    expect(codedSigns(["a23"], "7")).toEqual(["✗"]);
+    expect(codedSigns(["lessorequalslant"], "6")).toEqual(["⩽"]);
+    // another text than the sign's number: a map said so
+    expect(codedSigns(["a23"], "3")).toEqual([]);
+    expect(codedSigns(["check"], "✓")).toEqual([]);
+    // pieces of lines have such names too
+    expect(codedSigns(["a45", "six", "seven", "constructor"], "6")).toEqual([]);
   });
 
   it("takes no hyphen or dash for a minus (W-2291)", () => {

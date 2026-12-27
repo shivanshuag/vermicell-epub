@@ -212,3 +212,51 @@ for (const [sign, names] of Object.entries({
 export function lostSigns(names: readonly string[]): string[] {
   return [...new Set(names.flatMap((name) => SIGNS.get(name.replace(/\..*$/, "")) ?? []))];
 }
+
+/** W-2390: the names that well-known sign fonts give their signs and that no list of character names
+ * holds. A PDF without a text map then gives the character with the sign's number in the font: that
+ * character, then the sign. The big signs and brackets of formulas are not here, nor names of pieces
+ * of a sign. */
+const CODED = new Map<string, string>();
+for (const [name, pairs] of Object.entries({
+  a19: "3✓",
+  a20: "4✔",
+  a21: "5✕",
+  a22: "6✖",
+  a23: "7✗",
+  a24: "8✘",
+  check: "X✓",
+  lessorequalslant: "6⩽",
+  greaterorequalslant: ">⩾",
+  lessorsimilar: ".≲",
+  greaterorsimilar: "&≳",
+  defines: ",≜",
+  nequal: ",≠",
+  colonequal: "B≔",
+  similarequal: "'≃",
+  nelement: "<∉",
+  owner: "3∋",
+  permil: "h‰",
+  star: "?⋆",
+  lscript: "`ℓ",
+  latticetop: ">⊤",
+  turnstileleft: "`⊢",
+  turnstileright: "a⊣",
+  logicaland: "^∧",
+  logicalor: "_∨",
+  arrowright: "!→",
+  arrowup: '"↑',
+  arrowdown: "#↓",
+  arrowdblright: ")⇒",
+  ceilingleft: "d⌈",
+  ceilingright: "e⌉",
+  floorleft: "b⌊",
+  floorright: "c⌋",
+}))
+  CODED.set(`${name} ${pairs[0]}`, pairs[1] as string);
+
+/** The signs that names of a glyph stand for whose text is only its number in the font. */
+export function codedSigns(names: readonly string[], text: string): string[] {
+  const signs = names.map((name) => CODED.get(`${name} ${text}`));
+  return [...new Set(signs.filter((c) => c !== undefined))];
+}

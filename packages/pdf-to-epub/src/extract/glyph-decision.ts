@@ -26,7 +26,7 @@ import {
   readElsewhere,
   readMaskedMaths,
 } from "./masked-maths.ts";
-import { signOf } from "./symbol-fonts.ts";
+import { signOf, usualSign } from "./symbol-fonts.ts";
 
 /** A picture this near a character's reference is that character's. */
 const NEAR = 12;
@@ -179,6 +179,10 @@ const STRETCHED = /^[()[\]{}⟨⟩<>≤≥⩽⩾+×≈→←↔↑↓]$/;
 
 /** No text at all: a control or private code, or a character that says "unknown". */
 export const UNUSABLE = /^[\p{Cc}\p{Co}\p{Cn}￰-￿]*$/u;
+
+const CHECK_OR_CROSS = /^[✓-✘]$/;
+/** W-2390: a character of the plain keyboard, the text of a sign that has only its number. */
+const CODE_CHARACTER = /^[!-~]$/;
 
 export type Verdict =
   /** The shape is its text's, or one drawn alike. */
@@ -369,6 +373,18 @@ export function namedSign(picture: Float32Array, signs: readonly string[]): stri
   return like.length === 1 ? like[0] : undefined;
 }
 
+/**
+ * W-2390: the sign a glyph is named whose text is only its number in the font, if it is not drawn as
+ * that text. The glyph must be drawn as the sign. Check marks and crosses come in too many hands to
+ * ask that, and a few signs have no reference: they must be far from the text, and the name decides.
+ */
+export function codedSign(picture: Float32Array, text: string, sign: string): boolean {
+  const given = nearestTo(picture, text);
+  const own = nearestTo(picture, sign);
+  if (own === Number.POSITIVE_INFINITY || CHECK_OR_CROSS.test(sign)) return given >= FAR;
+  return own < NAMED && given >= APART * Math.max(own, FLOOR);
+}
+
 /** The big signs' fonts of formulas: their brackets come in pieces that no text font draws, and
  * they are read by their places later on (W-1540, W-1712, W-1730). */
 const IN_PIECES = /CMEX|MathExt|txex|pxex|Math\w*Ex(?:$|-)/i;
@@ -424,6 +440,8 @@ export interface GlyphSource {
   greek?(font: string, drawn: string): string[];
   /** W-2291: the signs it names that glyph. */
   signs?(font: string, drawn: string): string[];
+  /** W-2390: the signs it names that glyph where the text is only the sign's number in the font. */
+  coded?(font: string, drawn: string, text: string): string[];
 }
 
 /** One outline, in however many fonts of the file: a file often embeds a font again on each page. */
@@ -475,6 +493,7 @@ export class GlyphShapes {
   #fonts = new Map<string, FontShapes>();
   #masked = new Map<string, MaskedFont>();
   #greek = new Map<string, string[]>();
+  #coded = new Map<string, string[]>();
   /** W-2290: what each outline was read as in any font of the file; null where it was two things. */
   #outlines = new Map<string, string | null>();
   /** W-2292: the fonts one of whose glyphs is the letter or digit it is said to be, and those of
@@ -642,6 +661,34 @@ export class GlyphShapes {
     }
   }
 
+  /** W-2390: the signs whose text is only their number in a well-known font of signs. */
+  #settleCoded(
+    evidence: GlyphEvidence[],
+    from: GlyphSource,
+    settled: Map<object, string>,
+    tally: GlyphTally,
+  ) {
+    for (const e of evidence) {
+      if (!CODE_CHARACTER.test(e.text) || this.#masked.has(e.font)) continue;
+      const { kind } = this.verdict(e, from);
+      if (kind === "agrees") continue;
+      const key = `${e.font}\n${e.drawn}\n${e.text}`;
+      let signs = this.#coded.get(key);
+      if (!signs) {
+        signs = from.coded?.(e.font, e.drawn, e.text) ?? [];
+        this.#coded.set(key, signs);
+      }
+      const [sign] = signs;
+      const picture = sign && signs.length === 1 ? this.#picture(e, from) : undefined;
+      if (!sign || !picture || !codedSign(picture, e.text, sign)) continue;
+      const usual = usualSign(sign);
+      tally.read ??= [];
+      addDifference(tally.read, { ...e, font: from.fontName(e.font), shape: usual });
+      settled.set(e.glyph, usual);
+      e.text = usual;
+    }
+  }
+
   /** W-2292: the signs of fonts that hold no letters, though their tables name some. */
   #settleSymbols(
     evidence: GlyphEvidence[],
@@ -763,6 +810,7 @@ export class GlyphShapes {
     const settled = this.#settleMasked(all, from, tally);
     this.#settleGreek(all, from, settled, tally);
     this.#settleSigns(all, from, settled, tally);
+    this.#settleCoded(all, from, settled, tally);
     this.#settleSymbols(all, from, settled, tally);
     const unread = this.#settleSpaces(all, from, settled, tally);
     for (const e of all) {

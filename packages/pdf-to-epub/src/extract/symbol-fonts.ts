@@ -28,6 +28,9 @@ const USUAL: Record<string, string> = { "▶": "►", "⩽": "≤", "⩾": "≥"
 const BAR = /^[-‐‑−–—―‒‾¯ˉ_⎯]$/;
 const ROUND = /^[·⋅.•∙●․]$/;
 
+/** The form of a sign that readers' fonts have. */
+export const usualSign = (sign: string) => USUAL[sign] ?? sign;
+
 /** The sign a certain shape stands for, or undefined where it is a letter, a digit or an accent,
  * or where the shape alone doesn't say which of several signs it is. `width`: the advance. */
 export function signOf(

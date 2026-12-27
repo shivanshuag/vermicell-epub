@@ -1967,6 +1967,18 @@ same two proofs, name and outline, now also give "α", "β", "θ", "κ", "μ", "
 letter read so does not make its font one of letters for W-2292: its own table gave none. *Why:*
 "5 μM" and "p = 0.05" came out as "5 �M" and "p � 0.05".
 
+**W-2390 A sign whose text is only its number in the font.** *(New in WP-IG; `codedSigns`, inside the
+check of W-2295.)* Some fonts of signs come without a text map, and give their signs names that no
+list of character names holds. pdf.js then gives the character with the sign's number: "⩽" is "6",
+"✗" is "7", "→" is "!". A glyph becomes the sign if the font names it so *and* its text is the very
+character that has that sign's number in the well-known font (`CODED`, a table of pairs), and the
+glyph is drawn as the sign: near its reference (`NAMED`) and clearly nearer than to the text
+(`APART`). Check marks and crosses come in too many hands for that, and "≲", "≳" and "≜" have no
+reference; for them the drawing must be far from the text's (`FAR`). "⩽" and "⩾" are written "≤" and
+"≥", as in W-2292: more reading fonts have those. The big signs and brackets of formulas and pieces
+of signs are not in the table. *Why:* "0 6 t" reads as a number, and a table of "3" and "7" for yes
+and no as values.
+
 **W-2292 Signs of fonts without letters.** *(New in WP-IG, extractor, `symbol-fonts.ts`, inside
 the check of W-2295.)* Publishers' symbol fonts put signs at the codes of letters and digits,
 and the file then says "2" for "−", "6" for "×" or "¼" for "=". In a font none of whose glyphs

@@ -74,7 +74,7 @@ import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actu
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
 import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
-import { glyphNames, greekCapitals, lostSigns } from "./font-names.ts";
+import { codedSigns, glyphNames, greekCapitals, lostSigns } from "./font-names.ts";
 import { type GlyphEvidence, GlyphShapes, type GlyphTally } from "./glyph-decision.ts";
 import { inkedSpace, isLoaded } from "./inked-spaces.ts";
 import { closeLetterGaps, letterGapsWanted } from "./letter-gaps.ts";
@@ -2538,6 +2538,7 @@ export function pageGlyphs(
       (page.commonObjs.has(font) && (page.commonObjs.get(font) as { name?: string })?.name) || "",
     greek: (font, drawn) => greekCapitals(glyphNames(programOf(font), drawn)),
     signs: (font, drawn) => lostSigns(glyphNames(programOf(font), drawn)),
+    coded: (font, drawn, text) => codedSigns(glyphNames(programOf(font), drawn), text),
   });
   // W-2290, W-2291, W-2296: a shape settled what some glyphs are
   if (seen?.settled.size)

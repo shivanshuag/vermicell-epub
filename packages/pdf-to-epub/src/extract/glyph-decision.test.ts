@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lostSigns } from "./font-names.ts";
+import { codedSigns, lostSigns } from "./font-names.ts";
 import { addTally, compareShape, GlyphShapes, noGlyphs, sameShape } from "./glyph-decision.ts";
 import {
   distance,
@@ -418,5 +418,57 @@ describe("W-2291: a sign that came through with no text", () => {
 
   it("leaves the fonts of brackets in pieces alone (should not fire)", () => {
     expect(check(MINUS, "\0", ["minus"], "ABCDEF+CMEX10").text).toBeUndefined();
+  });
+});
+
+describe("W-2390: a sign whose text is only its number in a font of signs", () => {
+  const check = (path: number[], text: string, names: string[]) => {
+    const e = { glyph: {}, font: "f", drawn: "x", given: text, text, uses: 2 };
+    const from = {
+      outline: () => path,
+      fontName: () => "ABCDEF+Signs",
+      coded: (_font: string, _drawn: string, t: string) => codedSigns(names, t),
+    };
+    return new GlyphShapes().check([e], from).settled.get(e.glyph);
+  };
+  const ARROW = shape([
+    [0.05, 0.22],
+    [0.7, 0.22],
+    [0.55, 0.08],
+    [0.6, 0.04],
+    [0.95, 0.25],
+    [0.6, 0.46],
+    [0.55, 0.42],
+    [0.7, 0.28],
+    [0.05, 0.28],
+  ]);
+
+  it("reads the sign by its name when it is drawn as it (should fire)", () => {
+    expect(check(ARROW, "!", ["arrowright"])).toBe("→");
+    // a check mark, in any hand: the name, and a drawing that is not the text's
+    expect(check(ARROW, "4", ["a20"])).toBe("✔");
+    // written in the form that reading fonts have
+    const slanted = shape([
+      [0.8, 0.72],
+      [0.8, 0.66],
+      [0.2, 0.42],
+      [0.8, 0.18],
+      [0.8, 0.12],
+      [0.1, 0.4],
+      [0.1, 0.44],
+    ]);
+    const under = shape([
+      [0.1, 0.26],
+      [0.1, 0.32],
+      [0.8, 0.04],
+      [0.8, -0.02],
+    ]);
+    expect(check([...slanted, ...under], "6", ["lessorequalslant"])).toBe("≤");
+  });
+
+  it("keeps a glyph drawn as its text, or as neither (should not fire)", () => {
+    expect(check(T, "T", ["arrowright"])).toBeUndefined();
+    expect(check(T, "!", ["arrowright"])).toBeUndefined();
+    expect(check(ARROW, "!", ["exclam"])).toBeUndefined();
   });
 });
