@@ -26,6 +26,7 @@ import { afterTitles, besideTitles } from "./s6-beside-title.ts";
 import { outsideBoxes, pieceMetrics, pullQuotes, sideBoxes } from "./s6-boxes.ts";
 import { runsOn } from "./s6-flow.ts";
 import { wholeListings } from "./s6-listings.ts";
+import { isBullet } from "./s9-paragraphs.ts";
 import { referenceTitle } from "./s16-references.ts";
 
 /** Blank space between rows, in line pitches, that starts a new block (our W-23 extension). */
@@ -769,10 +770,42 @@ function detect(
   const added = flush.filter(
     (f) => !rest.some((g) => f.left - room < g.right && g.left < f.right + room),
   );
-  const found = [...rest, ...added].sort((a, b) => a.left - b.left);
+  const found = [...rest, ...added]
+    .flatMap((g) => beforeMarks(lines, g, em))
+    .sort((a, b) => a.left - b.left);
   // W-520 (WP-Z): with no gutter from any other test, a side block beside a column.
   if (found.length) return found;
   return findGutters(lines, em, COLUMN_MIN_GUTTER_EM, undefined, false, false, true);
+}
+
+/**
+ * W-2346 (WP-GR): the blank between list marks and their items is no gutter: a lone mark is the
+ * last text before it in most of the rows that have text on both sides. The gutter is then the
+ * blank before the marks; with no text before them there is none. A lone mark has a blank before
+ * it: the hyphen or dash that ends a line of a column, set as a run of its own, is no list mark.
+ */
+function beforeMarks(lines: Line[], g: Gutter, em: number): Gutter[] {
+  const marks: LineRun[] = [];
+  const text: LineRun[] = [];
+  let both = 0;
+  for (const row of groupRows(lines)) {
+    const runs = row.flatMap((l) => l.runs).filter((r) => r.text.trim());
+    if (runs.some((r) => intrudes(r, g, em))) continue;
+    const before = runs.filter((r) => r.x + r.width / 2 < g.mid).sort((a, b) => a.x - b.x);
+    const last = before.at(-1);
+    if (last && before.length < runs.length) both++;
+    const prior = before.at(-2);
+    const blank = last && prior ? last.x - (prior.x + prior.width) : Number.POSITIVE_INFINITY;
+    if (last && isBullet(last.text) && blank >= COLUMN_NARROW_GUTTER_EM * em)
+      marks.push(before.pop() as LineRun);
+    text.push(...before);
+  }
+  if (marks.length <= both / 2) return [g];
+  if (!text.length) return [];
+  const left = Math.max(...text.map((r) => r.x + r.width));
+  const right = Math.min(...marks.map((r) => r.x));
+  if (right - left < COLUMN_NARROW_GUTTER_EM * em) return [g];
+  return [{ ...g, left, right, mid: (left + right) / 2 }];
 }
 
 function fallback(

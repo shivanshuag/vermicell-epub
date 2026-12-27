@@ -304,6 +304,9 @@ export const endsSentence = (line: Line) => endsSentenceText(textWithoutTrailing
 
 // W-62 (changed in WP-BC): with W-1081's dingbat bullets (❍ ❑ ❒ ❖ ◻ ◆ ❏ ✓).
 const BULLETS = "•◦‣▪●○■□⁃∙❧☞➢➤►▸–—*-❍❑❒❖◻◆❏✓";
+/** W-2346: the text is a list mark and nothing else. */
+export const isBullet = (text: string): boolean =>
+  text.trim().length === 1 && BULLETS.includes(text.trim());
 const ROMAN = /^(?=[ivxlcdm]+$)m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
 
 // W-62: a marker is at most BULLET_MAX_CHARS characters (the patterns below say which).

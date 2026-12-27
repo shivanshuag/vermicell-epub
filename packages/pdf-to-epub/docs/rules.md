@@ -6042,6 +6042,14 @@ name. Years, counts and a row with a word stay headings. *Origin:* new. *Why:* t
 table over two pages. *Could go wrong:* columns headed by decimal levels only ("0.05", "0.01") over
 such figures lose their headings.
 
+**W-2346 No gutter between list marks and their items.** *(New in WP-GR; S6 `detect`, `beforeMarks`.)*
+A gap is no column gutter when a lone list mark is the last text before it in most of the rows that
+have text on both sides; the gutter is the blank before the marks (`COLUMN_NARROW_GUTTER_EM` or
+wider), or there is none when no text stands before them. A mark has such a blank before it on its
+own row: a hyphen that ends a column's line, set as a run of its own, is no list mark. Else a table with lists in its cells lost its marks to a "column" of
+their own, once a chart above it had taken its labels and no row crossed the book's grid gutter.
+*Origin:* new.
+
 **W-2345 Reaches of headings that meet.** *(New in WP-GR; S16 `gridOf`.)* A heading over several
 columns, cut at their lines, gave each piece a reach of its own. Pieces that read on, a word space
 apart (`WORD_GAP_EM`), are one cell over all their columns; a reach ends where another heading starts.

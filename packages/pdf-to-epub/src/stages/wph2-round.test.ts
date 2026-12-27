@@ -401,3 +401,44 @@ describe("W-23 a narrow side column at its own pitch (WP-H2)", () => {
     expect(layout.columns).toBe(1);
   });
 });
+
+describe("W-2346 list marks beside their items", () => {
+  const grid = columnGrid([0, 1, 2, 3].map((p) => page(p, columns(p, 30, 60))));
+  const rows = (mark: string) => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 24; k++) {
+      const y = 60 + 12 * k;
+      if (k % 2 === 0) lines.push(line(bodyText(0, k, 30).padEnd(30, "x"), 50, y, { width: 185 }));
+      if (mark) lines.push(line(mark, 246, y, { width: 4 }));
+      lines.push(line(bodyText(1, k, 40).padEnd(40, "y"), 270, y, { width: 200 }));
+    }
+    return orderPage(page(4, lines), { grid });
+  };
+
+  it("are not parted from them by a gutter of the book's grid: it stands before the marks", () => {
+    const { regions, gutters } = rows("•");
+    const order = regions.flatMap((r) => r.lines.map((l) => l.text)).join("\n");
+    expect(order).not.toMatch(/•\n•/);
+    expect(gutters).toHaveLength(1);
+    expect(gutters[0]).toBeGreaterThan(235);
+    expect(gutters[0]).toBeLessThan(246);
+  });
+
+  it("leaves the grid's gutter between two columns of text", () => {
+    expect(rows("").columns).toBe(2);
+  });
+
+  it("leaves the gutter where the hyphens that end the lines before it are runs of their own", () => {
+    const lines: Line[] = [];
+    for (let k = 0; k < 24; k++) {
+      const y = 60 + 12 * k;
+      lines.push(line(bodyText(0, k, 40).padEnd(40, "x"), 50, y, { width: 196 }));
+      if (k > 1) continue;
+      lines.push(line("-", 246, y, { width: 4 }));
+      lines.push(line(`right ${k}`, 270, y, { width: 200 }));
+    }
+    const { regions } = orderPage(page(4, lines), { grid });
+    const order = regions.flatMap((r) => r.lines.map((l) => l.text));
+    expect(order.slice(-2)).toEqual(["right 0", "right 1"]);
+  });
+});
