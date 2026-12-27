@@ -113,6 +113,7 @@ import {
   movedApart,
   TRACKING_MIN_EM,
 } from "./tracked.ts";
+import { endWideBlanks } from "./wide-blanks.ts";
 import {
   isSmall,
   learnWordFonts,
@@ -1007,6 +1008,8 @@ async function readPage(
       ...images.map((i) => i.box),
     ]),
   );
+  // W-2394: a space wider than the page ends where its line goes on.
+  endWideBlanks(text.items, width);
   // W-2308: a run drawn over the place of another font's sign is divided there.
   text.items = divideAtSigns(
     text.items,

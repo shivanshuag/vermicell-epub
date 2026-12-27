@@ -2084,6 +2084,13 @@ S16 finds such a formula by its pieces and shows it as a picture, and with the r
 out as lines of text. No glyph is moved and none is read differently. *Why:* "P = 0.05" became
 "P = 005 .".
 
+**W-2394 A space wider than the page ends where its line goes on.** *(New in WP-IG; extractor
+`endWideBlanks`.)* Some files give each space a move of thousands of units and take it back before
+the next word. The page looks right, but the space was as wide as many pages, and a title or a note
+came out with its words in another order. A blank item wider than the page now ends at the next item
+if that one stands to its right on the same baseline, and is a quarter em wide otherwise. No word is
+moved. *Why:* "du climat sur la COVID-19 ?" read "climat du sur COVID-19 ? la".
+
 **W-2294 A glyph's name against its text.** *(New in WP-IG, extractor, inside the check of W-2295.)*
 A simple font's encoding names each glyph ("endash", "f_i", "semicolon"), and its text table can say
 something else: "o" for "fi", "3" for "–", ":" for ";". The glyph takes its name's text if the shape
