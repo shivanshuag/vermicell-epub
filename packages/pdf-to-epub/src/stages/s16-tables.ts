@@ -1596,7 +1596,8 @@ function gridOf(
               (x) => x !== o && Math.abs(x.box.x - right(o.box)) <= SIGN_GAP_EM * o.run.size,
             )
           : undefined;
-      if (first && /^[-−–+]?[\p{Lu}\p{N}]/u.test(text)) cols.add(c);
+      // W-2391: so do a check mark and a cross, a table's yes and no.
+      if (first && /^[-−–+]?[\p{Lu}\p{N}✓-✘]/u.test(text)) cols.add(c);
       else if (up.signs !== false && !astride && !bare && !amidst) {
         const signed = first && next && /^[\p{Lu}\p{N}]/u.test(next.run.text.trim());
         // W-2213: a dash alone in its column stands for a value.

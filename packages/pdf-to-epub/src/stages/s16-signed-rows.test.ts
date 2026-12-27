@@ -151,3 +151,26 @@ describe("W-2213 a sign drawn apart from its figure", () => {
     ]);
   });
 });
+
+describe("W-2391 a check mark or a cross as a table's value", () => {
+  it("starts a cell, so names under one group label are rows", () => {
+    const row = (y: number, name: string, mark: string, group = "") => [
+      ...(group ? at(y, [54, group]) : []),
+      ...at(y, [110, name], [230, "Land"], [330, mark]),
+    ];
+    const lines = [
+      ...at(100, [54, "Band"], [110, "Name"], [230, "Kind"], [330, "Apart"]),
+      ...row(120, "Alder", "✔", "low"),
+      ...row(132, "Birch", "✗"),
+      ...row(144, "Cedar", "✔"),
+      ...row(156, "Dogwood", "✗", "high"),
+      ...row(168, "Elm", "✔"),
+    ];
+    const paths = borders([50, 400], [88, 107, 175]);
+    const box = { x: 50, y: 86, width: 350, height: 91 };
+    const g = tableGrid(page(0, lines, { paths }), "t", box, 10);
+    expect(cells(g)?.map((r) => r[1])).toEqual([
+      ...["Name", "Alder", "Birch", "Cedar", "Dogwood", "Elm"],
+    ]);
+  });
+});

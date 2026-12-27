@@ -11078,7 +11078,9 @@ was lost is dropped; an opener drawn without its top (a bracket of only extensio
 starts at a label that begins with a capital, a digit or a signed figure ("-0.536*"). Where two
 row labels have only figures between them and all those figures are in brackets
 ("(0.313)", "[2.1]", with stars), the row cut goes halfway between the lowest bracketed figure and
-the next label, not in the widest white stripe between them. *Origin:* new. *Why:* regression
+the next label, not in the widest white stripe between them. *(Changed in WP-IG, W-2391)* A check mark
+or a cross starts a cell as a figure does: a table of names, each with "✔" or "✗", came out as one
+row that held all its lines. *Origin:* new. *Why:* regression
 tables print each estimate over its standard error with even spacing, so the widest stripe was
 often between an estimate and its own error, and each error became the start of the next row.
 *How it could go wrong:* a table whose bracketed figures belong to the row below (a note under
