@@ -108,3 +108,30 @@ describe("W-2340 content marked as decoration", () => {
     expect(p.lines.filter((l) => l.artifactSentence && l.box.y < 500)).toEqual([]);
   });
 });
+
+describe("W-2353 the last words of a marked paragraph", () => {
+  const paragraph = (last: string) => [
+    line(PROSE, 50, 304, { width: 300, artifact: true }),
+    line("and the terms used here are unlikely and very", 50, 316, { width: 280, artifact: true }),
+    line(last, 50, 328, { width: 30, artifact: true }),
+  ];
+  // The same word is a label on other pages.
+  const read = (last: string) => {
+    const pages = Array.from({ length: 9 }, (_, i) =>
+      page(
+        i,
+        i
+          ? [...prose(80, 36), art("likely", 200, 540)]
+          : [...prose(80, 15), ...paragraph(last), ...prose(420, 8)],
+      ),
+    );
+    const p = detectFurniture(pages).pages[0] as PageLines;
+    return [...kept(p), ...held(p)].includes(last);
+  };
+  it("stay with it", () => {
+    expect(read("likely.")).toBe(true);
+  });
+  it("a label under a line of text is no such words", () => {
+    expect(read("likely")).toBe(false);
+  });
+});

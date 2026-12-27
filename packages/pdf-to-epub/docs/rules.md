@@ -3093,6 +3093,11 @@ LETTERHEAD_MAX_LINES (12) lines or fewer that reaches the edge. Then:
 *Origin:* new. *Why:* half of a table's columns, whole equations and the axes of a report's charts
 were missing. *Could go wrong:* a mark set once in the middle of a page (a printer's note) comes back.
 
+**W-2353 The last words of a marked paragraph.** *(New in WP-GR; S5 `endsSentenceOf`.)* A short
+Artifact line stays with the kept Artifact line above it when it ends that line's sentence: the same
+size and edge, a line below, shorter, with a full stop, and none on the line above. A last word
+that is also a label on other pages was furniture for repeating.
+
 ### S6 Reading order and columns (per page)
 
 **W-1610 Columns interrupted by pictures.** *(New in WP-EP, S6.)*
@@ -8234,6 +8239,21 @@ picture. *Origin:* new. *Why:* bank bulletins draw line charts with full-width g
 charts stacked in a side column. The gridlines of both stacked into one guessed "table" that took
 only the year row and legend; the y-axis tick numbers stayed text between the prose lines of the
 next column, read as "lines out of order", and the column's text broke around them.
+
+**W-2351 Gridlines behind bars are a chart, not a table.** *(New in WP-GR; S16 `barsStand`, after
+W-361.)* An uncaptioned stack of rules makes no table when bars stand on its lowest rule: two or
+more painted boxes side by side, of two heights or more, at most BAR_MAX_SHARE of the rules' width
+each, with no text in them, and one of them at least crossing a rule. The graphics clusters take the
+chart with its labels. The shaded cells of a table hold its text, or are all as tall as their row.
+
+**W-2352 Base lines of charts under each other are no table's rules.** *(New in WP-GR; S16
+`axisStands`, in `ruleStacks`.)* Charts of one width under each other have base lines of one extent.
+A rule is a chart's base line when an upright line, its value axis, stands on one of its ends and
+starts at least a body size below the rule above. Two of them with a caption's first line between
+split the stack: as one frame they gave the caption the wrong chart, and the other chart was in no
+picture. A stack that has no caption and two or more of them makes no table: the panels of a figure
+became a table of their axis numbers. A captioned stack is not split between panels: the figure lost
+the key beside them. The sides of a table's frame and cells start at a rule above.
 
 **W-362 A contents word in small type is a label, not a contents title.** *(New in WP-Q2; S10
 `isContentsTitlePara`, S16 `findContentsPages`.)* A paragraph (S10) or row (S16) that reads as a

@@ -1377,6 +1377,51 @@ export function chartLines(page: PageLines, box: Box, rules: Box[], m: FloatMetr
   ).length;
 }
 
+/** W-2351: a bar of a chart is at most this share of its gridlines' width. */
+const BAR_MAX_SHARE = 0.3;
+
+/**
+ * W-2351: do bars stand on the lowest of these rules? Two or more painted boxes side by side, of
+ * two heights or more, with their foot on it, no text in them, and one or more of them crossing
+ * another rule: a chart's bars before its gridlines. A table's shaded cells hold its text, or are
+ * all as tall as their row.
+ */
+function barsStand(page: PageLines, box: Box, rules: Box[], lines: Line[], m: FloatMetrics) {
+  const base = Math.max(...rules.map((r) => r.y));
+  const bars = (page.paths ?? []).filter(
+    (p) =>
+      p.fill &&
+      Math.abs(bottom(p.box) - base) <= RULE_ON_TOL_PT &&
+      p.box.height >= 0.5 * m.bodySize &&
+      p.box.width <= BAR_MAX_SHARE * box.width &&
+      centreIn(p.box, box) &&
+      !lines.some((l) => centreIn(l.box, p.box, 0)),
+  );
+  const beside = bars.some((a) => bars.some((b) => xOverlap(a.box, b.box) <= 0));
+  const heights = bars.map((p) => p.box.height);
+  const uneven = Math.max(...heights) - Math.min(...heights) > 1;
+  const crosses = bars.some((p) =>
+    rules.some((r) => r.y < base - 1 && r.y > p.box.y + 1 && xOverlap(r, p.box) > 0),
+  );
+  return beside && uneven && crosses;
+}
+
+/**
+ * W-2352: is this rule a chart's base line? An upright line, its value axis, stands on one of its
+ * ends and starts below `from`. The sides of a table's frame or cells start at a rule above.
+ */
+function axisStands(page: PageLines, rule: Box, from: number, m: FloatMetrics): boolean {
+  return (page.paths ?? []).some(
+    (p) =>
+      isVRule(p, m) &&
+      p.box.height >= FIGURE_MIN_EM * m.bodySize &&
+      p.box.y > from &&
+      Math.abs(bottom(p.box) - rule.y) <= RULE_ON_TOL_PT &&
+      (Math.abs(p.box.x - rule.x) <= m.bodySize / 2 ||
+        Math.abs(right(p.box) - right(rule)) <= m.bodySize / 2),
+  );
+}
+
 /** Rows (S3 `row`) that have two or more pieces, i.e. cells. */
 function cellRows(lines: Line[]): number {
   const counts = new Map<number, number>();
@@ -1582,7 +1627,17 @@ function ruleStacks(
           p.fill && centreIn(p.box, box, 0) && Math.max(p.box.width, p.box.height) < m.bodySize;
         const past = (page.paths?.length ?? 0) > MAX_PATHS_PER_PAGE;
         const plot = !cap && past && (page.paths ?? []).filter(pieces).length >= PLOT_MIN_FILLS;
-        const chart = plot || (!cap && chartLines(page, box, group, m) > 0);
+        // W-2351: and so are those behind a chart's bars.
+        // W-2352: and the base lines of charts under each other, each with its value axis.
+        const axes = group.filter((g, k) =>
+          axisStands(page, g, k ? (group[k - 1] as Box).y + m.bodySize : 0, m),
+        );
+        const chart =
+          plot ||
+          (!cap &&
+            (chartLines(page, box, group, m) > 0 ||
+              barsStand(page, box, group, lines, m) ||
+              axes.length >= 2));
         // W-2039: rules round a photograph and its own caption, with no other line, are its
         // frame: as a table's they took the caption of the table under them.
         const photoFrame = captions.some(
@@ -1700,8 +1755,12 @@ function ruleStacks(
             p.box.x <= right(r) + tol &&
             right(p.box) >= r.x - tol,
         );
+        // W-2352: or when the two rules are the base lines of two charts of one width, each with
+        // its value axis standing on it. As one frame round the caption they gave it the chart
+        // below, and the chart above was in no picture.
+        const charts = axisStands(page, prev, 0, m) && axisStands(page, o, prev.y + m.bodySize, m);
         const caption =
-          follows &&
+          (follows || charts) &&
           captions.some((c) => {
             const f = c.lines[0];
             return (

@@ -287,6 +287,14 @@ export function detectFurniture(
         for (const stack of artifactStacks(lines, (shape.pitch * size) / shape.size))
           if (stack.some((l) => once.has(l))) for (const l of stack) once.add(l);
     }
+    // W-2353: the last words of a paragraph go with it, though a label elsewhere reads the same.
+    const stays = (l: Line) => prose.has(l) || sentences.has(l) || held(l) || once.has(l);
+    for (const l of art) {
+      if (stays(l)) continue;
+      const above = art.find((o) => endsSentenceOf(l, o) && stays(o));
+      if (above) (prose.has(above) ? prose : once).add(l);
+      if (above) fire("W-2353");
+    }
     // W-2340: small figures, cells and formulas inside the page's middle, which do not repeat.
     const keeps = (l: Line) => prose.has(l) || sentences.has(l) || held(l) || once.has(l);
     const others = new Set(art.filter(keeps));
@@ -1056,6 +1064,31 @@ function artifactSentences(
         out.push(...stack);
     }
   return out;
+}
+
+/**
+ * W-2353: does this line end the sentence of the line above it? It starts at the same edge a line
+ * below, in the same size, is the shorter one and ends in a full stop; the line above is a line of
+ * words that does not end in one.
+ */
+function endsSentenceOf(l: Line, above: Line): boolean {
+  const stop = /[.!?…。！？][\p{Pe}\p{Pf}"']*$/u;
+  const edge = Math.min(
+    Math.abs(l.box.x - above.box.x),
+    Math.abs(l.box.x + l.box.width - above.box.x - above.box.width),
+  );
+  const down = l.baseline - above.baseline;
+  return (
+    Math.abs(l.size - above.size) <= 0.5 &&
+    edge <= 0.2 * l.size &&
+    down > 0.8 * l.size &&
+    down <= 1.8 * l.size &&
+    l.box.width < above.box.width &&
+    /\p{L}/u.test(l.text) &&
+    stop.test(l.text.trim()) &&
+    !stop.test(above.text.trim()) &&
+    (above.text.match(/\p{L}{2,}/gu) ?? []).length >= ARTIFACT_SENTENCE_MIN_WORDS
+  );
 }
 
 /** W-05 (WP-K2): text that reads as a sentence, not a label (see artifactSentences). */

@@ -192,3 +192,84 @@ describe("W-2349 drawings in a box that frames text", () => {
     expect(taken.filter((t) => t.split(" ").length > 3)).toEqual([]);
   });
 });
+
+describe("W-2351 a bar chart's gridlines", () => {
+  const grid = [0, 1, 2, 3, 4].map((k) => path(100, 260 + 30 * k, 240, 0, false));
+  const ticks = [40, 30, 20, 10, 0].map((n, k) => line(String(n), 80, 263 + 30 * k, small));
+  // Two of the bars' values on each row, as S3 reads them.
+  const values = ["12", "31", "22", "35", "15", "28"].map((t, k) => ({
+    ...line(t, 122 + 100 * (k % 2), 270 + 18 * Math.floor(k / 2), small),
+    row: 900 + Math.floor(k / 2),
+  }));
+  const read = (bars: PathBox[], more: Line[] = []) =>
+    detected(
+      page(0, [...prose(0, 14, 60), ...ticks, ...values, ...more, ...prose(20, 8, 470)], {
+        paths: [...grid, ...bars],
+      }),
+    );
+  const detected = (p: PageLines) => detectPageFloats(p, floatMetrics([p]));
+  const bar = (x: number, height: number) => path(x, 380 - height, 24, height);
+  it("are no table's rules", () => {
+    const title = line("Cost by design and year", 160, 252, small);
+    const below = [120, 180, 240].map((x) => line("Design", x, 392, small));
+    const caption = line("Figure 3. Cost of the four designs.", 100, 418);
+    const found = read(
+      [bar(120, 46), bar(160, 94), bar(220, 70), bar(260, 105)],
+      [title, ...below, caption],
+    );
+    expect(found.map((f) => f.kind)).toEqual(["figure"]);
+  });
+  it("shaded cells as tall as their row stay a table", () => {
+    const rows = ["Plan the work", "Build the parts", "Test them all", "Write it down"];
+    const cells = rows.flatMap((t, k) => [
+      line(t, 104, 279 + 30 * k, small),
+      line(`Week ${k + 2}`, 290, 279 + 30 * k, small),
+    ]);
+    const shaded = [path(200, 350, 24, 30), path(230, 350, 24, 30), path(200, 320, 24, 30)];
+    const p = page(0, [...prose(0, 14, 60), ...cells, ...prose(20, 8, 470)], {
+      paths: [...grid, ...shaded],
+    });
+    expect(detected(p).map((f) => f.kind)).toEqual(["table"]);
+  });
+});
+
+describe("W-2352 charts of one width under each other", () => {
+  const chart = (y: number) => [
+    path(100, y + 100, 240, 0, false),
+    path(100, y, 0, 100, false),
+    ...[0, 25, 50, 75].map((d) => path(97, y + d, 3, 0, false)),
+    ...[120, 180, 240].map((x, k) => path(x, y + 60 - 15 * k, 40, 40 + 15 * k)),
+  ];
+  const captions = [
+    line("Figure 1. Area of the two designs.", 100, 325),
+    line("Figure 2. Energy of the two designs.", 100, 455),
+  ];
+  const read = (paths: PathBox[]) => {
+    const p = page(0, [...prose(0, 12, 60), ...captions, ...prose(20, 8, 490)], { paths });
+    return figures(p).map((f) => [f.caption?.[0]?.text.slice(0, 8), Math.round(f.box.y / 10)]);
+  };
+  it("are each their own caption's figure", () => {
+    expect(read([...chart(210), ...chart(338)])).toEqual([
+      ["Figure 1", 21],
+      ["Figure 2", 34],
+    ]);
+  });
+  it("are no table of their axis numbers", () => {
+    const rows = [210, 310, 410];
+    const panel = (y: number) => [
+      path(100, y + 80, 240, 0, false),
+      path(100, y, 0, 80, false),
+      ...[0, 25, 50, 75].map((d) => path(97, y + d, 3, 0, false)),
+    ];
+    const labels = rows.flatMap((y) => [
+      line("fit", 120, y),
+      line("NSEC 0.19", 180, y),
+      line("NSEC 0.12", 280, y),
+      ...[120, 200, 280].map((x) => line("20.09", x, y + 60)),
+    ]);
+    const p = page(0, [...prose(0, 12, 60), ...labels, ...prose(20, 8, 550)], {
+      paths: rows.flatMap(panel),
+    });
+    expect(detectPageFloats(p, floatMetrics([p])).filter((f) => f.kind === "table")).toEqual([]);
+  });
+});
