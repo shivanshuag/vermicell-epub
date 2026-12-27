@@ -2021,6 +2021,19 @@ the other's. A program that gives every sign its own text writes a column of dec
 letter stays within the limit. In Arabic and Thai text a syllable that stood under a like one went
 missing in the same way. *Why:* a number without its point looks right and is wrong.
 
+**W-2308 A run is divided where another font's sign stands in its gap.** *(New in WP-IG; extractor
+`divideAtSigns`, before S3.)* Some typesetters draw a formula's signs first, from a symbol font, and
+then its letters and digits, with a move over each sign's place. pdf.js makes one item of the second
+run ("0 012, which is"), and as lines are ordered item by item, "0.012" was read as "0 012 .". An
+item is divided between two of its glyphs where a sign of an item in another font stands: on its
+baseline, in its size, inside the gap, and the gap is at least `FREE_SHARE` of the sign's width. One
+of the two items holds signs of sentences, maths or money only; a run of signs is divided in the same way at the letters that
+stand in its gaps. The page's glyphs give the places; an item whose letters are not theirs is left
+whole. A run beside a fraction bar stays whole too (just over or under the bar, or level with it):
+S16 finds such a formula by its pieces and shows it as a picture, and with the run divided some came
+out as lines of text. No glyph is moved and none is read differently. *Why:* "P = 0.05" became
+"P = 005 .".
+
 ### S3 Lines (per page, raw-item entry only)
 
 **W-1640 Group a differential denominator.** *(New in WP-EW, S3.)* A derivative

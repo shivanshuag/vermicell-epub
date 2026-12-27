@@ -103,6 +103,7 @@ import {
 } from "./narrow-letters.ts";
 import { composeNegations, dropSizeVariants } from "./negation.ts";
 import { evenScanLayer } from "./scan-layer.ts";
+import { divideAtSigns } from "./signs-in-gaps.ts";
 import {
   closeTracking,
   type Drawn,
@@ -1004,6 +1005,13 @@ async function readPage(
       ...paths.map((p) => p.box),
       ...images.map((i) => i.box),
     ]),
+  );
+  // W-2308: a run drawn over the place of another font's sign is divided there.
+  text.items = divideAtSigns(
+    text.items,
+    () => mathGlyphs(pdfjs.OPS, ops, vt, (id) => mathFont(page, id), drawn.names),
+    vt,
+    paths.map((p) => p.box),
   );
   const readText = seatDashes(
     splitScriptHeads(
