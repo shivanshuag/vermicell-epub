@@ -13,6 +13,8 @@ export type JoinMarker = Extract<Inline, { kind: "join" }>;
 const HYPHENS = new Set(["-", "‐", "­"]);
 const SOFT_HYPHEN = "­";
 const DASHES = new Set(["–", "—"]);
+/** W-2395: a line that opens with a dash and a space after it. */
+const SPACED_DASH_START = /^[–—]\s/;
 /** W-52 step 4: common inflections tried after "ab". */
 const INFLECTIONS = ["s", "es", "'s", "ed", "d", "ing", "er", "ly"];
 /** Stands in for a join marker while the text is tokenised. */
@@ -350,8 +352,11 @@ export function resolveHyphens(
         // W-53, also for a hyphen standing alone at a line end (a dash typed as "-").
         fire("W-53");
         result.dashes++;
-        // A dash printed with a space before it keeps a space after it, whatever the book does.
-        const spacedHere = /\s/.test(charBefore) && (HYPHENS.has(last) || DASHES.has(last));
+        // A dash printed with a space before it keeps a space after it, whatever the book does; and
+        // one that opens a line with a space after it has one before it (W-2395).
+        const spacedHere =
+          (/\s/.test(charBefore) && (HYPHENS.has(last) || DASHES.has(last))) ||
+          SPACED_DASH_START.test(nextText);
         if ((spacedDashes || spacedHere) && nextText !== "") prev.text += " ";
         continue;
       }

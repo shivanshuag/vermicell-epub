@@ -4305,6 +4305,14 @@ is part of the text ("हाथी-घोड़ों").
 joins with **no** space if the book's mid-line majority style is unspaced dashes, and with a
 space if the majority is spaced. *Why:* it avoids "word— word" in an unspaced book.
 
+**W-2395 A dash that opens a line with a space after it has a space before it.** *(New in WP-IG;
+S13 `resolveHyphens`; changes W-53.)* When the next line starts with an en or em dash and a space,
+the dash is set with spaces at that place, so the join puts a space before it, whatever the book
+does elsewhere. A dash that opens a line close to its word still follows the book. *Why:* books
+use close dashes for ranges and spaced ones between clauses, and the text read "the acts– who
+signs". *How it could go wrong:* a line that is spread to the margin, with a dash that is close to
+its word in the text layer but far from it on the page; the dash then has a space on both sides.
+
 ### S14 Headings, chapters and levels (whole book)
 
 **W-1630 Section levels in style inference.** Explicit dotted numbers take precedence

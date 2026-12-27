@@ -122,6 +122,12 @@ describe("S13 hyphenation (W-50…W-53)", () => {
     );
   });
 
+  it("keeps the space before a dash that opens a line and has a space after it (W-2395)", () => {
+    const close = "it was—so to speak—gone";
+    expect(resolve(["the acts", "– who signs"], close)).toBe("the acts – who signs");
+    expect(resolve(["the acts", "—who signs"], close)).toBe("the acts—who signs");
+  });
+
   it("keeps a hyphen that W-50 does not cover, with no space", () => {
     expect(resolve(["in 1990-", "91 it rained"])).toBe("in 1990-91 it rained");
   });
