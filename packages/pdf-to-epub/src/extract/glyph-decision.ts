@@ -658,7 +658,9 @@ export class GlyphShapes {
         continue;
       }
       const { kind } = this.verdict(e, from);
-      if (kind === "agrees" && LETTER_OR_DIGIT.test(e.text)) this.#lettered.add(e.font);
+      // a Greek letter read by W-2309 is no letter of the file's table
+      const named = settled.has(e.glyph) && UNUSABLE.test(e.given);
+      if (kind === "agrees" && LETTER_OR_DIGIT.test(e.text) && !named) this.#lettered.add(e.font);
       const glyphs = this.#signs.get(e.font) ?? { all: new Set(), known: new Set() };
       this.#signs.set(e.font, glyphs);
       glyphs.all.add(e.drawn);

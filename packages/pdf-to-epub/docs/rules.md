@@ -1959,6 +1959,14 @@ also closed up to its base ("10⁻³"). Between two operands the page's spacing 
 *Why:* a lost minus makes a value another one and nothing shows it. *Could go wrong:* nothing seen;
 a sign whose glyph has no name in the font, only a shape, stays lost and is listed as open.
 
+**W-2309 Greek letters and more signs with no text.** *(New in WP-IG; more names for W-2291.)* The
+same two proofs, name and outline, now also give "α", "β", "θ", "κ", "μ", "ρ", "σ", "Δ", "+", "=",
+"∼", "⋅", "∗", "∘", "•", "′", "©", "®" and "☆", by the names publishers' symbol fonts have for them
+("H9262", "afii9825", "C12"). One name can stand for two signs in different fonts ("C20" is "≤" or
+"κ"): the outline says which, and where it fits neither or both, the glyph stays as it is. A Greek
+letter read so does not make its font one of letters for W-2292: its own table gave none. *Why:*
+"5 μM" and "p = 0.05" came out as "5 �M" and "p � 0.05".
+
 **W-2292 Signs of fonts without letters.** *(New in WP-IG, extractor, `symbol-fonts.ts`, inside
 the check of W-2295.)* Publishers' symbol fonts put signs at the codes of letters and digits,
 and the file then says "2" for "−", "6" for "×" or "¼" for "=". In a font none of whose glyphs
@@ -4220,6 +4228,7 @@ Hebrew, Arabic, Indic, Thai or CJK: those scripts are not hyphenated in print, s
 is part of the text ("हाथी-घोड़ों").
 *(Changed in WP-IG, W-2290.)* Nor does it join a letter of the maths alphabets to a word ("pseudo-" /
 "𝑅²").
+*(Changed in WP-IG, W-2309.)* Nor one Greek letter and a word in Latin letters ("β-" / "strand").
 
 **W-53 Dashes at joins.** A line ending in an em or en dash, or the next line starting with one,
 joins with **no** space if the book's mid-line majority style is unspaced dashes, and with a

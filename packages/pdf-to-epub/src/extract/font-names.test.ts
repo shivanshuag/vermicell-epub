@@ -51,7 +51,14 @@ describe("W-2296: the names in a font program", () => {
   it("knows the signs a value hangs on, by each way fonts name them (W-2291)", () => {
     const names = ["Medium", "uni2212.texminus", "minus", "C6", "lessorequalslant", "H11003"];
     expect(lostSigns(names)).toEqual(["−", "±", "⩽", "×"]);
-    expect(lostSigns(["C0", "C2", "C20", "C21"])).toEqual(["−", "×", "≤", "≥"]);
+    expect(lostSigns(["C0", "C2", "C20", "C21"])).toEqual(["−", "×", "≤", "κ", "≥"]);
+  });
+
+  it("knows Greek letters and more signs by such names (W-2309)", () => {
+    expect(lostSigns(["H9262", "H11001", "H11005", "H11011", "H11032"])).toEqual([..."μ+=∼′"]);
+    expect(lostSigns(["afii9825", "C12", "C22", "H9004"])).toEqual([..."αβμΔ"]);
+    // the letters and digits of the same fonts are none
+    expect(lostSigns(["C49", "C120", "H9999", "afii10017", "a23"])).toEqual([]);
   });
 
   it("takes no hyphen or dash for a minus (W-2291)", () => {

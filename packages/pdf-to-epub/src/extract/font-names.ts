@@ -168,26 +168,47 @@ export function greekCapitals(names: readonly string[]): string[] {
   return [...new Set(letters.filter((c) => c !== undefined))];
 }
 
-/** W-2291: the signs that make a value another when they are lost, by their glyphs' names: the
- * usual ones, by their characters' numbers, TeX's places of maths symbols (in decimal, as some
- * publishers' fonts name them), and the numbers of the Mathematical Pi fonts. */
-const SIGNS = new Map(
-  Object.entries({
-    "−": "minus uni2212 C0 H11002",
-    "×": "multiply uni00D7 C2 H11003",
-    "±": "plusminus uni00B1 C6 H11006",
-    "≤": "lessequal uni2264 C20 H11349",
-    "≥": "greaterequal uni2265 C21 H11350",
-    "⩽": "lessorequalslant uni2A7D",
-    "⩾": "greaterorequalslant uni2A7E",
-    "<": "less uni003C H11021",
-    ">": "greater uni003E H11022",
-  }).flatMap(([sign, names]) => names.split(" ").map((name) => [name, sign] as const)),
-);
+/** W-2291, W-2309: the signs and Greek letters that make a value or a formula another when they are
+ * lost, by their glyphs' names: the usual ones, by their characters' numbers, TeX's places of signs
+ * and of letters (in decimal, as some publishers' fonts name them), the numbers of the Mathematical
+ * Pi fonts, and those of one publisher's own fonts. A name can stand for more than one: the glyph's
+ * drawing says which. */
+const SIGNS = new Map<string, string[]>();
+for (const [sign, names] of Object.entries({
+  "−": "minus uni2212 C0 H11002 H11546",
+  "×": "multiply uni00D7 C2 H11003 H11547",
+  "±": "plusminus uni00B1 C6 H11006",
+  "≤": "lessequal uni2264 C20 H11349",
+  "≥": "greaterequal uni2265 C21 H11350",
+  "⩽": "lessorequalslant uni2A7D",
+  "⩾": "greaterorequalslant uni2A7E",
+  "<": "less uni003C H11021",
+  ">": "greater uni003E H11022",
+  "+": "H11001 H11545",
+  "=": "H11005 H11549",
+  "∼": "C24 H11011",
+  "⋅": "C1",
+  "∗": "C3",
+  "∘": "C14",
+  "•": "C15",
+  "·": "H18528",
+  "′": "H11032",
+  "©": "H17050",
+  "®": "H23041",
+  "☆": "H22845",
+  α: "C11 H9251 afii9825",
+  β: "C12 H9252 afii9826",
+  θ: "C18 H9258 afii9835",
+  κ: "C20",
+  μ: "C22 H9262 afii9839",
+  ρ: "C26",
+  σ: "C27",
+  Δ: "C1 H9004",
+}))
+  for (const name of names.split(" ")) SIGNS.set(name, [...(SIGNS.get(name) ?? []), sign]);
 
 /** The signs among names of glyphs, their other forms too ("uni2212.texminus"). A hyphen's or a
  * dash's name is none of them. */
 export function lostSigns(names: readonly string[]): string[] {
-  const signs = names.map((name) => SIGNS.get(name.replace(/\..*$/, "")));
-  return [...new Set(signs.filter((c) => c !== undefined))];
+  return [...new Set(names.flatMap((name) => SIGNS.get(name.replace(/\..*$/, "")) ?? []))];
 }

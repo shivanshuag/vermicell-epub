@@ -46,6 +46,10 @@ describe("S13 hyphenation (W-50…W-53)", () => {
     expect(resolve(["COVID-", "19 cases"])).toBe("COVID-19 cases");
   });
 
+  it("keeps the hyphen after a Greek letter (W-2309)", () => {
+    expect(resolve(["1 mM β-", "mercaptoethanol was"])).toBe("1 mM β-mercaptoethanol was");
+  });
+
   it("joins when there is no evidence either way", () => {
     expect(resolve(["we must re-", "examine it"])).toBe("we must reexamine it");
   });

@@ -203,18 +203,19 @@ describe("W-2295: one outline in several fonts of a file", () => {
   });
 });
 
+const TRIANGLE: Point[] = [
+  [0.05, 0],
+  [0.75, 0],
+  [0.44, 0.7],
+  [0.36, 0.7],
+];
+const DELTA = shape(TRIANGLE, [
+  [0.15, 0.06],
+  [0.38, 0.58],
+  [0.61, 0.06],
+]);
+
 describe("W-2296: a Greek capital read as its code", () => {
-  const TRIANGLE: Point[] = [
-    [0.05, 0],
-    [0.75, 0],
-    [0.44, 0.7],
-    [0.36, 0.7],
-  ];
-  const DELTA = shape(TRIANGLE, [
-    [0.15, 0.06],
-    [0.38, 0.58],
-    [0.61, 0.06],
-  ]);
   const ONE = shape([
     [0.22, 0],
     [0.3, 0],
@@ -368,6 +369,32 @@ describe("W-2291: a sign that came through with no text", () => {
     expect(check(PLUS_MINUS, "\u0001", ["C6"]).text).toBe("±");
     // of all the names no other glyph has, the one it is drawn as
     expect(check(MINUS, "\0", ["Maths Medium", "lessequal", "minus"]).text).toBe("−");
+  });
+
+  it("reads other signs and letters whose names it knows, by their drawing (W-2309)", () => {
+    const equals = shape(bar(0.05, 0.12, 0.6, 0.17), bar(0.05, 0.3, 0.6, 0.35));
+    expect(check(shape(...PLUS), "\u0003", ["H11001"]).text).toBe("+");
+    expect(check(equals, "\b", ["H11005"]).text).toBe("=");
+    // TeX's twentieth place is "≤" in one font and "κ" in another
+    expect(check(shape(...PLUS), "\u0014", ["C20"]).text).toBeUndefined();
+    // a name for a letter, and a drawing of something else
+    expect(check(equals, "\u0002", ["H9262"]).text).toBeUndefined();
+    expect(check(shape(...PLUS), "\u0001", ["H11003"]).text).toBeUndefined();
+  });
+
+  it("still reads the other signs of a font whose Greek letter it named (W-2309)", () => {
+    const paths: Record<string, number[]> = { d: DELTA, m: MINUS };
+    const glyph = (drawn: string, given: string) => {
+      return { glyph: {}, font: "f", drawn, given, text: given, uses: 1, width: 833 };
+    };
+    const [delta, minus] = [glyph("d", "\u0001"), glyph("m", "2")];
+    const { settled } = new GlyphShapes().check([delta, minus], {
+      outline: (_font, drawn) => paths[drawn],
+      fontName: () => "ABCDEF+Maths",
+      signs: (_font, drawn) => lostSigns(drawn === "d" ? ["H9004"] : []),
+    });
+    expect(settled.get(delta.glyph)).toBe("Δ");
+    expect(settled.get(minus.glyph)).toBe("−");
   });
 
   it("keeps a bar no name calls a minus: a hyphen, a dash, a rule (should not fire)", () => {

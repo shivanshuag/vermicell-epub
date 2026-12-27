@@ -225,6 +225,8 @@ export function decideHyphen(
   }
   if (
     /^\p{Lu}/u.test(b) ||
+    // W-2309: a Greek letter names a kind ("β-" / "mercaptoethanol")
+    (/^\p{Script=Greek}$/u.test(a) && /^\p{Script=Latin}/u.test(b)) ||
     // A formula's letter ("pseudo-" / "𝑅²") is no part of a broken word.
     /^[\u{1D400}-\u{1D7FF}]/u.test(b) ||
     /\p{N}/u.test(a) ||
