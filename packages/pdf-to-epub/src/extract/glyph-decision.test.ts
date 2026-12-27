@@ -382,6 +382,33 @@ describe("W-2291: a sign that came through with no text", () => {
     expect(check(shape(...PLUS), "\u0001", ["H11003"]).text).toBeUndefined();
   });
 
+  it("reads a private character of a known formula font drawn as its sign (W-2392)", () => {
+    const [script, extra] = ["ABCDEF+EuclidMathOne", "ABCDEF+EuclidExtra"];
+    expect(check(T, "\uF054", [], script).text).toBe("T");
+    // a sign in a hand of its own: like no character that has a reference
+    const wave = shape([
+      [0.05, 0.3],
+      [0.3, 0.42],
+      [0.7, 0.3],
+      [0.95, 0.42],
+      [0.95, 0.36],
+      [0.7, 0.24],
+      [0.3, 0.36],
+      [0.05, 0.24],
+    ]);
+    const bar = shape([
+      [0.05, 0.1],
+      [0.05, 0.15],
+      [0.95, 0.15],
+      [0.95, 0.1],
+    ]);
+    expect(check([...wave, ...bar], "\uF03B", [], extra).text).toBe("≃");
+    // drawn as something else, another font, another character (should not fire)
+    expect(check(shape(...PLUS), "\uF054", [], script).text).toBeUndefined();
+    expect(check(T, "\uF03B", [], extra).text).toBeUndefined();
+    expect(check(T, "\uF054", [], "ABCDEF+Other").text).toBeUndefined();
+  });
+
   it("still reads the other signs of a font whose Greek letter it named (W-2309)", () => {
     const paths: Record<string, number[]> = { d: DELTA, m: MINUS };
     const glyph = (drawn: string, given: string) => {

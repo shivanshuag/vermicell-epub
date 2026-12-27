@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { codedSigns, glyphNames, greekCapitals, lostSigns, programNames } from "./font-names.ts";
+import {
+  codedSigns,
+  glyphNames,
+  greekCapitals,
+  lostSigns,
+  privateSigns,
+  programNames,
+} from "./font-names.ts";
 
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 /** A CFF index of short entries. */
@@ -69,6 +76,17 @@ describe("W-2296: the names in a font program", () => {
     expect(codedSigns(["check"], "✓")).toEqual([]);
     // pieces of lines have such names too
     expect(codedSigns(["a45", "six", "seven", "constructor"], "6")).toEqual([]);
+  });
+
+  it("knows the private characters of a family of formula fonts (W-2392)", () => {
+    expect(privateSigns("ABCDEF+EuclidExtra", "\uF03B")).toEqual(["≃"]);
+    expect(privateSigns("Euclid Extra,Bold", "\uF06C")).toEqual(["ℓ"]);
+    expect(privateSigns("EuclidMathTwo", "\uF088")).toEqual(["≲"]);
+    expect(privateSigns("EuclidMathOne", "\uF043")).toEqual(["C"]);
+    // a character it doesn't know, a real one, another font
+    expect(privateSigns("EuclidExtra", "\uF03C")).toEqual([]);
+    expect(privateSigns("EuclidExtra", ";")).toEqual([]);
+    expect(privateSigns("Wingdings", "\uF06C")).toEqual([]);
   });
 
   it("takes no hyphen or dash for a minus (W-2291)", () => {

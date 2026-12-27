@@ -1988,6 +1988,13 @@ reference; for them the drawing must be far from the text's (`FAR`). "⩽" and "
 of signs are not in the table. *Why:* "0 6 t" reads as a number, and a table of "3" and "7" for yes
 and no as values.
 
+**W-2392 The private characters of a family of formula fonts.** *(New in WP-IG; `privateSigns`, inside
+the check of W-2295.)* The Euclid fonts keep their rarer signs at private characters, and a PDF's text
+map passes those on: a reader shows a box or a "?" for "≃", "≲", "≳", "ℓ" and the script capitals. Each
+is read by its font's name and its character (`PRIVATE_SIGNS`), if it is drawn as that sign (the test of
+W-2291) or, as "≃", "≲" and "≳" are, like no character that has a reference (`FAR`). The capitals
+then take their script form by W-1424. *Why:* "α ? 0.4" says nothing of how the two compare.
+
 **W-2292 Signs of fonts without letters.** *(New in WP-IG, extractor, `symbol-fonts.ts`, inside
 the check of W-2295.)* Publishers' symbol fonts put signs at the codes of letters and digits,
 and the file then says "2" for "−", "6" for "×" or "¼" for "=". In a font none of whose glyphs

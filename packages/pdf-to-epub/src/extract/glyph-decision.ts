@@ -10,6 +10,7 @@
 
 import { hasLegacyName } from "../script/legacy-hindi.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
+import { privateSigns } from "./font-names.ts";
 import {
   distance,
   glyphPicture,
@@ -394,6 +395,13 @@ export function codedSign(picture: Float32Array, text: string, sign: string): bo
   return own < NAMED && given >= APART * Math.max(own, FLOOR);
 }
 
+/** W-2392: whether a picture is like no character that has a reference. */
+function isUnlikeAll(picture: Float32Array): boolean {
+  const refs = references();
+  for (let i = 0; i < refs.count; i++) if (distance(picture, refs, i, FAR) < FAR) return false;
+  return true;
+}
+
 /** Whether no reference of any character is nearer to a picture than this. */
 function isNearest(picture: Float32Array, own: number): boolean {
   if (own >= FAR) return false;
@@ -692,9 +700,12 @@ export class GlyphShapes {
   ) {
     for (const e of evidence) {
       if (!e.text || !UNUSABLE.test(e.text) || this.#font(e.font, from).inPieces) continue;
-      const signs = from.signs?.(e.font, e.drawn) ?? [];
+      // W-2392: some formula fonts say it by the character alone
+      const own = privateSigns(from.fontName(e.font), e.text);
+      const signs = own.length ? own : (from.signs?.(e.font, e.drawn) ?? []);
       const picture = signs.length ? this.#picture(e, from) : undefined;
-      const text = picture && namedSign(picture, signs);
+      if (!picture) continue;
+      const text = namedSign(picture, signs) ?? (isUnlikeAll(picture) ? own[0] : undefined);
       if (!text) continue;
       this.#read(e, text, from, settled, tally);
     }

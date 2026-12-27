@@ -260,3 +260,26 @@ export function codedSigns(names: readonly string[], text: string): string[] {
   const signs = names.map((name) => CODED.get(`${name} ${text}`));
   return [...new Set(signs.filter((c) => c !== undefined))];
 }
+
+/** W-2392: what one family of formula fonts draws at the private characters its text maps give:
+ * the font (without its subset letters), then each character's last two digits and its sign. */
+const PRIVATE_SIGNS = new Map<string, Map<number, string>>();
+for (const [font, pairs] of Object.entries({
+  EuclidExtra: "3B≃ 6Cℓ",
+  EuclidMathTwo: "88≲ 89≳",
+  // script capitals, at the letters' own places; W-1424 gives them their form
+  EuclidMathOne: [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+    .map((c) => c.charCodeAt(0).toString(16) + c)
+    .join(" "),
+}))
+  PRIVATE_SIGNS.set(
+    font,
+    new Map(pairs.split(" ").map((p) => [0xf000 + Number.parseInt(p.slice(0, 2), 16), p.slice(2)])),
+  );
+
+/** The sign that a private character of a well-known formula font stands for. */
+export function privateSigns(fontName: string, text: string): string[] {
+  const font = fontName.replace(/^[A-Z]{6}\+/, "").replace(/[\s_]|[-,].*$/g, "");
+  const sign = PRIVATE_SIGNS.get(font)?.get(text.codePointAt(0) ?? 0);
+  return sign && [...text].length === 1 ? [sign] : [];
+}
