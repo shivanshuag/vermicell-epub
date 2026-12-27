@@ -1701,6 +1701,8 @@ function boundarySignal(
     return "a";
   // W-81 (changed in paper round): a float's caption (W-114) is a paragraph of its own.
   if (a.line.caption !== b.line.caption) return "a";
+  // W-2364: so is a small heading that S5 kept: the text beside it is read as it was without it.
+  if (a.line.returned !== b.line.returned) return "a";
   // (c) size, bold or mono change against the paragraph.
   // W-2186: an entry of a list of references may set its journal, or its authors, in another weight.
   const inEntry = segStart !== undefined && entryRunsOn(infos, k, segStart);

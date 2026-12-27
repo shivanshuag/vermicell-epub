@@ -3033,6 +3033,33 @@ at a paragraph's distance (`HEAD_WRAP_GAP` × size), starts where it does or fur
 further to the right; nothing else stands on its row. *Could go wrong:* a mark of one or two words
 laid right under a repeated paragraph, at its edge, stays.
 
+**W-2362 to W-2365 Text that repeats and is no running head.** *(New in WP-HR; S5; tests in
+`s5-kept-text.test.ts`.)* Four kinds of the page's own text come on many pages and were taken out:
+- *W-2362 (`fieldLabels`, W-19, W-22).* A form's labels at a page edge ("Site:", "Programme:"). A short
+  line that ends in a colon stays when the value beside it, or on the line under it, differs on three pages
+  or more. The second line of a two-line head is the same on each page.
+- *W-2363 (`endOfParagraph`, W-19).* The last lines of a paragraph at the page's foot, such as the
+  note under each figure of a series. They stay when the lines above them, of one size and spacing, lead up
+  to a line that is no furniture. A notice whose first line was taken out too goes whole, and so does a line
+  with the page's number on its row.
+- *W-2364 (`headsText`, W-22).* A small heading ("Example") over the text it heads, with a wider gap
+  above. Asked only of a text with no height of its own (W-1760). The first line of a label of two
+  lines, both on most pages, heads nothing.
+- *W-2365 (`bandHeads`, W-823).* What stands under a line of the page's own in one tinted band is part
+  of that page's title block. A box laid over the text (a web page's pop-up or notice
+  bar) is no such band: a line of the text crosses its edge.
+
+A heading that W-2364 keeps is marked `returned`, and the layout is judged without it: S6 orders the
+page and finds the book's column grid as if it were not there, then sets it over the line below it
+(`withReturned`; in a region of its own where it is wider than the column). S16 leaves it out of the
+share of running lines on a tinted ground (`textGrounds`, W-1890). S9 gives it a paragraph of its own
+(`boundarySignal`), and so the one under a title of W-2365. Else one heading more let a page read as
+two columns, or closed the blank between two blocks, and sentences beside it were cut; or the title,
+the heading and a list under them read as one verse.
+
+*Could go wrong:* a notice at drifting heights that looks like a heading stays, which is a repeat,
+not a loss.
+
 **W-1773 A word and a number away from the folios.** *(New in WP-GC; S5, W-18.)* "Level 1" as the
 last line of a cover's credits, on page 1, agreed with the count of the page numbers and was
 dropped. A text with a word in it is no page number when the sequence has `FOLIO_PLACE_MIN` folios
@@ -6853,6 +6880,15 @@ took is text again. *Origin:* W-114. *Why:* a photo down the side of a page, joi
 page-wide band and the bullets of the column beside it into one region, was cut by the column's
 lines to a 494 × 5 pt strip of backdrop. The picture showed nothing, and the words the region
 had taken ("mechanisms,", "and", a numbered note's "1.") were lost from the text.
+
+**W-2367 A frame round text is no picture.** *(New in WP-HR; S16 `framedText`, W-114 step 3; tests in
+`s16-frames.test.ts`.)* A box round a title and a short list, or round two or three lines of small
+type, was a figure, so its words were only in a picture. The box is no figure when all that is drawn is
+the frame (rules and fills across it, rules at its two sides) and the bullets before its lines, and
+its text is two lines or more, seven words or more, with a list's mark or a line of seven words. Its lines
+are no labels of a figure beside it, which stops before them. Text
+in cells side by side, a formula, and a box whose caption is outside it stay as they were, and so does a
+shading in the reading of W-1890 that keeps it as a picture.
 
 **W-822 Running text in a figure's area stays text.** *(New in WP-AO; S16, W-114 step 3,
 `sideText`; changes `cropBox`.)* Among the lines inside a figure's area, a block of

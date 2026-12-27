@@ -468,6 +468,12 @@ const MATH_BLOCK = /[∀-⋿⟀-⟯⦀-⧿⨀-⫿\u{1d400}-\u{1d7ff}]/u;
 
 /** W-92: how far apart two rows of maths are with a line of prose between them, in line pitches. */
 const PARTED_PITCHES = 1.8;
+/** W-2367: how much of a frame's width a rule or fill of the frame spans. */
+const FRAME_PIECE_MIN = 0.9;
+/** W-2367: how far a drawn bullet stands before its line, × the body size. */
+const BULLET_GAP_MAX_EM = 3;
+/** W-2367: the mark of a list's item, alone or before its text. */
+const LIST_MARK = /^\s*(?:[•●○◦▪■–—*\uF0B7]|\(?\p{Nd}{1,2}[.)])(?:\s|$)/u;
 /** A letter of the mathematical alphabets. */
 const MATHS_ALPHABET = /[\u{1d400}-\u{1d7ff}]/u;
 /** W-2300: the bar of a drawn root, whose pieces read as one ligature after another. */
@@ -1438,6 +1444,48 @@ function proseLines(lines: Line[], width: number, m: FloatMetrics): Line[] {
       words(l.text) >= FLOAT_PROSE_MIN_WORDS &&
       cellGaps(l) < 2,
   );
+}
+
+/**
+ * W-2367 (new in WP-HR): a frame round text: nothing is drawn but the frame's own pieces (rules and
+ * fills that run across it, and rules at its two sides), and the text in it runs in lines one under
+ * the other, each a piece of a sentence or a list, not cells side by side and not a formula.
+ */
+function framedText(page: PageLines, c: Cluster, m: FloatMetrics): boolean {
+  if (c.images || c.side || c.paths.length === 0) return false;
+  const thin = FLOAT_TINT_THIN_EM * m.bodySize;
+  const text = page.lines.filter(
+    (l) => !l.furniture && l.text.trim() !== "" && centreIn(l.box, c.box),
+  );
+  // A bullet drawn as a dot stands before a line of the text.
+  const bullet = (b: Box) =>
+    Math.max(b.width, b.height) <= 0.5 * m.bodySize &&
+    text.some(
+      (l) =>
+        l.box.x >= right(b) &&
+        l.box.x - right(b) <= BULLET_GAP_MAX_EM * m.bodySize &&
+        b.y >= l.box.y &&
+        bottom(b) <= bottom(l.box),
+    );
+  const frame = c.paths.every(
+    ({ box: b }) =>
+      b.width >= FRAME_PIECE_MIN * c.box.width ||
+      bullet(b) ||
+      (b.width <= thin && (b.x - c.box.x <= thin || right(c.box) - right(b) <= thin)),
+  );
+  if (!frame) return false;
+  const count = text.reduce((n, l) => n + words(l.text), 0);
+  if (text.length < 2 || count < FLOAT_PROSE_MIN_WORDS) return false;
+  const listed = text.some((l) => LIST_MARK.test(l.text));
+  if (!listed && !text.some((l) => words(l.text) >= FLOAT_PROSE_MIN_WORDS)) return false;
+  const mark = (l: Line) => l.text.trim().replace(LIST_MARK, "") === "";
+  const beside = (l: Line) =>
+    !mark(l) &&
+    text.some((o) => o !== l && !mark(o) && Math.abs(o.baseline - l.baseline) <= 0.5 * m.bodySize);
+  const cells = text.filter((l) => cellGaps(l) >= 2 || beside(l));
+  if (cells.length > 0.1 * text.length) return false;
+  const maths = text.reduce((n, l) => n + mathChars(l, page.fonts), 0);
+  return maths <= 0.1 * text.reduce((n, l) => n + nonSpace(l.text), 0);
 }
 
 /**
@@ -2432,7 +2480,10 @@ export function textGrounds(
     if (!tints.some((g) => tints.some((o) => apart(g.box, o.box)))) continue;
     const on = lines.filter((l) => !l.furniture && ground.some((g) => centreIn(l.box, g.box, 0)));
     // A band that holds only a caption is the picture's, and shares its border with the frame.
-    const text = on.filter((l) => !captionLines.has(l) && !LIST_LABEL.test(l.text.trim()));
+    // W-2364: nor does a line that stays though it repeats say what the ground is.
+    const text = on.filter(
+      (l) => !captionLines.has(l) && !l.returned && !LIST_LABEL.test(l.text.trim()),
+    );
     if (!text.length) continue;
     // An infographic: a count set large on it, or a title the file marks as decoration, which
     // the picture shows and the text would lose.
@@ -6017,6 +6068,19 @@ export function detectPageFloats(
           words(l.text) >= FLOAT_PROSE_MIN_WORDS &&
           cellGaps(l) < 2,
       );
+    // W-2367: a frame round text set as text is no picture of it. In the reading of the page with its
+    // panels as pictures, a shading that the other reading takes for text (W-1890) stays one.
+    const ownCaption = !cap || cap.lines.every((l) => centreIn(l.box, c.box));
+    const shading = () => {
+      if (given.read) return false;
+      const ground = textGrounds(page, m, lines, captionLines).lines;
+      return inside.some((l) => ground.has(l));
+    };
+    // Nor is it the label of a figure beside it, which would take its lines in.
+    if (!grid && ownCaption && framedText(page, c, m) && !shading()) {
+      for (const l of inside) panelText.add(l);
+      continue;
+    }
     // W-1892: names set over a side panel's banner stay text; S16 places the image itself (W-80).
     if (c.side && c.images > 0 && inside.length) continue;
     // W-1892: a side panel's text is text; the pictures in it are judged on their own.

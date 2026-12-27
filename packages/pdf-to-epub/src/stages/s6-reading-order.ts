@@ -138,10 +138,50 @@ export interface ColumnGrid {
 
 /** W-23…W-26: one page's body lines (furniture skipped) as regions in reading order. */
 export function orderPage(page: PageLines, options: ReadingOrderOptions = {}): PageLayout {
+  const returned = page.lines.filter((l) => l.returned && !l.furniture);
+  if (returned.length) {
+    const rest = { ...page, lines: page.lines.filter((l) => !returned.includes(l)) };
+    const layout = orderPage(rest, options);
+    if (layout.regions.length) return withReturned(layout, returned);
+  }
   // W-2066: a listing's rows are not parted at the blank space inside it.
   const listing = options.nested ? undefined : wholeListings(page);
   if (listing && listing.page !== page) return listing.restore(orderWhole(listing.page, options));
   return orderWhole(page, options);
+}
+
+/**
+ * W-2364: a small heading that stays though it repeats goes in where the text under it is read. The
+ * page is ordered without it: one heading more can tip a page into two columns, or close the
+ * blank between two blocks, and the sentences beside it were cut.
+ */
+function withReturned(layout: PageLayout, returned: Line[]): PageLayout {
+  const over = (a: Line, b: Line) =>
+    a.box.x < b.box.x + b.box.width && b.box.x < a.box.x + a.box.width;
+  // From the foot up: of two in a row, the upper one finds the lower one in its place.
+  for (const l of [...returned].sort((a, b) => b.baseline - a.baseline)) {
+    let best: { region: Region; at: number; off: number } | undefined;
+    for (const region of layout.regions)
+      for (const [i, o] of region.lines.entries()) {
+        // The nearest line under it; with none, it follows the nearest one above.
+        const under = o.baseline >= l.baseline && over(l, o);
+        const off = Math.abs(o.baseline - l.baseline) + (under ? 0 : 1e5) + (over(l, o) ? 0 : 1e5);
+        if (off < (best?.off ?? Number.POSITIVE_INFINITY))
+          best = { region, at: under ? i : i + 1, off };
+      }
+    if (!best) continue;
+    const { region, at } = best;
+    const lines = [region.lines.slice(0, at), [l], region.lines.slice(at)];
+    // One wider than the column under it is a region of its own, so that the column keeps its measure.
+    const own = l.box.x + l.box.width > region.box.x + region.box.width;
+    const parts = (own ? lines : [lines.flat()]).filter((part) => part.length);
+    layout.regions.splice(
+      layout.regions.indexOf(region),
+      1,
+      ...parts.map((part) => ({ ...region, lines: part, box: unionBox(part.map((o) => o.box)) })),
+    );
+  }
+  return layout;
 }
 
 function orderWhole(page: PageLines, options: ReadingOrderOptions): PageLayout {
@@ -1146,7 +1186,8 @@ export function columnGrid(pages: PageLines[]): ColumnGrid {
   for (const page of pages) {
     // W-1000 (new in WP-AY): with the legend lines W-981 took into a figure, as before it.
     const lines = page.lines.filter(
-      (l) => (!l.furniture || (l.furniture === "float" && l.legend)) && l.text !== "",
+      (l) =>
+        (!l.furniture || (l.furniture === "float" && l.legend)) && l.text !== "" && !l.returned,
     );
     if (lines.length === 0 || groupRows(lines).length < COLUMN_MIN_ROWS) continue;
     eligible++;

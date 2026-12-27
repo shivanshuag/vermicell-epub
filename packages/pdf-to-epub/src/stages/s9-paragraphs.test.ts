@@ -461,3 +461,22 @@ describe("W-2099 the next of a run of paragraphs numbered in levels", () => {
     expect(opens(rows("2.4.", 50))).toEqual(["2.3."]);
   });
 });
+
+describe("W-2364 a heading that S5 kept", () => {
+  const plan = stack([
+    short("a plan for the towns"),
+    short("the aims"),
+    short("a school in each"),
+    short("a well by the road"),
+    short("a bridge at the mill"),
+  ]);
+  const sizes = (lines: typeof plan) =>
+    buildParagraphs(zonesOf(lines), stats()).map((p) => p.lines.length);
+  it("is a paragraph of its own (should fire)", () => {
+    const kept = plan.map((l, k) => (k === 1 ? { ...l, returned: true as const } : l));
+    expect(sizes(kept).slice(0, 2)).toEqual([1, 1]);
+  });
+  it("is one of the lines when S5 never took it (should not fire)", () => {
+    expect(sizes(plan)[0]).toBeGreaterThan(2);
+  });
+});

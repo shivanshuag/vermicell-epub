@@ -178,6 +178,14 @@ export function detectFurniture(
     line.furnitureRule = rule;
     fire(rule);
   };
+  const giveBack = (line: Line, rule: string) => {
+    const was = line.furnitureRule;
+    if (was) rules[was] = (rules[was] ?? 1) - 1;
+    if (was && !rules[was]) delete rules[was];
+    delete line.furniture;
+    delete line.furnitureRule;
+    fire(rule);
+  };
 
   // W-05/W-20: Artifact content is furniture outright.
   // (Changed in WP-J) except lines the producer marked as Artifact though they are set as the
@@ -418,6 +426,9 @@ export function detectFurniture(
     );
   };
   const albumCredits = firstCredits(pages);
+  // W-2362: W-22 leaves the labels of a form alone as well.
+  const formLabels = fieldLabels(pages, candidates);
+  for (const _ of formLabels) fire("W-2362");
   const open = candidates.filter(
     (c) =>
       !c.line.furniture &&
@@ -426,6 +437,7 @@ export function detectFurniture(
       wordCount(c.line.text) > 0 &&
       !headingRows.has(c.line) &&
       !albumCredits.has(c.line) &&
+      !formLabels.has(c.line) &&
       !refrain(c),
   );
   const byText = new Map<string, number[]>();
@@ -680,6 +692,7 @@ export function detectFurniture(
         key &&
         isWatermark(key) &&
         !albumCredits.has(line) &&
+        !formLabels.has(line) &&
         !inTextRow(line, page.lines) &&
         !inTextFlow(line, page) &&
         !endsRepeatedText(line, page, (o) => isWatermark(normaliseWatermark(o.text))) &&
@@ -700,9 +713,25 @@ export function detectFurniture(
         ) &&
         // (the sizes are counted to the half point)
         Math.abs(line.size - markSize(key)) <= SAME_SIZE_TOL * markSize(key) + 0.25
-      )
-        tag(line, "watermark", "W-22");
+      ) {
+        // W-2364: a small heading, though it stands on most pages.
+        if (
+          atManyHeights(key) &&
+          headsText(line, page, (o) => isWatermark(normaliseWatermark(o.text)))
+        ) {
+          line.returned = true;
+          fire("W-2364");
+        } else tag(line, "watermark", "W-22");
+      }
     }
+  }
+
+  // W-2363: the last lines of a paragraph at the page's foot whose first line is text after all (a
+  // figure's note that comes with every figure of a series, at another height here and there).
+  for (const c of candidates) {
+    if (c.edge !== "bottom" || c.line.furnitureRule !== "W-19") continue;
+    const stack = endOfParagraph(c.line, pages[c.page]?.lines ?? []);
+    for (const l of stack ?? []) giveBack(l, "W-2363");
   }
 
   // W-125 (new in X4 round): a code-like token (letters and digits, no word, 8+ characters)
@@ -736,7 +765,11 @@ export function detectFurniture(
 
   const images = repeatedImages(pages);
   for (const ids of Object.values(images)) for (const _ of ids) fire("W-21");
-  for (const line of bandHeads(pages, images)) tag(line, "running-head", "W-823");
+  for (const { line, underTitle } of bandHeads(pages, images))
+    if (underTitle) {
+      line.returned = true;
+      fire("W-2365");
+    } else tag(line, "running-head", "W-823");
 
   joinNoteNumbers(pages, loose);
 
@@ -2374,6 +2407,123 @@ function inParagraph(line: Line, lines: Line[]): boolean {
 }
 
 /**
+ * W-2364: a short heading that comes again and again down the pages ("Example", "Poem"): it stands
+ * clear of the outer `LEDGER_EDGE_SHARE` at the top and bottom, on a row of its own, with the text
+ * it heads close below it and a wider gap above, and it is larger than that text, bold, or starts
+ * at its left edge (a small advertisement mark or a licence sign does none of these). Asked of a
+ * text with no height of its own (W-1760), which a mark has.
+ */
+function headsText(line: Line, page: PageLines, repeats: (l: Line) => boolean): boolean {
+  const { box, size } = line;
+  const h = page.height;
+  if (!(h > 0) || box.y < LEDGER_EDGE_SHARE * h) return false;
+  if (box.y + box.height > (1 - LEDGER_EDGE_SHARE) * h) return false;
+  const others = page.lines.filter((o) => o !== line && !o.furniture && o.text.trim() !== "");
+  if (others.some((o) => Math.abs(o.baseline - line.baseline) < 0.5 * size)) return false;
+  const crossing = others.filter(
+    (o) => o.box.x < box.x + box.width && box.x < o.box.x + o.box.width,
+  );
+  const above = crossing.filter((o) => o.baseline < line.baseline).map((o) => o.baseline);
+  const next = crossing
+    .filter((o) => o.baseline > line.baseline)
+    .sort((a, b) => a.baseline - b.baseline)[0];
+  if (!next) return false;
+  const tol = SAME_SIZE_TOL * size;
+  // The first line of a label of two lines ("May have an attic / or basement") heads nothing.
+  if (Math.abs(next.size - size) <= tol && repeats(next)) return false;
+  const heads =
+    size > next.size + tol ||
+    Math.abs(next.box.x - box.x) <= tol ||
+    (size >= next.size - tol && line.runs.every((r) => r.style.bold || !r.text.trim()));
+  if (!heads) return false;
+  const under = next.baseline - line.baseline;
+  const over = above.length ? line.baseline - Math.max(...above) : Number.POSITIVE_INFINITY;
+  return under <= 3 * size && over > under;
+}
+
+/**
+ * W-2362: the labels of a form at a page edge ("Site:", "Programme:"): a short line that ends in a
+ * colon, with its value beside it or on the line under it, and values that differ from page to
+ * page. A running head says one thing; the first line of a two-line head that ends in a
+ * colon ("Reading maps:" over the same subtitle on each page) has the same line under it.
+ */
+function fieldLabels(pages: PageLines[], candidates: Candidate[]): Set<Line> {
+  const found = new Map<string, Array<{ line: Line; value: string }>>();
+  for (const { line: l, page } of candidates) {
+    if (l.furniture || !/\p{L}.*[:：]$/u.test(l.text.trim())) continue;
+    const near = (pages[page]?.lines ?? []).filter(
+      (o) =>
+        o !== l && /\p{L}/u.test(o.text) && Math.abs(o.size - l.size) <= SAME_SIZE_TOL * l.size,
+    );
+    const beside = near
+      .filter((o) => Math.abs(o.baseline - l.baseline) <= SAME_ROW_EM * l.size && o.box.x > l.box.x)
+      .sort((a, b) => a.box.x - b.box.x)[0];
+    const under = near
+      .filter(
+        (o) =>
+          o.baseline > l.baseline + 0.5 * l.size &&
+          o.baseline - l.baseline <= HEAD_WRAP_GAP * l.size &&
+          Math.abs(o.box.x - l.box.x) <= SAME_SIZE_TOL * l.size,
+      )
+      .sort((a, b) => a.baseline - b.baseline)[0];
+    const value = beside ?? under;
+    const key = repeatKey(l.text);
+    if (key)
+      found.set(key, [
+        ...(found.get(key) ?? []),
+        { line: l, value: value ? alnum(value.text) : "" },
+      ]);
+  }
+  const out = new Set<Line>();
+  for (const list of found.values()) {
+    const values = new Set(list.map((o) => o.value).filter(Boolean));
+    if (values.size >= RUNNING_HEAD_MIN_REPEAT) for (const o of list) out.add(o.line);
+  }
+  return out;
+}
+
+/**
+ * W-2363: the lines of the paragraph that ends at this repeated line: the furniture lines above it
+ * and itself, when the paragraph starts with a line that is not furniture. The lines are of one
+ * size, no further apart than a paragraph's lines, and start at one left edge (the first may be
+ * set further in); each line above holds at least `ARTIFACT_SENTENCE_MIN_WORDS` words. A line with
+ * the page's number on its row is a running foot, however close to the text it stands.
+ */
+function endOfParagraph(line: Line, lines: Line[]): Line[] | undefined {
+  const folio = lines.some(
+    (o) =>
+      o.furniture === "page-number" &&
+      Math.abs(o.baseline - line.baseline) <= SAME_ROW_EM * line.size,
+  );
+  if (folio) return undefined;
+  const stack: Line[] = [];
+  for (let l = line; ; ) {
+    if (!l.furniture) return stack;
+    if (l.furniture !== "running-head") return undefined;
+    stack.push(l);
+    let above: Line | undefined;
+    for (const o of lines)
+      if (
+        o.text.trim() !== "" &&
+        o.baseline < l.baseline - 0.5 * l.size &&
+        o.box.x < l.box.x + l.box.width &&
+        l.box.x < o.box.x + o.box.width &&
+        o.baseline > (above?.baseline ?? Number.NEGATIVE_INFINITY)
+      )
+        above = o;
+    if (
+      !above ||
+      l.baseline - above.baseline > HEAD_WRAP_GAP * l.size ||
+      Math.abs(above.size - l.size) > SAME_SIZE_TOL * l.size ||
+      above.box.x < l.box.x - SAME_SIZE_TOL * l.size ||
+      wordCount(above.text) < ARTIFACT_SENTENCE_MIN_WORDS
+    )
+      return undefined;
+    l = above;
+  }
+}
+
+/**
  * W-2095: the words of a text that hold a character `of` the kind asked for, whatever its script.
  * Chinese, Japanese, Thai, Lao, Khmer, Burmese and Tibetan put no space between words, so a line
  * of one of them is one piece between spaces: a run of theirs counts a word for every
@@ -2692,7 +2842,10 @@ function figureLabel(image: RawImage, page: PageLines): string | undefined {
  * the page's own), and the line has letters (a folio on the band stays W-18's). The section's
  * own heading, set in the body, is not on a band and stays.
  */
-function bandHeads(pages: PageLines[], repeated: Record<number, string[]>): Line[] {
+function bandHeads(
+  pages: PageLines[],
+  repeated: Record<number, string[]>,
+): Array<{ line: Line; underTitle: boolean }> {
   const inside = (l: Line, b: RawImage["box"]) =>
     l.box.x >= b.x - REPEAT_IMAGE_POS_TOL &&
     l.box.y >= b.y - REPEAT_IMAGE_POS_TOL &&
@@ -2723,9 +2876,36 @@ function bandHeads(pages: PageLines[], repeated: Record<number, string[]>): Line
   const headLength = (ls: Line[]) =>
     ls.length <= HEADING_MAX_LINES &&
     ls.reduce((n, l) => n + wordCount(l.text), 0) <= HEADING_MAX_WORDS;
+  // W-2365: a band that holds a line of the page's own over the repeated one is the page's title
+  // block: what stands under its title ("1. Aims" under each plan's name) is text. A box laid over
+  // the text (a web page's pop-up or notice bar) is none: a line of the text crosses its edge.
+  const overText = ({ page, band }: (typeof on)[number]) => {
+    const p = pages.find((q) => q.index === page);
+    const box = p?.images.find((im) => im.id === band)?.box;
+    if (!p || !box) return false;
+    return p.lines.some((l) => {
+      const mid = l.box.y + l.box.height / 2;
+      return (
+        mid > box.y &&
+        mid < box.y + box.height &&
+        l.box.x < box.x + box.width &&
+        l.box.x + l.box.width > box.x &&
+        !inside(l, box)
+      );
+    });
+  };
+  const underTitle = (o: (typeof on)[number]) =>
+    !overText(o) &&
+    on.some(
+      (t) =>
+        t.page === o.page &&
+        t.band === o.band &&
+        (pagesOf.get(t.key)?.size ?? 0) < 2 &&
+        t.line.baseline < o.line.baseline - 0.5 * o.line.size,
+    );
   return repeats
     .filter((o) => headLength(perBand.get(`${o.page}:${o.band}`) ?? []))
-    .map((o) => o.line);
+    .map((o) => ({ line: o.line, underTitle: underTitle(o) }));
 }
 
 /**

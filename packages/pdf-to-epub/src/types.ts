@@ -511,6 +511,11 @@ export interface Line {
    * sentence (an infographic's statement). S16 gives it back as text when no float took it.
    */
   artifactSentence?: boolean;
+  /**
+   * W-2364: a small heading that comes on many pages and stays all the same. The page's columns and
+   * panels are judged without it, as they were when such a line was taken out.
+   */
+  returned?: true;
   /** W-1768: a page's foot line given back as text, set by S6: read last, no part of the text. */
   pageFoot?: boolean;
   /**
