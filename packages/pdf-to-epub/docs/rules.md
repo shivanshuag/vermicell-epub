@@ -6138,6 +6138,24 @@ that starts at the end of a figure (`MARK_GAP_EM`) and stands over its baseline,
 at most, is a raised term on the figure's line. *Could go wrong:* a star that touches no figure keeps
 its line.
 
+**W-2220 A bordered row whose cells run on from its top is one row.** *(New in WP-IF; S16
+`gridOf`, `ownRow`.)* Rows were read by the steps between their lines, so a tall row with a wrapped
+name, an address and opening hours came out as three. Where at least three bands lie between the
+borders and half of them or more read as one row, no row starts inside those. A band reads as one
+row when it has three columns or more, all of them start at its top and go on at one step (one line
+may be blank), and two of them end at least two lines before the longest. It does not when a figure
+stands alone on a line below the end of those two: then it is a group of rows. Bold names over the
+first row with no border under them, and a group's label under the last, stay rows of their own.
+W-2216's guard applies: a table that only this rule makes one stays a picture where a name or a
+value would stand wrong.
+
+**W-2221 A table with no names of columns, and a sentence over its frame.** *(New in WP-IF; S16
+`gridOf`.)* A first row whose name starts with the same line as two later rows' names, and which has
+another cell that starts as a later one of its column does, is a row and not the names of the
+columns, unless it is bold or stands again whole further down. And two lines or more over a frame
+that W-1045 would take as rows are text before the table when they read as one sentence: eight
+words or more, a stop at the end, and no piece after the first with a capital or a figure.
+
 **W-1763 What a header cell spans.** *(New in WP-GC; S16 `gridOf`, W-130.)* Five signs of a
 header cell's reach. (a) A header row drawn with vertical borders: a label alone between two of
 them spans the columns between them, however short it is; a border may stand up to a body size off

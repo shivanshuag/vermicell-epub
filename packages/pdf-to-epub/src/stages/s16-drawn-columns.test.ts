@@ -17,8 +17,8 @@ const borders = (edges: number[], ys: number[]) =>
       fill: false,
     })),
   );
-const shape = (lines: Line[], paths: ReturnType<typeof borders>, top = 88) =>
-  tableGrid(page(0, lines, { paths }), "t", { x: 50, y: top, width: 300, height: 120 }, 10);
+const shape = (lines: Line[], paths: ReturnType<typeof borders>, top = 88, height = 120) =>
+  tableGrid(page(0, lines, { paths }), "t", { x: 50, y: top, width: 300, height }, 10);
 const cells = (g: TableGrid | undefined) =>
   g?.rows.map((r) => r.map((c) => c.lines.map((l) => l.text).join(" ")));
 
@@ -151,5 +151,121 @@ describe("W-2219 the first row of data over the first border", () => {
     ];
     const g = shape(lines, borders(EDGES, [88, 117, 132, 147, 162]));
     expect(g?.head).toBe(2);
+  });
+});
+
+describe("W-2220 a bordered row whose cells all run on from its top", () => {
+  const names: Piece[] = [
+    [54, "Office"],
+    [152, "Address"],
+    [202, "Hours"],
+    [252, "Note"],
+    [302, "Phone"],
+  ];
+  const bold = (l: Line): Line => ({
+    ...l,
+    runs: l.runs.map((r) => ({ ...r, style: { ...r.style, bold: true } })),
+  });
+  const row = (y: number, town: string) => [
+    ...at(
+      y,
+      [54, "Office of"],
+      [152, "Old mall"],
+      [202, "Weekdays"],
+      [252, "By bus"],
+      [302, "Call"],
+    ),
+    ...at(y + 12, [54, town], [152, "floor 3"], [202, "9 to 17"], [302, "ahead"]),
+    ...at(y + 24, [152, "Mill road"]),
+    ...at(y + 36, [152, town]),
+  ];
+  const table = (rows: Line[], heads = at(97, ...names).map(bold)) =>
+    shape([...heads, ...rows], borders(EDGES, [88, 102, 155, 208, 261]), 88, 174);
+
+  it("is one row", () => {
+    const g = table([...row(113, "Leeds"), ...row(166, "York"), ...row(219, "Hull")]);
+    expect(g?.head).toBe(1);
+    expect(
+      cells(g)
+        ?.slice(1)
+        .map((r) => r[0]),
+    ).toEqual(["Office of Leeds", "Office of York", "Office of Hull"]);
+    expect(cells(g)?.[1]?.[1]).toBe("Old mall floor 3 Mill road Leeds");
+  });
+
+  it("is still several rows where figures go on to its end", () => {
+    const group = (y: number) =>
+      ["One", "Two", "Three", "Four"].flatMap((n, i) =>
+        at(
+          y + 12 * i,
+          [54, n],
+          [160, `${i}.5`],
+          ...(i < 2
+            ? ([
+                [210, "yes"],
+                [260, "no"],
+              ] as Piece[])
+            : []),
+        ),
+      );
+    const g = table([...group(113), ...group(166), ...group(219)]);
+    expect(cells(g)?.some((r) => r[0] === "Four")).toBe(true);
+  });
+
+  it("keeps the names of the columns over the first one, with no border between them", () => {
+    const g = shape(
+      [
+        ...at(97, ...names).map(bold),
+        ...row(113, "Leeds"),
+        ...row(166, "York"),
+        ...row(219, "Hull"),
+      ],
+      borders(EDGES, [88, 155, 208, 261]),
+      88,
+      174,
+    );
+    expect(
+      cells(g)
+        ?.slice(0, 2)
+        .map((r) => r[0]),
+    ).toEqual(["Office", "Office of Leeds"]);
+  });
+
+  it("W-2221: names no column when the rows below start with its words", () => {
+    const lines = [
+      ...row(97, "Leeds"),
+      ...row(150, "York"),
+      ...row(203, "Hull"),
+      ...row(256, "Ripon"),
+    ];
+    const g = tableGrid(
+      page(0, lines, { paths: borders(EDGES, [86, 139, 192, 245, 298]) }),
+      "t",
+      { x: 50, y: 86, width: 300, height: 214 },
+      10,
+    );
+    expect(g?.head).toBe(0);
+    expect(g?.rows).toHaveLength(4);
+  });
+});
+
+describe("W-2221 a sentence over the frame", () => {
+  it("is no row of the table, though it is set apart to fill the measure", () => {
+    const lines = [
+      ...at(70, [50, "Besides"], [110, "a few"], [165, "of the usual"], [250, "tools (pliers,"]),
+      ...at(82, [50, "a set of files)"], [135, "you will need:"]),
+      ...at(97, [54, "Special tools"], [210, "Spare parts"]),
+      ...at(112, [54, "Feeler gauge"], [210, "Head gasket"]),
+      ...at(127, [54, "Sealing paste"], [210, "Valve shims"]),
+      ...at(142, [54, "Torque key"], [210, "Oil filter"]),
+    ];
+    const g = tableGrid(
+      page(0, lines, { paths: borders([50, 200, 350], [88, 102, 117, 132, 147]) }),
+      "t",
+      { x: 50, y: 60, width: 300, height: 90 },
+      10,
+    );
+    expect(cells(g)?.[0]).toEqual(["Special tools", "Spare parts"]);
+    expect(g?.lead?.map((l) => l.text).join(" ")).toContain("Besides");
   });
 });

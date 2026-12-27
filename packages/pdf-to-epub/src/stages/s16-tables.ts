@@ -233,12 +233,21 @@ interface Reading {
   /** W-2213: not to take a sign or a dash for the start of a cell; whether one was. */
   signs?: boolean;
   signed?: boolean;
+  /** W-2220: not to make one row of the lines between two borders; whether some were. */
+  joins?: boolean;
+  joined?: boolean;
 }
 
 /** W-2216: a cell that says it has no value; a figure; and a year or years, which may name a column. */
 const NO_VALUE = /^n(?:\.\s?a\.?|\/a\.?)$/iu;
 const HEAD_VALUE = /^[<>≤≥~]?[-−–+]?\(?[-−–+]?[£$€¥]?[.,]?\p{N}[\p{N}.,\s]*[%)*†‡a-e\s,]*$/u;
 const YEARS = /^[(*]*(?:1[89]|20)\d\d(?:\s*[-–/]\s*\d{2,4})?\d?[)*]*$/u;
+
+/** W-2220: a table of at least this many bordered rows, half of them of lines that run on. */
+const OWN_BORDERS_MIN = 3;
+/** W-2220: the steps between the lines of one row's cells differ by no more than this ratio. */
+const ONE_LEADING = 1.5;
+const FIGURE_ONLY = /^[-−–+<>≤≥$€£(]*\d[\d.,\s]*[%)*]*$/u;
 
 /** W-2219: a cell that starts with the day and the month of a date. */
 const DAY = /^\d{1,2}\.?\s*(?:de\s+)?\p{L}{3,}/u;
@@ -380,8 +389,14 @@ export function tableGrid(
   }
   // W-2216: a table that only these readings make one stays a picture where a name or a value of
   // it stands wrong.
-  if (first && (up.drawn || up.signed) && misread(first, page, box)) {
-    const plain: Reading = { take: true, took: false, borders: false, signs: false };
+  if (first && (up.drawn || up.signed || up.joined) && misread(first, page, box)) {
+    const plain: Reading = {
+      take: true,
+      took: false,
+      borders: false,
+      signs: false,
+      joins: false,
+    };
     const before =
       gridOf(page, floatId, box, B, plain, columnGutters) ??
       (plain.took
@@ -1232,7 +1247,15 @@ function gridOf(
       const pieces = (on: Atom[]) =>
         new Set(on.map((a) => gapsIn.filter((x) => x < a.box.x).length)).size;
       while (rowsUp.length && pieces(rowsUp.at(-1) as Atom[]) < 2) rowsUp.pop();
-      if (rowsUp.length) {
+      // W-2221: nor are the lines of a sentence before the table, set apart to fill the measure.
+      const pre = rowsUp.toReversed().flatMap((on) => on.toSorted((a, b) => a.box.x - b.box.x));
+      const said = pre.map((a) => a.run.text).join(" ");
+      const sentence =
+        rowsUp.length > 1 &&
+        words(said) >= HEAD_MAX_WORDS &&
+        /[.!?:]$/u.test(said.trim()) &&
+        pre.every((a, i) => !i || /^[\p{Ll}\p{P}]/u.test(a.run.text));
+      if (rowsUp.length && !sentence) {
         lo = Math.min(...rowsUp.flat().map(mid)) - 1;
         up.took = true;
       }
@@ -1260,6 +1283,8 @@ function gridOf(
   let seps = columnGutters ?? vRules;
   const groupLabels = new Set<Atom>();
   const phrases = new Set<Atom>();
+  // W-2220: where bold names over a first row with no border under them end.
+  let namesEnd: number | undefined;
   if (!seps.length) {
     // Without rules, the header may span columns: the gaps come from the rows under it.
     const firstBase = Math.min(...atoms.map((a) => a.run.baseline));
@@ -1909,6 +1934,25 @@ function gridOf(
       const cut = (p.run.baseline + a.run.baseline) / 2 - 0.35 * a.run.size;
       if (!hRules.some((y) => y > p.run.baseline && y < a.run.baseline)) cuts.push(cut);
     }
+    // W-2220: a row with borders of its own whose cells all run on from its top is one row.
+    const lined = edges.slice(1).map((hi, k) => {
+      const lo = edges[k] as number;
+      const inside = main0.filter((a) => midY(a) > lo && midY(a) < hi);
+      return { lo, hi, at: linesInColumns(inside, colOf, seps.length + 1) };
+    });
+    const label = (at: CellLines) => textOf(at.grid[0]?.[0]);
+    const one = lined.flatMap(({ lo, hi, at }) => {
+      const like = lined.filter((o) => o.at !== at && label(o.at) && label(o.at) === label(at));
+      const own = ownRow(at, lo === -Infinity && like.length < 2);
+      return own ? [{ lo: own[0] ?? lo, hi: own[1] ?? hi }] : [];
+    });
+    if (up.joins !== false && lined.length >= OWN_BORDERS_MIN && 2 * one.length >= lined.length)
+      for (const { lo, hi } of one) {
+        const kept = cuts.filter((y) => y <= lo || y >= hi);
+        if (kept.length < cuts.length) up.joined = true;
+        if (lo > (lined[0]?.lo ?? 0) && hi === lined[0]?.hi) namesEnd = lo;
+        cuts.splice(0, cuts.length, ...kept);
+      }
     cuts.sort((a, b) => a - b);
     bandOf = (a) => cuts.filter((y) => y < midY(a)).length;
     bands = cuts.length + 1;
@@ -2369,8 +2413,33 @@ function gridOf(
       return /[.!?:;]["”’)]?$/u.test(t) && words(t) >= HEAD_MAX_WORDS;
     });
   if (cells.slice(0, head).some(sentence)) head = 0;
+  if (namesEnd !== undefined) {
+    const end = namesEnd;
+    const names = cells.filter((row) => row.flat().some((a) => midY(a) < end)).length;
+    head = Math.min(head, Math.max(1, names));
+  }
   // W-2105: a first line of cells that go on for more rows, none set apart, names no column.
   if (cutHead) head = 0;
+  // W-2221: a first row whose name starts with the words that later rows' names start with, and
+  // another cell of it too, is one of the rows: the table has no names of columns.
+  const starts = (c: Atom[]) => {
+    const y = Math.min(...c.map((a) => a.run.baseline));
+    return textOfCell(c.filter((a) => a.run.baseline <= y + 0.3 * a.run.size)).trim();
+  };
+  const again = (cells[0] ?? []).map((c, i) => {
+    const said = c.length ? starts(c) : "";
+    if ((said.match(/\p{L}/gu) ?? []).length < 3 || c.every((a) => a.run.style?.bold)) return 0;
+    return cells.slice(1).filter((row) => row[i]?.length && starts(row[i]) === said).length;
+  });
+  const same = (row: Atom[][]) =>
+    row.every((c, i) => textOfCell(c) === textOfCell(cells[0]?.[i] ?? []));
+  if (
+    head === 1 &&
+    (again[0] ?? 0) > 1 &&
+    again.slice(1).some((n) => n > 0) &&
+    !cells.slice(1).some(same)
+  )
+    head = 0;
   // W-2216: nor the first row under the drawn borders, when the names stand over them.
   if (up.drawn && 2 * over.length > cols) head = namesOver ? 1 : 0;
   const spans: number[][] = cells.map((row) => row.map(() => 1));
@@ -2930,6 +2999,61 @@ export function firstRowsApart(grid: TableGrid, page: PageLines): boolean {
     page,
     rules.filter((p) => p.height <= RULE_THICK && p.width >= 2),
   );
+}
+
+/**
+ * W-2220: where the one row starts and ends that the lines between two borders are, its edges
+ * where they are not the borders: each column's lines go on from the first line at one step, and
+ * two columns or more end two lines before the longest. The rows of a group under one border end
+ * together, or have figures of their own to the end. Bold headings right over the first row, and
+ * a group's label right under the last, are rows of their own.
+ */
+function ownRow(at: CellLines, top: boolean): [number?, number?] | undefined {
+  let from = 0;
+  let to = at.levels.length;
+  const bold = (l: Level) => l.atoms.every((a) => a.run.style?.bold);
+  if (top) {
+    while (from < to && bold(at.levels[from] as Level)) from++;
+    if (from === to) from = 0;
+    // Else nothing tells the names of the columns from the first row under them.
+    const how = (at.grid[from + 1] ?? []).map((_, c) => at.breaks(from + 1, c)).filter((h) => h);
+    if (!from && how.length > 1 && how.every((h) => h === "free")) return undefined;
+  }
+  const end = at.grid[to - 1] ?? [];
+  if (
+    to - from > 2 &&
+    end[0]?.length &&
+    !end.slice(1).some((c) => c.length) &&
+    /^\p{Lu}/u.test(textOf(end[0])) &&
+    at.breaks(to - 1, 0) === "free"
+  )
+    to--;
+  const between = (i: number) => {
+    const [p, q] = [at.levels[i - 1], at.levels[i]];
+    return p && q ? (p.y + q.y) / 2 - 0.35 * (q.atoms[0]?.run.size ?? 0) : undefined;
+  };
+  const columns = (at.grid[0] ?? []).flatMap((_, c) => {
+    const held = at.levels.slice(from, to).flatMap((l, i) => {
+      const cell = at.grid[from + i]?.[c] ?? [];
+      return cell.length ? [{ i, y: l.y, text: textOf(cell) }] : [];
+    });
+    return held.length ? [{ c, held }] : [];
+  });
+  const most = Math.max(...columns.map((o) => o.held.length));
+  if (columns.length < 3 || most < 3) return undefined;
+  const size = at.levels[from]?.atoms[0]?.run.size ?? 0;
+  const start = at.levels[from]?.y ?? 0;
+  if (columns.some((o) => (o.held[0]?.y ?? 0) - start > 0.5 * size)) return undefined;
+  const steps = columns.flatMap((o) => o.held.slice(1).map((l, k) => l.y - (o.held[k]?.y ?? 0)));
+  const step = Math.min(...steps);
+  // One cell may leave a line blank.
+  const wide = steps.filter((d) => d > ONE_LEADING * step);
+  if (wide.length > 1 || wide.some((d) => d > 2 * ONE_LEADING * step)) return undefined;
+  const short = columns.filter((o) => (o.c > 0 || o.held.length > 2) && o.held.length <= most - 2);
+  const last = Math.max(...short.map((o) => o.held.at(-1)?.i ?? 0));
+  const figure = columns.some((o) => o.held.some((l) => l.i > last && FIGURE_ONLY.test(l.text)));
+  if (short.length < 2 || figure) return undefined;
+  return [from ? between(from) : undefined, to < at.levels.length ? between(to) : undefined];
 }
 
 /** W-2104: a first row told from the rest by its weight, its ground, or a rule under it alone. */
