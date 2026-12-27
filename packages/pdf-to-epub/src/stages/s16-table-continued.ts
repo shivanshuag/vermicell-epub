@@ -186,3 +186,56 @@ export function cutBelowHeadings(pages: PageLines[], floats: FloatRegion[]): num
   }
   return changed;
 }
+
+/** W-2350: a table drawn over two facing pages has this many rows on both, or more. */
+const FACING_ROWS = 4;
+
+/** W-2350: a rule of the table reaches this close to the page's edge at the fold, in points. */
+const FOLD_REACH = 2;
+
+/**
+ * W-2350: a table drawn over two facing pages: the rules of its left half run off the page at the
+ * fold, those of its right half start there, and their rows stand on the same lines. The rows'
+ * names are printed in the left half only: the right half gets them too, or its first figure stood
+ * for the name of its row.
+ */
+export function facingTables(pages: PageLines[], floats: FloatRegion[]): number {
+  let changed = 0;
+  const only = (page: PageLines | undefined) => {
+    const own = floats.filter((f) => f.pageIndex === page?.index && f.kind === "table" && f.grid);
+    return own.length === 1 ? own[0] : undefined;
+  };
+  const named = (row: TableGrid["rows"][number]) =>
+    (row[0]?.span ?? 1) === 1 && /\p{L}/u.test(textOf(row[0]?.lines ?? []));
+  for (const page of pages) {
+    const next = pages.find((p) => p.index === page.index + 1);
+    const [a, b] = [only(page), only(next)];
+    if (!next || !a?.grid || !b?.grid || b.caption?.length || b.grid.lead?.length) continue;
+    const rulesOf = (p: PageLines, f: FloatRegion) =>
+      (p.paths ?? [])
+        .map((q) => q.box)
+        .filter((q) => q.height <= 2 && q.y >= f.box.y - 2 && q.y <= bottom(f.box) + 2);
+    const off = rulesOf(page, a).filter((q) => right(q) >= page.width - FOLD_REACH);
+    const on = rulesOf(next, b).filter((q) => q.x <= FOLD_REACH);
+    if (off.length < FACING_ROWS || on.length < FACING_ROWS) continue;
+    const size = a.grid.rows.flat().find((c) => c.lines.length)?.lines[0]?.size ?? 0;
+    const left = a.grid.rows.filter((r) => r.some((c) => c.lines.length));
+    const pairs = b.grid.rows.map((row) => {
+      const y = baselineOf(row);
+      return left.find((r) => Math.abs(baselineOf(r) - y) <= 0.3 * size);
+    });
+    const met = pairs.filter((r) => r).length;
+    // A second line of figures (their errors) may have nothing beside it in the left half.
+    if (met < FACING_ROWS || met < 0.9 * pairs.length) continue;
+    if (left.some((r) => !pairs.includes(r)) || b.grid.rows.slice(b.grid.head).some(named))
+      continue;
+    if (pairs.slice(b.grid.head).filter((r) => r && named(r)).length < FACING_ROWS) continue;
+    b.grid.rows = b.grid.rows.map((row, i) => {
+      const name = i >= (b.grid?.head ?? 0) && pairs[i]?.[0];
+      return [{ lines: name ? [...name.lines] : [] }, ...row];
+    });
+    if (b.grid.columns) b.grid.columns.unshift(b.box.x);
+    changed++;
+  }
+  return changed;
+}

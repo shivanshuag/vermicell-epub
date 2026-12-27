@@ -1348,6 +1348,8 @@ interface Candidate {
   compactGrid?: TableGrid;
   /** W-1892: a picture out of a side panel, which may be a logo of one line's height. */
   side?: true;
+  /** W-2349: a drawing out of a box that frames text. */
+  framed?: boolean;
 }
 
 /**
@@ -2210,14 +2212,14 @@ function graphicClusters(
     }
     return els === c.els ? c : cluster(els, c.panel);
   });
-  clusters = clusters.filter(
+  const large = clusters.filter(
     (c) =>
       (c.paths.length >= FLOAT_MIN_PATHS || c.images > 0) &&
       ((c.box.width >= FLOAT_MIN_WIDTH_EM * m.bodySize &&
         c.box.height >= FLOAT_MIN_HEIGHT_EM * m.bodySize) ||
         namedParts(c, lines, captionLines, m.bodySize)),
   );
-  return clusters;
+  return clusters.filter((c) => large.includes(c) || lowTerm(c, large, lines, m.bodySize));
 }
 
 /**
@@ -2762,6 +2764,8 @@ type Cluster = {
   panel: boolean;
   /** W-1892: a drawing out of a side panel. */
   side?: boolean;
+  /** W-2349: a drawing out of a box that frames text. */
+  framed?: boolean;
 };
 
 /**
@@ -5704,10 +5708,87 @@ const onRowOf = (drawing: Box, eq: Box, B: number) =>
   drawing.x <= right(eq) + B &&
   eq.x <= right(drawing) + B;
 
+/**
+ * W-2348: a drawing lower than FLOAT_MIN_HEIGHT_EM that is a term of a formula of drawings: as
+ * wide as one of the `others` on its row, or nearly, with a formula's sign beside it.
+ */
+function lowTerm(c: Cluster, others: Cluster[], lines: Line[], B: number): boolean {
+  if (c.images || c.paths.length < FLOAT_MIN_PATHS || c.box.height < B) return false;
+  const row = others.some(
+    (o) =>
+      !o.images &&
+      c.box.y >= o.box.y &&
+      bottom(c.box) <= bottom(o.box) &&
+      c.box.width >= 0.8 * o.box.width &&
+      c.box.width <= 1.25 * o.box.width,
+  );
+  const sign = (l: Line) =>
+    FORMULA_SIGN.test(l.text) &&
+    !/\p{L}{4}/u.test(l.text) &&
+    yOverlap(l.box, c.box) > 0 &&
+    near(l.box, c.box, B, 0);
+  return row && lines.some(sign);
+}
+
 /** W-2343: a sign that ties what stands beside it into a formula. */
 const FORMULA_SIGN = /[=≡≅≃≈∝→←↔⇌⟶⟵+−×⊗⊕∘(){}[\]]/u;
 /** W-2343: an equation's number. */
 const EQUATION_NUMBER = /^\(\p{L}?[\p{Nd}.]{1,7}\p{Ll}?\)$/u;
+
+/** W-2349: the page's sentences marked as decoration that reach over 0.3 of a box's width. */
+const markedSentences = (page: PageLines, box: Box) =>
+  chartLabels(page).filter((l) => l.artifactSentence && l.box.width >= 0.3 * box.width);
+
+/**
+ * W-2349: the drawings in a box that is a frame around text: its pieces without the frame's, in
+ * groups that stand together, none of them holding a line of `text`. The white ground of a label
+ * may reach over the half of a line above or under the drawing: the drawing ends at that line.
+ */
+function withoutFrame(c: Cluster, text: Line[], B: number): Cluster[] {
+  // A side may be drawn in pieces, one beside each paragraph.
+  const thin = FLOAT_TINT_THIN_EM * B;
+  const side = ({ box: p }: PathBox) =>
+    p.width >= 0.9 * c.box.width ||
+    p.height >= 0.9 * c.box.height ||
+    (p.width <= thin && (p.x - c.box.x <= thin || right(c.box) - right(p) <= thin)) ||
+    (p.height <= thin && (p.y - c.box.y <= thin || bottom(c.box) - bottom(p) <= thin));
+  const groups: PathBox[][] = [];
+  for (const p of c.paths.filter((q) => !side(q))) {
+    const met = groups.filter((g) => g.some((q) => near(q.box, p.box, FLOAT_CLUSTER_GAP_EM * B)));
+    for (const g of met) groups.splice(groups.indexOf(g), 1);
+    groups.push([p, ...met.flat()]);
+  }
+  return groups.flatMap((g) => {
+    const box = { ...union(g.map((p) => p.box)) };
+    for (const { box: l } of text.filter((t) => xOverlap(t.box, box) > 0)) {
+      const foot = bottom(box);
+      if (l.y < box.y && bottom(l) > box.y) {
+        box.y = bottom(l);
+        box.height = foot - box.y;
+      } else if (l.y < foot && bottom(l) > foot) box.height = l.y - box.y;
+    }
+    const large = box.width >= FLOAT_MIN_WIDTH_EM * B && box.height >= FLOAT_MIN_HEIGHT_EM * B;
+    if (!large || g.length < FLOAT_MIN_PATHS || text.some((l) => centreIn(l.box, box))) return [];
+    return [{ box, paths: g, images: 0, panel: false, framed: true }];
+  });
+}
+
+/**
+ * W-2347: one of the bars of a pictogram: a drawing as wide as a larger one beside it that is a
+ * figure, on the same foot. Left out, its label and its value stood in the text beside it.
+ */
+function barBeside(c: Cluster, drawings: Cluster[], B: number): boolean {
+  return drawings.some(
+    (o) =>
+      o !== c &&
+      !o.panel &&
+      o.paths.length >= FLOAT_MIN_PATHS &&
+      o.box.height >= 6 * B &&
+      Math.abs(o.box.width - c.box.width) <= 0.05 * B &&
+      Math.abs(bottom(o.box) - bottom(c.box)) <= 0.05 * B &&
+      near(o.box, c.box, FIGURE_PAIR_GAP_EM * B, 0),
+  );
+}
 
 /**
  * W-2343: a small drawing the text or a figure around it uses, so no ornament. Beside it stands
@@ -5852,6 +5933,13 @@ export function detectPageFloats(
     const hasV = c.paths.some((p) => isVRule(p, m));
     // A box or tint behind prose is an aside, not a picture (W-27).
     if (!grid && prose.length >= 2 && prose.length >= 0.4 * inside.length) continue;
+    // W-2349: nor one whose drawing brought in labels (W-2340): the drawing stands alone.
+    const own = inside.filter((l) => !l.runs.every((r) => r.artifact));
+    if (!grid && !c.images && prose.length >= 2 && prose.length >= 0.4 * own.length) {
+      const said = markedSentences(page, c.box).filter((l) => centreIn(l.box, c.box));
+      clusters.push(...withoutFrame(c, [...prose, ...said], B));
+      continue;
+    }
     const cap = held ?? nearestCaption(c.box, captions, m);
     // Uncaptioned, a cluster full of words is a sidebar or a boxed note, which reads as text.
     // W-868 (new in WP-AQ): only when some of its lines run across it, in any size, or it holds a
@@ -5946,7 +6034,11 @@ export function detectPageFloats(
     ) {
       // A small vector ornament stays out (W-69). W-2343: a term of a display equation is in
       // that equation's picture; another drawing in its context is a figure.
-      if (!inContext(c, captions.length ? clusters : [], lines, chartLabels(page), B)) continue;
+      if (
+        !barBeside(c, clusters, B) &&
+        !inContext(c, captions.length ? clusters : [], lines, chartLabels(page), B)
+      )
+        continue;
       displays ??= equations(
         page,
         lines.filter((l) => !captionLines.has(l)),
@@ -5990,6 +6082,7 @@ export function detectPageFloats(
       drawn: true,
       raster: c.images > 0,
       ...(c.side ? { side: true as const } : {}),
+      ...(c.framed ? { framed: true } : {}),
       ...(photoGrid ? { compactGrid: photoGrid } : {}),
       ...(guessed ? { guessed } : {}),
       ...(closed ? { whole: true } : {}),
@@ -6137,6 +6230,10 @@ export function detectPageFloats(
           !labels.includes(l),
       );
       if (proseLines(between, box.width / 2, m).length) continue;
+      // W-2349: nor, for drawings out of a frame, over a sentence marked as decoration.
+      const held = (l: Line) => centreIn(l.box, c.box) || centreIn(l.box, d.box);
+      const said = c.framed && d.framed ? markedSentences(page, box) : [];
+      if (said.some((l) => centreIn(l.box, box) && !held(l))) continue;
       d.box = c.kind === "figure" ? box : growOverLabels(box, lines, captionLines, m);
       d.raster = d.raster || c.raster;
       cands.splice(cands.indexOf(c), 1);

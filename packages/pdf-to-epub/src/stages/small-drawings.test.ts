@@ -1,4 +1,4 @@
-// Charts' whole grids, labelled stored pictures and small drawings in their text (W-2341 to W-2343).
+// Charts' whole grids, labelled stored pictures and small drawings in their text (W-2341 to W-2349).
 import { describe, expect, it } from "vitest";
 import { bodyText, line, page } from "../../test/lines.ts";
 import type { Line, PageLines, PathBox } from "../types.ts";
@@ -108,5 +108,87 @@ describe("W-2343 a small drawing in its context", () => {
     expect(around([], drawing(170, 255))).toHaveLength(0);
     expect(around([line("Creative Commons licence", 186, 274)], drawing(120, 255))).toHaveLength(0);
     expect(around([line("7", 147, 298)], drawing(120, 255))).toHaveLength(0);
+  });
+});
+
+describe("W-2347 the bars of a pictogram", () => {
+  const stack = (x: number, top: number, w = 44) =>
+    Array.from({ length: (330 - top) / 10 }, (_, k) => [
+      path(x, top + 10 * k, w - 12, 8),
+      path(x + w - 10, top + 10 * k, 10, 8),
+    ]).flat();
+  const shot = (paths: PathBox[]) =>
+    figures(page(0, [...prose(0, 14, 60), ...prose(20, 14, 380)], { paths }));
+  it("are a figure, the low one too", () => {
+    const f = shot([...stack(50, 250), ...stack(112, 290)]);
+    expect(Math.max(...f.map((r) => r.box.x + r.box.width))).toBeGreaterThanOrEqual(151);
+  });
+  it("are none beside a drawing of another width or on another foot", () => {
+    const lone = shot(stack(112, 290));
+    expect(lone).toHaveLength(0);
+    const other = shot([...stack(50, 250), ...stack(112, 290, 60)]);
+    expect(Math.max(...other.map((r) => r.box.x + r.box.width))).toBeLessThan(112);
+  });
+});
+
+describe("W-2348 a low term of a formula of drawings", () => {
+  const drawn = (x: number, y: number, height: number, width = 60) => [
+    path(x, y, width, 1),
+    path(x + 5, y, 1, height),
+    path(x + 15, y, 30, 0.6 * height, false),
+    path(x + 18, y, 24, 0.4 * height, false),
+    path(x + 54, y, 1, height),
+  ];
+  const reach = (sign: string) => {
+    const lines = [line(sign, 182, 274, { width: 10 })];
+    const paths = [...drawn(120, 261, 18), ...drawn(196, 250, 42)];
+    const p = page(0, [...prose(0, 14, 60), ...lines, ...prose(20, 14, 320)], { paths });
+    return Math.min(...detectPageFloats(p, floatMetrics([p])).map((f) => f.box.x));
+  };
+  it("is in the formula's picture", () => {
+    expect(reach("=")).toBeLessThanOrEqual(120);
+  });
+  it("is none beside a word", () => {
+    expect(reach("on")).toBeGreaterThan(120);
+  });
+});
+
+describe("W-2349 drawings in a box that frames text", () => {
+  const marked = {
+    style: { bold: false, italic: false, mono: false, smallCaps: false, math: false },
+  };
+  const frame = [path(45, 240, 335, 230, false), path(45, 262, 0.5, 46), path(45, 329, 0.5, 46)];
+  const bar = (y: number) => [0, 1, 2, 3, 4, 5].map((k) => path(80 + 40 * k, y, 38, 26));
+  const cells = (y: number) =>
+    [0, 1, 2, 3, 4, 5].map((k) =>
+      line(`${k}%`, 90 + 40 * k, y + 16, { size: 8, artifact: true, ...marked }),
+    );
+  const said = {
+    ...line("100 less 35 is the share of the last class (65%)", 90, 334, { artifact: true }),
+    furniture: "artifact" as const,
+    furnitureRule: "W-05",
+    artifactSentence: true,
+  };
+  const box = () =>
+    page(
+      0,
+      [
+        ...prose(0, 14, 60),
+        ...cells(270),
+        said,
+        ...cells(350),
+        ...prose(20, 3, 420),
+        ...prose(40, 6, 500),
+      ],
+      // A label's white ground reaches over the lower half of the sentence.
+      { paths: [...frame, ...bar(270), ...bar(350), path(46, 262, 60, 20), path(46, 329, 60, 20)] },
+    );
+  it("stand alone, and the sentences around them stay text", () => {
+    const p = box();
+    const f = figures(p);
+    expect(f).toHaveLength(2);
+    const taken = p.lines.filter((l) => l.furniture === "float").map((l) => l.text);
+    expect(taken).toContain("0%");
+    expect(taken.filter((t) => t.split(" ").length > 3)).toEqual([]);
   });
 });

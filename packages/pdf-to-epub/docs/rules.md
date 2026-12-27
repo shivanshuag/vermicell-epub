@@ -6057,6 +6057,15 @@ Else the row had more columns than the table, and a narrow screen named the last
 the wrong heading. *Origin:* new. *Why:* seen with the headings W-2340 brings back, then in other
 tables.
 
+**W-2350 A table over two facing pages.** *(New in WP-GR; S16 `facingTables`, after W-2158.)* The
+rules of the left half run off its page at the fold, those of the right half start at the page's
+edge (`FOLD_REACH`), and their rows stand on the same lines: nine in ten rows of the right half,
+and all of the left. The rows' names are printed in the left half only, so the right half gets a
+first column with them. Not when the right half has a caption, a lead line or names of its own, or
+when either page has another table. *Why:* the first figure of each row stood for the row's name, and
+a column's name for the name of the names. *Could go wrong:* the names are said twice, once on each
+page. *Origin:* new.
+
 **W-2158 A table cut below its headings.** *(New in WP-HU; `s16-table-continued.ts`, after W-2155.)*
 When a table's region starts too low on its page, its headings and first rows stand outside it, and
 the first row inside named every column ("990", "WIN 209"). When the line right over the table stands
@@ -6449,6 +6458,26 @@ hold it whole, unless another line stands in the way. A logo, a licence's badge 
 ornament stand alone, beside words or, on a cover, with other logos, and stay out. *Origin:* W-69. *Why:*
 diagrams that are terms of equations, small plots in a grid of panels and the structures of a
 reaction scheme were missing. *Could go wrong:* two logos side by side on a page with a caption come back.
+
+**W-2347 The bars of a pictogram.** *(New in WP-GR; S16 `barBeside`, W-114 step 2; W-69.)* A small
+drawing as wide as a larger one beside it (`FIGURE_PAIR_GAP_EM`), on the same foot, is one of the
+bars of a pictogram, not an ornament, when the larger one is six lines tall or more. *Why:* the low
+stack of a comparison of pay was dropped, and its name and its sum stood inside the sentence beside
+it. *Origin:* new.
+
+**W-2348 A low term of a formula of drawings.** *(New in WP-GR; S16 `lowTerm`, W-114 step 2.)* A
+drawing lower than `FLOAT_MIN_HEIGHT_EM` counts when it stands within the height of another drawing
+on its row, is about as wide (0.8 to 1.25), and has a formula's sign beside it. *Why:* the first and
+the last drawing of an equation were cut from its picture, and "e1 (" stood loose under it.
+*Origin:* new.
+
+**W-2349 Drawings in a box that frames text.** *(New in WP-GR; S16 `withoutFrame`; W-27, W-2340.)*
+The labels W-2340 brings back do not count when W-27 asks whether a box holds prose. Where it does
+because of that, the drawings in it are figures by themselves, without the pieces of the frame (its
+sides may be drawn a paragraph at a time), and none takes in a line of the prose or a sentence
+marked as decoration: a label's white ground that reaches over such a line ends at it, and two such
+drawings with such a sentence between them stay two. *Why:* a boxed example with four scales became
+one picture, its explanation and its note with it. *Origin:* new.
 
 **W-1764 A bold head over plain cells.** *(New in WP-GC; S16 `gridOf`, W-130.)* A second row that
 opens in lower case is taken for the header's wrapped second line. Not when every cell of the

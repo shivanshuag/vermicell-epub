@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { line, page } from "../../test/lines.ts";
 import type { Line, TableGrid } from "../types.ts";
 import { dividedTables, floatMetrics } from "./s16-floats.ts";
-import { continuedTables, cutBelowHeadings } from "./s16-table-continued.ts";
+import { continuedTables, cutBelowHeadings, facingTables } from "./s16-table-continued.ts";
 import { tableGrid } from "./s16-tables.ts";
 
 type Piece = [x: number, text: string];
@@ -762,5 +762,54 @@ describe("W-2157 a label wrapped over two lines", () => {
       ...at(120, [60, "No, not at all."], [250, "Não, senhora, nada."]),
     ];
     expect(labels(rows)?.at(-1)).toBe("No, not at all.");
+  });
+});
+
+describe("W-2350 a table over two facing pages", () => {
+  const names = ["Share", "Parity", "Score", "Age", "Team"];
+  const half = (index: number, rows: string[][], xs: number[], fold: "left" | "right") => {
+    const id = `t${index}`;
+    const lines = rows
+      .flatMap((r, i) => at(100 + 14 * i, ...r.map((t, k): Piece => [xs[k] as number, t])))
+      .filter((l) => l.text)
+      .map((l) => ({ ...l, float: id, furniture: "float" as const }));
+    const paths = rows.map((_, i) => ({
+      box: { x: fold === "left" ? 0 : 50, y: 103 + 14 * i, width: 370, height: 0.5 },
+      stroke: true,
+      fill: false,
+    }));
+    const box = { x: fold === "left" ? 0 : 50, y: 90, width: 370, height: 14 * rows.length };
+    let n = 0;
+    const cells = rows.map((r) =>
+      r.map((t) => ({ lines: t ? [lines[n++] as Line] : ([] as Line[]) })),
+    );
+    const grid: TableGrid = { rows: cells, head: 1 } as TableGrid;
+    const float = { id, pageIndex: index, kind: "table" as const, box, text: "", grid };
+    return { where: page(index, lines, { paths }), float };
+  };
+  const left = half(
+    0,
+    [["", "Stage 1"], ...names.map((n, i) => [n, `0.${i}2`])],
+    [60, 200],
+    "right",
+  );
+  const join = (rows: string[][], fold: "left" | "right" = "left") => {
+    const b = half(1, rows, [80, 200], fold);
+    const a = structuredClone(left);
+    facingTables([a.where, b.where], [a.float, b.float]);
+    return cells(b.float.grid);
+  };
+  const values = names.map((_, i) => [`1.${i}4`, `2.${i}6`]);
+
+  it("gives the right half the names of its rows", () => {
+    expect(join([["Tone", "Mood"], ...values])).toEqual([
+      ["", "Tone", "Mood"],
+      ...names.map((n, i) => [n, `1.${i}4`, `2.${i}6`]),
+    ]);
+  });
+  it("leaves a table with names of its own, or that ends at the page's margin", () => {
+    const own = names.map((n, i) => [`${n} two`, `2.${i}6`]);
+    expect(join([["Tone", "Mood"], ...own])?.[1]).toEqual(["Share two", "2.06"]);
+    expect(join([["Tone", "Mood"], ...values], "right")?.[1]).toEqual(["1.04", "2.06"]);
   });
 });
