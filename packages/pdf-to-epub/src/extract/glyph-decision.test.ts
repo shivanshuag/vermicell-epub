@@ -569,6 +569,30 @@ describe("W-2393: Greek letters that have only their number in the Symbol font",
     expect(read([["Π", PI], doubtful])).toEqual([undefined, undefined]);
   });
 
+  it("W-2397: gives the letters of earlier pages when the proof comes", () => {
+    // too heavy to prove anything by itself
+    const XI = shape(
+      bar(0.05, 0, 0.6, 0.12),
+      bar(0.125, 0.27, 0.525, 0.39),
+      bar(0.05, 0.54, 0.6, 0.66),
+    );
+    const pages = (...all: Array<[string, number[], string?]>) => {
+      const shapes = new GlyphShapes();
+      return all.map(([text, path, font = "f"], i) => {
+        const e = { glyph: {}, font, drawn: `${i}`, given: text, text, uses: 2 };
+        return shapes.check([e], { outline: () => path, fontName: () => "ABCDEF+P3" }).late;
+      });
+    };
+    const xi = [{ font: "f", given: "X", text: "Ξ" }];
+    expect(pages(["X", XI], ["P", PI], ["P", PI])).toEqual([[], xi, []]);
+    // another font's proof, no proof, or a Latin letter in the font
+    expect(pages(["X", XI], ["P", PI, "g"])).toEqual([[], []]);
+    expect(pages(["X", XI], ["X", XI])).toEqual([[], []]);
+    expect(pages(["X", XI], ["L", L], ["P", PI])).toEqual([[], [], []]);
+    // one glyph of that letter is something else
+    expect(pages(["X", XI], ["X", GAMMA], ["P", PI])).toEqual([[], [], []]);
+  });
+
   it("keeps a letter drawn as another sign than its number says (should not fire)", () => {
     // the first shows a font of this kind, and "R" is still not drawn as "Ρ" is
     expect(

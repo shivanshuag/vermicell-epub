@@ -40,6 +40,7 @@ import {
 } from "../script/shaped.ts";
 import { closeUnjoined, unjoinedItems } from "../script/unjoined.ts";
 import { isMathFont } from "../stages/fonts.ts";
+import type { LateLetter } from "../stages/late-letters.ts";
 import { mathAlphabet } from "../stages/s2-characters.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import { holdsSentence } from "../stages/s16-sideways.ts";
@@ -1099,6 +1100,7 @@ async function readPage(
     ...(legacy.unread.length ? { legacyFonts: legacy.unread } : {}),
     ...(drawn.unread?.length ? { unread: drawn.unread } : {}),
     ...(drawn.shapes ? { shapes: drawn.shapes } : {}),
+    ...(drawn.late ? { late: drawn.late } : {}),
     fonts,
     images,
     paths,
@@ -2307,6 +2309,8 @@ export interface PageGlyphs {
   hyphens?: ReadonlySet<string>;
   /** W-2295: how the glyphs' shapes agree with their text. */
   shapes?: GlyphTally;
+  /** W-2397: letters of the pages before that this page's glyphs explain. */
+  late?: LateLetter[];
 }
 
 /** What a glyph is by itself, wherever it is drawn: pdf.js gives a font's glyph as one object. */
@@ -2593,6 +2597,7 @@ export function pageGlyphs(
   return {
     glyphs,
     ...(seen ? { shapes: seen.tally } : {}),
+    ...(seen?.late.length ? { late: seen.late } : {}),
     ...(bars?.size ? { bars } : {}),
     ...(inked.size ? { inked } : {}),
     names,

@@ -9,6 +9,7 @@
 // text and is listed in the conversion report.
 
 import { hasLegacyName } from "../script/legacy-hindi.ts";
+import type { LateLetter } from "../stages/late-letters.ts";
 import { glyphNameToUnicode } from "../stages/s2-glyphs.ts";
 import { privateSigns } from "./font-names.ts";
 import {
@@ -596,6 +597,9 @@ export class GlyphShapes {
    * the Symbol font's Greek letters at its numbers. */
   #latin = new Set<string>();
   #numbered = new Set<string>();
+  /** W-2397: how often the pages so far draw a letter that may be such a one, by font and letter; a
+   * letter that one glyph of the font is not is NaN. */
+  #waiting = new Map<string, Map<string, number>>();
   /** W-2292: the glyphs of the others, and those of them that are drawn like a known character. */
   #signs = new Map<string, { all: Set<string>; known: Set<string> }>();
   /** W-2306: the fonts whose file calls glyphs spaces that draw something, and the faces that
@@ -831,13 +835,13 @@ export class GlyphShapes {
   }
 
   /** W-2393: the Greek letters whose text is the letter with their number in the Symbol font, in a
-   * font without letters of its own. */
+   * font without letters of its own. Returns those of the pages before (W-2397). */
   #settleNumbered(
     evidence: GlyphEvidence[],
     from: GlyphSource,
     settled: Map<object, string>,
     tally: GlyphTally,
-  ) {
+  ): LateLetter[] {
     const letters = evidence.filter(
       (e) => /^[A-Za-z]$/.test(e.given) && e.text.trim() && !this.#masked.has(e.font),
     );
@@ -860,12 +864,36 @@ export class GlyphShapes {
       const picture = this.#picture(e, from);
       const fit = picture ? numberedGreek(picture, e.text) : "no";
       if (fit === "likely") likely.push(e);
+      else if (fit === "no") this.#wait(e, Number.NaN);
       if (fit !== "surely") continue;
       this.#numbered.add(e.font);
       this.#read(e, symbolGreek(e.text), from, settled, tally);
     }
-    for (const e of likely)
+    for (const e of likely) {
       if (this.#numbered.has(e.font)) this.#read(e, symbolGreek(e.text), from, settled, tally);
+      else this.#wait(e, e.uses);
+    }
+    // the letters of earlier pages that this page explains
+    const late: LateLetter[] = [];
+    for (const [font, waiting] of this.#waiting) {
+      if (this.#latin.has(font)) this.#waiting.delete(font);
+      if (this.#latin.has(font) || !this.#numbered.has(font)) continue;
+      this.#waiting.delete(font);
+      for (const [given, uses] of waiting) {
+        if (Number.isNaN(uses)) continue;
+        const text = symbolGreek(given);
+        late.push({ font, given, text });
+        tally.read ??= [];
+        addDifference(tally.read, { font: from.fontName(font), text: given, shape: text, uses });
+      }
+    }
+    return late;
+  }
+
+  #wait(e: GlyphEvidence, uses: number) {
+    if (this.#numbered.has(e.font)) return;
+    const waiting = this.#waiting.get(e.font) ?? new Map<string, number>();
+    this.#waiting.set(e.font, waiting.set(e.text, (waiting.get(e.text) ?? 0) + uses));
   }
 
   /** W-2294: the glyphs whose name and shape agree against the text the file gives them. */
@@ -1000,7 +1028,12 @@ export class GlyphShapes {
   check(
     evidence: Iterable<GlyphEvidence>,
     from: GlyphSource,
-  ): { tally: GlyphTally; settled: Map<object, string>; unread: Set<object> } {
+  ): {
+    tally: GlyphTally;
+    settled: Map<object, string>;
+    unread: Set<object>;
+    late: LateLetter[];
+  } {
     const tally = noGlyphs();
     const all = [...evidence];
     const settled = this.#settleMasked(all, from, tally);
@@ -1009,7 +1042,7 @@ export class GlyphShapes {
     this.#settleSigns(all, from, settled, tally);
     this.#settleCoded(all, from, settled, tally);
     this.#settleSymbols(all, from, settled, tally);
-    this.#settleNumbered(all, from, settled, tally);
+    const late = this.#settleNumbered(all, from, settled, tally);
     const unread = this.#settleSpaces(all, from, settled, tally);
     for (const e of all) {
       const v = this.verdict(e, from);
@@ -1018,7 +1051,7 @@ export class GlyphShapes {
       else if (v.kind === "unchecked") tally.unchecked += e.uses;
       else addDifference(tally.differ, { ...e, font: from.fontName(e.font), shape: v.shape });
     }
-    return { tally, settled, unread };
+    return { tally, settled, unread, late };
   }
 }
 

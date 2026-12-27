@@ -385,6 +385,7 @@ out.
 | WP-IG, eleventh part | 2026-12-26 | PDF, letters and signs. Where a font's own glyph name and the drawn shape agree against the text table, the name counts: "on" is "fin" again, "146031500" is "1460–1500", and "in particular:" ends in its semicolon (W-2294). One digit is never made another. |
 | WP-IG, twelfth part | 2026-12-27 | PDF, letters and signs. "≃", "≲", "≳", "ℓ" and script capitals of the Euclid formula fonts, which came out as boxes, are read by font and shape (W-2392). |
 | WP-IG, thirteenth part | 2026-12-27 | PDF, letters and signs. Greek letters that came out as the Latin letter with their number in the Symbol font are read by their shape: "IgGl" is "IgGλ", "D8" is "Δ8", "IL-4Ra" is "IL-4Rα" (W-2393). |
+| WP-IG, letters before their proof | 2026-12-27 | PDF, letters and signs. A Greek letter on a page before the one that shows what its font is, is read too: "a1" on page 1 is "α1" (W-2397, adds to W-2393). |
 | WP-IG, signs close to letters | 2026-12-27 | PDF, letters and signs. A sign that a close-set letter reaches a little over is still set in the gap its line leaves for it (changes W-2308). |
 | WP-IG, wide spaces | 2026-12-27 | PDF, order of the text. A space wider than the page, set only to move on, no longer mixes its line with others (W-2394). |
 | WP-IG, dashes at a line's start | 2026-12-27 | PDF, words and spaces. "the acts" / "– who signs" keeps the space before its dash in a book whose other dashes are close (W-2395, changes W-53). |

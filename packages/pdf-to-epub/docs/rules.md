@@ -1996,6 +1996,13 @@ reference; for them the drawing must be far from the text's (`FAR`). "⩽" and "
 of signs are not in the table. *Why:* "0 6 t" reads as a number, and a table of "3" and "7" for yes
 and no as values.
 
+**W-2397 A font that shows only later what its letters are.** *(New in WP-IG; `late-letters.ts`, adds
+to W-2393.)* Pages are read one after another, and the letter that proves a font to be numbered as the
+Symbol font may stand on a later page than its first "a" or "i". Such letters wait, by font and letter;
+when the proof comes, the lines of the pages before it are put right. A letter that one glyph of the
+font is not drawn as stays Latin on all of them, and so do the letters of a font that never gives the
+proof or that has a Latin letter. *Why:* "α1" on page 9 was "a1" on page 1.
+
 **W-2392 The private characters of a family of formula fonts.** *(New in WP-IG; `privateSigns`, inside
 the check of W-2295.)* The Euclid fonts keep their rarer signs at private characters, and a PDF's text
 map passes those on: a reader shows a box or a "?" for "≃", "≲", "≳", "ℓ" and the script capitals. Each
@@ -2013,7 +2020,7 @@ one ("a", "i", "u", `LIKE_GREEK`) prove nothing. Once a font has shown a Greek l
 number (here or by W-1863; one with
 its own Greek text is no proof), its others need only be nearer to theirs (`NAMED`, `APART`) and to no other Greek letter: some of these
 fonts have "γ" at "c" and "ω" at "v", and those stay as they are. Faces with an Indian layout (W-1910) are left
-out. The proof counts from its page on: an "a" on an earlier page keeps its text. It adds to W-1863, which tells such letters by their feet and heights and leaves many unread.
+out. The letters of earlier pages follow by W-2397. It adds to W-1863, which tells such letters by their feet and heights and leaves many unread.
 *Why:* "IgGλ" read "IgGl", and "δ" became "d", which nobody can see is wrong.
 
 **W-2292 Signs of fonts without letters.** *(New in WP-IG, extractor, `symbol-fonts.ts`, inside

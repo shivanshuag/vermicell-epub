@@ -236,6 +236,8 @@ export interface ItemsPage extends PageBase {
   unread?: string[];
   /** W-2295: how the glyphs' shapes agree with their text. */
   shapes?: import("./extract/glyph-decision.ts").GlyphTally;
+  /** W-2397: letters of the pages before that this page's glyphs explain. */
+  late?: import("./stages/late-letters.ts").LateLetter[];
   fonts: Record<string, FontInfo>;
 }
 

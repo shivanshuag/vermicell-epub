@@ -28,6 +28,7 @@ import {
   printedTitle,
   referenceLines,
 } from "./stages/book-details.ts";
+import { readLateLetters } from "./stages/late-letters.ts";
 import { imageType, resolveMetadata, sha256 } from "./stages/metadata.ts";
 import { markParallelText } from "./stages/parallel-text.ts";
 import { photoAlbum, slideBlocks } from "./stages/photo-slides.ts";
@@ -457,6 +458,7 @@ async function convertOnce<T>(
     let ligatures = 0;
     let glyphPages = 0;
     let struck = 0;
+    let lateLetters = 0;
     let inPart = 0;
     const iterator = session.pages(signal, pass.ownText)[Symbol.asyncIterator]();
     for (;;) {
@@ -469,6 +471,9 @@ async function convertOnce<T>(
         report.glyphs ??= noGlyphs();
         addTally(report.glyphs, page.shapes);
       }
+      // W-2397: a font's letters can show what they are only here.
+      if (page.entry === "items" && page.late)
+        lateLetters += readLateLetters(pages, page.late, page.index);
       // W-158 (WP-J): a page set in vertical columns is turned so its columns read as lines.
       const turnedPage = page.entry === "items" ? turnVerticalPage(page) : undefined;
       if (turnedPage) {
@@ -575,6 +580,7 @@ async function convertOnce<T>(
       if (overTime()) return giveUp(timeout);
     }
     if (ligatures) report.rules["W-108"] = ligatures;
+    if (lateLetters) report.rules["W-2397"] = lateLetters;
     if (struck) report.rules["W-2164"] = struck;
     if (glyphPages) report.rules["W-1730"] = glyphPages;
     if (turned.size) {
