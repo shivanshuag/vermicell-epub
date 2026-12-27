@@ -231,6 +231,11 @@ describe("W-2351 a bar chart's gridlines", () => {
     });
     expect(detected(p).map((f) => f.kind)).toEqual(["table"]);
   });
+  it("borders of cells painted as thin boxes are no bars", () => {
+    const sides = [path(100, 260, 1, 120), path(170, 320, 1, 60), path(270, 290, 1, 90)];
+    const caption = line("Figure 3. Cost of the four designs.", 100, 418);
+    expect(read(sides, [caption]).map((f) => f.kind)).toEqual(["table"]);
+  });
 });
 
 describe("W-2352 charts of one width under each other", () => {

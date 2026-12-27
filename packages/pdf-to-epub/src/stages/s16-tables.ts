@@ -3022,7 +3022,22 @@ function shareHeads(cells: Atom[][][], spans: number[][], head: number): boolean
   const row = cells[head - 1];
   const reaches = spans[head - 1];
   if (!row || !reaches) return true;
+  // W-2357: a form's column that repeats the number its lines begin with holds no values.
+  const textOf = (cell?: Atom[]) =>
+    (cell ?? [])
+      .map((a) => a.run.text)
+      .join("")
+      .trim();
+  const numbersLines = (c: number) => {
+    const given = cells.slice(head).filter((r) => textOf(r[c]));
+    const same = given.filter((r) => {
+      const [, own] = /^(\d{1,3})(?!\d)/.exec(textOf(r[0])) ?? [];
+      return own !== undefined && own === textOf(r[c]);
+    });
+    return c > 0 && same.length >= 3 && same.length >= 0.5 * given.length;
+  };
   const values = row.map((_, c) => {
+    if (numbersLines(c)) return undefined;
     const held = cells.slice(head).flatMap((r, k) => (spans[head + k]?.[c] === 1 ? r[c] : []));
     return held?.length ? boxOf(held.map((a) => (a as Atom).box)) : undefined;
   });

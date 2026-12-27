@@ -303,6 +303,31 @@ describe("W-2354 a name for each column of values", () => {
     ];
     expect(read(...names)).toBeUndefined();
   });
+  // W-2357: the second column repeats the numbers that the lines begin with, and a name in the
+  // first cell reaches over it.
+  const form = (numbers: string[]) => {
+    const rows = ["Wages that were paid", "Tax withheld this year", "Tips reported", "Total due"];
+    const side = (x: number) => ({ ...rule(x, x, 88), box: { x, y: 88, width: 0, height: 80 } });
+    return grid(
+      [
+        ...at(103, [54, "Name of the owner"], [176, "Amount"]),
+        ...rows.flatMap((n, k) =>
+          at(119 + 15 * k, [54, `${k + 1} ${n}`], [202, numbers[k] ?? ""], [290, "0.00"]),
+        ),
+      ],
+      [
+        rule(50, 350, 88),
+        ...borders([50, 200, 220, 350], [108, 123, 138, 153, 168]),
+        ...[50, 200, 220, 350].map(side),
+      ],
+    );
+  };
+  it("asks no name for a form's column of line numbers", () => {
+    expect(cells(form(["1", "2", "3", "4"]))?.[1]).toEqual(["1 Wages that were paid", "1", "0.00"]);
+  });
+  it("asks one for other numbers", () => {
+    expect(form(["7", "9", "8", "6"])).toBeUndefined();
+  });
   it("leaves a name over two columns as it is", () => {
     const g = read([54, "Model"], [135, "Two herbicides"], [226, "Rate"], [286, "Share"]);
     expect(heads(g)?.[0]?.map(([t]) => t)).toContain("Two herbicides");

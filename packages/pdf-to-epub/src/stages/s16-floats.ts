@@ -1391,6 +1391,7 @@ function barsStand(page: PageLines, box: Box, rules: Box[], lines: Line[], m: Fl
   const bars = (page.paths ?? []).filter(
     (p) =>
       p.fill &&
+      !isVRule(p, m) &&
       Math.abs(bottom(p.box) - base) <= RULE_ON_TOL_PT &&
       p.box.height >= 0.5 * m.bodySize &&
       p.box.width <= BAR_MAX_SHARE * box.width &&

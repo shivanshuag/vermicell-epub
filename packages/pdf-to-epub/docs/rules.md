@@ -6080,6 +6080,12 @@ read in another way or stays a picture. *Why:*
 names wider than the short values under them, flush right with them, ran over their neighbours'
 columns, and a value stood under the name of the next column. *Origin:* new.
 
+**W-2357 A form's line numbers need no name.** *(New in WP-GR; S16 `shareHeads`, after W-2354.)* A
+column that repeats, in three cells or more and at least half of those it fills, the number its row's
+first cell begins with holds no values, so W-2354 asks no name for it. *Why:* a tax form prints each
+line's number again beside its box; the form's table was given up and became pictures of the boxes,
+cut from their labels. *Origin:* new.
+
 **W-2350 A table over two facing pages.** *(New in WP-GR; S16 `facingTables`, after W-2158.)* The
 rules of the left half run off its page at the fold, those of the right half start at the page's
 edge (`FOLD_REACH`), and their rows stand on the same lines: nine in ten rows of the right half,
@@ -8263,6 +8269,7 @@ W-361.)* An uncaptioned stack of rules makes no table when bars stand on its low
 more painted boxes side by side, of two heights or more, at most BAR_MAX_SHARE of the rules' width
 each, with no text in them, and one of them at least crossing a rule. The graphics clusters take the
 chart with its labels. The shaded cells of a table hold its text, or are all as tall as their row.
+The borders of its cells, painted as boxes no thicker than a rule, are no bars.
 
 **W-2352 Base lines of charts under each other are no table's rules.** *(New in WP-GR; S16
 `axisStands`, in `ruleStacks`.)* Charts of one width under each other have base lines of one extent.
