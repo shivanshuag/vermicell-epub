@@ -867,13 +867,42 @@ export function equationBelow(last: Line, seg: { blocks: Block[]; equations?: Bo
   return eqs.some((e) => e.y > mid && e.x < right && e.x + e.width > left);
 }
 
+/** W-2298: the widest blank between a display and the text that goes on under it, in line steps. */
+const EQUATION_ABOVE_GAP_LP = 2;
+
+/** A display with the pieces beside it in its rows, closer than `gap`: one display cut up. */
+function wholeDisplay(piece: Box, eqs: Box[], gap: number): Box {
+  let whole = piece;
+  let rest = eqs.filter((e) => e !== piece);
+  for (;;) {
+    const { x, y, width, height } = whole;
+    const beside = rest.filter(
+      (e) =>
+        e.y < y + height && e.y + e.height > y && e.x < x + width + gap && e.x + e.width > x - gap,
+    );
+    if (!beside.length) return whole;
+    const all = [whole, ...beside];
+    const left = Math.min(...all.map((e) => e.x));
+    const top = Math.min(...all.map((e) => e.y));
+    whole = {
+      x: left,
+      y: top,
+      width: Math.max(...all.map((e) => e.x + e.width)) - left,
+      height: Math.max(...all.map((e) => e.y + e.height)) - top,
+    };
+    rest = rest.filter((e) => !beside.includes(e));
+  }
+}
+
 /**
  * W-2298: a display equation stands right above `first` in the column of `seg`, no wider than the
- * column, with no other text between the two.
+ * column, with no other text between the two. Nor is there a wide blank: an ornament in the page's
+ * head is no equation of the column.
  */
 export function equationAbove(
   first: Line,
   seg: { blocks: Block[]; onPage?: Block[]; equations?: Box[] },
+  linePitch: number,
 ): boolean {
   const eqs = seg.equations ?? [];
   if (!eqs.length) return false;
@@ -888,10 +917,12 @@ export function equationAbove(
   const right = Math.max(...own.map((b) => b.x + b.width)) + first.size;
   const mid = (b: Box) => b.y + b.height / 2;
   const all = boxesOf(seg.onPage ?? seg.blocks);
+  const isInColumn = (e: Box) => e.x >= left && e.x + e.width <= right;
   return eqs.some(
     (e) =>
-      e.x >= left &&
-      e.x + e.width <= right &&
+      isInColumn(e) &&
+      isInColumn(wholeDisplay(e, eqs, first.size)) &&
+      first.box.y - (e.y + e.height) <= EQUATION_ABOVE_GAP_LP * linePitch &&
       mid(e) < first.box.y &&
       !all.some(
         (b) => mid(b) > mid(e) && mid(b) < first.box.y && b.x < right && b.x + b.width > left,
@@ -1026,7 +1057,7 @@ function shouldJoin(
   // column, comes between it and the next column; the text after the equation starts anew.
   if (equationBelow(pl, pSeg)) return "W-80";
   // W-2298: so does one at the top of the next column, right above N.
-  if (equationAbove(nl, nSeg)) return "W-2298";
+  if (equationAbove(nl, nSeg, lp)) return "W-2298";
   // The earlier page or column is full; a short page is a chapter boundary (W-49, W-45).
   // Our reading: S7 measures the body bottom before S8 takes the notes out, so on a page with
   // notes the body ends at the note zone's top.

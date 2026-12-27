@@ -770,6 +770,9 @@ a page of two columns has prose beyond the frame and is left as it was.
 test for an equation at a column's foot.)* A column that ended "We use" was joined to the text under
 the equation that opens the next column, and the equation came after the whole paragraph. A display
 right above the next text, no wider than its column and with no other text between, stops the join.
+*(Changed in WP-IG.)* A display that came in pieces is measured whole, as one across both columns
+stands in neither; and one more than two line steps above the text (`EQUATION_ABOVE_GAP_LP`) is an
+ornament of the page's head. The sentence runs on past both.
 *Why:* an equation out of the sentence it belongs to. *Could go wrong:* a paragraph that runs on past
 an equation set between its lines becomes two, with the equation between them, as inside a column.
 

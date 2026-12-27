@@ -69,6 +69,32 @@ describe("S12 cross-page joins (W-47…W-49)", () => {
     if (kept) expect(result.joins.crossPage).toBe(0);
   });
 
+  // The text block starts at y 60; page 2 goes on with the sentence there, or under a display.
+  it.each([
+    [
+      "a display across both columns that came in two pieces",
+      70,
+      [
+        { x: 60, y: 42, width: 140, height: 20 },
+        { x: 203, y: 40, width: 300, height: 20 },
+      ],
+    ],
+    ["an ornament in the page's head", 60, [{ x: 150, y: 8, width: 52, height: 18 }]],
+  ])("a sentence runs on past %s (W-2298)", (_, y, equations) => {
+    const lines = [0, 12, 24].map((down) =>
+      line("given in the notes to this chapter, and so on", 50, y + down, { page: 1, width: 300 }),
+    );
+    const result = joinPages({
+      pages: [
+        { index: 0, blocks: [endingPage(0, "and the usual conventions for these are")] },
+        { index: 1, blocks: [para(lines)], equations },
+      ],
+      stats: stats(),
+    });
+    expect(result.rules["W-2298"] ?? 0).toBe(0);
+    expect(result.joins.crossPage).toBe(1);
+  });
+
   it("joins a sentence that continues on the next page, with the page marker inside", () => {
     const r = run([
       [endingPage(0, "and so we walked on towards the")],
