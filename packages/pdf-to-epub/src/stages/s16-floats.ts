@@ -5684,6 +5684,20 @@ function namedParts(
   return Math.max(ink.width, ink.height) >= 2 * B;
 }
 
+/** Words of two letters or more on a line. */
+const longWords = (l: Line) => (l.text.match(/\p{L}{2,}/gu) ?? []).length;
+
+/**
+ * W-2342: a picture stored in the file whose axis numbers, codes or legend are printed as text on
+ * it or close around it: SIDE_TEXT_MIN_LINES lines or more of under two words each, no larger
+ * than the body's type, and they are half the lines there or more.
+ */
+function chartPicture(box: Box, lines: Line[], captionLines: Set<Line>, B: number): boolean {
+  const on = lines.filter((l) => !captionLines.has(l) && near(l.box, box, B));
+  const labels = on.filter((l) => l.size <= 1.1 * B && longWords(l) < 2);
+  return labels.length >= SIDE_TEXT_MIN_LINES && 2 * labels.length >= on.length;
+}
+
 /**
  * W-2080: on a page past the path cap, what its first paths alone still draw where nothing was
  * found. With all its dots a map can reach across the page, which makes it the page's ground.
@@ -5862,7 +5876,9 @@ export function detectPageFloats(
       }
     }
     if (!cap && (c.box.x < -2 || right(c.box) > page.width + 2)) continue; // bleeds off the page
-    if (onlyRules && !hasV && !cap) continue; // loose rules: separators, underlines
+    // Loose rules: separators, underlines. (W-2342) Not a stored picture with a chart's labels.
+    if (onlyRules && !hasV && !cap && !(c.images && chartPicture(c.box, lines, captionLines, B)))
+      continue;
     if (
       !cap &&
       c.images === 0 &&

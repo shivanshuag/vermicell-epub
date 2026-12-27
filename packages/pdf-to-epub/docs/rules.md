@@ -6422,6 +6422,14 @@ within half the box's height of the part already held and no line of text comes 
 *Why:* a report's charts had no axis, or had its numbers as loose lines. *Could go wrong:* two charts
 set close together with one axis share the box of the first.
 
+**W-2342 A stored picture with its labels as text.** *(New in WP-GR; S16 `chartPicture`, W-114
+step 2.)* A chart or map stored as a picture, whose axis numbers, codes or legend are printed as
+text over it or within a body size of it, is a figure with them, also when it has no caption within
+reach. It went for a group of loose rules, as it has no drawn path: the picture was placed alone and
+its numbers stood as lines of text. SIDE_TEXT_MIN_LINES (4) lines or more hold under two words each
+in type no larger than the body's, and they are half the lines there or more. *Origin:* W-114.
+*Could go wrong:* a photo with four short captions close around it takes them in as pixels.
+
 **W-1764 A bold head over plain cells.** *(New in WP-GC; S16 `gridOf`, W-130.)* A second row that
 opens in lower case is taken for the header's wrapped second line. Not when every cell of the
 first row is filled and bold and nothing under it is, save the rows' own names in the first column:
