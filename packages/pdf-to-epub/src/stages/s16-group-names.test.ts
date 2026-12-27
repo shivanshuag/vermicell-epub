@@ -247,3 +247,64 @@ describe("W-2216 a border drawn in pieces, their joints as dots", () => {
     ]);
   });
 });
+
+describe("W-2354 a name for each column of values", () => {
+  // Names wider than the values under them, set flush right with them.
+  const body = ["North", "South", "East", "West"].flatMap((n, k) =>
+    at(118 + 15 * k, [54, n], [126, "0.021"], [176, "0.439"], [222, "0.124"], [286, "0.658"]),
+  );
+  const lines = [rule(50, 350, 88), rule(50, 350, 108), rule(50, 350, 173)];
+  const read = (...names: Piece[]) => grid([...at(103, ...names), ...body], lines);
+
+  it("shares out names that ran together", () => {
+    const g = read(
+      [54, "Model"],
+      [104, "Herbicide"],
+      [158, "Atrazines"],
+      [217, "Diuron"],
+      [256, "Hexazinones"],
+    );
+    expect(heads(g)?.[0]).toEqual([
+      ["Model", 1],
+      ["Herbicide", 1],
+      ["Atrazines", 1],
+      ["Diuron", 1],
+      ["Hexazinones", 1],
+    ]);
+    expect(cells(g)?.[1]).toEqual(["North", "0.021", "0.439", "0.124", "0.658"]);
+  });
+  it("joins a name cut between two cells", () => {
+    const rows = ["North", "South", "East", "West"].flatMap((n, k) =>
+      at(118 + 15 * k, [54, n], [126, "0.021"], [176, "0.439"], [250, "0.124"], [300, "0.658"]),
+    );
+    const names = at(
+      103,
+      [54, "Model"],
+      [116, "Elysium"],
+      [168, "Others"],
+      [205, "Mean"],
+      [230, "reduction"],
+      [300, "Share"],
+    );
+    expect(heads(grid([...names, ...rows], lines))?.[0]).toEqual([
+      ["Model", 1],
+      ["Elysium", 1],
+      ["Others", 1],
+      ["Mean reduction", 1],
+      ["Share", 1],
+    ]);
+  });
+  it("gives no table when a column of values has none", () => {
+    const names: Piece[] = [
+      [54, "Model"],
+      [104, "Herbicide"],
+      [158, "Atrazines"],
+      [256, "Hexazinones"],
+    ];
+    expect(read(...names)).toBeUndefined();
+  });
+  it("leaves a name over two columns as it is", () => {
+    const g = read([54, "Model"], [135, "Two herbicides"], [226, "Rate"], [286, "Share"]);
+    expect(heads(g)?.[0]?.map(([t]) => t)).toContain("Two herbicides");
+  });
+});

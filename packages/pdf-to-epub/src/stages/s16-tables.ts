@@ -2995,6 +2995,7 @@ function gridOf(
     for (const n of spans) n.splice(c, 1);
     seps.splice(c - 1, 1);
   }
+  if (head > 0 && !shareHeads(cells, spans, head)) return undefined;
   return {
     head,
     ...(page.images?.length ? { columns: seps } : {}),
@@ -3009,6 +3010,65 @@ function gridOf(
       return rtl ? out.reverse() : out;
     }),
   };
+}
+
+/**
+ * W-2354: every name in the last row of headings stands over the column it names. A name may not
+ * stand over the values of a column it does not reach, nor may one cell hold two names, a wide
+ * space apart, over the values of two columns. In such a row each name goes to the column it stands
+ * over most, when that gives each column one name. False when it does not: the table is read wrong.
+ */
+function shareHeads(cells: Atom[][][], spans: number[][], head: number): boolean {
+  const row = cells[head - 1];
+  const reaches = spans[head - 1];
+  if (!row || !reaches) return true;
+  const values = row.map((_, c) => {
+    const held = cells.slice(head).flatMap((r, k) => (spans[head + k]?.[c] === 1 ? r[c] : []));
+    return held?.length ? boxOf(held.map((a) => (a as Atom).box)) : undefined;
+  });
+  /** The names of a cell: pieces more than a word space from one another. */
+  const namesIn = (cell: Atom[]) => {
+    const names: Atom[][] = [];
+    let end = -Infinity;
+    for (const a of cell.toSorted((p, q) => p.box.x - q.box.x)) {
+      if (a.box.x - end > WORD_GAP_EM * a.run.size) names.push([]);
+      names.at(-1)?.push(a);
+      end = Math.max(end, right(a.box));
+    }
+    return names;
+  };
+  const columnOf = (name: Atom[]) => {
+    const b = boxOf(name.map((a) => a.box));
+    let [best, most] = [-1, 0];
+    values.forEach((v, c) => {
+      const over = v ? Math.min(right(v), right(b)) - Math.max(v.x, b.x) : 0;
+      if (v && over > most && over >= 0.5 * Math.min(v.width, b.width)) [best, most] = [c, over];
+    });
+    return best;
+  };
+  const names = row.flatMap((cell, c) =>
+    namesIn(cell).map((name) => ({ name, cell: c, at: columnOf(name) })),
+  );
+  const wrong = names.some(
+    (n) =>
+      n.at >= 0 &&
+      (n.at < n.cell ||
+        n.at >= n.cell + (reaches[n.cell] ?? 1) ||
+        names.some((o) => o.cell === n.cell && o.at >= 0 && o.at !== n.at)),
+  );
+  // A name cut at a cell's edge ("Mean | reduction") is one name: the row's pieces, whichever cell
+  // they were put in, come first.
+  const whole = namesIn(row.flat()).map((name) => ({ name, at: columnOf(name) }));
+  const one = (list: typeof whole) =>
+    list.length === row.length && row.every((_, c) => list.some((n) => n.at === c));
+  const shared = [whole, names].find(one);
+  if (!wrong && !(shared === whole && names.length > row.length)) return true;
+  if (!shared) return false;
+  row.forEach((_, c) => {
+    row[c] = shared.find((n) => n.at === c)?.name ?? [];
+    reaches[c] = 1;
+  });
+  return true;
 }
 
 /** W-2105: a cell that is one amount with its thousands marked, "14,038": a value, not a name. */

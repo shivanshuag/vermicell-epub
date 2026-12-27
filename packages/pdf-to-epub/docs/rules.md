@@ -6062,6 +6062,15 @@ Else the row had more columns than the table, and a narrow screen named the last
 the wrong heading. *Origin:* new. *Why:* seen with the headings W-2340 brings back, then in other
 tables.
 
+**W-2354 A name for each column of values.** *(New in WP-GR; S16 `shareHeads`, at the end of
+`gridOf`.)* In the last row of headings no name stands over the values of a column it does not reach,
+and no cell holds two names, more than a word space apart (`WORD_GAP_EM`), over the values of two
+columns. Where one does, each name goes to the column it stands over most, if that gives every column
+one name; a name cut at a cell's edge is joined first. If not, the reading is given up: the table is
+read in another way or stays a picture. *Why:*
+names wider than the short values under them, flush right with them, ran over their neighbours'
+columns, and a value stood under the name of the next column. *Origin:* new.
+
 **W-2350 A table over two facing pages.** *(New in WP-GR; S16 `facingTables`, after W-2158.)* The
 rules of the left half run off its page at the fold, those of the right half start at the page's
 edge (`FOLD_REACH`), and their rows stand on the same lines: nine in ten rows of the right half,
