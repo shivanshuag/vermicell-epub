@@ -6430,6 +6430,18 @@ its numbers stood as lines of text. SIDE_TEXT_MIN_LINES (4) lines or more hold u
 in type no larger than the body's, and they are half the lines there or more. *Origin:* W-114.
 *Could go wrong:* a photo with four short captions close around it takes them in as pixels.
 
+**W-2343 A small drawing in its context.** *(New in WP-GR; S16 `inContext`, W-114 step 2; W-69.)* A
+drawing under 10 by 6 body sizes with no text on it was an ornament and went. It stays when the page
+uses it. Within a body size of it, in type no larger than the body's by a tenth, stands a mark: a
+formula going on with a sign, a letter, index or atom's name of 8 characters at most, or two numbers
+or more (an axis); no word of four letters. Or an equation's number stands on its row, or, on a
+page with a caption, another drawing of FLOAT_MIN_PATHS strokes within FIGURE_PAIR_GAP_EM (5) body
+sizes. A drawing on the row of a display equation is a term of it: the equation's picture widens to
+hold it whole, unless another line stands in the way. A logo, a licence's badge and a chapter's
+ornament stand alone, beside words or, on a cover, with other logos, and stay out. *Origin:* W-69. *Why:*
+diagrams that are terms of equations, small plots in a grid of panels and the structures of a
+reaction scheme were missing. *Could go wrong:* two logos side by side on a page with a caption come back.
+
 **W-1764 A bold head over plain cells.** *(New in WP-GC; S16 `gridOf`, W-130.)* A second row that
 opens in lower case is taken for the header's wrapped second line. Not when every cell of the
 first row is filled and bold and nothing under it is, save the rows' own names in the first column:

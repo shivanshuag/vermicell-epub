@@ -415,3 +415,4 @@ out.
 | WP-IF, rows with borders | 2026-12-27 | PDF, tables. A tall row between two borders is one row and not three (W-2220). A first row that is like the rows below names no column, and a sentence over a table's frame is no row of it (W-2221). |
 | WP-GR, content marked as decoration | 2026-12-27 | PDF, furniture. Cells of tables, page numbers of lists, formulas and the numbers of charts that a file marks as decoration are kept (W-2340), and a chart's picture takes in its whole axis (W-2341). A first row of measured figures is data, not headings (W-2344). |
 | WP-GR, labels of stored pictures | 2026-12-27 | PDF, figures. A chart stored as a picture keeps the numbers and names printed on it, which stood as loose lines beside it (W-2342). |
+| WP-GR, small drawings | 2026-12-27 | PDF, figures. A small drawing that is a term of an equation, a panel of a figure or a part of a scheme is no longer dropped as an ornament (W-2343). |

@@ -5698,6 +5698,60 @@ function chartPicture(box: Box, lines: Line[], captionLines: Set<Line>, B: numbe
   return labels.length >= SIDE_TEXT_MIN_LINES && 2 * labels.length >= on.length;
 }
 
+/** W-2343: a drawing stands on the row of an equation, in it or next to it. */
+const onRowOf = (drawing: Box, eq: Box, B: number) =>
+  yOverlap(drawing, eq) >= 0.5 * Math.min(drawing.height, eq.height) &&
+  drawing.x <= right(eq) + B &&
+  eq.x <= right(drawing) + B;
+
+/** W-2343: a sign that ties what stands beside it into a formula. */
+const FORMULA_SIGN = /[=≡≅≃≈∝→←↔⇌⟶⟵+−×⊗⊕∘(){}[\]]/u;
+/** W-2343: an equation's number. */
+const EQUATION_NUMBER = /^\(\p{L}?[\p{Nd}.]{1,7}\p{Ll}?\)$/u;
+
+/**
+ * W-2343: a small drawing the text or a figure around it uses, so no ornament. Beside it stands
+ * - a mark in the body's type or smaller: a letter, an index, a short name of an atom, a formula
+ *   that goes on from it with a sign, or two numbers or more (an axis);
+ * - or an equation's number on its row;
+ * - or, on a page with a caption, another drawing of FLOAT_MIN_PATHS strokes, FIGURE_PAIR_GAP_EM
+ *   away at most (`drawings`).
+ * A logo, a licence's badge and a chapter's ornament stand alone, beside words or, on a cover,
+ * with other logos.
+ */
+function inContext(
+  c: { box: Box; paths: PathBox[] },
+  drawings: Array<{ box: Box; paths: PathBox[]; panel?: unknown }>,
+  lines: Line[],
+  labels: Line[],
+  B: number,
+): boolean {
+  const middle = c.box.y + c.box.height / 2;
+  const marks = [...lines, ...labels].filter(
+    (l) =>
+      l.size <= 1.1 * B &&
+      !/\p{L}{4}/u.test(l.text) &&
+      near(l.box, c.box, B) &&
+      !LONE_BULLET.test(l.text.trim()),
+  );
+  const named = marks.some((l) => {
+    const t = l.text.trim();
+    return FORMULA_SIGN.test(t) || (/\p{L}/u.test(t) && [...t].length <= 8);
+  });
+  if (named || marks.filter((l) => /\p{Nd}/u.test(l.text)).length >= 2) return true;
+  if (
+    lines.some(
+      (l) => EQUATION_NUMBER.test(l.text.trim()) && Math.abs(l.baseline - middle) <= c.box.height,
+    )
+  )
+    return true;
+  return drawings.some((o) => {
+    if (o === c || o.panel || o.paths.length < FLOAT_MIN_PATHS) return false;
+    if (centreIn(c.box, o.box) || centreIn(o.box, c.box)) return false;
+    return near(o.box, c.box, FIGURE_PAIR_GAP_EM * B);
+  });
+}
+
 /**
  * W-2080: on a page past the path cap, what its first paths alone still draw where nothing was
  * found. With all its dots a map can reach across the page, which makes it the page's ground.
@@ -5766,6 +5820,8 @@ export function detectPageFloats(
   if (grounds.lines.size) given.any = true;
   const clusters = graphicClusters(page, m, lines, captionLines, panels, grounds.paths, repeated);
   const panelText = new Set<Line>();
+  const terms: Box[] = [];
+  let displays: Box[] | undefined;
   for (const c of clusters) {
     // W-681: a text panel taken off a figure is the page's text, never a picture of it.
     if (c.panel) continue;
@@ -5887,8 +5943,21 @@ export function detectPageFloats(
       c.box.width < 10 * B &&
       c.box.height < 6 * B &&
       !namedParts(c, lines, captionLines, B)
-    )
-      continue; // a small vector ornament stays out (W-69)
+    ) {
+      // A small vector ornament stays out (W-69). W-2343: a term of a display equation is in
+      // that equation's picture; another drawing in its context is a figure.
+      if (!inContext(c, captions.length ? clusters : [], lines, chartLabels(page), B)) continue;
+      displays ??= equations(
+        page,
+        lines.filter((l) => !captionLines.has(l)),
+        m,
+        new Set(),
+      ).map((e) => e.box);
+      if (displays.some((e) => onRowOf(c.box, e, B))) {
+        terms.push(c.box);
+        continue;
+      }
+    }
     if (!cap && c.images > 0 && inside.length === 0 && c.paths.length < FLOAT_MIN_PATHS) continue; // a plain picture: S16 places the image itself (W-80)
     if (art) {
       clusters.push(...art.pictures.filter(doubtful));
@@ -6431,6 +6500,14 @@ export function detectPageFloats(
     const tail = splitCitation(page, e);
     const body = e.lines.filter((l) => l !== e.numberLine);
     if (tail.length) e.box = union(body.map((l) => l.box));
+    // W-2343: its drawn terms are whole in its picture, where no other line stands in the way.
+    for (const t of terms.filter((b) => onRowOf(b, e.box, B))) {
+      const whole = union([e.box, t]);
+      const others = page.lines.some(
+        (l) => l !== e.numberLine && !e.lines.includes(l) && centreIn(l.box, whole),
+      );
+      if (!others) e.box = whole;
+    }
     const free = lines.filter((l) => !taken.has(l) && !e.lines.includes(l));
     takeStrays(e, free, B);
     pullMarks(page, e, free, B);
@@ -6471,6 +6548,10 @@ export function detectPageFloats(
       1,
     );
   }
+  // W-2343: a term no equation's picture came to hold is a picture of its own.
+  for (const t of terms)
+    if (!regions.some((r) => xOverlap(t, r.box) > 0 && yOverlap(t, r.box) > 0))
+      make("figure", t, []);
   looseScripts(page, m);
   panelsTogether(page, regions, B);
   // Not in W-2080's second look, which does not see the figure the first one left whole.
