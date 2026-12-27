@@ -303,6 +303,39 @@ describe("W-2269 entries by author and year, with no numbers", () => {
     const got = paras([...book("Banks", 2001), ...run, ...book("Dowling", 2005)]);
     expect(got.map((p) => p.length)).toEqual([3, 3, 3]);
   });
+  /** An entry of another language's author, whose second line opens with a page range. */
+  const other = (name: string, year: number, x = 50): Item[] => [
+    at(`${name}. (${year}). 수업에서의 ${words(40)} 전략`, x, 350),
+    at("분석. 수학교육, 64(3),", 62, 350),
+    at("417-436.", 62),
+  ];
+  it("go on in the entries above whose names have no comma: W-2366 (should fire)", () => {
+    const own = [
+      ...other("김나희, 장혜원", 2025),
+      at("교육부. (2022). 교육과정 총론. 제2022-33호.", 50),
+      ...other("오영열", 2019),
+    ];
+    const got = paras([...own, ...names.flatMap((n, k) => book(n, 2001 + k))]);
+    expect(got.map((p) => p.length)).toEqual([3, 1, 3, 3, 3, 3, 3]);
+  });
+  it("leaves the end of a text above, with a year and pages: W-2366 (should not fire)", () => {
+    const text = [
+      at(`그 연구는 ${words(48)} and`, 50, 350),
+      at(`it ${words(50)} in`, 50, 350),
+      at("the end (2019), pp. 3-4.", 50),
+    ];
+    const got = paras([...text, ...names.flatMap((n, k) => book(n, 2001 + k))]);
+    expect(got.map((p) => p.length)).toEqual([3, 3, 3, 3, 3]);
+  });
+  it("leaves a line that goes on in small letters: W-2366 (should not fire)", () => {
+    const text = [
+      at(`Data for this ${words(40)} are at example.org/`, 50, 350),
+      at("full#data.", 50),
+      at("sets. J. Things 27, 1611-1618. (2019).", 62),
+    ];
+    const got = paras([...text, ...names.flatMap((n, k) => book(n, 2001 + k))]);
+    expect(got[0]?.length).toBeGreaterThan(1);
+  });
   it("leaves the text above the list at the same edge (should not fire)", () => {
     const text = [
       at(`We thank ${words(48)} and`, 50, 350),

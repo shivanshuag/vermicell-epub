@@ -1317,7 +1317,11 @@ function markAuthored(infos: LineInfo[], bodySize: number) {
     // Indented first lines open with a name one and all: the second lines of a hanging list do not.
     const named = entries.every((k) => AUTHORED.test((infos[k] as LineInfo).line.text));
     if (turnover < first.left && !named) continue;
-    for (const k of turnover < first.left ? entries.slice(0, -1) : entries) {
+    const marked =
+      turnover < first.left
+        ? entries.slice(0, -1)
+        : [...entriesAbove(infos, from, turnover), ...entries];
+    for (const k of marked) {
       Object.assign(infos[k] as LineInfo, { turnover, entry: true });
       initialsRunOn(infos, k, turnover);
     }
@@ -1344,6 +1348,31 @@ function authoredRun(infos: LineInfo[], from: number, turnover: number) {
     entries.push(end);
   }
   return { entries, end };
+}
+
+/**
+ * W-2366: the first lines of the same list's entries above the line at `from`, whose names are
+ * written otherwise: a Korean, Chinese or Japanese list sets its own language's authors first, with
+ * no comma and first name after the surname. Each stands at the entries' two edges and holds a year
+ * and a source, and opens with no small letter. The topmost has a second line: the last line of a
+ * text above may hold them too.
+ */
+function entriesAbove(infos: LineInfo[], from: number, turnover: number): number[] {
+  const at = (infos[from] as LineInfo).left;
+  const found: number[] = [];
+  let text = "";
+  for (let k = from - 1; k >= 0; k--) {
+    const b = infos[k] as LineInfo;
+    text = `${b.line.text} ${text}`;
+    if (near(b.left, turnover) && !b.item) continue;
+    if (!near(b.left, at) || b.item || !YEAR.test(text) || !SOURCE.test(text)) break;
+    if (/^\P{L}*\p{Ll}/u.test(b.line.text)) break;
+    found.unshift(k);
+    text = "";
+  }
+  while (found.length && !near((infos[(found[0] as number) + 1] as LineInfo).left, turnover))
+    found.shift();
+  return found;
 }
 
 /**

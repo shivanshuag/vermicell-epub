@@ -3957,6 +3957,15 @@ well. The lines of such an entry are joined as text, so a file's name after an a
 lines it goes on from (`inlineContent`). *Why:* the first entry of a list was cut before
 "Hypertension 60, 163–171". Test: `entry-runs-on.test.ts`, `wpdw-round.test.ts`.
 
+**W-2366 Entries above, by authors named otherwise.** *(New in WP-HR; S9 `entriesAbove`; changes
+W-2269.)* A Korean, Chinese or Japanese list sets its own language's authors first, with no comma and first
+name after the surname. W-2269 began at the first name it knew, and the entries above were cut before each
+of their second lines or ran together. A line above at the first edge, up to the next such line,
+now is an entry too when it holds a year and a source and opens with no small letter; the first other
+line ends the list. The
+topmost entry must have a line at the second edge, for the last line of a text above may hold a year and
+pages as well. Test: `entry-runs-on.test.ts`.
+
 **W-2264 What is no turnover of a numbered item.** *(New in WP-HR; S9 `ownLine`, `markParted`; changes
 W-2185, W-2186.)* A line at the hanging indent does not go on with the item when both it and the line above
 end in a piece set apart: after a gap of an em or more it starts at an edge that `PARTED_MIN` lines share, or is
