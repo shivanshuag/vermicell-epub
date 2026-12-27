@@ -3073,6 +3073,26 @@ same page at the same left (rounded to 1 pt) at least 3 times, is artifact furni
 journals hide such a column of codes under an update badge; it read as five paragraphs of
 "a1111111111" on a paper's first page.
 
+**W-2340 Content marked as decoration.** *(New in WP-GR; S5 `artifactContent`; W-05.)* Some PDFs
+mark parts of the page itself as decoration ("Artifact"): the numbers of a table, the values and
+axes of a chart, the page numbers of a list, a formula. W-05 left them out. An Artifact line is
+content when it stands inside the page's middle (ARTIFACT_EDGE_SHARE) and does not repeat: its
+words are on fewer pages than a running head's, and a line without letters has not the same text at
+the same place elsewhere and does not count the pages. Its letters are of a script the page's other
+text has (else they come from a broken letter table), and it is no part of a block of
+LETTERHEAD_MAX_LINES (12) lines or fewer that reaches the edge. Then:
+- a cell between level rules of one extent, TABLE_RULES (4) or more in the middle, is text, down to
+  the last row at the page's foot, and so is any held line on its row. Rules crossed by a shape with
+  two lines in it at most (a bar, a curve) are a chart's grid, not a table. A column's heading may
+  repeat on the table's next pages: TABLE_RULES or more of the column's cells stand under it;
+- a column of numbers, each on the row of a text line, is text: a list's page numbers;
+- a line within LABEL_GAP_EM (2 body sizes) of a drawing or picture, or level with a grid line, is
+  held (as W-05 holds sentences): the figure takes it as its label, or it comes back as text. A
+  frame around ordinary text is no drawing;
+- the rest is text.
+*Origin:* new. *Why:* half of a table's columns, whole equations and the axes of a report's charts
+were missing. *Could go wrong:* a mark set once in the middle of a page (a printer's note) comes back.
+
 ### S6 Reading order and columns (per page)
 
 **W-1610 Columns interrupted by pictures.** *(New in WP-EP, S6.)*
@@ -6015,6 +6035,20 @@ Tanzania" over the row for Nigeria). When every column has a name in the heading
 row under it is no bolder than the rest and holds figures of the same kind as those below, it is
 data. Not when it only numbers the columns ("1", "2", "3"), or has a word over a column of figures.
 
+**W-2344 A first row of measured figures.** *(New in WP-GR; S16 `gridOf`, `measured`.)* A first row
+whose cells, two or more, are all figures with a decimal mark, over another such row, is data: the
+table has no headings. Else a narrow screen gave each value the figure at its column's top as its
+name. Years, counts and a row with a word stay headings. *Origin:* new. *Why:* the right half of a
+table over two pages. *Could go wrong:* columns headed by decimal levels only ("0.05", "0.01") over
+such figures lose their headings.
+
+**W-2345 Reaches of headings that meet.** *(New in WP-GR; S16 `gridOf`.)* A heading over several
+columns, cut at their lines, gave each piece a reach of its own. Pieces that read on, a word space
+apart (`WORD_GAP_EM`), are one cell over all their columns; a reach ends where another heading starts.
+Else the row had more columns than the table, and a narrow screen named the last column's values after
+the wrong heading. *Origin:* new. *Why:* seen with the headings W-2340 brings back, then in other
+tables.
+
 **W-2158 A table cut below its headings.** *(New in WP-HU; `s16-table-continued.ts`, after W-2155.)*
 When a table's region starts too low on its page, its headings and first rows stand outside it, and
 the first row inside named every column ("990", "WIN 209"). When the line right over the table stands
@@ -6379,6 +6413,14 @@ becomes a picture.
 "Table I" alone in a cell of a row is no caption when the table has another by it. It was taken
 first; the real caption then looked for a table of its own, and found the tick labels of the chart
 in the next column, which was lost with it.
+
+**W-2341 A chart's whole grid.** *(New in WP-GR; S16 `withGridTicks`, W-114 step 2; W-152.)* A
+drawn chart's box is its bars, which may reach only part of its grid's height: the upper numbers of
+its axis stood outside. The box takes in the Artifact numbers beside it, GRID_TICKS (3) or more in a
+column, each level with a rule of the box's own extent, and those rules, as long as each rule is
+within half the box's height of the part already held and no line of text comes in. *Origin:* new.
+*Why:* a report's charts had no axis, or had its numbers as loose lines. *Could go wrong:* two charts
+set close together with one axis share the box of the first.
 
 **W-1764 A bold head over plain cells.** *(New in WP-GC; S16 `gridOf`, W-130.)* A second row that
 opens in lower case is taken for the header's wrapped second line. Not when every cell of the

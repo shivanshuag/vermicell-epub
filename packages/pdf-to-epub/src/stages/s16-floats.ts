@@ -1739,6 +1739,57 @@ function chartLabels(page: PageLines): Line[] {
   );
 }
 
+/** W-2341: a chart's grid has this many numbers down its side or more. */
+const GRID_TICKS = 3;
+
+/**
+ * W-2341: a chart's box with its whole grid: GRID_TICKS or more Artifact numbers (`labels`) in a
+ * column beside it, each level with a rule of the box's own extent. The bars may reach only part
+ * of the grid's height, so its upper numbers stood outside. The box takes no line of text in.
+ */
+function withGridTicks(
+  page: PageLines,
+  box: Box,
+  lines: Line[],
+  labels: Line[],
+  bodySize: number,
+): Box {
+  const grid = (page.paths ?? [])
+    .map((p) => p.box)
+    .filter(
+      (r) =>
+        r.height <= 0.2 * bodySize &&
+        Math.abs(r.x - box.x) <= bodySize &&
+        Math.abs(right(r) - right(box)) <= bodySize,
+    );
+  if (grid.length < GRID_TICKS) return box;
+  const level = (l: Line, r: Box) =>
+    Math.abs(l.box.y + l.box.height / 2 - r.y) <= 0.5 * l.size &&
+    (Math.abs(r.x - right(l.box)) <= 2 * bodySize || Math.abs(l.box.x - right(r)) <= 2 * bodySize);
+  const ticks = labels.flatMap((l) => {
+    const r = /\p{Nd}/u.test(l.text) && !/\p{L}{3}/u.test(l.text) && grid.find((g) => level(l, g));
+    return r ? [{ l, r }] : [];
+  });
+  const column = ticks.filter(
+    (t) =>
+      ticks.filter((o) => Math.abs(right(o.l.box) - right(t.l.box)) <= 0.5 * t.l.size).length >=
+      GRID_TICKS,
+  );
+  // One chart's grid: from one rule to the next no further than half the box's height.
+  const step = box.height / 2;
+  let [top, foot] = [box.y, bottom(box)];
+  const joined = (t: { r: Box }) => t.r.y >= top - step && t.r.y <= foot + step;
+  for (let pass = 0; pass < column.length; pass++)
+    for (const t of column.filter(joined)) {
+      top = Math.min(top, t.r.y);
+      foot = Math.max(foot, t.r.y);
+    }
+  const own = column.filter(joined);
+  if (own.length < GRID_TICKS) return box;
+  const grown = union([box, ...own.flatMap((t) => [t.l.box, t.r])]);
+  return lines.some((l) => centreIn(l.box, grown) && !centreIn(l.box, box)) ? box : grown;
+}
+
 /**
  * W-864: the indexes of the level rules that make one chart grid each: FLOAT_GRID_MIN_LINES or
  * more thin rules of one left edge and width, evenly spaced (the largest gap at most
@@ -5886,6 +5937,7 @@ export function detectPageFloats(
           ? all.filter((l) => !onPanel(l) || centreIn(l.box, c.box))
           : all;
       c.box = growOverLabels(c.box, from, captionLines, m, false, pastCap);
+      if (c.drawn && artLabels.length) c.box = withGridTicks(page, c.box, lines, artLabels, B);
       // W-981 (new in WP-AX): and the rest of a legend it holds a key of.
       if (c.drawn) {
         const keyed = legendKeys(page, c.box, from, captionLines, m);

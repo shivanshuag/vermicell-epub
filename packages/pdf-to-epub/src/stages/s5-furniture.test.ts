@@ -866,7 +866,8 @@ describe("W-104 page list names each number once (check round)", () => {
     expect(art.filter((l) => l.artifactSentence).map((l) => l.text)).toEqual(
       [...sources, ...note].map((l) => l.text),
     );
-    expect(art.filter((l) => !l.artifactSentence).map((l) => l.text)).toEqual([
+    const out = r.pages.flatMap((p) => p.lines).filter((l) => l.furniture && !l.artifactSentence);
+    expect(out.map((l) => l.text)).toEqual([
       "20 to 24",
       "2024",
       notice(0).text,

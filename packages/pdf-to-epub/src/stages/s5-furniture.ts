@@ -40,6 +40,7 @@ import type {
 import { ADDRESS, CREDIT_SHAPE } from "./credit-text.ts";
 import { lineText } from "./s2-characters.ts";
 import { CAPTION_START, FIGURE_MIN_EM, KIND_OF_CAPTION } from "./s16-floats.ts";
+import { letterScript } from "./s16-language.ts";
 import { LEDGER_EDGE_SHARE } from "./s19-ledger.ts";
 import { CJK_CHAR, UNSPACED_WORD_CHARS } from "./scripts.ts";
 
@@ -129,6 +130,12 @@ const FOLIO_PLACE_LINES = 3;
 const ARTIFACT_SENTENCE_MIN_WORDS = 4;
 /** W-05 (WP-K2): a stack this many words long reads as prose with no full stop. */
 const ARTIFACT_SENTENCE_LONG_WORDS = 7;
+/** W-2340: a block of Artifact lines at the page's edge is a letterhead's up to this many lines. */
+const LETTERHEAD_MAX_LINES = 12;
+/** W-2340: rules of one extent that make a table, and numbers in a list's column, at least. */
+const TABLE_RULES = 4;
+/** W-2340: a label stands at most this far from its drawing, in body sizes. */
+const LABEL_GAP_EM = 2;
 /** W-160 (WP-K2): fewer numbers down a margin than this are no line numbering. */
 const LINE_NUMBER_MIN_RUN = 5;
 /** W-160 (WP-K2): the most a margin line number rises from one to the next (every fifth line). */
@@ -206,6 +213,9 @@ export function detectFurniture(
   const pagesWithText = pages.filter((p) => p.lines.length > 0).length;
   const rare = (n: number) =>
     n <= 1 || (n < RUNNING_HEAD_MIN_REPEAT && n < WATERMARK_MIN_FRACTION * pagesWithText);
+  const artifactLines = pages.flatMap((page) =>
+    page.lines.filter(isArtifact).map((line) => ({ line, index: page.index })),
+  );
   for (const page of pages) {
     const art = page.lines.filter(isArtifact);
     const prose = artifactProse(art.filter(bodyLike), shape.pitch);
@@ -277,10 +287,21 @@ export function detectFurniture(
         for (const stack of artifactStacks(lines, (shape.pitch * size) / shape.size))
           if (stack.some((l) => once.has(l))) for (const l of stack) once.add(l);
     }
+    // W-2340: small figures, cells and formulas inside the page's middle, which do not repeat.
+    const keeps = (l: Line) => prose.has(l) || sentences.has(l) || held(l) || once.has(l);
+    const others = new Set(art.filter(keeps));
+    const content = artifactContent(art, others, page, artifactLines, rare, shape);
+    for (const l of content.text) prose.add(l);
+    // A held line on the row of such a cell is a cell of the same table.
+    const sameRow = (l: Line) =>
+      content.text.some((o) => Math.abs(o.baseline - l.baseline) <= 0.3 * o.size);
+    for (const l of art) if (others.has(l) && !prose.has(l) && sameRow(l)) prose.add(l);
+    if (content.text.length || content.labels.size) fire("W-2340");
     for (const line of art)
       if (!prose.has(line)) {
         tag(line, "artifact", "W-05");
-        if (sentences.has(line) || held(line) || once.has(line)) line.artifactSentence = true;
+        if (sentences.has(line) || held(line) || once.has(line) || content.labels.has(line))
+          line.artifactSentence = true;
       }
   }
 
@@ -1047,6 +1068,161 @@ export function sentenceLike(text: string): boolean {
   const stop = /[.!?。！？]["'”’)]*$/u.test(text.trim());
   // Scripts with no case (Hebrew, Arabic, Chinese) say nothing by case: only a full stop.
   return stop || (cased.length * 2 > words.length && words.length >= ARTIFACT_SENTENCE_LONG_WORDS);
+}
+
+/**
+ * W-2340: the Artifact lines that are the page's content though they are small or have few
+ * letters: a table's numbers, a chart's values, a formula. Furniture stands at the page's edge or
+ * repeats. So a line inside the page's middle is content, unless
+ * - its words are printed on as many pages as a running head's (a line without letters: the same
+ *   text at the same place, or a number that counts the pages);
+ * - its letters are of a script the page's text does not have (a broken letter table);
+ * - it is part of a short block that reaches into the outer ARTIFACT_EDGE_SHARE (a letterhead);
+ *   the rows of a ruled table may.
+ * A label beside a drawing or a picture is held, for S16 to give to the figure or back as text;
+ * a table's cell, a number on a text line's row (a list's page number) and a formula are text.
+ */
+function artifactContent(
+  art: Line[],
+  kept: Set<Line>,
+  page: PageLines,
+  printed: Array<{ line: Line; index: number }>,
+  rare: (pages: number) => boolean,
+  shape: { size: number; pitch: number },
+): { text: Line[]; labels: Set<Line> } {
+  const none = { text: [], labels: new Set<Line>() };
+  if (shape.size <= 0 || shape.pitch <= 0) return none;
+  const edge = ARTIFACT_EDGE_SHARE * page.height;
+  const inMiddle = (l: Line) => l.box.y >= edge && l.box.y + l.box.height <= page.height - edge;
+  const samePlace = (a: Line, b: Line) =>
+    Math.abs(a.baseline - b.baseline) <= a.size && Math.abs(a.box.x - b.box.x) <= a.size;
+  const ownPages = (l: Line) => {
+    const text = l.text.trim();
+    const words = /\p{L}/u.test(text) ? normaliseHead(text) : "";
+    const folio = /^\p{Nd}+$/u.test(text) ? Number(text) - page.index : undefined;
+    return new Set(
+      printed
+        .filter(({ line: o, index }) => {
+          if (words) return normaliseHead(o.text) === words;
+          const t = o.text.trim();
+          return samePlace(l, o) && (t === text || Number(t) - index === folio);
+        })
+        .map((o) => o.index),
+    ).size;
+  };
+  const left = art.filter((l) => !kept.has(l) && /\S/u.test(l.text));
+  if (!left.some(inMiddle)) return none;
+  // Letters of a script the page's text never has come from a broken letter table: left out.
+  const known = new Set([
+    "common",
+    "greek",
+    ...page.lines.flatMap((l) =>
+      art.includes(l) && !kept.has(l) ? [] : [...l.text].map(letterScript),
+    ),
+  ]);
+  const legible = (l: Line) => {
+    const letters = l.text.match(/\p{L}/gu) ?? [];
+    return letters.filter((ch) => !known.has(letterScript(ch))).length <= letters.length / 2;
+  };
+  const right = (b: Line["box"]) => b.x + b.width;
+  const isRule = (b: Line["box"]) => b.height <= 0.2 * shape.size && b.width > shape.size;
+  const paths = page.paths ?? [];
+  const rules = paths.filter((p) => isRule(p.box)).map((p) => p.box);
+  // The rows of a ruled table: level rules of one extent over and under the line, TABLE_RULES or
+  // more of them in the page's middle.
+  // A shape across such a rule with two lines in it at most is a chart's bar or curve, and the
+  // rules its grid.
+  const crossing = paths.filter(
+    (p) =>
+      p.box.width > 0.2 * shape.size &&
+      p.box.height > shape.size &&
+      page.lines.filter(
+        (l) =>
+          l.box.x + l.box.width / 2 > p.box.x &&
+          l.box.x + l.box.width / 2 < right(p.box) &&
+          l.box.y + l.box.height / 2 > p.box.y &&
+          l.box.y + l.box.height / 2 < p.box.y + p.box.height,
+      ).length <= 2,
+  );
+  const isGrid = (rows: Array<Line["box"]>) =>
+    crossing.some(({ box: b }) =>
+      rows.some(
+        (r) =>
+          b.x < right(r) &&
+          right(b) > r.x &&
+          b.y < r.y - 0.2 * shape.size &&
+          b.y + b.height > r.y + r.height + 0.2 * shape.size,
+      ),
+    );
+  const inRuledRow = (l: Line) => {
+    const y = l.box.y + l.box.height / 2;
+    const over = rules.filter(
+      (r) => r.y < y && y - r.y <= 2 * shape.pitch && r.x <= l.box.x && right(r) >= right(l.box),
+    );
+    return over.some((o) => {
+      const same = rules.filter(
+        (r) => Math.abs(r.x - o.x) <= shape.size && Math.abs(right(r) - right(o)) <= shape.size,
+      );
+      const rows = new Set(
+        same.filter((r) => r.y >= edge && r.y <= page.height - edge).map((r) => Math.round(r.y)),
+      );
+      return (
+        rows.size >= TABLE_RULES &&
+        same.some((r) => r.y > y && r.y - y <= 2 * shape.pitch) &&
+        !isGrid(same)
+      );
+    });
+  };
+  const ruled = new Set(left.filter(inRuledRow));
+  const atEdge = new Set<Line>();
+  for (const stack of artifactStacks(art, shape.pitch))
+    if (stack.length <= LETTERHEAD_MAX_LINES && !stack.every(inMiddle))
+      for (const l of stack) atEdge.add(l);
+  const found = left.filter(
+    (l) =>
+      (ruled.has(l) || (inMiddle(l) && !atEdge.has(l) && /[\p{L}\p{N}]/u.test(l.text))) &&
+      legible(l) &&
+      rare(ownPages(l)),
+  );
+  // A column's heading printed again on each page of a long table stands over that column's cells,
+  // TABLE_RULES or more, in the same rules.
+  const cells = found.filter((l) => ruled.has(l));
+  for (const l of left) {
+    if (!ruled.has(l) || found.includes(l) || !inMiddle(l) || !legible(l)) continue;
+    const under = cells.filter(
+      (o) => o.box.y > l.box.y && o.box.x < right(l.box) && right(o.box) > l.box.x,
+    );
+    if (under.length >= TABLE_RULES) found.push(l);
+  }
+  // Numbers set in a column, each on the row of a text line: a list's page numbers.
+  const text = page.lines.filter((l) => !art.includes(l) && !l.furniture && wordCount(l.text) >= 2);
+  const onRow = (l: Line) =>
+    text.some((t) => Math.abs(t.baseline - l.baseline) <= 0.3 * l.size && right(t.box) <= l.box.x);
+  const inList = (l: Line) => {
+    const column = found.filter((o) => Math.abs(right(o.box) - right(l.box)) <= 0.5 * l.size);
+    return column.length >= TABLE_RULES && column.every(onRow);
+  };
+  // A frame around ordinary text (a boxed example) is no drawing.
+  const frames = (b: Line["box"]) =>
+    text.some(
+      (t) =>
+        t.box.x >= b.x && right(t.box) <= right(b) && t.box.y >= b.y && t.box.y <= b.y + b.height,
+    );
+  const shapes = [
+    ...paths.filter((p) => !isRule(p.box)).map((p) => p.box),
+    ...(page.images ?? []).map((im) => im.box),
+  ].filter((b) => (b.width < 0.9 * page.width || b.height < 0.9 * page.height) && !frames(b));
+  const gap = LABEL_GAP_EM * shape.size;
+  const beside = (a: Line["box"], b: Line["box"], dy: number) =>
+    a.x <= right(b) + gap &&
+    b.x <= right(a) + gap &&
+    a.y <= b.y + b.height + dy &&
+    b.y <= a.y + a.height + dy;
+  // A chart's tick label is level with a grid line.
+  const byDrawing = (l: Line) =>
+    shapes.some((b) => beside(l.box, b, gap)) || rules.some((r) => beside(l.box, r, 0));
+  const labels = new Set(found.filter((l) => !ruled.has(l) && !inList(l) && byDrawing(l)));
+  return { text: found.filter((l) => !labels.has(l)), labels };
 }
 
 /** W-05: lines in stacks, each within the line pitch of the next and overlapping it across. */

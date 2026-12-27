@@ -57,6 +57,11 @@ const SCRIPTS: Array<[string, RegExp, string | undefined]> = [
   ["han", /\p{Script=Han}/u, "zh"],
 ];
 
+/** The script of a letter: one of the above, "common" for signs and maths letters, or "other". */
+export const letterScript = (ch: string): string =>
+  SCRIPTS.find(([, re]) => re.test(ch))?.[0] ??
+  (/\p{Script=Common}|\p{Script=Inherited}/u.test(ch) ? "common" : "other");
+
 const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0;
 
 /** W-2134: the least share of small words, and of words with ä or ö, in Finnish. */

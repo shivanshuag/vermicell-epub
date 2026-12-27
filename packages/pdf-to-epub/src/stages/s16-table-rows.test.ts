@@ -477,6 +477,78 @@ describe("W-2156 figures right under a full row of names", () => {
   });
 });
 
+describe("W-2344 a first row of measured figures", () => {
+  const head = (first: string[], second: string[]) =>
+    tableGrid(
+      page(
+        0,
+        [first, second, ["(1.1)", "(2.2)", "(3.3)"]]
+          .flatMap((r, i) =>
+            at(200 + 14 * i, [50, r[0] ?? ""], [180, r[1] ?? ""], [280, r[2] ?? ""]),
+          )
+          .map((l) => ({ ...l, furniture: "float" as const })),
+      ),
+      "t",
+      { x: 50, y: 190, width: 320, height: 42 },
+      10,
+    )?.head;
+
+  it("names no column", () => {
+    expect(head(["− 0.035", "0.456*", "0.024"], ["(0.039)", "(1.338)", "(0.071)"])).toBe(0);
+  });
+  it("is a heading when it holds years or a name", () => {
+    expect(head(["2019", "2020", "2021"], ["0.1", "0.2", "0.3"])).toBe(1);
+    expect(head(["Rate", "0.5", "0.6"], ["0.1", "0.2", "0.3"])).toBe(1);
+  });
+});
+
+describe("W-2345 a heading cut at the columns' lines", () => {
+  /** A table of five columns whose first row has the given headings, with their widths. */
+  const headed = (...heads: Array<[x: number, width: number, text: string]>) => {
+    const edges = [50, 116, 184, 251, 351, 397];
+    const xs = [60, 138, 209, 294, 360];
+    const row = (y: number, texts: string[]) =>
+      at(y, ...texts.flatMap((t, c): Piece[] => (t ? [[xs[c] as number, t]] : [])));
+    const lines = [
+      ...heads.map(([x, width, text]) => ({ ...line(text, x, 99, { width }), float: "t" })),
+      ...row(111, ["First", "Second", "Next", "Period", ""]),
+      ...[123, 135, 147, 159].flatMap((y) => row(y, ["0.035", "0.456", "0.024", "0.042", "0.089"])),
+    ];
+    const paths = [90, 102, 114, 126, 138, 150, 162].flatMap((y) =>
+      xs.map((_, c) => {
+        const [x, end] = [edges[c] as number, edges[c + 1] as number];
+        return { box: { x, y, width: end - x, height: 0 }, stroke: true, fill: false };
+      }),
+    );
+    const g = tableGrid(
+      page(0, lines, { paths }),
+      "t",
+      { x: 50, y: 88, width: 347, height: 76 },
+      10,
+    );
+    return g?.rows[0]?.map((c) => [c.lines.map((l) => l.text).join(" "), c.span ?? 1]);
+  };
+
+  it("has one reach, and the row as many columns as the table", () => {
+    expect(
+      headed([117, 170, "Stage 2 (evaluation and reviewers feelings)"], [361, 25, "Third"]),
+    ).toEqual([
+      ["", 1],
+      ["Stage 2 (evaluation and reviewers feelings)", 3],
+      ["Third", 1],
+    ]);
+  });
+
+  it("ends where another heading starts", () => {
+    expect(headed([117, 80, "Stage 2"], [235, 60, "Periods"], [361, 25, "Third"])).toEqual([
+      ["", 1],
+      ["Stage 2", 1],
+      ["Periods", 2],
+      ["Third", 1],
+    ]);
+  });
+});
+
 describe("W-2158 a table cut below its headings", () => {
   const rows: Array<[string, string, string]> = [
     ["990", "WIN 209", "WAA20"],

@@ -12,6 +12,9 @@ import { linesToInlines } from "./s18-inlines.ts";
 const right = (b: Box) => b.x + b.width;
 const bottom = (b: Box) => b.y + b.height;
 
+/** W-2344: a figure with a decimal mark, its sign, brackets and stars: no year, no count. */
+const MEASURED = /^[([]?[−–+-]?\p{Nd}*[.,]\p{Nd}+[)\]]?%?\*{0,3}$/u;
+
 /** A path at most this thick (pt) is a rule. */
 const RULE_THICK = 1.5;
 /** A gap between columns, in body sizes, when the table has no vertical rules. */
@@ -2418,6 +2421,12 @@ function gridOf(
     const names = cells.filter((row) => row.flat().some((a) => midY(a) < end)).length;
     head = Math.min(head, Math.max(1, names));
   }
+  // W-2344: a row of measured figures alone, over another such row, names no column.
+  const measured = (row: Atom[][] | undefined) => {
+    const texts = (row ?? []).map((c) => c.map((a) => a.run.text).join("")).filter((t) => t.trim());
+    return texts.length >= 2 && texts.every((t) => MEASURED.test(t.replace(/\s/g, "")));
+  };
+  if (cells.slice(0, head + 1).every(measured)) head = 0;
   // W-2105: a first line of cells that go on for more rows, none set apart, names no column.
   if (cutHead) head = 0;
   // W-2221: a first row whose name starts with the words that later rows' names start with, and
@@ -2576,6 +2585,37 @@ function gridOf(
         c0[c] = [];
         r0[c] = 0;
       }
+    }
+  }
+  // W-2345: a heading cut at the columns' lines gave each piece a reach of its own, and the row
+  // more columns than the table. Pieces that read on, a word space apart, are one heading over all
+  // their columns; a reach ends where another heading starts.
+  const oneHeading = (atoms: Atom[]) => {
+    const sorted = [...atoms].sort((a, b) => a.box.x - b.box.x);
+    let end = sorted[0] ? right(sorted[0].box) : 0;
+    return sorted.every((a) => {
+      const near = a.box.x - end <= WORD_GAP_EM * a.run.size;
+      end = Math.max(end, right(a.box));
+      return near;
+    });
+  };
+  for (const [r, reaches] of spans.entries()) {
+    const row = cells[r] as Atom[][];
+    for (let c = 0; c < cols; c++) {
+      let end = c + (reaches[c] ?? 1);
+      if (end <= c + 1) continue;
+      for (let k = c + 1; k < end; k++) {
+        const joined = [...(row[c] as Atom[]), ...(row[k] as Atom[])];
+        if (row[k]?.length && !oneHeading(joined)) {
+          end = k;
+          break;
+        }
+        end = Math.max(end, k + (reaches[k] ?? 0));
+        row[c] = joined;
+        row[k] = [];
+        reaches[k] = 0;
+      }
+      reaches[c] = Math.min(end, cols) - c;
     }
   }
   // W-1763: the columns a drawn head cell covers count as they did apart: a chart's empty rows
