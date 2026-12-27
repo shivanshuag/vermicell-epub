@@ -499,3 +499,85 @@ describe("W-2390: a sign whose text is only its number in a font of signs", () =
     expect(check(ARROW, "!", ["exclam"])).toBeUndefined();
   });
 });
+
+describe("W-2393: Greek letters that have only their number in the Symbol font", () => {
+  const PI = shape([
+    [0.02, 0],
+    [0.02, 0.66],
+    [0.74, 0.66],
+    [0.74, 0],
+    [0.63, 0],
+    [0.63, 0.6],
+    [0.13, 0.6],
+    [0.13, 0],
+  ]);
+  const GAMMA = shape([
+    [0.02, 0],
+    [0.02, 0.66],
+    [0.56, 0.66],
+    [0.56, 0.5],
+    [0.53, 0.5],
+    [0.5, 0.62],
+    [0.18, 0.62],
+    [0.18, 0],
+  ]);
+  const L = shape([
+    [0.02, 0],
+    [0.02, 0.69],
+    [0.12, 0.69],
+    [0.12, 0.08],
+    [0.52, 0.08],
+    [0.52, 0],
+  ]);
+  const read = (glyphs: Array<[string, number[], string?]>, name = "ABCDEF+P3") => {
+    const all = glyphs.map(([text, path, given = text], i) => ({
+      ...{ glyph: { i }, font: "f", drawn: `${i}`, given, text, uses: 2, path },
+    }));
+    const from = {
+      outline: (_font: string, drawn: string) => all[Number(drawn)]?.path,
+      fontName: () => name,
+    };
+    const { settled } = new GlyphShapes().check(all, from);
+    return all.map((e) => settled.get(e.glyph));
+  };
+
+  it("reads the letter by its number and its drawing (should fire)", () => {
+    expect(read([["P", PI]])).toEqual(["Π"]);
+  });
+
+  it("keeps the letters of a font that has Latin ones, and of an Indian layout (should not fire)", () => {
+    expect(
+      read([
+        ["P", PI],
+        ["L", L],
+      ]),
+    ).toEqual([undefined, undefined]);
+    expect(read([["P", PI]], "ABCDEF+KrutiDev010")).toEqual([undefined]);
+  });
+
+  it("takes a doubtful letter only where another one has proved the numbering", () => {
+    const XI = shape(
+      bar(0.05, 0, 0.6, 0.08),
+      bar(0.12, 0.3, 0.53, 0.38),
+      bar(0.05, 0.58, 0.6, 0.66),
+    );
+    const doubtful: [string, number[]] = ["X", XI];
+    expect(read([["P", PI], doubtful])).toEqual(["Π", "Ξ"]);
+    // the first one read by another rule
+    expect(read([["Π", PI, "P"], doubtful])).toEqual([undefined, "Ξ"]);
+    // a Greek letter with its own text is no proof: such a font's Latin letters are its own
+    expect(read([["Π", PI], doubtful])).toEqual([undefined, undefined]);
+  });
+
+  it("keeps a letter drawn as another sign than its number says (should not fire)", () => {
+    // the first shows a font of this kind, and "R" is still not drawn as "Ρ" is
+    expect(
+      read([
+        ["P", PI],
+        ["R", GAMMA],
+      ]),
+    ).toEqual(["Π", undefined]);
+    expect(read([["D", PI]])).not.toEqual(["Δ"]);
+    expect(read([["T", T]])).toEqual([undefined]);
+  });
+});

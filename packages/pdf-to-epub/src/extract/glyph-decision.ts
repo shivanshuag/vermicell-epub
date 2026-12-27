@@ -395,6 +395,43 @@ export function codedSign(picture: Float32Array, text: string, sign: string): bo
   return own < NAMED && given >= APART * Math.max(own, FLOOR);
 }
 
+/** W-2393: the Greek letters of the Symbol font, at the numbers of the letters A–Z and a–z. */
+const SYMBOL_GREEK = "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖαβχδεφγηιϕκλμνοπθρστυϖωξψζ";
+const symbolGreek = (letter: string) => {
+  const at = letter.toLowerCase().charCodeAt(0) - 97;
+  return SYMBOL_GREEK[letter === letter.toLowerCase() ? at + 26 : at] as string;
+};
+
+/** Latin letters that some face draws much like that Greek letter: no proof of such a font. */
+const LIKE_GREEK = /^[ABEHIKMNOQTXZaeiknotuvw]$/;
+
+/** How far a picture is from the nearest reference of this very character. */
+function nearestExactly(picture: Float32Array, c: string): number {
+  const refs = references();
+  let best = Number.POSITIVE_INFINITY;
+  for (const i of refs.of.get(c) ?? []) best = Math.min(best, distance(picture, refs, i, best));
+  return best;
+}
+
+/**
+ * W-2393: whether a glyph is drawn as the Greek letter that has its text's number in the Symbol
+ * font: "surely", or only "likely", for a font that has shown itself to be numbered so. The letters
+ * themselves are compared, not those drawn alike: "ν" would be an "n", as "η" is much like one.
+ */
+export function numberedGreek(picture: Float32Array, letter: string): "surely" | "likely" | "no" {
+  const own = nearestExactly(picture, symbolGreek(letter));
+  const given = Math.min(
+    nearestExactly(picture, letter.toLowerCase()),
+    nearestExactly(picture, letter.toUpperCase()),
+  );
+  if (own >= NAMED || given < APART * own) return "no";
+  const isPlain = own <= LOOSELY && given >= FAR && given >= LOOSELY_APART * own;
+  if (isPlain && !LIKE_GREEK.test(letter)) return "surely";
+  // some of these fonts have "γ" at "c" and "ω" at "v"
+  const isOther = [...SYMBOL_GREEK].some((c) => nearestExactly(picture, c) < own);
+  return isOther ? "no" : "likely";
+}
+
 /** W-2392: whether a picture is like no character that has a reference. */
 function isUnlikeAll(picture: Float32Array): boolean {
   const refs = references();
@@ -555,6 +592,10 @@ export class GlyphShapes {
   /** W-2292: the fonts one of whose glyphs is the letter or digit it is said to be, and those of
    * Indian layouts. */
   #lettered = new Set<string>();
+  /** W-2393: the fonts one of whose glyphs is the Latin letter it is said to be, and those that draw
+   * the Symbol font's Greek letters at its numbers. */
+  #latin = new Set<string>();
+  #numbered = new Set<string>();
   /** W-2292: the glyphs of the others, and those of them that are drawn like a known character. */
   #signs = new Map<string, { all: Set<string>; known: Set<string> }>();
   /** W-2306: the fonts whose file calls glyphs spaces that draw something, and the faces that
@@ -780,10 +821,51 @@ export class GlyphShapes {
       // the others are taken only from a close picture: a stem is drawn like more than one letter,
       // and a square with an open side like "□"
       if (!STRETCHED.test(v.shape) && this.verdict(e, from).kind !== "differs") continue;
-      const text = signOf(this.#picture(e, from) as Float32Array, v.shape, e.width);
+      const picture = this.#picture(e, from) as Float32Array;
+      // "Π" is drawn as "∏" is: the number of its text tells them apart (W-2393)
+      if (/[A-Za-z]/.test(e.text) && numberedGreek(picture, e.text) === "surely") continue;
+      const text = signOf(picture, v.shape, e.width);
       if (text === undefined || text === e.text) continue;
       this.#read(e, text, from, settled, tally);
     }
+  }
+
+  /** W-2393: the Greek letters whose text is the letter with their number in the Symbol font, in a
+   * font without letters of its own. */
+  #settleNumbered(
+    evidence: GlyphEvidence[],
+    from: GlyphSource,
+    settled: Map<object, string>,
+    tally: GlyphTally,
+  ) {
+    const letters = evidence.filter(
+      (e) => /^[A-Za-z]$/.test(e.given) && e.text.trim() && !this.#masked.has(e.font),
+    );
+    const unlike: GlyphEvidence[] = [];
+    for (const e of letters) {
+      if (this.#latin.has(e.font)) continue;
+      const { kind } = this.verdict(e, from);
+      if (e.text !== e.given) {
+        // another rule read the letter (W-1863)
+        if (kind === "agrees" && e.text === symbolGreek(e.given)) this.#numbered.add(e.font);
+      } else if (kind !== "agrees") {
+        if (kind !== "unchecked") unlike.push(e);
+        // "A" and "Α" are drawn alike
+      } else if (!sameShape(e.text, symbolGreek(e.text))) this.#latin.add(e.font);
+    }
+    const likely: GlyphEvidence[] = [];
+    for (const e of unlike) {
+      // an Indian face's codes are read by its layout (W-1910)
+      if (this.#latin.has(e.font) || hasLegacyName(from.fontName(e.font))) continue;
+      const picture = this.#picture(e, from);
+      const fit = picture ? numberedGreek(picture, e.text) : "no";
+      if (fit === "likely") likely.push(e);
+      if (fit !== "surely") continue;
+      this.#numbered.add(e.font);
+      this.#read(e, symbolGreek(e.text), from, settled, tally);
+    }
+    for (const e of likely)
+      if (this.#numbered.has(e.font)) this.#read(e, symbolGreek(e.text), from, settled, tally);
   }
 
   /** W-2294: the glyphs whose name and shape agree against the text the file gives them. */
@@ -927,6 +1009,7 @@ export class GlyphShapes {
     this.#settleSigns(all, from, settled, tally);
     this.#settleCoded(all, from, settled, tally);
     this.#settleSymbols(all, from, settled, tally);
+    this.#settleNumbered(all, from, settled, tally);
     const unread = this.#settleSpaces(all, from, settled, tally);
     for (const e of all) {
       const v = this.verdict(e, from);

@@ -1995,6 +1995,19 @@ is read by its font's name and its character (`PRIVATE_SIGNS`), if it is drawn a
 W-2291) or, as "≃", "≲" and "≳" are, like no character that has a reference (`FAR`). The capitals
 then take their script form by W-1424. *Why:* "α ? 0.4" says nothing of how the two compare.
 
+**W-2393 A Greek letter whose text is only its number in the Symbol font.** *(New in WP-IG;
+`numberedGreek`, inside the check of W-2295.)* Small Greek fonts often keep the numbers of the old
+Symbol font, where "δ" has the number of "d" and "λ" that of "l", and the file then gives the Latin
+letter. A Latin letter becomes the Greek one with its number (`SYMBOL_GREEK`) if it is drawn as that
+letter (`LOOSELY`) and like nothing its text could be (`FAR`, `LOOSELY_APART`), in a font none of
+whose glyphs is a Latin letter that Greek has not. Letters that some face draws much like the Greek
+one ("a", "i", "u", `LIKE_GREEK`) prove nothing. Once a font has shown a Greek letter at its
+number (here or by W-1863; one with
+its own Greek text is no proof), its others need only be nearer to theirs (`NAMED`, `APART`) and to no other Greek letter: some of these
+fonts have "γ" at "c" and "ω" at "v", and those stay as they are. Faces with an Indian layout (W-1910) are left
+out. The proof counts from its page on: an "a" on an earlier page keeps its text. It adds to W-1863, which tells such letters by their feet and heights and leaves many unread.
+*Why:* "IgGλ" read "IgGl", and "δ" became "d", which nobody can see is wrong.
+
 **W-2292 Signs of fonts without letters.** *(New in WP-IG, extractor, `symbol-fonts.ts`, inside
 the check of W-2295.)* Publishers' symbol fonts put signs at the codes of letters and digits,
 and the file then says "2" for "−", "6" for "×" or "¼" for "=". In a font none of whose glyphs
