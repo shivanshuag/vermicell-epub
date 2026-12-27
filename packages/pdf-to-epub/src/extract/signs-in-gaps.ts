@@ -183,10 +183,13 @@ function gaps(own: Own[], run: Placed, others: Own[]) {
   for (let k = 1; k < own.length; k++) {
     const a = (own[k - 1] as Own).glyph;
     const { glyph: b, from } = own[k] as Own;
-    const holds = others.some(
-      ({ glyph: g }) =>
-        g.x0 >= a.x1 - over && g.x1 <= b.x0 + over && b.x0 - a.x1 >= FREE_SHARE * (g.x1 - g.x0),
-    );
+    const holds = others.some(({ glyph: g }) => {
+      const free = FREE_SHARE * (g.x1 - g.x0);
+      if (b.x0 - a.x1 < free) return false;
+      const isInside = g.x0 >= a.x1 - over && g.x1 <= b.x0 + over;
+      // a bracket set close can reach farther over a stop, and most of it is still in the gap
+      return isInside || Math.min(g.x1, b.x0) - Math.max(g.x0, a.x1) >= free;
+    });
     if (holds) cuts.push({ from, end: a.x1, start: b.x0 });
   }
   return cuts;

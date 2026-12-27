@@ -35,6 +35,15 @@ describe("a run drawn over the place of another font's sign (W-2308)", () => {
     expect(texts(close, number)).toEqual([".@105+3", "0@100+5", "012 is@108+30"]);
   });
 
+  it("is divided where a close-set letter reaches a little over the sign", () => {
+    // ")" and a move over the stop, which starts 0.06 em before the bracket ends
+    const glyphs = run(100, ["c)", 2.5, "In"], "Text");
+    const items = [item(".", 109.45, 3, "Sym"), item("c) In", 100, 22.5, "Text")];
+    expect(texts(items, glyphs)).toEqual([".@109.45+3", "c)@100+10", "In@112.5+10"]);
+    const over = [item(".", 108.4, 3, "Sym"), item("c) In", 100, 22.5, "Text")];
+    expect(texts(over, glyphs)).toEqual([".@108.4+3", "c) In@100+22.5"]);
+  });
+
   it("is divided at each of its signs", () => {
     const glyphs = run(100, ["a", 7, "b", 7, "c"], "Text");
     const items = [
