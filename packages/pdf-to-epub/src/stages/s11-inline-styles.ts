@@ -205,15 +205,25 @@ export function inlineContent(lines: Line[], stats: BookStats): Inline[] {
  * W-1934: a DOI printed with no "https://" is an address too ("10.1038/" then "nature10137"),
  * and a line that opens with a mark no sentence opens with, right before a letter or digit,
  * goes on with the address above it ("…neuroimage.2021" then ".118095, PubMed").
+ * W-2311: after a line-final "_", and after a "." when the next line opens with more of an address
+ * ("https://doi.org/10.1016/j." then "wsif.2018.03.006"; "…/index." then "php?title=x").
  */
 export function urlContinues(end: string, start: string): boolean {
   const e = end.trimEnd();
   if (/^\s/.test(start)) return false;
   if (/(?:^|\s)https?:$/i.test(e)) return start.startsWith("//");
   if (!endsInAddress(e)) return false;
-  if (e.endsWith("/") || ADDRESS_MARK.test(start)) return true;
-  return e.endsWith(".") && /^[^\s/]+\/\S/.test(start);
+  if (/[/_]$/.test(e) || ADDRESS_MARK.test(start)) return true;
+  return e.endsWith(".") && (/^[^\s/]+\/\S/.test(start) || ADDRESS_REST.test(start));
 }
+
+/**
+ * W-2311: what goes on with an address after its line-final ".": a word in small letters with a
+ * digit or an address's mark in it, a file's ending, or a number too long (no year) or too dotted to
+ * open a sentence or an entry.
+ */
+const ADDRESS_REST =
+  /^(?:\p{Ll}[^\s\d?=&_]*[\d?=&_]|(?:pdf|html?|php|aspx?|jsp)(?![\p{L}\p{N}])|(?!(?:1[5-9]|20)\d\d(?!\d))\d{4}|\d+\.\d)/u;
 
 /** W-1934: the mark an address goes on with on its next line, and a letter or digit after it. */
 const ADDRESS_MARK = /^[./_?=&%#~][\p{L}\p{N}]/u;

@@ -372,6 +372,27 @@ describe("W-1445 a URL broken over a line end joins without a space", () => {
     expect(urlContinues("the ratio 10.5/", "nature")).toBe(false);
     expect(urlContinues("as in the paper", ".118095")).toBe(false);
   });
+
+  it("W-2311: joins an address broken after a dot or a low line", () => {
+    const doi = "see https://doi.org/10.1016/j.";
+    expect(urlContinues(doi, "wsif.2018.03.006")).toBe(true);
+    expect(urlContinues("https://doi.org/10.1080/18902138.2014.", "892289")).toBe(true);
+    expect(urlContinues("https://doi.org/10.1016/j.jadohealth.", "2017.11.065")).toBe(true);
+    expect(urlContinues("https://doi.org/10.1006/jmva.1995.", "1083. URL")).toBe(true);
+    expect(urlContinues("https://www.example.org/report.", "2019. A second title")).toBe(false);
+    expect(urlContinues("https://www.example.org/index.", "php?title=Main")).toBe(true);
+    expect(urlContinues("https://www.example.org/rules_v0.9.en.", "pdf")).toBe(true);
+    expect(urlContinues("https://www.example.org/The_Making_of_a_", "South_Town")).toBe(true);
+    // What follows the address is a new sentence, a new entry or a name in small letters.
+    expect(urlContinues("https://www.example.org/a.pdf.", "Retrieved in 2012")).toBe(false);
+    expect(urlContinues("https://doi.org/10.1007/978-3-319-17464-8_7.", "von Fintel, K.")).toBe(
+      false,
+    );
+    expect(urlContinues("https://doi.org/10.1007/978-3-319-17464-8_7.", "12. Smith, J.")).toBe(
+      false,
+    );
+    expect(urlContinues("as in the paper by j.", "wsif.2018.03.006")).toBe(false);
+  });
 });
 
 const head = (id: string, text: string, level: number, pageIndex = 0): HeadingBlock => ({

@@ -10055,6 +10055,15 @@ book that it does not write as one ("favela-" / "protagoniza"); a break inside a
 unlinked address keeps a word break whose halves are both words, and loses its own hyphen where one
 half is a name or a word the book never writes.
 
+**W-2311 An address goes on after a line-final dot or low line.** *(S11 `urlContinues`, S16 `glue`;
+changes W-1445.)* No space comes in after an address that ends its line in "_", nor after one that
+ends it in "." when the next line opens with a word in small letters that has a digit, "?", "=", "&"
+or "_" in it ("j." / "wsif.2018.03.006"), with a file's ending ("index." / "php?…", "en." / "pdf"), or
+with a number of four digits or more that is no year, or with a dot inside ("1083", "2017.11.065"). A reference list's
+own joins ask the same. *Origin:* new. *Why:* a reference kept whole is joined line by line, and its
+DOI read "j. wsif.2018.03.006". *Could go wrong:* a rest that is one plain word ("org." / "example")
+keeps its space.
+
 **W-1935 A link in a note stays in the note.** *(New in WP-GV; S18 `pageBlocks`, `wrapText`;
 changes W-103.)* Notes were left out of the text a link may go on: an address or title linked in a
 footnote lost its link, or gave it to the same words in the text above. A link that lies on a line

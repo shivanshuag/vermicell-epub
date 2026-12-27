@@ -351,10 +351,8 @@ function glue(a: Inline[], b: Inline[]): Inline[] {
   if (last && /\p{Ll}[-‐]$/u.test(end) && /^\p{Ll}/u.test(start)) {
     // "Computa-" + "tional": a line-end hyphen inside a word (W-50 reading, decided here).
     out[lastIndex] = { ...last, text: end.replace(/[-‐]$/, "") };
-  } else if (last && /[/_.]$/.test(end) && /\S*:\/\/\S*$|\/$/.test(end)) {
-    // A URL broken at a slash or dot runs on with no space.
-  } else if (last && urlContinues(end, start)) {
-    // W-1445: or at its scheme ("http:" + "//…").
+  } else if (last && (end.endsWith("/") || urlContinues(end, start))) {
+    // An address broken at its line's end runs on with no space (W-1445, W-2311).
   } else out.push({ kind: "text", text: " " });
   return [...out, ...b];
 }

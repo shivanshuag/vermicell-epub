@@ -377,3 +377,4 @@ out.
 | WP-HX, outline paragraphs | 2026-12-26 | PDF, headings. Whole paragraphs that a report's outline lists are paragraphs again (W-2276). |
 | WP-HX, bold sentences | 2026-12-26 | PDF, headings. Sentences a report stresses in bold at the start of paragraphs are no headings (W-2277). |
 | WP-HX, capital sections | 2026-12-26 | PDF, headings. Section titles in capitals that were left as text are headings where three set just like them are (W-2278). |
+| Address lines | 2026-12-27 | PDF, addresses. A web address or DOI broken after a dot or a low line at a line's end no longer gets a space there (W-2311). |
