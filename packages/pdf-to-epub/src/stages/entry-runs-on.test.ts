@@ -387,6 +387,62 @@ describe("W-2269 entries by author and year, with no numbers", () => {
   });
 });
 
+describe("W-2382 the rest of an entry set at the entries' first edge", () => {
+  const hung = (name: string, year: number): Item[] => [
+    at(`${name} (${year}), ${words(44)}, in`, 50, 350),
+    at("«Journal of it», v. 4, pp. 11-18.", 78),
+  ];
+  const lead = (name: string, year: number, end: string): Item =>
+    at(`${name} (${year}), ${words(46)}${end}`, 50, 345);
+  it("a publisher and its place go on after a comma (should fire)", () => {
+    const got = paras([
+      lead("Richards G., Palmer R.", 2010, ","),
+      at("Routledge, London.", 50),
+      ...hung("Rieffly B.", 2015),
+      ...hung("Rosati M.", 2012),
+      ...hung("Roy P.", 2019),
+    ]);
+    expect(got.map((p) => p.length)).toEqual([2, 2, 2, 2]);
+    expect(got[0]?.[1]).toBe("Routledge, L");
+  });
+  it("comes to an end where the lines are no list after all (should not fire)", () => {
+    const got = paras([
+      lead("Richards G., Palmer R.", 2010, ","),
+      at("Routledge, London.", 50),
+      at(`the ${words(50)}`, 78, 350),
+      at(`and ${words(50)}`, 78, 350),
+    ]);
+    expect(got.flat().length).toBe(4);
+  });
+  it("a name and its year open an entry, also after a comma (should not fire)", () => {
+    const got = paras([
+      ...hung("Rieffly B.", 2015),
+      ...hung("Rosati M.", 2012),
+      lead("Sen A.", 2001, ", Milano,"),
+      ...hung("Sennett R.", 1999),
+      ...hung("Sharp J.", 2005),
+    ]);
+    expect(got.map((p) => p[0]?.slice(0, 5))).toEqual([
+      "Rieff",
+      "Rosat",
+      "Sen A",
+      "Senne",
+      "Sharp",
+    ]);
+  });
+  it("a name with a second line opens an entry with no year (should not fire)", () => {
+    const got = paras([
+      ...hung("Rieffly B.", 2015),
+      ...hung("Rosati M.", 2012),
+      lead("Sen A.", 2001, ","),
+      at(`Smith, John, ${words(44)}, in`, 50, 350),
+      at("«Journal of it», v. 4, pp. 11-18.", 78),
+      ...hung("Sharp J.", 2005),
+    ]);
+    expect(got.map((p) => p.length)).toEqual([2, 2, 1, 2, 2]);
+  });
+});
+
 describe("W-2268 the document's own DOI under the last entry", () => {
   const text = (t: string) => [{ kind: "text" as const, text: t }];
   const para = (t: string) =>

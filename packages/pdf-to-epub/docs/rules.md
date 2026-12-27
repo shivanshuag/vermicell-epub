@@ -4008,6 +4008,12 @@ line ends the list. The
 topmost entry must have a line at the second edge, for the last line of a text above may hold a year and
 pages as well. Test: `entry-runs-on.test.ts`.
 
+**W-2382 The rest of an entry with no hang.** *(New in WP-HR; S9 `restAtEdge`; changes W-2269.)* In a list by author
+and year whose lines hang, the last line of one entry may stand at the first edge. It is no entry of its own when the
+entry above has its year and stops at a comma, and the line itself has no year and no second line. *Why:* a
+publisher and its place ("Routledge, London.") read like a surname and a first name. *Could go wrong:* an entry of one
+line with no year, below one that stops at a comma, goes on with it. Test: `entry-runs-on.test.ts`.
+
 **W-2264 What is no turnover of a numbered item.** *(New in WP-HR; S9 `ownLine`, `markParted`; changes
 W-2185, W-2186.)* A line at the hanging indent does not go on with the item when both it and the line above
 end in a piece set apart: after a gap of an em or more it starts at an edge that `PARTED_MIN` lines share, or is

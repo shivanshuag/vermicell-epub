@@ -1300,7 +1300,8 @@ function markAuthored(infos: LineInfo[], bodySize: number) {
     const numbered = (b: LineInfo) => b.item !== undefined || /^\s*\p{Nd}+\s/u.test(b.line.text);
     if (turnover < first.left && others.some((b) => near(b.left, turnover) && numbered(b)))
       continue;
-    const { entries, end } = authoredRun(infos, from, turnover);
+    const top = restAtEdge(infos, from, turnover) ?? from;
+    const { entries, end } = authoredRun(infos, top, turnover);
     const most = (test: (text: string) => boolean) =>
       entries.filter((k, n) =>
         test(
@@ -1320,7 +1321,7 @@ function markAuthored(infos: LineInfo[], bodySize: number) {
     const marked =
       turnover < first.left
         ? entries.slice(0, -1)
-        : [...entriesAbove(infos, from, turnover), ...entries];
+        : [...entriesAbove(infos, top, turnover), ...entries];
     for (const k of marked) {
       Object.assign(infos[k] as LineInfo, { turnover, entry: true });
       initialsRunOn(infos, k, turnover);
@@ -1342,12 +1343,29 @@ function authoredRun(infos: LineInfo[], from: number, turnover: number) {
     const b = infos[end] as LineInfo;
     if (near(b.left, turnover)) continue;
     if (!near(b.left, at) || b.item) break;
+    if (end > from && restAtEdge(infos, end, turnover) !== undefined) continue;
     const next = infos[end + 1];
     const text = b.line.text;
     if (!AUTHORED.test(text) && !YEAR.test(text) && !(next && near(next.left, turnover))) break;
     entries.push(end);
   }
   return { entries, end };
+}
+
+/**
+ * W-2382: line k stands at the entries' first edge and is the last line of the entry above it all the
+ * same, set with no hang: that entry has its year and stops at a comma, and this line has no year and
+ * no second line. A publisher and its place ("Routledge, London.") read like a name. The first line
+ * of that entry.
+ */
+function restAtEdge(infos: LineInfo[], k: number, turnover: number): number | undefined {
+  const [b, next] = [infos[k] as LineInfo, infos[k + 1]];
+  if (!/,\s*$/u.test(infos[k - 1]?.line.text ?? "")) return undefined;
+  if (YEAR.test(b.line.text) || (next && near(next.left, turnover))) return undefined;
+  let top = k - 1;
+  while (top > 0 && near((infos[top] as LineInfo).left, turnover)) top--;
+  const dated = infos.slice(top, k).some((x) => YEAR.test(x.line.text));
+  return dated && near((infos[top] as LineInfo).left, b.left) ? top : undefined;
 }
 
 /**
