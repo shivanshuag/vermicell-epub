@@ -15,7 +15,7 @@ import {
   type SpineItem,
 } from "./opf.ts";
 import { HANG_MAX, HANG_MIN, renderBlocks, xhtmlDocument } from "./xhtml.ts";
-import { entry, writeZip, type ZipEntry } from "./zip.ts";
+import { entry, writeZip, type ZipEntry, zipParts } from "./zip.ts";
 
 export const OPF_PATH = "OEBPS/content.opf";
 export const COVER_PAGE = "cover.xhtml";
@@ -279,6 +279,14 @@ export function containerXml(opfPath = OPF_PATH): string {
 
 /** Zips the entries in order after a stored `mimetype` entry. */
 export function zipEpub(entries: ZipEntry[]): Uint8Array {
+  return writeZip(withMimetype(entries));
+}
+
+export function zipEpubParts(entries: ZipEntry[]): Uint8Array[] {
+  return zipParts(withMimetype(entries));
+}
+
+function withMimetype(entries: ZipEntry[]): ZipEntry[] {
   const mimetype = entry("mimetype", encoder.encode("application/epub+zip"), false);
-  return writeZip([mimetype, ...entries.filter((e) => e.name !== "mimetype")]);
+  return [mimetype, ...entries.filter((e) => e.name !== "mimetype")];
 }

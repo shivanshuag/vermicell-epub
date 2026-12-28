@@ -71,10 +71,10 @@ export interface AssembleCounts {
   sizeSplits: number;
 }
 
-export interface AssembleResult {
+export interface AssembleResult<T = Uint8Array> {
   book: EpubBook;
   /** The written bytes; absent when the link check failed after repair. */
-  epub?: Uint8Array;
+  epub?: T;
   counts: AssembleCounts;
   links: LinkCheck;
   warnings: string[];
@@ -428,6 +428,13 @@ function oneContents(blocks: Block[]): Block[] {
 // Assembly
 
 export function assemble(given: AssembleInput): AssembleResult {
+  return assembleWith(given, zipEpub);
+}
+
+export function assembleWith<T>(
+  given: AssembleInput,
+  pack: (entries: ReturnType<typeof epubEntries>) => T,
+): AssembleResult<T> {
   // W-2097: the spaces inside words have done their part in the layout.
   const input = {
     ...given,
@@ -689,7 +696,7 @@ export function assemble(given: AssembleInput): AssembleResult {
   counts.contents = contentsHref ? "linked" : "none";
   counts.sizeSplits = counter.n;
   counts.images = Object.keys(book.images).length;
-  const result: AssembleResult = { book, counts, links, warnings };
+  const result: AssembleResult<T> = { book, counts, links, warnings };
   if (links.dead.length || links.duplicateIds.length) {
     const what = links.dead[0]
       ? `${links.dead[0].file} → ${links.dead[0].href}`
@@ -701,7 +708,7 @@ export function assemble(given: AssembleInput): AssembleResult {
     };
     return result;
   }
-  result.epub = zipEpub(entries);
+  result.epub = pack(entries);
   return result;
 }
 

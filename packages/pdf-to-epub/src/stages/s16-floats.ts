@@ -2192,7 +2192,10 @@ function graphicClusters(
     const g = [...list].sort((a, b) => a.box.y - b.box.y);
     const up = g.map((_, i) => i);
     const root = (i: number): number => {
-      while (up[i] !== i) i = up[i] as number;
+      while (up[i] !== i) {
+        up[i] = up[up[i] as number] as number;
+        i = up[i] as number;
+      }
       return i;
     };
     const grids = new Map<number, number>();
@@ -2212,7 +2215,9 @@ function graphicClusters(
     const out = new Map<number, El[]>();
     g.forEach((e, i) => {
       const r = root(i);
-      out.set(r, [...(out.get(r) ?? []), e]);
+      const group = out.get(r);
+      if (group) group.push(e);
+      else out.set(r, [e]);
     });
     return [...out.values()];
   };

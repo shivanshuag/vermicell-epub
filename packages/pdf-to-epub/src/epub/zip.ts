@@ -78,19 +78,30 @@ export function readZip(zip: Uint8Array): ZipEntry[] {
 }
 
 export function writeZip(entries: ZipEntry[]): Uint8Array {
+  const parts = zipParts(entries);
+  const bytes = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return bytes;
+}
+
+// W-2456: headers share storage. Entry data stays in its original buffer.
+export function zipParts(entries: ZipEntry[]): Uint8Array[] {
+  const parts: Uint8Array[] = [];
   const names = entries.map((e) => encoder.encode(e.name));
-  const localSize = entries.reduce(
-    (n, e, i) => n + 30 + (names[i] as Uint8Array).length + e.raw.length,
-    0,
-  );
+  const localSize = entries.reduce((n, _, i) => n + 30 + (names[i] as Uint8Array).length, 0);
   const centralSize = names.reduce((n, name) => n + 46 + name.length, 0);
   const out = new Uint8Array(localSize + centralSize + 22);
   const view = new DataView(out.buffer);
   const offsets: number[] = [];
+  let bodyBytes = 0;
   let at = 0;
   entries.forEach((e, i) => {
     const name = names[i] as Uint8Array;
-    offsets.push(at);
+    offsets.push(at + bodyBytes);
     view.setUint32(at, 0x04034b50, true);
     view.setUint16(at + 4, 20, true);
     view.setUint16(at + 6, 0x0800, true); // UTF-8 names
@@ -103,8 +114,9 @@ export function writeZip(entries: ZipEntry[]): Uint8Array {
     view.setUint16(at + 26, name.length, true);
     view.setUint16(at + 28, 0, true);
     out.set(name, at + 30);
-    out.set(e.raw, at + 30 + name.length);
-    at += 30 + name.length + e.raw.length;
+    parts.push(out.subarray(at, at + 30 + name.length), e.raw);
+    at += 30 + name.length;
+    bodyBytes += e.raw.length;
   });
   const central = at;
   entries.forEach((e, i) => {
@@ -128,8 +140,9 @@ export function writeZip(entries: ZipEntry[]): Uint8Array {
   view.setUint16(at + 8, entries.length, true);
   view.setUint16(at + 10, entries.length, true);
   view.setUint32(at + 12, at - central, true);
-  view.setUint32(at + 16, central, true);
-  return out;
+  view.setUint32(at + 16, central + bodyBytes, true);
+  parts.push(out.subarray(central));
+  return parts;
 }
 
 let table: Uint32Array | undefined;

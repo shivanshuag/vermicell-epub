@@ -14,6 +14,7 @@ import {
 } from "./constants.ts";
 import type { EpubBook } from "./epub/model.ts";
 import { keepPngs } from "./epub/png.ts";
+import { zipEpubParts } from "./epub/writer.ts";
 import { SourceCache } from "./extract/cache.ts";
 import { addTally, noGlyphs } from "./extract/glyph-decision.ts";
 import { pdfjsExtractor } from "./extract/pdfjs.ts";
@@ -120,7 +121,12 @@ import {
   titleFromPages,
 } from "./stages/s16-title.ts";
 import { qualityGate, textInPictures } from "./stages/s17-quality.ts";
-import { assemble } from "./stages/s18-assemble.ts";
+import {
+  type AssembleInput,
+  type AssembleResult,
+  assemble,
+  assembleWith,
+} from "./stages/s18-assemble.ts";
 import {
   blockText,
   dropLinkIcons,
@@ -287,21 +293,40 @@ export async function convertPdf(
   bytes: Uint8Array,
   options: ConvertOptions = {},
 ): Promise<ConvertResult> {
+  return convertWith(bytes, options, assemble);
+}
+
+/** W-2456: write the returned pieces consecutively to avoid a second book-sized buffer. */
+export function convertPdfParts(
+  bytes: Uint8Array,
+  options: ConvertOptions = {},
+): Promise<ConvertResult<Uint8Array[]>> {
+  return convertWith(bytes, options, (input) => assembleWith(input, zipEpubParts));
+}
+
+type Assembly<T> = (input: AssembleInput) => AssembleResult<T>;
+
+async function convertWith<T>(
+  bytes: Uint8Array,
+  options: ConvertOptions,
+  assemble: Assembly<T>,
+): Promise<ConvertResult<T>> {
   // W-1256, W-1257: what the conversion may keep to avoid making things twice.
   const cacheBytes = Math.max(0, options.cacheBytes ?? CACHE_BYTES);
   const pngs = keepPngs(Math.floor(cacheBytes * CACHE_PNGS_SHARE));
   try {
-    return await convertTwice(bytes, options, new SourceCache(cacheBytes));
+    return await convertTwice(bytes, options, new SourceCache(cacheBytes), assemble);
   } finally {
     pngs.done();
   }
 }
 
-async function convertTwice(
+async function convertTwice<T>(
   bytes: Uint8Array,
   options: ConvertOptions,
   cache: SourceCache,
-): Promise<ConvertResult> {
+  assemble: Assembly<T>,
+): Promise<ConvertResult<T>> {
   const inspect = (options as InspectOptions).inspect;
   // The first pass's look-ins are held back until it is known which pass's result is returned.
   const held: Array<[keyof Inspected, unknown]> = [];
@@ -321,16 +346,22 @@ async function convertTwice(
         } as InspectOptions)
       : options,
     first,
+    assemble,
   );
   if (!first.rerun?.length) {
     replay();
     return result;
   }
-  const second = await convertOnce(bytes, options, {
-    picturePages: first.rerun,
-    cache,
-    started,
-  });
+  const second = await convertOnce(
+    bytes,
+    options,
+    {
+      picturePages: first.rerun,
+      cache,
+      started,
+    },
+    assemble,
+  );
   // W-1880: a second pass that runs out of time is a conversion that did. The first pass's book
   // in its place would be one book on a slow machine and another on a fast one.
   if (second.gaveUp?.code === "error") {
@@ -340,11 +371,12 @@ async function convertTwice(
   return second;
 }
 
-async function convertOnce(
+async function convertOnce<T>(
   bytes: Uint8Array,
   options: ConvertOptions,
   pass: Pass,
-): Promise<ConvertResult> {
+  assemble: Assembly<T>,
+): Promise<ConvertResult<T>> {
   const extractor = options.extractor ?? pdfjsExtractor();
   const { signal, onProgress } = options;
   const inspect = (options as InspectOptions).inspect;
@@ -385,7 +417,7 @@ async function convertOnce(
     report.warnings.push(...warnings);
     if (g) report.gaveUp = g;
   };
-  const giveUp = (g: GiveUp): ConvertResult => {
+  const giveUp = (g: GiveUp): ConvertResult<T> => {
     finish(g);
     return { gaveUp: g, report };
   };
@@ -571,7 +603,7 @@ async function convertOnce(
     // tests, whether its text layer is too broken to convert.
     if (inPart) {
       const own: Pass = { ownText: true, started };
-      await convertOnce(bytes, { ...options, onProgress: undefined }, own);
+      await convertOnce(bytes, { ...options, onProgress: undefined }, own, assemble);
       signal?.throwIfAborted();
       const code = own.verdict?.code;
       if (own.verdict && (code === "broken-text" || code === "garbled")) return giveUp(own.verdict);

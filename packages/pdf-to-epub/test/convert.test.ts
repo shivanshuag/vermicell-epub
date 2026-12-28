@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { convertPdf } from "../src/index.ts";
+import { convertPdf, convertPdfParts } from "../src/index.ts";
 import { epubcheck, hasEpubcheck, repoRoot } from "./epubcheck.ts";
 import { extractor, makePdf } from "./pdf.ts";
 
@@ -43,6 +43,10 @@ describe("convertPdf", () => {
     const a = await convertPdf(pdf, { extractor });
     const b = await convertPdf(pdf, { extractor });
     expect(a.epub).toEqual(b.epub);
+    const result = await convertPdfParts(pdf, { extractor });
+    if (!result.epub) throw new Error("Missing archive");
+    expect(result.epub.length).toBeGreaterThan(1);
+    expect(Buffer.concat(result.epub).equals(a.epub as Uint8Array)).toBe(true);
   });
 
   it("gives up on bytes that are not a PDF", async () => {

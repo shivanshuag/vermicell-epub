@@ -12,7 +12,7 @@ import type {
   PDFDocumentProxy,
   PDFPageProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { MAX_PATHS_PER_PAGE, ROTATION_TOL } from "../constants.ts";
+import { CACHE_BYTES, MAX_PATHS_PER_PAGE, ROTATION_TOL } from "../constants.ts";
 import { encodePng } from "../epub/png.ts";
 import {
   type ItemPlace,
@@ -389,6 +389,11 @@ async function openSession(
         page.cleanup();
       }
     }
+    // W-2454: when the input alone fills the usual cache budget, drop the
+    // document caches between passes. A session already drawing may need them.
+    if (bytes.byteLength >= CACHE_BYTES && !held.page && !images.last) {
+      await doc.cleanup().catch(() => {});
+    }
   }
   return {
     info,
@@ -663,6 +668,18 @@ async function encodeJpeg(
   }
 }
 
+// W-2455: returning to the Node event loop lets the native canvas backend release
+// finished surfaces. Continuing in another microtask can retain a whole page of them.
+export function scheduleDrawing(
+  task: Partial<Pick<ReturnType<PDFPageProxy["render"]>, "onContinue">>,
+) {
+  if (isNode() && typeof setImmediate === "function") {
+    task.onContinue = (resume: () => void) => {
+      setImmediate(resume);
+    };
+  }
+}
+
 async function renderPage(
   doc: PDFDocumentProxy,
   pageIndex: number,
@@ -709,6 +726,7 @@ async function renderPage(
         : {}),
     } as Params);
     keepNoPaths(page);
+    scheduleDrawing(task);
     try {
       await task.promise;
     } catch (err) {

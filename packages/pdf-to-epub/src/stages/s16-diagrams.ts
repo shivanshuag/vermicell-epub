@@ -112,10 +112,17 @@ export function boxDiagrams(page: PageLines, lines: Line[], bodySize: number): B
     }
     return i;
   };
-  for (let i = 0; i < k; i++)
-    for (let j = 0; j < i; j++)
-      if (near((connectors[i] as PathBox).box, (connectors[j] as PathBox).box, link))
-        cParent[cFind(i)] = cFind(j);
+  // W-600: visit only rows that can touch this connector. The later pass
+  // still collects each component in the original order.
+  const rows = connectors.map(({ box }, i) => ({ box, i })).sort((a, b) => a.box.y - b.box.y);
+  for (const [at, { box, i }] of rows.entries()) {
+    const end = bottom(box);
+    for (let next = at + 1; next < rows.length; next++) {
+      const other = rows[next] as { box: Box; i: number };
+      if (other.box.y - link > end) break;
+      if (near(box, other.box, link)) cParent[cFind(i)] = cFind(other.i);
+    }
+  }
   const touched = new Map<number, Set<number>>();
   for (let i = 0; i < k; i++) {
     const r = cFind(i);
@@ -163,7 +170,9 @@ export function boxDiagrams(page: PageLines, lines: Line[], bodySize: number): B
   const groups = new Map<number, number[]>();
   all.forEach((_, i) => {
     const r = find(i);
-    groups.set(r, [...(groups.get(r) ?? []), i]);
+    const group = groups.get(r);
+    if (group) group.push(i);
+    else groups.set(r, [i]);
   });
   const out: Box[] = [];
   for (const g of groups.values()) {

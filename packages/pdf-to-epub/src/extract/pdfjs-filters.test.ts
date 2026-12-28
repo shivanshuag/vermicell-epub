@@ -1,7 +1,7 @@
 // W-1295: pages whose drawing pdf.js would do with SVG filters draw without a document.
 
 import { describe, expect, it } from "vitest";
-import { workerFilterFactory } from "./pdfjs.ts";
+import { pdfjsExtractor, workerFilterFactory } from "./pdfjs.ts";
 
 /** A one-page PDF from its objects (numbered from 1; the catalog first, then the page tree). */
 function rawPdf(objects: string[]): Uint8Array {
@@ -23,7 +23,7 @@ const stream = (dict: string, body: string) =>
 
 /** One page per feature that pdf.js draws with a filter: a transfer function, a luminosity
  * soft mask, an alpha soft mask with a transfer function, a knockout group at half opacity. */
-function featurePdf(): Uint8Array {
+function featurePdf(repetitions = 1): Uint8Array {
   const invert = "<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>";
   const group = "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency";
   const pages = [
@@ -32,7 +32,7 @@ function featurePdf(): Uint8Array {
     // 2: luminosity soft mask
     {
       gs: "<< /SMask << /Type /Mask /S /Luminosity /G 9 0 R >> >>",
-      body: "/G gs 0 0 1 rg 0 0 200 200 re f",
+      body: "q /G gs 0 0 1 rg 0 0 200 200 re f Q ".repeat(repetitions),
     },
     // 3: alpha soft mask with a transfer function
     {
@@ -157,4 +157,71 @@ describe("W-1295 no SVG filters without a document", () => {
     expect(ours.every((r) => typeof r !== "string")).toBe(true);
     expect(ours).toEqual(plain);
   });
+});
+
+it("W-1294/W-2453: a crop through repeated luminosity masks matches a direct drawing", async () => {
+  const bytes = featurePdf(2);
+  async function crop(stream: boolean) {
+    const session = await pdfjsExtractor().open(bytes);
+    try {
+      if (stream) for await (const _ of session.pages());
+      const result = await session.render?.(1, {
+        scale: 2,
+        raw: true,
+        box: { x: 20, y: 20, width: 60, height: 60 },
+      });
+      if (!result?.rgba) throw new Error("Missing mask drawing");
+      expect(result.rgba.width).toBe(120);
+      return Buffer.from(result.rgba.data);
+    } finally {
+      await session.close();
+    }
+  }
+  const plain = await crop(false);
+  expect(plain.subarray(0, 4)).not.toEqual(plain.subarray(-4));
+  expect((await crop(true)).equals(plain)).toBe(true);
+});
+
+it("W-2453: successive independent masks need bounded live canvases", async () => {
+  await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  async function peak(count: number) {
+    const task = pdfjs.getDocument({ data: featurePdf(count), verbosity: 0 });
+    try {
+      const doc = await task.promise;
+      const page = await doc.getPage(2);
+      type Params = Parameters<typeof page.render>[0];
+      type Surface = { canvas: Params["canvas"]; context: Params["canvasContext"] };
+      const factory = (
+        doc as unknown as {
+          canvasFactory: { create(w: number, h: number): Surface; destroy(t: Surface): void };
+        }
+      ).canvasFactory;
+      const create = factory.create.bind(factory),
+        destroy = factory.destroy.bind(factory);
+      const target = create(100, 100);
+      const live = new Set<Surface>();
+      let max = 0;
+      factory.create = (w, h) => {
+        const entry = create(w, h);
+        live.add(entry);
+        max = Math.max(max, live.size);
+        return entry;
+      };
+      factory.destroy = (entry) => {
+        live.delete(entry);
+        destroy(entry);
+      };
+      await page.render({
+        canvas: target.canvas,
+        canvasContext: target.context,
+        viewport: page.getViewport({ scale: 0.5 }),
+      } as Params).promise;
+      expect(max).toBeGreaterThan(0);
+      return max;
+    } finally {
+      await task.destroy();
+    }
+  }
+  expect(await peak(12)).toBe(await peak(3));
 });

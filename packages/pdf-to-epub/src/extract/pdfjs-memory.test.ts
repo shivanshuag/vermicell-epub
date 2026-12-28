@@ -8,6 +8,7 @@ import {
   keepNoPaths,
   keepWholeRecord,
   openDrawing,
+  scheduleDrawing,
 } from "./pdfjs.ts";
 
 const words = "A line of body text so that the page reads as a text page with figures.";
@@ -242,4 +243,20 @@ describe("W-1294 a part of a page drawn with the operators that reach it", () =>
       expect(part.recordedBBoxes).toBeNull();
     }
   });
+});
+
+it("W-2455: Node yields beyond the current microtask before continuing a drawing", async () => {
+  const task: Parameters<typeof scheduleDrawing>[0] = {};
+  scheduleDrawing(task);
+  const order: string[] = [];
+  const resumed = new Promise<void>((resolve) =>
+    task.onContinue?.(() => {
+      order.push("resume");
+      resolve();
+    }),
+  );
+  await Promise.resolve();
+  order.push("microtask");
+  await resumed;
+  expect(order).toEqual(["microtask", "resume"]);
 });

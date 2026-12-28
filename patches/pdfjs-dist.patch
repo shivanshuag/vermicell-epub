@@ -1,0 +1,93 @@
+diff --git a/legacy/build/pdf.worker.mjs b/legacy/build/pdf.worker.mjs
+--- a/legacy/build/pdf.worker.mjs
++++ b/legacy/build/pdf.worker.mjs
+@@ -25989,14 +25989,14 @@
+     itemSize = 2;
+     itemDecode = (dv, offset) => 2 * dv.getUint16(offset);
+   }
+-  const glyphs = [];
+-  let startOffset = itemDecode(view, 0);
+-  for (let j = itemSize; j < loca.length; j += itemSize) {
+-    const endOffset = itemDecode(view, j);
+-    glyphs.push(glyf.subarray(startOffset, endOffset));
+-    startOffset = endOffset;
+-  }
+-  return glyphs;
++  // W-2452: compiled paths are already cached by glyph id.
++  return id => {
++    const offset = id * itemSize;
++    if (!Number.isInteger(id) || id < 0 || offset + 2 * itemSize > loca.length) {
++      return undefined;
++    }
++    return glyf.subarray(itemDecode(view, offset), itemDecode(view, offset + itemSize));
++  };
+ }
+ function lookupCmap(ranges, unicode) {
+   const code = unicode.codePointAt(0);
+@@ -26096,7 +26096,7 @@
+         scaleY = getFloat214(view, i + 6);
+         i += 8;
+       }
+-      const subglyph = font.glyphs[glyphIndex];
++      const subglyph = font.glyphs(glyphIndex);
+       if (subglyph) {
+         cmds.save();
+         cmds.transform([scaleX, scale01, scale10, scaleY, x, y]);
+@@ -26600,7 +26600,7 @@
+     }
+     const path = this.#compiledGlyphs.getOrInsertComputed(glyphId, () => {
+       try {
+-        return this.compileGlyph(this.glyphs[glyphId], glyphId);
++        return this.compileGlyph(this instanceof TrueTypeCompiled ? this.glyphs(glyphId) : this.glyphs[glyphId], glyphId);
+       } catch (ex) {
+         return ex;
+       }
+diff --git a/legacy/build/pdf.mjs b/legacy/build/pdf.mjs
+--- a/legacy/build/pdf.mjs
++++ b/legacy/build/pdf.mjs
+@@ -16728,11 +16728,16 @@
+     if (!filterSpec) {
+       return srcEntry;
+     }
+-    const preparedEntry = this.canvasFactory.create(w, h);
++    // W-2453: software filters can transform the private copy in place.
++    const inPlace = filterSpec.url === "none";
++    const preparedEntry = inPlace ? srcEntry : this.canvasFactory.create(w, h);
++    if (inPlace && backdrop) {
++      sCtx.globalCompositeOperation = "source-over";
++    }
+     const pCtx = preparedEntry.context;
+     pCtx.filter = filterSpec.url;
+     const filterApplied = FeatureTest.isCanvasFilterSupported && pCtx.filter !== "none" && pCtx.filter !== "";
+-    pCtx.drawImage(srcEntry.canvas, 0, 0);
++    if (!inPlace) pCtx.drawImage(srcEntry.canvas, 0, 0);
+     if (FeatureTest.isCanvasFilterSupported) {
+       pCtx.filter = "none";
+     }
+@@ -16757,7 +16762,7 @@
+       }
+       pCtx.putImageData(img, 0, 0);
+     }
+-    this.canvasFactory.destroy(srcEntry);
++    if (!inPlace) this.canvasFactory.destroy(srcEntry);
+     return preparedEntry;
+   }
+   beginSMaskMode(opIdx) {
+@@ -17931,6 +17936,17 @@
+     this.current.startNewPathAndClipBox([0, 0, drawnWidth, drawnHeight]);
+     const scratchCanvas = this.canvasFactory.create(drawnWidth, drawnHeight);
+     if (group.smask) {
++      // W-2453: a restored or nested mask can still need its original pixels.
++      if (this.smaskGroupCanvases.length) {
++        const live = new Set([this.tempSMask?.canvas, this.current.activeSMask?.canvas]);
++        for (const state of this.stateStack) live.add(state.activeSMask?.canvas);
++        for (const mask of this.smaskStack) live.add(mask.canvas);
++        this.smaskGroupCanvases = this.smaskGroupCanvases.filter(entry => {
++          if (live.has(entry.canvas)) return true;
++          this.canvasFactory.destroy(entry);
++          return false;
++        });
++      }
+       this.smaskGroupCanvases.push(scratchCanvas);
+     }
+     const groupCtx = scratchCanvas.context;

@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  pdfjs-dist@6.5.438: f22b32fde80fab98f56f4067deef0dee93e4e43422a4afdccc3ab130762e6f03
+
 importers:
 
   .:
@@ -240,7 +243,7 @@ importers:
         version: 0.8.3
       pdfjs-dist:
         specifier: 6.5.438
-        version: 6.5.438
+        version: 6.5.438(patch_hash=f22b32fde80fab98f56f4067deef0dee93e4e43422a4afdccc3ab130762e6f03)
     devDependencies:
       '@llamaindex/liteparse-wasm':
         specifier: 2.20.0
@@ -1481,7 +1484,7 @@ snapshots:
       pako: 1.0.11
       tslib: 1.14.1
 
-  pdfjs-dist@6.5.438:
+  pdfjs-dist@6.5.438(patch_hash=f22b32fde80fab98f56f4067deef0dee93e4e43422a4afdccc3ab130762e6f03):
     optionalDependencies:
       '@napi-rs/canvas': 1.2.1
 

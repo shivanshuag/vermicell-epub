@@ -1337,6 +1337,6 @@ export interface ConvertOptions {
   wallCapMs?: number;
 }
 
-export type ConvertResult =
-  | { epub: Uint8Array; report: Report; gaveUp?: undefined }
+export type ConvertResult<T = Uint8Array> =
+  | { epub: T; report: Report; gaveUp?: undefined }
   | { epub?: undefined; gaveUp: GiveUp; report: Report };

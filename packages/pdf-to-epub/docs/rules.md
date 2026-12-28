@@ -8932,6 +8932,12 @@ what was left, uncaptioned (the caption sat above an introduction), held over 60
 four times its paths in words, so it was taken for a sidebar. Boxes with no connector (a row of
 callouts), touching cells (a shaded table) and boxes set among running text stay as they were.
 
+*(Changed in the rendering memory round.)* W-600 only compares connectors whose
+vertical extents can be within the link distance. Keep the same inclusive test at
+the boundary and collect connected components in the original drawing order.
+Both W-114 and W-600 append to each group's list instead of repeatedly copying
+every earlier member of a dense drawing.
+
 **W-601 A ruled grid is a table, whatever its cells hold.** *(New in WP-AD; S16 `cellGrid` in
 s16-diagrams.ts; changes W-114 steps 2 and 3 and W-27's frame test.)* A cluster's thin pieces
 (at most `FLOAT_TINT_THIN_EM` × B thick) are its rules: upright pieces at one x (within 1 pt) a
@@ -11930,6 +11936,37 @@ little time and memory on the whole drawing (about 4 bytes an operator, kept wit
 until it is let go); the option is pdf.js's, whose API may change (a test checks the pinned
 version).
 
+Use only a record from an existing whole drawing. A low-resolution preview
+can change which objects a cropped drawing shows, even when every operator
+was recorded. In particular a masked background can disappear.
+
+**W-2452 Read TrueType outlines on demand.** The pinned pdf.js worker reads the two
+location offsets for a glyph when compiling its outline, including components.
+Keeping views of all unused glyphs across many embedded fonts wastes memory.
+The short offsets are in pairs of bytes, the long ones in bytes. An invalid index
+must still yield no outline. CFF uses its own indexing.
+
+**W-2453 Apply software transparency masks in place.** Where pdf.js requests
+no native filter, use its private scratch surface for the pixel transformation.
+A second full-size canvas only copies those pixels. Keep the original mask intact
+for subsequent draws and retain the separate destination for native filters.
+Reusing the original mask or retaining backdrop compositing state would alter
+later drawings. Before starting another mask group, release finished mask
+surfaces absent from both the saved graphics states and the stack of unfinished
+masks. A mask still available to restore must keep its canvas.
+
+**W-2454 Clear document caches between reading and drawing.** When extraction
+of a large document has ended, let pdf.js discard cached fonts and images.
+The rendering pass can reload them. Do this only after page cleanup as
+active render tasks prevent document cleanup. Repeated decoding costs time.
+
+**W-2455 Let finished canvases go between drawing batches.** In Node, resume
+a pdf.js drawing at the next event loop turn. A chain of microtasks keeps native
+canvas allocations resident even after their JavaScript owners are destroyed.
+Use the renderer's existing pauses so a small drawing adds no per-operator work.
+The extra turns can delay rendering on a busy machine. Browser scheduling stays
+with pdf.js.
+
 **W-1295 Pages draw in a browser worker as they do in Node.** *(New in WP-DH;
 `workerFilterFactory` in `src/extract/pdfjs.ts`.)* Where there is no document (a browser's Web
 Worker), the extractor hands pdf.js a filter factory that makes no filter: every kind it asks
@@ -14558,3 +14595,11 @@ note in one non-linear notes file, which KOReader shows once both as a pop-up an
 footnote. Apple Books and Kobo pop-ups were designed around same-file asides: check that they
 still open cross-file notes as pop-ups, and that readers which ignore `linear="no"` do not show
 the notes file in the middle of the reading order.
+
+
+**W-2456 Write the same archive in pieces.** A caller that can write consecutive
+byte arrays may request the ZIP headers and already encoded entry bodies in order.
+The central directory points into the complete archive, including the stored
+mimetype first, even though only headers and filenames share a buffer. This avoids
+a second full copy of an illustrated book. Return pieces only for the chosen pass
+so that retrying with pictured pages cannot append a second ZIP.
