@@ -325,6 +325,32 @@ describe("S10 block types", () => {
     ]);
   });
 
+  it("leaves touching tiles of rules and masks out of scene breaks (W-69)", () => {
+    const tile = (x: number, y: number, mask = false): RawImage => ({
+      id: `mark-${x}-${y}`,
+      box: { x, y, width: 3, height: 1 },
+      pixelWidth: 5,
+      pixelHeight: 2,
+      mask,
+    });
+    const breaks = (images: RawImage[], floats?: BlockContext["floats"]) =>
+      page(
+        [short("An opening sentence."), full("The following sentence.", { y: 165 })],
+        {},
+        ctx({ images, floats }),
+      ).blocks.filter((b) => b.kind === "scene-break");
+    expect(breaks([tile(200, 130)])).toHaveLength(1);
+    const chart = { x: 150, y: 120, width: 100, height: 35 };
+    expect(breaks([tile(200, 130)], [chart])).toHaveLength(0);
+    expect(breaks([tile(200, 130)], [{ ...chart, x: 300 }])).toHaveLength(1);
+    expect(breaks([tile(200, 130), tile(203, 130), tile(197, 130)])).toHaveLength(0);
+    expect(breaks([tile(202.999, 130, true), tile(200, 130, true)])).toHaveLength(0);
+    expect(breaks([tile(200, 130, true), tile(200, 130, true), tile(203, 130, true)])).toHaveLength(
+      0,
+    );
+    expect(breaks([tile(200, 130), tile(203, 140)])).toHaveLength(2);
+  });
+
   it("keeps a linked translation credit badge for S16 while retaining ornaments (W-69)", () => {
     const box = { x: 175, y: 127, width: 50, height: 18 };
     const image = { id: "symbol", box, pixelWidth: 200, pixelHeight: 72 };

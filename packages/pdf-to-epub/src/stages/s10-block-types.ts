@@ -716,8 +716,9 @@ export function classifyBlocks(
     if (cand && b.flow) b.flow.heading = cand;
   }
   pairLabels(blocks, stats);
-  captions(blocks, usableImages(ctx.images ?? [], ctx), stats);
-  ornaments(blocks, usableImages(ctx.images ?? [], ctx), zones, stats, ctx, id);
+  const images = usableImages(ctx.images ?? [], ctx);
+  captions(blocks, images, stats);
+  ornaments(blocks, images, zones, stats, ctx, id);
   sceneGaps(blocks, zones, stats, id, ctx.floats ?? []);
   asides(blocks, stats, ctx, id);
 
@@ -1317,6 +1318,24 @@ function linkedCreditBadge(box: Box, zones: PageZones, ctx: BlockContext) {
   );
 }
 
+// W-69. PDF rules and chart fills can be made of thousands of tiny images.
+// Sort them by row and edge so each one only has to check its neighbour.
+function tiledImages(ctx: BlockContext): Set<RawImage> {
+  const row = (im: RawImage) => Math.round(im.box.y + im.box.height / 2);
+  const pieces = (ctx.images ?? []).filter((im) => tinyImage(im, ctx));
+  pieces.sort((a, b) => row(a) - row(b) || a.box.x - b.box.x);
+  const tiled = new Set<RawImage>();
+  for (const [i, piece] of pieces.entries()) {
+    const next = pieces[i + 1];
+    if (!next || row(piece) !== row(next)) continue;
+    if (next.box.x - (piece.box.x + piece.box.width) < 1) {
+      tiled.add(piece);
+      tiled.add(next);
+    }
+  }
+  return tiled;
+}
+
 function ornaments(
   blocks: Block[],
   images: RawImage[],
@@ -1327,12 +1346,25 @@ function ornaments(
 ) {
   const max = ORNAMENT_MAX_EM * stats.bodySize;
   const m = pageMargins(stats, zones.pageIndex);
-  for (const im of [...(ctx.images ?? [])]) {
-    if (!images.includes(im) && !tinyImage(im, ctx)) continue;
+  const tiled = tiledImages(ctx);
+  const usable = new Set(images);
+  for (const im of ctx.images ?? []) {
+    if (tiled.has(im) || (!usable.has(im) && !tinyImage(im, ctx))) continue;
     if (im.box.width > max || im.box.height > max) continue;
     const centre = im.box.x + im.box.width / 2;
     const textCentre = m.left + m.width / 2;
     if (Math.abs(centre - textCentre) > 0.1 * m.width) continue;
+    // A symbol inside a captured chart belongs to the chart (W-69).
+    if (
+      ctx.floats?.some(
+        (f) =>
+          f.x <= im.box.x &&
+          f.y <= im.box.y &&
+          f.x + f.width >= im.box.x + im.box.width &&
+          bottomOf(f) >= bottomOf(im.box),
+      )
+    )
+      continue;
     // Alone: no text line beside it.
     const beside = zones.regions.some((r) =>
       r.lines.some((l) => l.box.y < bottomOf(im.box) && bottomOf(l.box) > im.box.y),

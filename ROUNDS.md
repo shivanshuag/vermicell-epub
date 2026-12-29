@@ -434,3 +434,4 @@ out.
 | Read a visible soft hyphen before a number as a minus sign | 2026-12-29 | PDF. A printed bar can disappear before a digit. Restore it only for that occurrence after a space, preserving word breaks elsewhere (W-1102). |
 | Recover missing letters in equation image descriptions | 2026-12-29 | PDF. Use matching outlines in established formula fonts for missing letters in the description. Keep the image and the text layout unchanged (W-2400). |
 | Keep outlined fractions with their results | 2026-12-29 | PDF. Keep a small drawing below an introductory colon when aligned rows of letter shapes flank a fraction bar (W-2343). |
+| Keep tiled pictures and symbols inside figures out of scene breaks | 2026-12-29 | PDF. Adjacent tiles on one row can form a rule or chart. Keep them together and ignore apparent scene breaks inside figures (W-69). |

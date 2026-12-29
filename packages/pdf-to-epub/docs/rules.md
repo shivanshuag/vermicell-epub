@@ -5274,6 +5274,11 @@ a line, and it ends the sentence above.
 alone between paragraphs, is a scene break, even when it repeats across pages. It is an
 exception to W-21. *Origin:* new.
 
+*(Changed in the tiled rules round.)* Tiny pictures that touch or overlap on the same row
+form a single piece of printing. Do not turn its pieces into breaks, even if a tile
+falls exactly at the text centre. A small symbol wholly inside a float belongs to
+the float. A single small ornament outside the float still qualifies.
+
 *(Changed in WP-FF.)* On a landscape final page after a translation
 credit, keep a small linked badge as a picture when the wording below it
 links to the same destination. Treating it as an ornament loses the badge
