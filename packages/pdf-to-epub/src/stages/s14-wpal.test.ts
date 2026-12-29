@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { candidate, line, para, stats } from "../../test/stream.ts";
 import type { Block, HeadingBlock, OutlineEntry } from "../types.ts";
-import { inlinesText, isByline, settleHeadings } from "./s14-headings.ts";
+import { inlinesText, isByline, keepBoldLook, settleHeadings } from "./s14-headings.ts";
 import { contentsTitleOnce } from "./s18-assemble.ts";
 
 const head = (text: string, page: number, y = 100, size = 14, bold = false, centred = false) =>
@@ -366,5 +366,34 @@ describe("W-771 the printed contents has one entry", () => {
       "ch3.xhtml#p12",
       "ch9.xhtml#p152",
     ]);
+  });
+});
+
+describe("W-56.6 a lone abstract label", () => {
+  const label = (text: string, x = 50, size = 9, centred = false, nextPage = 0) => {
+    const row = line(text, x, 180, { size, bold: true });
+    for (const r of row.runs) r.font = "bold";
+    const b = candidate([row], { align: centred ? "center" : undefined });
+    const out = run([b, long(nextPage, 195), ...chapters(2)]);
+    return keepBoldLook(out.blocks, stats()).blocks[0];
+  };
+
+  it.each(["Abstract", "Résumé"])("keeps %s flush and bold over its paragraph", (text) => {
+    expect(label(text)).toMatchObject({
+      kind: "paragraph",
+      className: "bold",
+      content: [{ kind: "text", text, style: { bold: true } }],
+    });
+  });
+
+  it("leaves title-page text alone when larger, centred, offset or on a page of its own", () => {
+    for (const b of [
+      label("Abstract", 50, 18),
+      label("Abstract", 50, 9, true),
+      label("Abstract", 150),
+      label("Abstract", 50, 9, false, 1),
+      label("An introductory essay"),
+    ])
+      expect(b).toMatchObject({ kind: "paragraph", className: "title-page" });
   });
 });

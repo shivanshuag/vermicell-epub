@@ -439,3 +439,4 @@ out.
 | Last column | 2026-12-29 | PDF. Keep a narrow column of values with its rows when all three table rules continue over it and the cells still match (changes W-1854). |
 | Painted table labels | 2026-12-29 | PDF. Leave the fill behind each table label out of the rules so stacked tables keep their own captions and cells (changes W-114). |
 | Shared affiliations | 2026-12-29 | PDF. When several authors link to one lettered address, keep the PDF links even if restoring a table elsewhere changes the book's footnote count (W-72). |
+| Abstract labels | 2026-12-29 | PDF. A bold label over an abstract keeps its weight and alignment even when no other heading uses that style (W-56). |

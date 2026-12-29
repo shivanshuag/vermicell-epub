@@ -4940,6 +4940,13 @@ entries below them would otherwise lose their joined lines and hanging indent.
 book's body size is the only meaningful reference, and frequency separates real chapter styles
 from one-off display text.
 
+*(Changed in abstract labels.)* A single bold line naming the abstract (W-1450)
+on the first page can be a label over the text. When no larger than body type, aligned
+left with the running paragraph directly below on that page, it keeps its ordinary
+paragraph styling and bold face (W-882). It stays out of navigation. Moving the only
+other lines of that style into a table used to center the label and lose its weight.
+A short title such as “Summary” in this position could be read as a label.
+
 *(Changed in WP-FS.)* Before ranking inferred styles, return a body-size heading consisting
 only of an email address to paragraph text. A title mentioning an address still qualifies.
 A repeated section label may also share a bold face with a description on the next line.

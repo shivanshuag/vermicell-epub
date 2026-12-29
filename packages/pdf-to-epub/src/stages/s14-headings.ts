@@ -4370,6 +4370,29 @@ function repeatedHeads(blocks: Block[], keys: Map<string, string>, fire: Fire): 
   }
 }
 
+/** W-56.6. A flush abstract label belongs to the paragraph below it. */
+function abstractLabel(b: HeadingBlock, next: Block | undefined, bodySize: number): boolean {
+  if (
+    b.pageIndex !== 0 ||
+    b.align === "center" ||
+    b.align === "right" ||
+    b.lines?.length !== 1 ||
+    !ABSTRACT_HEAD.test(blockText(b)) ||
+    next?.kind !== "paragraph" ||
+    next.pageIndex !== b.pageIndex ||
+    !runningText(next)
+  )
+    return false;
+  const label = b.lines[0] as Line;
+  const first = next.lines?.[0];
+  return (
+    label.size <= bodySize &&
+    label.runs.every((r) => !r.text.trim() || r.style.bold) &&
+    first?.box.x === label.box.x &&
+    first.box.y > label.box.y
+  );
+}
+
 /**
  * W-2141: block I stands at the left, not on the first page, with a heading that stays before it and
  * running text above it on its own page.
@@ -4612,7 +4635,7 @@ function rankStyles(
       // Lettering stays plain text where the figure's words are (as a deeper rank was).
       blocks[i] = demote(b, front.has(b.id) ? "title-page" : undefined);
       fire(front.has(b.id) ? "W-56.front" : "W-56.lettering");
-    } else if (r === undefined) {
+    } else if (r === undefined && !abstractLabel(b, blocks[i + 1], bodySize)) {
       // 6. One-off display text on the first pages is title-page text, but (W-2141) not under a
       // heading that stays and body text on its own page.
       const early = b.pageIndex < FRONT_MATTER_PAGES;
@@ -4620,18 +4643,18 @@ function rankStyles(
       if (inside) fire("W-2141");
       blocks[i] = demote(b, early && !inside ? "title-page" : "heading-like");
       fire(early && !inside ? "W-56.6" : "W-56.2");
-    } else if (r < MAX_HEADING_LEVELS) {
+    } else if (r !== undefined && r < MAX_HEADING_LEVELS) {
       // 4. h1, h2, … by rank.
       blocks[i] = { ...b, level: r + 1, source: b.source === "pattern" ? "pattern" : "style" };
       fire("W-56");
     } else {
-      // Deeper ranks are bold paragraphs.
+      // Deeper ranks and a lone abstract label are bold paragraphs.
       const p = demote(b, undefined);
       p.content = p.content.map((x) =>
         x.kind === "text" ? { ...x, style: { ...x.style, bold: true } } : x,
       );
       blocks[i] = p;
-      fire("W-56.4");
+      fire(r === undefined ? "W-56.6" : "W-56.4");
     }
   }
 }
