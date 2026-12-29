@@ -713,8 +713,8 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
     // "Figure (2b)" to the whole figure, not to the "(a)" label under it).
     const kind = anchor ? FLOAT_WORD.exec(anchor.before)?.[1] : undefined;
     if (eq && kind && link.target) {
-      // Keep a panel target unless its caption explicitly names the other
-      // kind of float and the named picture has its own caption on this page.
+      // W-1332. An attached caption can contradict the kind or the number.
+      // Keep a panel target when the evidence for another picture is ambiguous.
       const landed = href?.startsWith("#") ? byId.get(href.slice(1)) : undefined;
       const onFloat = landed?.kind === "figure" && landed.float !== "equation";
       const label = onFloat && landed.caption ? inlineText(landed.caption) : "";
@@ -723,7 +723,7 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
         : /^\s*fig(?:ure|\.)?\s*\d/i.test(label);
       const hit =
         onFloat && !conflicts
-          ? undefined
+          ? numberedAlternative(blocks, link.target.pageIndex, kind, eq[1] as string, label)
           : captionedFloat(
               blocks,
               link.target.pageIndex,
@@ -936,6 +936,31 @@ const EQUATION_WORD = /\b(?:eqn?s?|equations?|formulae?|formulas)\.?\s*$/iu;
 
 /** W-1332: a float's kind word just before a link ("Figure ", "Fig. ", "Table "). */
 const FLOAT_WORD = /\b(fig(?:ure)?s?|tab(?:le)?s?)\.?\s*$/i;
+
+/** W-1332. Only compare simple numbers. "Figure 3a" and "Figure 3.1" can name panels. */
+function numberedAlternative(
+  blocks: Block[],
+  page: number,
+  kind: string,
+  number: string,
+  landed: string,
+): Block | undefined {
+  if (!/^\d+$/.test(number)) return undefined;
+  const head = /^fig/i.test(kind)
+    ? /^\s*fig(?:ure|\.)?\s*(\d+)(?=[.:]?(?:\s|$))/i
+    : /^\s*tab(?:le|\.)?\s*(\d+)(?=[.:]?(?:\s|$))/i;
+  const current = head.exec(landed)?.[1];
+  if (!current || current === number) return undefined;
+  let match: Block | undefined;
+  for (const b of blocks) {
+    if (b.pageIndex !== page || b.kind !== "figure" || !b.caption || b.float === "equation")
+      continue;
+    if (head.exec(inlineText(b.caption))?.[1] !== number) continue;
+    if (match) return undefined;
+    match = b;
+  }
+  return match;
+}
 
 /**
  * W-1332: the float on `page` whose caption starts "Figure N" (or "Fig. N", "Table N"); a caption

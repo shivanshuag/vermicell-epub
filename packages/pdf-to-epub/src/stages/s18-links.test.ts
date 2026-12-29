@@ -99,12 +99,21 @@ describe("W-103 citation links (link round)", () => {
   });
 
   it.each([
-    ["Table 4. Heights.", "#chart"],
-    ["", "#panel"],
+    ["Fig.", "Table 4. Heights.", "Figure 3.", "#chart"],
+    ["Fig.", "Fig. 4 Heights.", "Figure 3.", "#chart"],
+    ["Fig.", "Figure 4. Heights.", "Fig. 3", "#chart"],
+    ["Tab.", "Table 4. Heights.", "Table 3.", "#chart"],
+    ["Fig.", "Figure 3. Heights.", "Figure 3.", "#panel"],
+    ["Fig.", "Figure 4.1 Heights.", "Figure 3.", "#panel"],
+    ["Fig.", "Figure 4b Heights.", "Figure 3.", "#panel"],
+    ["Fig.", "Figure 4. Heights.", "Figure 3a.", "#panel"],
+    ["Fig.", "Figure 4. Heights.", "Figure 5.", "#panel"],
+    ["Fig.", "", "Figure 3.", "#panel"],
+    ["Fig.", "Figure 4.", "Figure 3.", "#panel", true],
   ])(
-    "redirects a misplaced figure link only when the landed caption contradicts it (%s)",
-    (title, href) => {
-      const text = "Fig. 3";
+    "redirects %s 3 from %s only with a matching attached caption (%s)",
+    (kind, title, alternative, href, duplicate = false) => {
+      const text = `${kind} 3`;
       const picture: Block = {
         kind: "figure",
         id: "panel",
@@ -113,25 +122,22 @@ describe("W-103 citation links (link round)", () => {
         width: 1,
         alt: "",
         box: { x: 60, y: 340, width: 250, height: 80 },
-        float: "table",
+        float: title.startsWith("Fig") ? "figure" : "table",
         caption: title ? [{ kind: "text", text: title }] : undefined,
       };
+      const chart: Block = {
+        ...picture,
+        id: "chart",
+        float: kind === "Fig." ? "figure" : "table",
+        box: { x: 60, y: 70, width: 250, height: 100 },
+        caption: [{ kind: "text", text: `${alternative} Results.` }],
+      };
       const out = placeLinks({
-        blocks: [
-          para(text),
-          {
-            ...picture,
-            id: "chart",
-            float: "figure",
-            box: { x: 60, y: 70, width: 250, height: 100 },
-            caption: [{ kind: "text", text: "Figure 3. Results." }],
-          },
-          picture,
-        ],
+        blocks: [para(text), chart, ...(duplicate ? [{ ...chart, id: "copy" }] : []), picture],
         pages: [
           {
             index: 0,
-            lines: [line(text, 60, 150, { runs: [run("Fig. ", 60, 150), run("3", 85, 150)] })],
+            lines: [line(text, 60, 150, { runs: [run(`${kind} `, 60, 150), run("3", 85, 150)] })],
             links: [
               { box: { x: 85, y: 140, width: 5, height: 12 }, target: { pageIndex: 1, y: 340 } },
             ],

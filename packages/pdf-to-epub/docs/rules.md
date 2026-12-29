@@ -12281,10 +12281,14 @@ destination's page. An attached caption takes precedence over a paragraph starti
 the same label. The paragraph containing the annotation cannot serve as its own caption.
 *(Changed in WP-FR.)* Keep an existing panel target unless its caption names the opposite
 kind of float and an attached caption on the same page matches both kind and number.
+*(Changed in the numbered destination round.)* For a plain number also correct a link to a
+different number of the same kind if exactly one attached caption on that page names the
+requested number. Keep ambiguous targets, panel letters and decimal labels. A panel could
+otherwise steal a link meant for the whole figure.
 A separate caption names the float before it for figures or after it for tables. An
 uncaptioned picture before the caption can be the diagram itself even if its grid was
 classified as a table. A neighbour with its own different numbered caption cannot take
-the link. In that case keep the separate caption. A destination already on a picture stays.
+the link. In that case keep the separate caption. A separate caption cannot displace a picture target.
 *Origin:* changes W-103's equation-number rule. *Why:* "Figure (2b)" landed on the "(a)"
 sub-caption under the figure, and a "Figure 3" could have gone to
 equation (3) on that page. *How it could go wrong:* a caption that does not open with its kind
