@@ -45,7 +45,7 @@ import type {
   RawImage,
 } from "../types.ts";
 import { imageType } from "./metadata.ts";
-import { CAPTION_LABEL, CAPTION_OPENS } from "./s16-floats.ts";
+import { CAPTION_LABEL, CAPTION_OPENS, FIGURE_MIN_EM } from "./s16-floats.ts";
 import { shownLog } from "./s16-shown-log.ts";
 import { blockText, inlineText } from "./s18-inlines.ts";
 import { UNSPACED_WORD_CHARS } from "./scripts.ts";
@@ -206,6 +206,7 @@ export function filterImages(
   page: ImagePage,
   repeated: Set<string> = new Set(),
   ornaments: Set<string> = new Set(),
+  bodySize?: number,
 ): FilteredImages {
   const out: FilteredImages = { kept: [], rules: [], dropped: [] };
   const pageBox = { x: 0, y: 0, width: page.width, height: page.height };
@@ -217,7 +218,18 @@ export function filterImages(
     const aspect =
       Math.max(image.box.width, image.box.height) /
       Math.max(0.01, Math.min(image.box.width, image.box.height));
-    if (image.mask) out.dropped.push({ id: image.id, reason: "mask" });
+    // W-79: one isolated stencil between lines can be a complete illustration.
+    // W-132 will verify its painted box before keeping it.
+    if (
+      image.mask &&
+      (!bodySize ||
+        page.images.length !== 1 ||
+        Math.min(image.box.width, image.box.height) < FIGURE_MIN_EM * bodySize ||
+        page.lines.some((l) => intersect(l.box, image.box) > 0) ||
+        !text.some((l) => l.box.y + l.box.height <= image.box.y) ||
+        !text.some((l) => l.box.y >= image.box.y + image.box.height))
+    )
+      out.dropped.push({ id: image.id, reason: "mask" });
     else if (repeated.has(image.id)) out.dropped.push({ id: image.id, reason: "furniture" });
     else if (share >= BACKGROUND_AREA && text.some((l) => intersect(l.box, image.box) > 0))
       out.dropped.push({ id: image.id, reason: "background" });
@@ -897,7 +909,12 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
       drawn ??= renderSmall(input.source.render, page);
       return drawn;
     };
-    const filtered = filterImages(page, new Set(input.repeated?.[page.index] ?? []), ornaments);
+    const filtered = filterImages(
+      page,
+      new Set(input.repeated?.[page.index] ?? []),
+      ornaments,
+      input.source.render ? input.bodySize : undefined,
+    );
     for (const d of filtered.dropped) result.dropped.push({ pageIndex: page.index, ...d });
     const text = page.lines.filter((l) => !l.furniture);
     const imageOnly = page.kind === "image-only" || (text.length === 0 && filtered.kept.length > 0);
@@ -941,12 +958,14 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
       // W-133: a picture clipped to a shape shows only as the page draws it; one cut by a
       // rectangle keeps the part of its pixels left showing (an encoded one cannot be cut).
       const angled = (image.slanted || image.clipShape) && input.source.render !== undefined;
-      const raw = input.source.render
-        ? await input.source.image(page.index, image.id).catch(() => undefined)
-        : undefined;
-      let bytes = angled
-        ? undefined
-        : (raw ?? (await input.source.image(page.index, image.id).catch(() => undefined)));
+      const raw =
+        input.source.render && !image.mask
+          ? await input.source.image(page.index, image.id).catch(() => undefined)
+          : undefined;
+      let bytes =
+        angled || image.mask
+          ? undefined
+          : (raw ?? (await input.source.image(page.index, image.id).catch(() => undefined)));
       // An encoded picture cannot be cut: the page's drawing of its clipped box stands in.
       const uncut = !!(bytes && image.crop && !bytes.rgba && input.source.render);
       if (bytes && image.crop)
@@ -1040,8 +1059,17 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
         const old = px / side;
         const scale = checked ? cropScale(image) : old;
         bytes = await input.source
-          .render(page.index, { box: stripBox(image.box, text, page), scale, format: "jpeg" })
+          .render(
+            page.index,
+            image.mask
+              ? { box: image.box, scale, raw: true }
+              : { box: stripBox(image.box, text, page), scale, format: "jpeg" },
+          )
           .catch(() => undefined);
+        if (image.mask && (!bytes?.rgba || offColour(bytes.rgba).off <= FILL_MAX_OFF)) {
+          result.dropped.push({ pageIndex: page.index, id: image.id, reason: "mask" });
+          continue;
+        }
         if (log && checked) {
           // Measuring only: the crop as the earlier scale (long side, capped at COVER_RENDER_PX) drew it.
           const was = await input.source

@@ -1408,6 +1408,8 @@ function captionedGraphics(
 interface Candidate {
   /** W-2560: steps in their own ruled frame, below the title. */
   steps?: true;
+  /** W-2342: preserve the words drawn over a stencil in W-1894. */
+  labelledStencil?: boolean;
   kind: FloatRegion["kind"];
   box: Box;
   caption?: Caption;
@@ -5961,11 +5963,18 @@ const longWords = (l: Line) => (l.text.match(/\p{L}{2,}/gu) ?? []).length;
 /**
  * W-2342: a picture stored in the file whose axis numbers, codes or legend are printed as text on
  * it or close around it: SIDE_TEXT_MIN_LINES lines or more of under two words each, no larger
- * than the body's type, and they are half the lines there or more.
+ * than the body's type, and they are half the lines there or more. For a stencil, callers
+ * can restrict the lines to those inside the drawing and allow larger type.
  */
-function chartPicture(box: Box, lines: Line[], captionLines: Set<Line>, B: number): boolean {
+function chartPicture(
+  box: Box,
+  lines: Line[],
+  captionLines: Set<Line>,
+  B: number,
+  stencil = false,
+): boolean {
   const on = lines.filter((l) => !captionLines.has(l) && near(l.box, box, B));
-  const labels = on.filter((l) => l.size <= 1.1 * B && longWords(l) < 2);
+  const labels = on.filter((l) => (stencil || l.size <= 1.1 * B) && longWords(l) < 2);
   return labels.length >= SIDE_TEXT_MIN_LINES && 2 * labels.length >= on.length;
 }
 
@@ -6245,7 +6254,14 @@ export function detectPageFloats(
       continue;
     }
     const prose = proseLines(inside, c.box.width, m);
-    const onlyRules = c.paths.every((p) => isHRule(p, m) || isVRule(p, m));
+    // W-2342: an empty path list can be a stencil with labels, not a row of rules.
+    // Only count labels inside this drawing when they exceed the body size.
+    const labelledStencil =
+      !c.paths.length &&
+      c.images === 1 &&
+      page.images.some((im) => im.mask && sameBox(im.box, c.box)) &&
+      chartPicture(c.box, inside, captionLines, B, true);
+    const onlyRules = !labelledStencil && c.paths.every((p) => isHRule(p, m) || isVRule(p, m));
     const hasV = c.paths.some((p) => isVRule(p, m));
     // A box or tint behind prose is an aside, not a picture (W-27).
     if (!grid && prose.length >= 2 && prose.length >= 0.4 * inside.length) continue;
@@ -6410,6 +6426,7 @@ export function detectPageFloats(
       caption: cap,
       drawn: true,
       raster: c.images > 0,
+      ...(labelledStencil ? { labelledStencil } : {}),
       ...(c.side ? { side: true as const } : {}),
       ...(c.framed ? { framed: true } : {}),
       ...(photoGrid ? { compactGrid: photoGrid } : {}),
@@ -6611,6 +6628,7 @@ export function detectPageFloats(
   const was = new Map<Line, Line["furniture"]>();
   const regions: FloatRegion[] = [];
   const stepIds = new Set<string>();
+  const labelled = new Set<FloatRegion>();
   const geometricIds = new Set<string>();
   const sideIds = new Set<string>();
   const make = (
@@ -6841,6 +6859,7 @@ export function detectPageFloats(
       ...(c.stencil ? { stencil: true } : {}),
       ...(c.compactGrid ? { grid: c.compactGrid } : {}),
     });
+    if (c.labelledStencil && c.kind === "figure") labelled.add(regions.at(-1) as FloatRegion);
     if (c.geometric && !c.caption) geometricIds.add(regions.at(-1)?.id as string);
     if (c.steps && c.kind === "algorithm") stepIds.add(regions.at(-1)?.id as string);
     if (c.side) sideIds.add(regions.at(-1)?.id as string);
@@ -6980,7 +6999,6 @@ export function detectPageFloats(
   // Not in W-2080's second look, which does not see the figure the first one left whole.
   if (!tag) letteredPanels(page, regions, B);
   const divided = dividedTables(page, regions, m);
-  const labelled = new Set<FloatRegion>();
   for (const f of [...regions]) {
     // W-130: a table of real text keeps its cells.
     if (f.kind === "table") {

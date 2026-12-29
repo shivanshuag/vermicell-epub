@@ -54,12 +54,29 @@ describe("W-2342 a stored picture with its labels as text", () => {
     expect(f).toHaveLength(1);
     expect(f[0]?.box.width).toBeGreaterThanOrEqual(240);
   });
+  it("keeps large labels over a stencil in the drawing (should fire)", () => {
+    const labels = ["West", "East", "10", "20", "30"].map((t, i) =>
+      line(t, 125, 270 + i * 25, { size: 13 }),
+    );
+    const p = withLabels(labels);
+    p.images = p.images.map((im) => ({ ...im, mask: true }));
+    expect(figures(p)).toMatchObject([{ labels: expect.stringContaining("West") }]);
+  });
+  it("does not take large type over an ordinary image for small labels (should not fire)", () => {
+    const labels = ["West", "East", "10", "20", "30"].map((t, i) =>
+      line(t, 125, 270 + i * 25, { size: 13 }),
+    );
+    expect(figures(withLabels(labels))).toHaveLength(0);
+  });
   it("is left to the images' rules with a title or a sentence on it", () => {
     const text = [
       line("The long summer of the wide river", 110, 300, { size: 9 }),
       line("A report from the northern coast", 110, 312, { size: 9 }),
     ];
     expect(figures(withLabels(text))).toHaveLength(0);
+    const stencil = withLabels(text);
+    stencil.images = stencil.images.map((im) => ({ ...im, mask: true }));
+    expect(figures(stencil)).toHaveLength(0);
   });
 });
 

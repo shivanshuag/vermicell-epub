@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { line } from "../../test/lines.ts";
 import { imageSize } from "../epub/png.ts";
 import type { Block, FigureBlock, ImageBytes, RawImage, TableBlock } from "../types.ts";
@@ -63,6 +63,38 @@ describe("W-79 image filtering", () => {
     expect(out.kept.map((i) => i.id)).toEqual(["fig"]);
     expect(out.rules.map((i) => i.id)).toEqual(["rule"]);
     expect(out.dropped.map((d) => d.reason)).toEqual(["background", "furniture", "tiny"]);
+  });
+});
+
+describe("W-79 a stencil illustration in the text", () => {
+  const stencil = { ...img("stencil", 70, 200, 110, 90), mask: true };
+  const raw = vi.fn(async () => fakeSource().image());
+  const draw = async (images: RawImage[], blank = false) =>
+    placeFigures({
+      pages: [page({ images })],
+      blocks: [],
+      bodySize: 10,
+      source: {
+        image: raw,
+        render: async () => (blank ? rgba(30, 30) : fakeSource().image()),
+      },
+    });
+  it("keeps the page's drawing of a lone stencil (should fire)", async () => {
+    expect((await draw([stencil])).figures).toBe(1);
+    expect(raw).not.toHaveBeenCalled();
+  });
+  it("requires a renderer, surrounding text and a non-repeating illustration", () => {
+    const p = page({ images: [stencil] });
+    expect(filterImages(p).kept).toHaveLength(0);
+    expect(filterImages(p, new Set(["stencil"]), new Set(), 10).kept).toHaveLength(0);
+    for (const l of p.lines) {
+      expect(filterImages({ ...p, lines: [l] }, new Set(), new Set(), 10).kept).toHaveLength(0);
+    }
+  });
+  it("leaves out flat paint, overprints and stencils on text (should not fire)", async () => {
+    expect((await draw([stencil], true)).figures).toBe(0);
+    expect((await draw([stencil, { ...stencil, id: "other" }])).figures).toBe(0);
+    expect((await draw([{ ...stencil, box: { ...stencil.box, y: 90 } }])).figures).toBe(0);
   });
 });
 

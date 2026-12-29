@@ -5456,6 +5456,13 @@ expect front matter to be present but compact.
 A very thin image (aspect ratio above `RULE_ASPECT`) is a rule. It is used as a note-zone
 separator (W-33) or a scene-break cue, and never output. *Why:* background tints and rules are common in modern PDFs.
 
+*(Changed in the stencil illustration round.)* An isolated stencil between lines
+of body text may be a complete printed illustration. If it is the only image,
+both sides span at least FIGURE_MIN_EM and it touches no text, draw its box
+from the page. Keep the result only when its colour varies (W-132). This
+avoids interpreting raw mask bits as pixels. Overlapping masks, repeated
+badges and blank boxes are still left out.
+
 **W-1700 Copyright marks.** *(New in WP-FC, S16.)* A small horizontal
 badge immediately to the left of a copyright line belongs with the notice.
 Allow it below the area cutoff, keeping the minimum pixel dimensions.
@@ -6625,6 +6632,13 @@ reach. It went for a group of loose rules, as it has no drawn path: the picture 
 its numbers stood as lines of text. SIDE_TEXT_MIN_LINES (4) lines or more hold under two words each
 in type no larger than the body's, and they are half the lines there or more. *Origin:* W-114.
 *Could go wrong:* a photo with four short captions close around it takes them in as pixels.
+
+*(Changed in the stencil illustration round.)* A single image mask can be the
+drawing itself. Keep its words in the alt text with W-1894. For one mask without drawn paths, count the short labels over
+its ink even when their type exceeds the body size. They still have to meet
+the count and share above. Treating the empty path list as a stack of rules
+lost these diagrams or turned their labels into table cells. A heading or
+running prose by itself does not supply the labels.
 
 **W-2343 A small drawing in its context.** *(New in WP-GR; S16 `inContext`, W-114 step 2; W-69.)* A
 drawing under 10 by 6 body sizes with no text on it was an ornament and went. It stays when the page
