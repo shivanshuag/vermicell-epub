@@ -458,3 +458,4 @@ out.
 | Repeated years | 2026-12-29 | PDF. Keep dates in table rows when the year in a repeated running head happens to count up from them (W-18). |
 | Keep a bracketed letter in its formula | 2026-12-29 | PDF. Once a display is complete, check whether the supposed letter label is inside it. Keep the letter in place and use the unique printed number at the margin (W-1866). |
 | Captions under wide pictures | 2026-12-29 | PDF. A short caption could interrupt the last lines of an article below a photograph. Keep the text together and attach the caption to its picture (W-261, W-81). |
+| Table note links | 2026-12-29 | PDF. Link a marked table value to its printed note when the source annotation points there, even when several rows share the same value (W-103, W-1443). |

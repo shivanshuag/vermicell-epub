@@ -1120,6 +1120,8 @@ export interface FigureBlock extends BlockBase {
     rows: Array<Array<{ content: Inline[]; span?: number; rowHeader?: boolean }>>;
     /** Written under the table. */
     notes?: Inline[];
+    /** W-103: a mark in a cell links to the note under its table. */
+    noteId?: string;
     /** W-1048: a banner over the columns, written above the table. */
     lead?: Inline[];
   };

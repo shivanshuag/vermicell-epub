@@ -239,7 +239,7 @@ function renderBlock(block: Block, ctx: RenderContext): string {
           .map((r) => row(r, false))
           .join("")}</tbody></table>${
           block.grid.notes?.length
-            ? `<p class="table-note">${renderInlines(block.grid.notes, ctx)}</p>`
+            ? `<p class="table-note"${block.grid.noteId ? ` id="${safeId(block.grid.noteId)}"` : ""}>${renderInlines(block.grid.notes, ctx)}</p>`
             : ""
         }</figure>`;
       }

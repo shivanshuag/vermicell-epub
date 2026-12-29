@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { line, run } from "../../test/lines.ts";
+import { renderBlocks } from "../epub/xhtml.ts";
 import type { Block, Inline, Line, ParagraphBlock } from "../types.ts";
 import { anchorInBox, charWeight, placeLinks, snapAnchor } from "./s18-links.ts";
 
@@ -348,6 +349,69 @@ describe("W-103 whole words and full stops (check round)", () => {
 });
 
 describe("W-103 links in a table written as text (changed in WP-K2)", () => {
+  const noteLink = (y: number, marker = "*", x = 80) => {
+    const id = "grid";
+    const box = { x: 80, y: 100, width: 180, height: 120 };
+    const cells = [120, 150].map((at) => ({
+      ...line("42*", 100, at),
+      float: id,
+      furniture: "float" as const,
+    }));
+    const note = {
+      ...line(`${marker} Estimated`, 80, 205),
+      float: id,
+      furniture: "float" as const,
+    };
+    const rows = cells.map((l) => [{ content: [{ kind: "text" as const, text: l.text }] }]);
+    const figure: Block = {
+      kind: "figure",
+      id,
+      pageIndex: 0,
+      width: 1,
+      imageId: "",
+      alt: "",
+      float: "table",
+      box,
+      grid: { head: 0, rows, notes: [{ kind: "text", text: note.text }] },
+    };
+    const link = { box: boxOver(cells[1] as Line, 2, 3), target: { pageIndex: 0, x, y } };
+    const out = placeLinks({
+      blocks: [figure],
+      pages: [
+        {
+          index: 0,
+          lines: [...cells, note],
+          links: [link],
+          textFloats: new Set([id]),
+          floats: [
+            {
+              id,
+              pageIndex: 0,
+              kind: "table",
+              text: "",
+              box,
+              grid: { head: 0, rows: cells.map((l) => [{ lines: [l] }]), notes: [note] },
+            },
+          ],
+        },
+      ],
+    });
+    expect(figure.grid?.rows.flat().flatMap((c) => linked(c.content))).toEqual([]);
+    return renderBlocks(out.blocks, { images: {} });
+  };
+  it("links just the annotated mark to the note below its table", () => {
+    const html = noteLink(197);
+    expect(html).toContain('<td>42*</td></tr><tr><td>42<a href="#grid-note">*</a></td>');
+    expect(html).toContain('id="grid-note"');
+    expect(html.match(/<a /g)).toHaveLength(1);
+  });
+  it("keeps the self-link guard for a table top, another column or another mark", () => {
+    for (const html of [noteLink(105), noteLink(197, "†"), noteLink(197, "*", 240)]) {
+      expect(html).not.toContain("grid-note");
+      expect(html).not.toContain("<a ");
+    }
+  });
+
   it("links a word in a table cell when its float is a text table", () => {
     const cell = line("Reference", 100, 150, { pageIndex: 0 });
     cell.furniture = "float";

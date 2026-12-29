@@ -11007,6 +11007,13 @@ annotations of every page (pdf.js `getAnnotations`), with their rectangles.
   `LINK_DEST_Y_TOL` × LP on that page, else the page's first block. If the target block is a
   heading, use its id; otherwise give the block a stable id (`b-N`). Hrefs are rewritten after the
   file splits (W-86).
+- *(Changed in Table note links.)* A PDF link on a single trailing note symbol in a
+  table cell can point to the first note under that same table. Require the same symbol
+  at the start of the note and both destination coordinates within `NOTE_TARGET_EM` of
+  its top left. The annotation must identify one cell and its visible text must agree
+  with the source line. Repeated measurements can have identical text. Give the note
+  its own destination and link only the marked symbol. W-1443 still suppresses links
+  back to the enclosing float.
 - **External links:** `http:`, `https:` and `mailto:` URIs become `<a href="…">` around the anchor
   text. Other schemes (javascript, file, launch actions, remote GoTo into another file) are dropped
   and the text is kept, with a `link-dropped` count.

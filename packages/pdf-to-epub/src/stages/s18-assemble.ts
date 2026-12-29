@@ -493,6 +493,8 @@ export function assembleWith<T>(
     const file = `${ch.id}.xhtml`;
     for (const b of ch.blocks) {
       fileOf.set(b.id, file);
+      if (b.kind === "figure" && b.grid?.noteId && b.grid.notes?.length)
+        fileOf.set(b.grid.noteId, file);
       if (b.kind === "list")
         for (const item of b.items) if (item.anchorId) fileOf.set(item.anchorId, file);
       if (b.kind === "note") {

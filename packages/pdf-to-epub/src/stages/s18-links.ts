@@ -4,10 +4,13 @@
 // text; other schemes are dropped and their text kept.
 
 import { LINK_DEST_Y_TOL, LINK_RECT_OVERLAP } from "../constants.ts";
-import type { Block, Box, Destination, Inline, Line, PdfLink } from "../types.ts";
+import type { Block, Box, Destination, FloatRegion, Inline, Line, PdfLink } from "../types.ts";
 import { cutsPictureMark, PICTURE_MARK, pictureMarksAsText } from "./s3-inline-pictures.ts";
 import { namesAddress, openableUrl, repairAddresses } from "./s18-addresses.ts";
 import { blockPages, blockText, gridLists, inlineLists, inlineText } from "./s18-inlines.ts";
+
+// W-103: a rounded PDF destination can miss the note's first glyph by a few points.
+const NOTE_TARGET_EM = 0.5;
 
 export interface LinkPage {
   index: number;
@@ -16,6 +19,8 @@ export interface LinkPage {
   links: PdfLink[];
   /** W-103 (changed in WP-K2): floats written as text tables (W-130): their lines are linked too. */
   textFloats?: Set<string>;
+  /** W-103: original cell and note positions, for links within one table. */
+  floats?: FloatRegion[];
   panelLines?: Line[];
 }
 
@@ -552,6 +557,84 @@ export function snapAnchor(s: string, start: number, end: number): [number, numb
   return [a, b];
 }
 
+function writableBlock(blocks: Block[], b: number, cloned: Set<number>): Block {
+  if (!cloned.has(b)) {
+    const { lines, ...rest } = blocks[b] as Block;
+    blocks[b] = { ...structuredClone(rest), lines } as Block;
+    cloned.add(b);
+  }
+  return blocks[b] as Block;
+}
+
+/** W-103: a mark can point to a note inside its own table. W-1443 still
+ * suppresses links to the enclosing figure. Match the cell by position:
+ * several measurements, including their marks, can be identical. */
+function linkTableNote(
+  blocks: Block[],
+  cloned: Set<number>,
+  page: LinkPage,
+  anchor: Anchor,
+  dest: Destination,
+  href: string,
+): boolean {
+  const mark = anchor.text.trim();
+  const id = anchor.line?.float;
+  if (
+    !id ||
+    href !== `#${id}` ||
+    !/^[*†‡§¶‖∗]$/u.test(mark) ||
+    !anchor.at ||
+    dest.pageIndex !== page.index ||
+    dest.y === undefined ||
+    dest.x === undefined
+  )
+    return false;
+  const source = page.floats?.find((f) => f.id === id)?.grid;
+  const note = source?.notes?.[0];
+  if (
+    !source ||
+    !note?.text.trimStart().startsWith(mark) ||
+    Math.abs(dest.y - note.box.y) > NOTE_TARGET_EM * note.size ||
+    Math.abs(dest.x - note.box.x) > NOTE_TARGET_EM * note.size
+  )
+    return false;
+  const at = anchor.at;
+  let hit: { row: number; column: number } | undefined;
+  for (const [row, cells] of source.rows.entries())
+    for (const [column, cell] of cells.entries()) {
+      if (!cell.lines.some((l) => overlaps(l.box, at))) continue;
+      if (hit) return false;
+      hit = { row, column };
+    }
+  if (!hit) return false;
+  const b = blocks.findIndex((x) => x.id === id);
+  const block = blocks[b];
+  if (block?.kind !== "figure" || !block.grid?.notes?.length) return false;
+  const content = block.grid.rows[hit.row]?.[hit.column]?.content;
+  const text = content && inlineText(content);
+  const last = content?.at(-1);
+  if (
+    !text ||
+    last?.kind !== "text" ||
+    last.href ||
+    !last.text.endsWith(mark) ||
+    keepText(text) !== keepText(anchor.line?.text ?? "") ||
+    text.indexOf(mark) !== text.length - 1 ||
+    !inlineText(block.grid.notes).trimStart().startsWith(`${mark} `)
+  )
+    return false;
+  const copy = writableBlock(blocks, b, cloned);
+  if (copy.kind !== "figure" || !copy.grid) return false;
+  const grid = copy.grid;
+  const target = grid.rows[hit.row]?.[hit.column]?.content;
+  if (!target) return false;
+  grid.noteId = `${id}-note`;
+  const pos = { i: target.length - 1, o: [...last.text].length - 1 };
+  splitAndLink(target, pos, pos, `#${grid.noteId}`);
+
+  return true;
+}
+
 export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
   const blocks = input.blocks.map((b) => b);
   const cloned = new Set<number>();
@@ -825,6 +908,10 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       const anchorId = `${landed.block.id}-item-${landed.item + 1}`;
       mark(b, landed.item, { anchorId });
       href = `#${anchorId}`;
+    }
+    if (anchor && link.target && linkTableNote(blocks, cloned, page, anchor, link.target, href)) {
+      internal++;
+      continue;
     }
     let placed = false;
     if (anchor)
@@ -1374,12 +1461,7 @@ function wrapAt(
             continue;
         }
         if (self) return true;
-        if (!cloned.has(b)) {
-          const { lines, ...rest } = block;
-          blocks[b] = { ...structuredClone(rest), lines } as Block;
-          cloned.add(b);
-        }
-        const fresh = linkLists(blocks[b] as Block)[l] as Inline[];
+        const fresh = linkLists(writableBlock(blocks, b, cloned))[l] as Inline[];
         splitAndLink(fresh, start, end, href);
         return true;
       }

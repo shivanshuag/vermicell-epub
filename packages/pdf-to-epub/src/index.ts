@@ -1681,7 +1681,14 @@ async function convertOnce<T>(
           const lines = p.lines.filter(
             (l) => !l.furniture || l.floatTail || (l.float && tables.has(l.float)),
           );
-          return { index: p.index, links: p.links, textFloats: tables, lines, panelLines: p.lines };
+          return {
+            index: p.index,
+            links: p.links,
+            textFloats: tables,
+            floats: p.floats,
+            lines,
+            panelLines: p.lines,
+          };
         }),
         linePitch: stats.linePitch,
         skip: usedLinks,

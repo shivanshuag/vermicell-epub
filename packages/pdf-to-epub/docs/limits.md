@@ -2839,3 +2839,4 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `ALGORITHM_BODY_MIN_LINES` (Framed algorithms) | 2 | src/stages/s16-floats.ts | fewest lines of steps | lines | W-2560 | reject a divider or lone label |
 | `FRACTION_ROW_GLYPHS` (Unread inline fractions) | 2 | src/extract/unread-fractions.ts | minimum outlined glyphs in each unread row | count | W-2306 | require more than a solitary dot or sign |
 | `FRACTION_REACH_EM` (Unread inline fractions) | 1 | src/extract/unread-fractions.ts | maximum reach above and below a fraction bar | body em | W-2306 | both rows must fit within the ordinary two-em inline picture height |
+| `NOTE_TARGET_EM` (Table note links) | 0.5 | src/stages/s18-links.ts | destination tolerance from the first note marker in each axis | note em | W-103 | allow rounded coordinates and stay clear of the next line |
