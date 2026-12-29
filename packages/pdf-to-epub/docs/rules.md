@@ -6775,6 +6775,13 @@ one row per group. Rule pieces drawn end to end across the table (one under each
 not cmidrules: a header word over one is not spread over the next column. Where the grid still
 cannot be read, the table stays a picture, drawn from the page turned upright (W-04).
 
+*(Changed in Staggered table cells.)* One cell may start a little above the others in its row.
+Where a line alone ends in a colon and overlaps the row's first line by `ROW_OVERLAP`, keep it
+with the aligned numeric value just below it. The row must have a name and no other text level
+with that name in the same column. A ruling between them, a step beyond `OPEN_STEP_EM` or a value
+offset by more than `SAME_HANG_EM` blocks the move. Otherwise the preceding cell can acquire a
+label whose value is in the next row.
+
 *(Changed in WP-CK.)* A table with no rules between its rows reads statistics laid out as
 estimates over their standard errors in brackets (W-1248), figures set as one text piece
 (W-1249), row labels of two lines (W-1250), a head over pairs of columns above their own heads

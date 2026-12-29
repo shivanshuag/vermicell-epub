@@ -957,3 +957,35 @@ describe("a centred label across the last row's undivided columns", () => {
     expect(cells(totals(true))?.at(-1)).toEqual(["", "合", "計", "", "50"]);
   });
 });
+
+describe("W-130 neighbouring cells with slightly different top lines", () => {
+  const read = (text: string, shift = 3, offset = 0) => {
+    const at = (y: number, ...values: string[]): Line[] =>
+      values.flatMap((word, c) =>
+        word ? [{ ...line(word, 50 + 110 * c, y, { size: 8 }), float: "t" }] : [],
+      );
+    const rows = [
+      ...at(102, "Sample", "A", "B"),
+      ...at(117, "Region", "North"),
+      ...at(127, "Count", "Seven", "Five"),
+      ...at(140, "Weight", "First value:"),
+      ...at(140 - shift, "", "", text),
+      ...at(150, "", "1.25 kg"),
+      { ...line("1.5 kg", 270 + offset, 150 - shift, { size: 8 }), float: "t" },
+      ...at(160, "", "or 2.75 lbs"),
+      ...at(173, "Cost", "Free"),
+    ];
+    return cells(shape(rows, [90, 109, 190]));
+  };
+  it("keeps a label ending in a colon with its value when both start a little higher", () => {
+    expect(read("Second value:")?.slice(2, 4)).toEqual([
+      ["Count", "Seven", "Five"],
+      ["Weight", "First value: 1.25 kg or 2.75 lbs", "Second value: 1.5 kg"],
+    ]);
+  });
+  it("does not move an ordinary continuation, a line too far above, or an unaligned value", () => {
+    expect(read("in total")?.[2]?.[2]).toBe("Five in total");
+    expect(read("Second value:", 5)?.[2]?.[2]).toBe("Five Second value:");
+    expect(read("Second value:", 3, 4)?.[2]?.[2]).toBe("Five Second value:");
+  });
+});

@@ -5,7 +5,7 @@
 // apart reliably (a word across a column gap, stacked maths in a cell, a mostly empty grid),
 // there is no grid and the float stays a picture.
 
-import { SUP_RAISE_EM, SUPSUB_SIZE_RATIO, TABLE_MIN_ROWS } from "../constants.ts";
+import { ROW_OVERLAP, SUP_RAISE_EM, SUPSUB_SIZE_RATIO, TABLE_MIN_ROWS } from "../constants.ts";
 import type { Box, FloatRegion, Inline, Line, LineRun, PageLines, TableGrid } from "../types.ts";
 import { linesToInlines } from "./s18-inlines.ts";
 
@@ -2046,7 +2046,35 @@ function gridOf(
         a.run.baseline - p.run.baseline < 0.75 * a.run.size
       )
         continue;
-      const cut = (p.run.baseline + a.run.baseline) / 2 - 0.35 * a.run.size;
+      let cut = (p.run.baseline + a.run.baseline) / 2 - 0.35 * a.run.size;
+      // W-130: a cell that starts just above its row and ends in a colon introduces its
+      // value below. Keep both together when the neighbouring cells overlap its first line.
+      const before = levels[i - 2];
+      const overlap = Math.min(bottom(p.box), bottom(a.box)) - Math.max(p.box.y, a.box.y);
+      if (
+        before &&
+        colOf(p.box) > 0 &&
+        /:$/u.test(p.run.text.trim()) &&
+        overlap > ROW_OVERLAP * Math.min(a.box.height, p.box.height) &&
+        !hRules.some((y) => y > before.run.baseline && y < a.run.baseline)
+      ) {
+        const column = colOf(p.box);
+        const k = inColumns.levels.findIndex((l) => l.atoms.includes(p));
+        const row = inColumns.grid[k + 1];
+        const value = inColumns.grid[k + 2]?.[column]?.[0];
+        if (
+          inColumns.levels[k]?.atoms.length === 1 &&
+          inColumns.levels[k + 1]?.atoms.includes(a) &&
+          row?.[0]?.length &&
+          !row[column]?.length &&
+          value &&
+          /^\d/u.test(value.run.text.trim()) &&
+          value.run.baseline - p.run.baseline <= OPEN_STEP_EM * p.run.size &&
+          !hRules.some((y) => y > a.run.baseline && y < value.run.baseline) &&
+          Math.abs(value.box.x - p.box.x) <= SAME_HANG_EM * p.run.size
+        )
+          cut = (midY(before) + midY(p)) / 2;
+      }
       if (!hRules.some((y) => y > p.run.baseline && y < a.run.baseline)) cuts.push(cut);
     }
     // W-2220: a row with borders of its own whose cells all run on from its top is one row.
