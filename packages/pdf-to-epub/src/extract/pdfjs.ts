@@ -1045,6 +1045,8 @@ async function readPage(
   const fonts: Record<string, FontInfo> = {};
   for (const id of new Set(readText.map((item) => item.font))) {
     fonts[id] = readFont(page, id, text.styles[id]);
+    const words = drawn.equationWords?.get(id);
+    if (words?.size) (fonts[id] as FontInfo).equationWords = words;
     if (drawn.hyphens?.has(id)) (fonts[id] as FontInfo).readHyphens = true;
     // W-2127: a scan's text layer painted under the scan is in the reading program's own font.
     if (underScan(id, textOrigins, painting.scan)) (fonts[id] as FontInfo).unseen = true;
@@ -2238,6 +2240,8 @@ function reorderGlyphItems(drawn: PageGlyphs, items: TextEntry[]): TextEntry[] {
   const used = new Set<number>();
   const places = new Map<number, ItemPlace>();
   const named = renameByGlyphs(words, drawn.glyphs, done, used, places);
+  if (drawn.altLetters)
+    drawn.equationWords = equationWords(named, places, drawn.glyphs, drawn.altLetters);
   const inked = (list: TextEntry[]) => placeInked(drawn, list, places, used);
   const unplaced = new Set([...used, ...(drawn.inked?.keys() ?? [])]);
   // W-1750: a letter read for a glyph the PDF has as a space, but not placed in the text.
@@ -2254,6 +2258,52 @@ function reorderGlyphItems(drawn: PageGlyphs, items: TextEntry[]): TextEntry[] {
   for (let i = 0; i < fixed.length; i++) if (!done.has(i)) fixed[i] = reordered[r++] as GlyphEntry;
   let k = 0;
   return inked(items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry))));
+}
+
+/** W-2400: match one complete term to its original glyphs. A second occurrence with
+ * different or missing evidence cancels the hint. Never rewrite the page's items. */
+export function equationWords(
+  items: readonly { str: string; fontName: string }[],
+  places: Map<number, ItemPlace>,
+  glyphs: NamedGlyph[],
+  letters: Map<number, string>,
+): Map<string, Map<string, string | null>> {
+  const out = new Map<string, Map<string, string | null>>();
+  for (const [index, item] of items.entries()) {
+    if (!item.str.includes("\uFFFD")) continue;
+    const source = item.str
+      .normalize("NFKC")
+      .trim()
+      .replace(/[=,\s]+$/u, "");
+    const names = out.get(item.fontName) ?? new Map<string, string | null>();
+    if (!/^[a-zA-Z][a-zA-Z\uFFFD]*$/u.test(source)) {
+      // An occurrence embedded in a longer item has no independently verified reading.
+      for (const term of source.match(/[\p{L}\p{N}\uFFFD]+/gu) ?? [])
+        if (term.includes("\uFFFD") && /^[a-zA-Z]/u.test(term)) names.set(term, null);
+      if (names.size) out.set(item.fontName, names);
+      continue;
+    }
+    const place = places.get(index);
+    let before = "";
+    let after = "";
+    if (place)
+      for (let i = place.first; i <= place.last; i++) {
+        const g = glyphs[i];
+        if (!g || g.font !== item.fontName) break;
+        const c = (g.named ?? g.text).normalize("NFKC");
+        before += c;
+        after += c === "\uFFFD" ? (letters.get(i) ?? c).normalize("NFKC") : c;
+      }
+    const proposed = after.trim().replace(/[=,\s]+$/u, "");
+    const valid =
+      before.trim().replace(/[=,\s]+$/u, "") === source &&
+      !proposed.includes("\uFFFD") &&
+      proposed.length === source.length;
+    const known = names.get(source);
+    names.set(source, valid && (known === undefined || known === proposed) ? proposed : null);
+    out.set(item.fontName, names);
+  }
+  return out;
 }
 
 /** The page's text items changed one for one, whatever marks stand between them. */
@@ -2282,6 +2332,9 @@ export function legacyMathSlot(font: string, code: number, text: string, width: 
 
 /** W-1181: the page's glyphs, and the operator list's glyph objects pdf.js misread. */
 export interface PageGlyphs {
+  /** W-2400: possible readings of missing letters, indexed by glyph position. */
+  altLetters?: Map<number, string>;
+  equationWords?: Map<string, Map<string, string | null>>;
   glyphs: NamedGlyph[];
   /** Each misread glyph object of the operator list, with its name's text. */
   names: Map<object, string>;
@@ -2594,9 +2647,16 @@ export function pageGlyphs(
   if (inked.size) dropDrawnTwice(pdfjs, ops, glyphs, inked);
   closeUnread(glyphs, inked);
   const bars = seen?.settled.size ? minusBars(page, factsOf, seen.settled) : undefined;
+  const altLetters = seen?.alt && new Map<number, string>();
+  if (altLetters && seen?.alt)
+    for (const [index, obj] of drawnAs.entries()) {
+      const letter = seen.alt.get(obj);
+      if (letter) altLetters.set(index, letter);
+    }
   return {
     glyphs,
     ...(seen ? { shapes: seen.tally } : {}),
+    ...(altLetters ? { altLetters } : {}),
     ...(seen?.late.length ? { late: seen.late } : {}),
     ...(bars?.size ? { bars } : {}),
     ...(inked.size ? { inked } : {}),

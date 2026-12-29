@@ -38,6 +38,8 @@ export interface FontInfo {
   delimiterCodes?: string;
   /** W-2076: some of its hyphens had another character's text ("Figure 4,3" for "Figure 4-3"). */
   readHyphens?: boolean;
+  /** W-2400: complete terms for equation descriptions only, null for ambiguous readings. */
+  equationWords?: Map<string, string | null>;
   serif?: boolean;
   vertical?: boolean;
   /** W-2127: drawn under a scan of the page, so the print shows another face. */
@@ -566,6 +568,8 @@ export interface FloatRegion {
   box: Box;
   /** The caption's lines, when one was found ("Figure 3:", "Table 2.", "Algorithm 1"). */
   caption?: Line[];
+  /** W-2400: recovered letters only for the final equation image description. */
+  equationDescription?: string;
   /** The text drawn inside `box`, for alt text when there is no caption. */
   text: string;
   /** W-1894: the words of a labelled picture (W-1832) in reading order, for its alt text. */

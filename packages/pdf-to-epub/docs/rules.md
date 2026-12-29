@@ -1899,6 +1899,19 @@ however many fonts it stands: a magazine can embed one font again for every arti
 *Origin:* new. *Why:* PDFs name glyphs in tables that can be wrong while the page looks right
 ("218.1" for "−18.1"), and nothing else in the file says so.
 
+**W-2400 Missing small letters in equation descriptions.** *(Extractor and S16, extends W-2290 and W-124.)*
+A font that repeats the first letter can also leave the small letters of a script unnamed
+(U+FFFD). Read one only if three other known small Latin letters agree on its place in the
+alphabet. Their styles must agree where given. Its drawing must have the right height and
+tail and be among the nearest shapes for that letter. An uncertain letter outside the known range
+must be within `PAST` places and the nearest small Latin letter. The same outline at the same
+number in subsets of that face on the page takes the same reading unless the readings conflict.
+Keep any text the PDF already gives. These readings are suggestions for a complete term in
+an equation image description only. A term must include a known letter, and there must be one
+reading of it in the font. Leave the extracted text, layout, picture selection and captions alone.
+*Why:* a quantity whose script names an average loses its last two letters.
+*Could go wrong:* a font can put an unrelated, similarly drawn letter at that number.
+
 **W-2290 Formula glyphs all named after the first letter.** *(New in WP-IG, extractor,
 `masked-maths.ts`, inside the check of W-2295.)* Word processors write a formula as one piece and
 some give every glyph of the piece its first letter, mostly twice: "L = 2πr" says "𝐿𝐿𝐿𝐿𝐿𝐿𝐿𝐿". A

@@ -85,6 +85,20 @@ function cutAtWord(text: string, max: number): string {
   return `${space > max / 2 ? head.slice(0, space) : head}…`;
 }
 
+/** W-2400: only complete terms with an unambiguous reading in the equation's font. */
+export function repairEquationAlt(
+  text: string,
+  fonts: readonly ReadonlyMap<string, string | null>[],
+): string {
+  if (fonts.length !== 1) return text;
+  return text.replace(/[\p{L}\p{N}\uFFFD]+/gu, (term) => {
+    if (!term.includes("\uFFFD")) return term;
+    const replacement = fonts[0]?.get(term.normalize("NFKC"));
+    if (!replacement || replacement.length !== [...term].length) return term;
+    return [...term].map((c, i) => (c === "\uFFFD" ? replacement[i] : c)).join("");
+  });
+}
+
 /** W-124: the alt text of a float's picture. */
 export function floatAlt(f: {
   kind: string;

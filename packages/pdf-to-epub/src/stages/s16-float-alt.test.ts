@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionAlt, equationText, floatAlt } from "./s16-float-alt.ts";
+import { captionAlt, equationText, floatAlt, repairEquationAlt } from "./s16-float-alt.ts";
 
 describe("W-124 float alt text (new in X4 round)", () => {
   it("numbers an equation and drops stray brackets at the ends", () => {
@@ -66,4 +66,24 @@ it("keeps a script equal to the printed number and ignores trailing powers when 
     "Equation (3): a_(3) = z^(3)",
   );
   expect(floatAlt({ kind: "equation", text: "b = y^(3)" })).toBe("Equation: b = y^(3)");
+});
+
+describe("W-2400 missing letters in equation descriptions", () => {
+  const words = new Map([
+    ["Xa��", "Xavg"],
+    ["Y���", "Ysum"],
+  ]);
+  it("uses only complete terms in a single font and leaves the source unchanged", () => {
+    const text = "Xa�� = Y��� / X";
+    expect(repairEquationAlt(text, [words])).toBe("Xavg = Ysum / X");
+    expect(text).toBe("Xa�� = Y��� / X");
+    expect(repairEquationAlt("𝑋𝑎��", [words])).toBe("𝑋𝑎vg");
+  });
+
+  it("leaves parts of other words, conflicting readings and unknown glyphs alone", () => {
+    const text = "Xa�� + ZXa�� + Xa��7 + ���";
+    expect(repairEquationAlt(text, [words])).toBe("Xavg + ZXa�� + Xa��7 + ���");
+    expect(repairEquationAlt(text, [words, new Map([["Xa��", "Xalt"]])])).toBe(text);
+    expect(repairEquationAlt(text, [new Map([["Xa��", null]])])).toBe(text);
+  });
 });

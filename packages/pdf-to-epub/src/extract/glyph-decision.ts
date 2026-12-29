@@ -20,7 +20,7 @@ import {
   references,
   SIDE,
 } from "./glyph-pictures.ts";
-import { InkedSpaces, inkedSpace } from "./inked-spaces.ts";
+import { InkedSpaces, inkedSpace, isLoaded } from "./inked-spaces.ts";
 import {
   digitTwice,
   givenTwice,
@@ -669,6 +669,10 @@ export class GlyphShapes {
     const outline = (e: GlyphEvidence) =>
       Array.from(from.outline(e.font, e.drawn) ?? [], (n) => Math.round(n * 1000)).join();
     const left: GlyphEvidence[] = [];
+    // W-2400: compare only identical outlines with the same number in subsets of one face,
+    // on this page. A conflicting reading leaves the missing text untouched.
+    type Missing = { glyphs: GlyphEvidence[]; letter?: string | null };
+    const missing = new Map<Outline, Map<string, Missing>>();
     for (const [id, glyphs] of fonts) {
       let font = this.#masked.get(id);
       if (!font) {
@@ -692,8 +696,32 @@ export class GlyphShapes {
         if (drawn) this.#outlines.set(drawn, known === undefined || known === what ? what : null);
         settle(e, text);
       }
+      for (const [g, e] of of) {
+        if (
+          g.given !== "\uFFFD" ||
+          g.text !== g.given ||
+          !g.picture ||
+          e.unseen ||
+          !isLoaded(e.drawn)
+        )
+          continue;
+        const shape = this.#outline(e, from);
+        const key = `${faceName(from.fontName(id))}:${g.code}`;
+        const codes = missing.get(shape) ?? new Map<string, Missing>();
+        missing.set(shape, codes);
+        const group = codes.get(key) ?? { glyphs: [] };
+        group.glyphs.push(e);
+        const letter = font.readMissingLetter(g);
+        if (letter)
+          group.letter = group.letter === undefined || group.letter === letter ? letter : null;
+        codes.set(key, group);
+      }
       for (const g of open) left.push(of.get(g) as GlyphEvidence);
     }
+    const alt = new Map<object, string>();
+    for (const codes of missing.values())
+      for (const { glyphs, letter } of codes.values())
+        if (letter) for (const e of glyphs) alt.set(e.glyph, letter);
     // the same drawing is the same letter in every font of the file
     for (const e of left) {
       const known = this.#outlines.get(outline(e));
@@ -709,7 +737,7 @@ export class GlyphShapes {
         e.text = "\uFFFD";
       }
     }
-    return settled;
+    return { settled, alt };
   }
 
   /** W-2296: the digits and plain letters that are Greek capitals by their own name in the font and
@@ -1045,10 +1073,11 @@ export class GlyphShapes {
     settled: Map<object, string>;
     unread: Set<object>;
     late: LateLetter[];
+    alt?: Map<object, string>;
   } {
     const tally = noGlyphs();
     const all = [...evidence];
-    const settled = this.#settleMasked(all, from, tally);
+    const { settled, alt } = this.#settleMasked(all, from, tally);
     this.#settleGreek(all, from, settled, tally);
     this.#settleNamed(all, from, settled, tally);
     this.#settleSigns(all, from, settled, tally);
@@ -1063,7 +1092,7 @@ export class GlyphShapes {
       else if (v.kind === "unchecked") tally.unchecked += e.uses;
       else addDifference(tally.differ, { ...e, font: from.fontName(e.font), shape: v.shape });
     }
-    return { tally, settled, unread, late };
+    return { tally, settled, unread, late, ...(alt.size ? { alt } : {}) };
   }
 }
 

@@ -98,7 +98,7 @@ import {
   writes,
 } from "./s16-diagrams.ts";
 import { edgeText } from "./s16-figure-edges.ts";
-import { floatAlt } from "./s16-float-alt.ts";
+import { floatAlt, repairEquationAlt } from "./s16-float-alt.ts";
 import { encodeImage } from "./s16-images.ts";
 import { labelWords } from "./s16-label-words.ts";
 import { letteredPanels, placeLetteredPanels } from "./s16-lettered-panels.ts";
@@ -7248,7 +7248,15 @@ function floatHints(f: FloatRegion, page: PageLines): void {
     );
     if (numeric.length >= 3) f.chart = true;
   }
-  if (f.kind === "equation") f.breaks = equationBreaks(mine);
+  if (f.kind === "equation") {
+    f.breaks = equationBreaks(mine);
+    if (f.text.includes("\uFFFD")) {
+      const fonts = new Set(mine.flatMap((l) => l.runs.map((r) => r.font)));
+      const words = [...fonts].flatMap((id) => page.fonts[id]?.equationWords ?? []);
+      const description = repairEquationAlt(f.text, words);
+      if (description !== f.text) f.equationDescription = description;
+    }
+  }
 }
 
 /**
@@ -8773,7 +8781,12 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
       // their letters match the body text.
       width: share < 0.5 ? Math.max(0.05, share) : 1,
       // W-124: "Equation (n): …"; a caption, when there is one, replaces it below.
-      alt: floatAlt({ kind: f.kind, text: f.text, number: f.number, labels: f.labels }),
+      alt: floatAlt({
+        kind: f.kind,
+        text: f.equationDescription ?? f.text,
+        number: f.number,
+        labels: f.labels,
+      }),
       float: f.kind,
     };
     if (f.kind !== "figure") figure.widthEm = box.width / B;

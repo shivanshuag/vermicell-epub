@@ -9,7 +9,7 @@ import {
   readElsewhere,
   readMaskedMaths,
 } from "./masked-maths.ts";
-import { applyActualText, drawnText, splitPaintedScripts } from "./pdfjs.ts";
+import { applyActualText, drawnText, equationWords, splitPaintedScripts } from "./pdfjs.ts";
 
 const CELLS = SIDE * SIDE;
 /** The picture of a character in one of the open fonts the shapes are compared with. */
@@ -34,6 +34,33 @@ function readAll(glyphs: MaskedGlyph[], font = new MaskedFont()): string[] {
   const { read, open } = readMaskedMaths(font, glyphs);
   return glyphs.map((g) => (open.includes(g) ? "?" : (read.get(g) ?? g.text)));
 }
+
+describe("W-2400: missing small letters in a masked formula font", () => {
+  const a = glyph(10, "a", "𝑎");
+  const c = glyph(12, "c", "𝑐");
+  const t = glyph(29, "t", "𝑡");
+  function read(target: MaskedGlyph, row = [a, c, t]) {
+    const font = new MaskedFont();
+    font.learn([...row, target]);
+    return font.readMissingLetter(target);
+  }
+
+  it("uses the alphabet to distinguish o from a zero and a letter after the row", () => {
+    expect(read(glyph(24, "o", "\uFFFD"))).toBe("𝑜");
+    expect(read(glyph(31, "v", "\uFFFD"))).toBe("𝑣");
+  });
+
+  it("needs three other letters, one order, an outline and a missing text", () => {
+    const o = glyph(24, "o", "\uFFFD");
+    expect(read(o, [a, t])).toBeUndefined();
+    expect(read(o, [a, c, glyph(29, "t", "𝐭")])).toBeUndefined();
+    expect(read(o, [a, c, t, glyph(40, "e", "𝑒")])).toBeUndefined();
+    expect(read(glyph(24, "g", "\uFFFD"))).toBeUndefined();
+    expect(read(glyph(24, undefined, "\uFFFD"))).toBeUndefined();
+    expect(read(glyph(24, "o", "0"))).toBeUndefined();
+    expect(read({ ...o, text: "x" })).toBeUndefined();
+  });
+});
 
 describe("W-2290: glyphs named after their formula's first letter", () => {
   it("knows a letter given twice from a ligature", () => {
@@ -256,5 +283,61 @@ describe("W-2290: a span's own text that repeats a formula's first letter", () =
 
   it("is taken where the glyphs say nothing", () => {
     expect(texts(span("\uFFFD", 100), ["𝐹𝐹"])).toEqual(["𝐹𝐹"]);
+  });
+});
+
+describe("W-2400: evidence for equation descriptions", () => {
+  const place = { first: 0, last: 3, lead: 0, tail: 3 };
+  const fontName = "f";
+  const item = { str: "Xa�� = ", fontName };
+  const glyphs = Array.from("Xa��", (text) => ({ text, font: fontName }));
+  const full = new Map([
+    [2, "𝑣"],
+    [3, "𝑔"],
+  ]);
+  it("spells a whole term while leaving the original items and glyphs alone", () => {
+    const result = equationWords([item], new Map([[0, place]]), glyphs, full);
+    expect(result.get(fontName)?.get("Xa��")).toBe("Xavg");
+    expect(item.str).toBe("Xa�� = ");
+    expect(glyphs.map((g) => g.text).join("")).toBe("Xa��");
+  });
+  it("rejects unidentified letters, partial readings and mismatched glyphs", () => {
+    expect(
+      equationWords([{ str: "����", fontName }], new Map([[0, place]]), glyphs, full).size,
+    ).toBe(0);
+    expect(
+      equationWords([item], new Map([[0, place]]), glyphs, new Map([[2, "v"]]))
+        .get(fontName)
+        ?.get("Xa��"),
+    ).toBeNull();
+    expect(
+      equationWords([{ str: "Ya��", fontName }], new Map([[0, place]]), glyphs, full)
+        .get(fontName)
+        ?.get("Ya��"),
+    ).toBeNull();
+  });
+  it("cancels a spelling if another occurrence is ambiguous or unplaced", () => {
+    const extra = { str: "Xa�� + 2", fontName };
+    expect(
+      equationWords([item, extra], new Map([[0, place]]), glyphs, full)
+        .get(fontName)
+        ?.get("Xa��"),
+    ).toBeNull();
+    const items = [item, item];
+    const places = new Map([
+      [0, place],
+      [1, { first: 4, last: 7, lead: 4, tail: 7 }],
+    ]);
+    const letters = new Map(full).set(6, "s").set(7, "t");
+    expect(
+      equationWords(items, places, [...glyphs, ...glyphs], letters)
+        .get(fontName)
+        ?.get("Xa��"),
+    ).toBeNull();
+    expect(
+      equationWords(items, new Map([[0, place]]), glyphs, full)
+        .get(fontName)
+        ?.get("Xa��"),
+    ).toBeNull();
   });
 });

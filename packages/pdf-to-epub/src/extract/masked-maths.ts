@@ -159,6 +159,8 @@ const placeOf = (c: string): [order: number, at: number] | undefined => {
 const REACH = 8;
 /** The same where both lie on one side of the letter. */
 const PAST = 5;
+/** W-2400: how many other small letters must agree on the numbering of a row. */
+const IN_ROW = 3;
 
 type Style = "plain" | "bold" | "italic" | "boldItalic";
 const STYLES: Style[] = ["bold", "italic", "boldItalic"];
@@ -381,6 +383,42 @@ export class MaskedFont {
     return (
       this.#anchors.get(code + 1)?.letter === "2" || this.#anchors.get(code - 1)?.letter === "0"
     );
+  }
+
+  /** W-2400: a missing small letter in a numbered row of a masked formula font. */
+  readMissingLetter(g: MaskedGlyph): string | undefined {
+    if (g.given !== "\uFFFD" || g.text !== g.given || !g.picture) return undefined;
+    const seen = this.#look(g);
+    if (!seen) return undefined;
+    const row = ORDERS[2] as string;
+    let first: number | undefined;
+    let style: Style | undefined;
+    let count = 0;
+    let low = Infinity;
+    let high = -Infinity;
+    for (const [code, a] of this.#anchors) {
+      if (!a || code === g.code || !row.includes(a.letter)) continue;
+      const start = code - row.indexOf(a.letter);
+      first ??= start;
+      style ??= a.style;
+      if (start !== first || (a.style && a.style !== style)) return undefined;
+      count++;
+      low = Math.min(low, code);
+      high = Math.max(high, code);
+    }
+    if (count < IN_ROW || first === undefined || !style) return undefined;
+    const letter = row[g.code - first];
+    if (!letter || !fits(letter, seen.box)) return undefined;
+    const nearest = seen.near[0]?.[1];
+    const own = seen.near.find(([c]) => c === letter)?.[1];
+    if (nearest === undefined || own === undefined || own > NAMED_APART * Math.max(1, nearest))
+      return undefined;
+    const known = this.#anchors.get(g.code);
+    if (known === null || (known && known.letter !== letter)) return undefined;
+    const past = known ? 0 : Math.max(low - g.code, g.code - high);
+    if (past > PAST || (past > 0 && seen.near.find(([c]) => row.includes(c))?.[0] !== letter))
+      return undefined;
+    return styled(letter, style);
   }
 
   /** What a glyph is, or undefined where nothing says so for certain. */
