@@ -2903,6 +2903,12 @@ or an exact match with pdf.js page labels (`getPageLabels`). The candidate line 
 Requiring a constant offset means a
 numbered paragraph is never mistaken for a page number.
 
+*(Changed in Repeated years.)* A line with several tokens that repeats verbatim, digits included,
+on `RUNNING_HEAD_MIN_REPEAT` pages within `RUNNING_HEAD_MIN_WINDOW` does not count towards the
+minimum pages for a constant offset. Exact PDF page labels still count. The year in a running
+head could otherwise form a sequence with a date in a table on the previous page. Losing that
+cell also hid the table's bottom rule.
+
 *(Changed in WP-HI.)* An Arabic number may have five digits: a journal that counts its pages through
 the year prints "35627".
 

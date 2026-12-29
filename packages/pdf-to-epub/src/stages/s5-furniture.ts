@@ -2073,7 +2073,8 @@ function pageNumbers(
   pageCount: number,
   labels: string[] | undefined,
 ): Map<Line, Folio> {
-  const found: Array<{ line: Line; folios: Folio[] }> = [];
+  const found: Array<{ line: Line; page: number; folios: Folio[] }> = [];
+  const occurrences = new Map<string, Set<number>>();
   const pagesByKey = new Map<string, Set<number>>();
   for (const c of candidates) {
     if (wordCount(c.line.text) > RUNNING_HEAD_MAX_WORDS) continue;
@@ -2105,10 +2106,26 @@ function pageNumbers(
       }
     }
     if (folios.length === 0) continue;
-    found.push({ line: c.line, folios });
+    found.push({ line: c.line, page: c.page, folios });
+    if (tokens.length > 1) {
+      const text = c.line.text.trim();
+      const pages = occurrences.get(text) ?? new Set<number>();
+      pages.add(c.page);
+      occurrences.set(text, pages);
+    }
+  }
+  // W-18: the year in a fixed running head can count up from a date in a table.
+  // Compare the complete text, digits included, so a changing folio still counts.
+  const fixed = new Set<string>();
+  for (const [text, pages] of occurrences) {
+    if (pages.size >= RUNNING_HEAD_MIN_REPEAT && repeatsInWindow([...pages].sort((a, b) => a - b)))
+      fixed.add(text);
+  }
+  for (const { line, page, folios } of found) {
     for (const f of folios) {
+      if (f.key !== "label" && fixed.has(line.text.trim())) continue;
       const set = pagesByKey.get(f.key) ?? new Set<number>();
-      set.add(c.page);
+      set.add(page);
       pagesByKey.set(f.key, set);
     }
   }

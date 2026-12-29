@@ -62,6 +62,26 @@ describe("S5 page furniture", () => {
     expect(kept(album("The harbour and its team"))).toEqual(Array(5).fill(false));
   });
 
+  it("keeps a date one year before the year in a repeated running head", () => {
+    const pages = Array.from({ length: 6 }, (_, i) =>
+      bookPage(i, "(2018) 7:12", i === 3 ? "May 9, 2017" : undefined),
+    );
+    const r = detectFurniture(pages);
+    expect(r.pages[3]?.lines.at(-1)?.furniture).toBeUndefined();
+    expect(r.numbering.map((n) => n.label)).toEqual(["1", "2", "3", "4", "5", "6"]);
+    for (const p of r.pages) expect(p.lines[0]?.furniture).toBe("running-head");
+  });
+
+  it("counts a changing number beside otherwise repeated text", () => {
+    const pages = Array.from({ length: 6 }, (_, i) =>
+      bookPage(i, `Report ${2018 + i}`, String(i + 1)),
+    );
+    for (const p of detectFurniture(pages).pages) {
+      expect(p.lines[0]?.furniture).toBe("page-number");
+      expect(p.lines.at(-1)?.furniture).toBe("page-number");
+    }
+  });
+
   it("keeps numbered labels side by side even when their numbers count up like folios", () => {
     const pages = NAMES8.map((name, i) => {
       const p = bookPage(i, `#${i + 1} ${name}`, `#${i + 1}`);
