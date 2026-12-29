@@ -17,6 +17,9 @@ const MEASURED = /^[([]?[−–+-]?\p{Nd}*[.,]\p{Nd}+[)\]]?%?\*{0,3}$/u;
 
 /** A path at most this thick (pt) is a rule. */
 const RULE_THICK = 1.5;
+/** W-130: width limit and minimum height share for a group's heavier separator. */
+const GROUP_RULE_THICK = 2 * RULE_THICK;
+const GROUP_RULE_COVER = 0.9;
 /** A gap between columns, in body sizes, when the table has no vertical rules. */
 export const COLUMN_GAP_EM = 0.8;
 const PAIRED_GUTTER_EM = COLUMN_GAP_EM / 3;
@@ -233,6 +236,8 @@ interface Reading {
   /** W-2210: not to read the columns from the borders; whether they were. */
   borders?: boolean;
   drawn?: boolean;
+  /** W-130: heavier dividers still give exact vertical rules, unlike inferred borders. */
+  heavier?: boolean;
   /** W-2213: not to take a sign or a dash for the start of a cell; whether one was. */
   signs?: boolean;
   signed?: boolean;
@@ -386,8 +391,8 @@ export function tableGrid(
   const up: Reading = { take: true, took: false };
   let first = gridOf(page, floatId, box, B, up, columnGutters);
   // W-2210: columns read from the borders that leave no grid are given up for the gaps.
-  if (!first && up.drawn) {
-    Object.assign(up, { took: false, borders: false, drawn: false });
+  if (!first && (up.drawn || up.heavier)) {
+    Object.assign(up, { took: false, borders: false, drawn: false, heavier: false });
     first = gridOf(page, floatId, box, B, up, columnGutters);
   }
   // W-2216: a table that only these readings make one stays a picture where a name or a value of
@@ -1083,6 +1088,62 @@ function joinWrappedNames(rows: Atom[][][], horizontal: Box[], kept: Set<Atom>):
 
 const xInside = (a: Box, b: Box) => a.x >= b.x - 1 && right(a) <= right(b) + 1;
 
+/**
+ * W-130. A heavier rule can part groups of otherwise thinly ruled columns.
+ * Require the horizontal borders to meet it from both sides at several levels.
+ * A stroke through a word or a divider without populated columns stays out.
+ */
+function heavierRules(
+  paths: Box[],
+  horizontal: Box[],
+  atoms: Atom[],
+  box: Box,
+  thin: number[],
+): number[] {
+  const pieces = paths.filter(
+    (p) => p.width > RULE_THICK && p.width <= GROUP_RULE_THICK && p.height > p.width,
+  );
+  if (!pieces.length) return [];
+  const extra = rules(
+    pieces,
+    (b) => b.x + b.width / 2,
+    (b) => b.y,
+    bottom,
+  )
+    .filter(
+      ({ at, cover }) =>
+        at > box.x + GROUP_RULE_THICK &&
+        at < right(box) - GROUP_RULE_THICK &&
+        cover >= GROUP_RULE_COVER * box.height &&
+        !thin.some((x) => Math.abs(x - at) <= RULE_JOIN),
+    )
+    .map((r) => r.at)
+    .filter((x) => {
+      if (atoms.some((a) => a.box.x < x && right(a.box) > x)) return false;
+      const left = horizontal.filter((b) => Math.abs(right(b) - x) <= RULE_JOIN);
+      const beside = horizontal.filter((b) => Math.abs(b.x - x) <= RULE_JOIN);
+      const joints = left.filter((b) => beside.some((p) => Math.abs(p.y - b.y) <= RULE_JOIN));
+      return (
+        rules(
+          joints,
+          (b) => b.y,
+          (b) => b.x,
+          right,
+        ).length >= BORDER_PIECES
+      );
+    });
+  if (!extra.length) return [];
+  const edges = [box.x, ...thin, ...extra, right(box)].sort((a, b) => a - b);
+  for (let i = 1; i < edges.length; i++) {
+    const left = edges[i - 1] as number;
+    const end = edges[i] as number;
+    if (!extra.includes(left) && !extra.includes(end)) continue;
+    const inColumn = atoms.filter((a) => a.box.x >= left && right(a.box) <= end);
+    if (new Set(inColumn.map((a) => a.line.baseline)).size < TABLE_MIN_ROWS) return [];
+  }
+  return extra;
+}
+
 function gridOf(
   page: PageLines,
   floatId: string,
@@ -1132,6 +1193,23 @@ function gridOf(
   )
     .filter((r) => r.cover >= 0.6 * box.width)
     .map((r) => r.at);
+  if (!columnGutters && up.borders !== false && vRules.length && across.length >= BORDER_PIECES) {
+    const extra = heavierRules(paths, horizontal, atoms, box, vRules);
+    if (extra.length) {
+      up.heavier = true;
+      for (const p of paths) {
+        if (
+          p.width > RULE_THICK &&
+          p.width <= GROUP_RULE_THICK &&
+          p.height > p.width &&
+          extra.some((x) => Math.abs(x - p.x - p.width / 2) <= 1)
+        )
+          vertical.push(p);
+      }
+      vRules.push(...extra);
+      vRules.sort((a, b) => a - b);
+    }
+  }
   const notes: Atom[] = [];
   // W-1266 (new in WP-CR): the part of those notes drawn above the frame (a units line under
   // the caption), written above the table.

@@ -6641,6 +6641,14 @@ cell, or more than half the cells empty. *Why:* a table drawn as one wide pictur
 unreadable on a phone; real cells can be reflowed later (a "header: value" form) and searched.
 *Origin:* new.
 
+*(Changed in the mixed rule weights round.)* Some tables use thin rules between columns and
+heavier ones between groups. When thin dividers already establish a grid, admit heavier ones
+up to `GROUP_RULE_THICK` that cover at least `GROUP_RULE_COVER` of the height. Require at least
+`BORDER_PIECES` full horizontal rules and as many levels where the row borders meet a proposed
+divider from both sides within `RULE_JOIN`. No word may cross it. Each adjacent column must have
+text on at least `TABLE_MIN_ROWS` baselines. Retry without these dividers if no grid survives.
+This keeps the values on opposite sides of a heavier rule with their own column names.
+
 *(Changed in WP-FP.)* A single stub centred beside a multiline cell
 within a ruled band holds the lines together when only one column wraps.
 For body rows, require phrasing or list numbering in the wrapped cell and

@@ -813,3 +813,89 @@ describe("W-2350 a table over two facing pages", () => {
     expect(join([["Tone", "Mood"], ...values], "right")?.[1]).toEqual(["1.04", "2.06"]);
   });
 });
+
+describe("W-130 mixed weights in the vertical rules of a table", () => {
+  function read(joints = true, blocked = false, height = 90) {
+    const rows = [
+      ["Region", "April", "May", "June"],
+      ["West", "12", "31", "17"],
+      ["East", "25", "26", "18"],
+      ["North", "20", "40", "19"],
+    ];
+    const lines = rows.flatMap((row, i) =>
+      at(105 + 20 * i, ...row.map((v, j): Piece => [60 + 80 * j, v])),
+    );
+    if (blocked) lines.push(...at(176, [205, "together"]));
+    const paths = [90, 110, 130, 150, 180].flatMap((y) =>
+      (joints ? [50, 130, 210, 290] : [50]).map((x) => ({
+        box: { x, y, width: joints ? 80 : 320, height: 0.5 },
+        stroke: true,
+        fill: false,
+      })),
+    );
+    for (const x of [130, 210, 290]) {
+      const b = down(x, 90, 90);
+      if (x === 210) {
+        b.box.width = 2.2;
+        b.box.height = height;
+      }
+      paths.push(b);
+    }
+    const grid = tableGrid(
+      page(0, lines, { paths }),
+      "t",
+      { x: 50, y: 90, width: 320, height: 90 },
+      10,
+    );
+    return cells(grid);
+  }
+  it("uses a thicker divider where the row borders meet on both sides", () => {
+    expect(read()?.[1]).toEqual(["West", "12", "31", "17"]);
+  });
+  it("leaves a thick mark alone when it lacks cell joints or a word crosses it", () => {
+    expect(read(true, false, 45)?.[1]).toEqual(["West", "12 31", "17"]);
+    expect(read(false)?.[1]).toEqual(["West", "12 31", "17"]);
+    expect(read(true, true)?.[1]).toEqual(["West", "12 31", "17"]);
+  });
+  it("keeps repeated words in their own ruled headings", () => {
+    const cuts = [50, 170, 220, 270, 320, 370, 420];
+    const columns = (y: number, text: string[]) =>
+      at(y, ...text.map((s, i): Piece => [175 + 50 * i, s]));
+    const top = columns(105, ["Landlord", "Landlord", "Landlord", "Average", "Change"]);
+    const lines = [
+      { ...line("", 175, 105, { runs: top.flatMap((l) => l.runs) }), float: "t" },
+      ...columns(123, ["lower", "middle", "upper", "across", "since"]),
+      ...columns(141, ["share", "share", "share", "sector", "2022"]),
+      ...[0, 1, 2].flatMap((i) => [
+        ...at(170 + 20 * i, [55, `Region ${i}`]),
+        ...columns(170 + 20 * i, ["1", "2", "3", "4", "5"]),
+      ]),
+    ];
+    const paths = [90, 155, 175, 195, 215].flatMap((y) =>
+      cuts.slice(0, -1).map((x, i) => ({
+        box: { x, y, width: (cuts[i + 1] as number) - x, height: 0.5 },
+        stroke: true,
+        fill: false,
+      })),
+    );
+    for (const x of cuts) {
+      const b = down(x, 90, 125);
+      if (x === 320) b.box.width = 2.2;
+      paths.push(b);
+    }
+    const grid = tableGrid(
+      page(0, lines, { paths }),
+      "t",
+      { x: 50, y: 90, width: 370, height: 125 },
+      10,
+    );
+    expect(cells(grid)?.[0]).toEqual([
+      "",
+      "Landlord lower share",
+      "Landlord middle share",
+      "Landlord upper share",
+      "Average across sector",
+      "Change since 2022",
+    ]);
+  });
+});

@@ -435,3 +435,4 @@ out.
 | Recover missing letters in equation image descriptions | 2026-12-29 | PDF. Use matching outlines in established formula fonts for missing letters in the description. Keep the image and the text layout unchanged (W-2400). |
 | Keep outlined fractions with their results | 2026-12-29 | PDF. Keep a small drawing below an introductory colon when aligned rows of letter shapes flank a fraction bar (W-2343). |
 | Keep tiled pictures and symbols inside figures out of scene breaks | 2026-12-29 | PDF. Adjacent tiles on one row can form a rule or chart. Keep them together and ignore apparent scene breaks inside figures (W-69). |
+| Keep table values separate across thicker column dividers | 2026-12-29 | PDF. Where row borders and cell contents confirm heavier column dividers, keep each value under its heading (W-130). |
