@@ -351,7 +351,7 @@ export function detectFurniture(
       return other !== undefined && other !== n;
     });
   };
-  const sections = listedSections(pages, candidates, shape.size);
+  const sections = listedSections(pages, candidates, shape.size, options.pageLabels);
   const numbers = pageNumbers(
     [...candidates, ...sideFolios(pages, shape.size), ...edgeFolios(pages, candidates)].filter(
       (c) => !display(c.line) && !inventory(c) && !sections.has(c.line),
@@ -2071,7 +2071,12 @@ interface Folio {
 
 /** W-18: a section number without a stop can count with the pages. The
  * printed contents pairs the heading with the actual folio at the foot. */
-function listedSections(pages: PageLines[], candidates: Candidate[], body: number): Set<Line> {
+function listedSections(
+  pages: PageLines[],
+  candidates: Candidate[],
+  body: number,
+  labels: string[] | undefined,
+): Set<Line> {
   const heads = new Map<string, Candidate[]>();
   const foot = new Map<number, string>();
   const keep = new Set<Line>();
@@ -2088,6 +2093,10 @@ function listedSections(pages: PageLines[], candidates: Candidate[], body: numbe
       !c.line.runs.every((r) => r.style.bold || !r.text.trim())
     )
       continue;
+    // Preserve an exact PDF page label before testing an inferred footer.
+    const label = labels?.[c.page];
+    const tokens = text.split(/\s+/u).map(stripPunctuation).filter(Boolean);
+    if (label && (tokens[0] === label || tokens.at(-1) === label)) continue;
     const list = heads.get(text) ?? [];
     list.push(c);
     heads.set(text, list);

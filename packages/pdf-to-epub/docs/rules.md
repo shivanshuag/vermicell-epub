@@ -2916,6 +2916,8 @@ beside the page's separate footer number. The two numbers must differ. Exclude
 the heading before counting offsets so it cannot turn a chart tick into a page
 number. A title may lack the full stop after its number. Requiring both the
 earlier entry and the matching footer protects genuine numbered running heads.
+An exact printed number matching the PDF page label takes precedence over
+this inference, even when another number appears at the foot.
 
 *(Changed in Repeated years.)* A line with several tokens that repeats verbatim, digits included,
 on `RUNNING_HEAD_MIN_REPEAT` pages within `RUNNING_HEAD_MIN_WINDOW` does not count towards the

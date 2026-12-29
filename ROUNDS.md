@@ -463,3 +463,4 @@ out.
 | Continued sums | 2026-12-29 | PDF. Keep an inline addend with nearby prose and prevent a new equality from lending its number to the sum above it (W-1351). |
 | Keep form marks on their printed row | 2026-12-29 | PDF. In consecutive rows of a form, keep separate crosses and ticks with the label on their baseline even at the right margin (W-36). |
 | Listed section titles | 2026-12-29 | PDF. Keep bold section titles and their contents links when the section numbers happen to count with the pages (W-18). |
+| Explicit page labels | 2026-12-29 | PDF. Preserve a matching page label when a numbered running head resembles a listed section title (W-18). |
