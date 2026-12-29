@@ -8083,7 +8083,14 @@ at most 0.45 em long and at least 0.12 em over the baseline, reads as "-". No su
 drawn that way in any upright face. Where a font draws both a true comma and such a hyphen, every
 text item is followed through the page's glyphs (as W-1743 does), so that a cell that holds one of
 them alone gets the right one. Glyphs that already read as a hyphen, a dash, a minus or an
-overline are not looked at. *Why:* an article's font gave its hyphen the comma's character:
+overline are not looked at.
+
+A visible minus may be mapped to a soft hyphen (U+00AD), which pdf.js omits. Restore the
+short bar only when it has positive width, follows a word space and directly precedes a digit
+in the same font, without a move. Only this occurrence is a sign. The same font glyph can still
+end a split word elsewhere on the page (W-1102). An item can include a degree sign from a
+second font. In that case require a match containing the printed bar inside the item.
+*Why:* an article's font gave its hyphen the comma's character:
 "Bi,LSTM", "decision,making". With the hyphen right, "Figure 4-3 reveals
 that ..." matches W-114's caption pattern ("Figure 4" and a mark). So where a line's hyphen was
 read this way (`Line.readHyphen`), a line that opens a running sentence (a hyphenated number, then

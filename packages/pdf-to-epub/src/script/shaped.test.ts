@@ -127,6 +127,22 @@ describe("W-1740 a mark mapped with one its letter draws", () => {
 });
 
 describe("W-1740 items of two fonts", () => {
+  it("keeps a printed sign inside a run with a degree sign in another font (W-2076)", () => {
+    const prefix = [
+      { text: "x", font: "f" },
+      { text: " ", font: "f" },
+    ];
+    const sign = { text: "\u00ad", font: "f", named: "-" };
+    const value = [
+      { text: "8", font: "f" },
+      { text: "°", font: "g" },
+    ];
+    const items = [{ str: "x 8°", dir: "ltr", fontName: "f" }];
+    expect(renameByGlyphs(items, [...prefix, sign, ...value])[0]?.str).toBe("x -8°");
+    expect(renameByGlyphs(items, [...prefix, ...value, sign])).toBe(items);
+    expect(renameByGlyphs(items, [...prefix, { ...sign, font: "g" }, ...value])).toBe(items);
+  });
+
   it("names the glyphs of one that ends in another font's point", () => {
     const glyphs: NamedGlyph[] = [
       { text: "ข", code: 1, font: "f", named: "ก" },

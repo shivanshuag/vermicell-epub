@@ -3653,9 +3653,26 @@ function nameWordGlyphs(
   for (const [i, codes] of readWordGlyphs(list, memory).entries())
     if (codes.size) read.set((list[i] as { id: string }).id, codes);
   for (const [i, g] of read.size ? glyphs.entries() : []) {
-    const glyph = drawnAs[i] as { originalCharCode?: number };
+    const glyph = drawnAs[i] as DrawnGlyph;
     const text = read.get(g.font)?.get(glyph.originalCharCode ?? -1);
     if (text === undefined || g.named !== undefined) continue;
+    if (g.text === "\u00ad" && text === "-") {
+      // W-2076: only this occurrence is a printed sign. pdf.js may reuse this very
+      // glyph at the end of split words, so leave the shared name to W-1102.
+      const before = glyphs[i - 1];
+      const next = glyphs[i + 1];
+      if (
+        (glyph.width ?? 0) > 0 &&
+        !g.moved &&
+        before?.font === g.font &&
+        /^\s$/u.test(before.text) &&
+        next?.font === g.font &&
+        !next.moved &&
+        /^[0-9]$/.test(next.text)
+      )
+        glyphs[i] = { ...g, named: text };
+      continue;
+    }
     glyphs[i] = { ...g, named: text };
     names.set(glyph, text);
     if (text === "-") hyphens.add(g.font);

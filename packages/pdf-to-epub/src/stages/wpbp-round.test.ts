@@ -163,6 +163,31 @@ describe("W-1181 the page's glyphs", () => {
     argsArray: [null, ["f1", 10], [shown.map((g) => ({ ...g, width: 500 }))]],
   });
 
+  it("reads a printed sign before digits without renaming the same soft break in words", () => {
+    const p = {
+      commonObjs: new Map<string, object>([
+        ["f1", {}],
+        ["f1_path_X", { path: [0, 0.04, 0.2, 1, 0.3, 0.2, 1, 0.3, 0.26, 1, 0.04, 0.26, 4] }],
+      ]),
+    } as unknown as PDFPageProxy;
+    const read = (width: number) => {
+      const bar = { unicode: "\u00ad", originalCharCode: 45, width, fontChar: "X" };
+      const list = [..."gentle\u00admen in \u00ad8 xy\u00ad4"].map((unicode) =>
+        unicode === bar.unicode
+          ? bar
+          : { unicode, originalCharCode: unicode.charCodeAt(0), width: 500 },
+      );
+      const result = pageGlyphs(pdfjs, p, {
+        fnArray: [OPS.beginText, OPS.setFont, OPS.showText],
+        argsArray: [null, ["f1", 10], [list]],
+      });
+      expect(result.names.has(bar)).toBe(false);
+      return renameByGlyphs([item("gentlemen in 8 xy4")], result.glyphs)[0]?.str;
+    };
+    expect(read(300)).toBe("gentlemen in -8 xy4");
+    expect(read(0)).toBe("gentlemen in 8 xy4");
+  });
+
   it("names a simple font's misread glyphs (should fire)", () => {
     const d = new Map([[1, "uni0628"]]);
     const out = pageGlyphs(pdfjs, page(d), ops([{ unicode: FFFD, originalCharCode: 1 }]));

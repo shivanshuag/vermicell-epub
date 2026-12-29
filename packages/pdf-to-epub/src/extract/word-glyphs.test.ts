@@ -109,6 +109,11 @@ describe("readWordGlyphs (W-2075, W-2076)", () => {
     expect(texts([text, extra])[1]).toBe("V H");
   });
 
+  it("reads a soft hyphen only when its outline shows a short bar", () => {
+    const list = [...own(), glyph("\u00ad", HYPHEN), glyph("\u00ad", []), glyph("\u00ad", DASH)];
+    expect(texts([font("Text", list)])).toEqual(["f i l t - \u00ad \u00ad"]);
+  });
+
   it("reads a comma or a letter drawn as a short level bar as a hyphen", () => {
     const list = [...own(), glyph(",", COMMA), glyph(",", HYPHEN), glyph("A", DASH)];
     expect(texts([font("Text", list)])).toEqual(["f i l t , - A"]);

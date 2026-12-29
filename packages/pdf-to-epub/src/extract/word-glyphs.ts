@@ -627,7 +627,7 @@ export function readWordGlyphs(
     const out = readLigatures(font, fonts);
     if (!font.words) return out;
     for (const g of font.glyphs)
-      if (/^[A-Za-z0-9,.;:!?]$/.test(g.text) && isHyphen(g.path())) out.set(g.code, "-");
+      if (/^[A-Za-z0-9,.;:!?\u00ad]$/.test(g.text) && isHyphen(g.path())) out.set(g.code, "-");
     return out;
   });
 }

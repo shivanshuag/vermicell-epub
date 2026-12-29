@@ -185,6 +185,7 @@ export function renameByGlyphs<
   // a word processor draws a line's points and Latin with a second font, and pdf.js puts both
   // in one item under the first glyph's font.
   const coded = new Set<string>();
+  const signs = new Set<string>();
   const hidden = new Set<string>();
   for (const g of glyphs) {
     if (g.named === undefined) continue;
@@ -194,7 +195,8 @@ export function renameByGlyphs<
       misread.set(g.font, set);
     }
     const text = pdfjsNormalize(g.text);
-    if (g.code !== undefined) coded.add(text);
+    if (g.text === "\u00ad" && g.named === "-") signs.add(g.font);
+    else if (g.code !== undefined) coded.add(text);
     if (INVISIBLE.test(text) || (g.mark && BIDI_DROPS.test(text))) hidden.add(g.font);
     else set.add(text);
   }
@@ -241,7 +243,8 @@ export function renameByGlyphs<
     const set = misread.get(item.fontName);
     const has = (texts: Set<string>) => [...texts].some((t) => t && item.str.includes(t));
     if (!inStep && !(set && (hidden.has(item.fontName) || has(set))) && !has(coded)) return;
-    const r = renamed(item, glyphs, s, cursor, used, items[i + 1]?.str);
+    const fallback = coded.size ? "table" : signs.has(item.fontName) ? "bar" : false;
+    const r = renamed(item, glyphs, s, cursor, used, fallback, items[i + 1]?.str);
     if (!r) return;
     places?.set(i, r.place);
     if (!r.named) {
@@ -265,6 +268,7 @@ function renamed(
   s: Stream,
   from: number,
   used: Set<number>,
+  fallback: false | "table" | "bar",
   following?: string,
 ):
   | { text: string; dir: string; end: number; spaces: number; named: boolean; place: ItemPlace }
@@ -274,6 +278,8 @@ function renamed(
   if (bidiUnits(visual).units.join("") !== item.str) return undefined;
   const plain = visual.filter((c) => !SPACE.test(c)).join("");
   if (!plain) return undefined;
+  const ownBar = (g: NamedGlyph | undefined) =>
+    g?.font === item.fontName && g.text === "\u00ad" && g.named === "-";
   const fits = (at: number) => {
     const end = at + plain.length;
     // A glyph cut by the match's edge is a different text that happens to share letters.
@@ -285,6 +291,15 @@ function renamed(
       if (k === at && g?.font !== item.fontName) return false;
       if (g?.mark && used.has(s.glyph[k] as number)) return false;
     }
+    // W-2076: a degree sign in another face can share an item with a signed number.
+    // Only cross fonts for a dropped bar strictly inside this matching run.
+    if (mixed === "bar") {
+      const last = s.glyph[end - 1] as number;
+      for (let j = (s.glyph[at] as number) + 1; j < last; j++) {
+        if (ownBar(glyphs[j])) return true;
+      }
+      return false;
+    }
     return true;
   };
   const find = (start: number) => {
@@ -294,18 +309,20 @@ function renamed(
     return -1;
   };
   // W-1740: an item of two fonts is only looked for when no run of its own font matches.
-  let mixed = false;
+  let mixed: typeof fallback = false;
   let at = find(from);
   if (at < 0 && from > 0) at = find(0);
-  if (at < 0 && glyphs.some((g) => g.code !== undefined && g.named !== undefined)) {
-    mixed = true;
+  if (at < 0 && fallback) {
+    mixed = fallback;
     at = find(from);
     if (at < 0 && from > 0) at = find(0);
   }
   if (at < 0) return undefined;
   const end = at + plain.length;
   const isNamed = (g: number) =>
-    glyphs[g]?.named !== undefined && (mixed || glyphs[g]?.font === item.fontName) && !used.has(g);
+    glyphs[g]?.named !== undefined &&
+    (mixed === "table" || glyphs[g]?.font === item.fontName) &&
+    !used.has(g);
   const invisible = (g: number) => INVISIBLE.test(pdfjsNormalize(glyphs[g]?.text ?? ""));
   // Named invisible glyphs drawn just before the item's first glyph, with only invisible glyphs
   // between (a word's start: white space before it is the space before the word), and just
