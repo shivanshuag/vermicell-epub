@@ -8,7 +8,7 @@ import { decodePng } from "../src/images/codec.ts";
 import { drawSize, inFace, sizedMarkup, wrappedPicture } from "../src/images/rasterize.ts";
 import { sniff } from "../src/images/sniff.ts";
 import { convertHtml, type RenderSvg } from "../src/index.ts";
-import { nodeSvgRenderer } from "../src/node.ts";
+import { nodeSvgRenderer, plainSvg } from "../src/node.ts";
 import { epubcheck, hasEpubcheck } from "./epubcheck.ts";
 import { article, opf, picture, unzip } from "./helpers.ts";
 
@@ -255,6 +255,33 @@ describe("the Node renderer", () => {
     // The text drew (more dark pixels than the box alone), the same for any family named.
     expect(dark(a?.data ?? [])).toBeGreaterThan(dark(box?.data ?? []) + 200);
     expect(Array.from(a?.data ?? [])).toEqual(Array.from(b?.data ?? []));
+  });
+
+  it("draws bold and regular labels with their own metrics, including inherited weights", async () => {
+    const metrics = async (group: string, weight = "") => {
+      // The namespace matters. Canvas can select weights differently without it.
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60"><g ${group}><text x="5" y="30" font-family="Sans" font-size="20" ${weight}>Label widths</text></g></svg>`;
+      const picture = await draw(svg);
+      const data = picture?.data ?? [];
+      let right = 0;
+      for (let i = 0; i < data.length; i += 4)
+        if ((data[i] ?? 255) < 100) right = Math.max(right, (i / 4) % 400);
+      return { ink: dark(data), right };
+    };
+    const regular = await metrics("");
+    const bold = await metrics('font-weight="bold"');
+    expect(regular.ink).toBeGreaterThan(0);
+    expect(bold.ink).toBeGreaterThan(regular.ink);
+    expect(bold.right).toBeGreaterThan(regular.right);
+    expect(await metrics('font-weight="bold"', 'font-weight="normal"')).toEqual(regular);
+    expect(await metrics('font-weight="400"', 'style="font-weight: 700"')).toEqual(bold);
+    expect(await metrics('font-weight="500"')).toEqual(regular);
+    expect(await metrics('font-weight="600"')).toEqual(bold);
+  });
+
+  it("leaves a weighted label with unsupported letters to its own font", () => {
+    const svg = '<svg><text font-weight="bold" font-family="Serif">東京</text></svg>';
+    expect(plainSvg(svg, true)).toEqual(plainSvg(svg));
   });
 
   it("makes a book with no SVG from a page's chart and map", async () => {

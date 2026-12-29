@@ -13324,6 +13324,14 @@ picture is not put above the text when the text has the same file at another siz
 file's name ("ship-1152x648.jpg", "ship-640x427.jpg"). *Origin:* new. *How it could go wrong:* two different pictures whose names
 differ only in such a size.
 
+**W-2571 SVG labels keep their weight.** *(SVG label widths, html-to-epub, `plainSvg` in
+`src/node.ts`.)* When the bundled typeface covers every letter, register regular and bold
+under separate names. After applying the style sheet, follow the closest explicit weight
+on the label or its enclosing group. Use bold for `bold`, `bolder` and numeric weights from
+`SVG_BOLD_WEIGHT` up. Other scripts keep the page's choice of font. This applies only to Node.
+With both weights under one name the renderer could set every label in bold, so a word
+ran into the label beside it. A diagram placed for a different font can still fit poorly.
+
 **W-2070 The lead is the page's large copy.** *(New in WP-HL2; html-to-epub, `leadImageInfo` in
 `packages/html-to-epub/src/index.ts`.)* When the page has the sharing picture several times, the lead is the first copy,
 unless the size at the end of its file's name ("ship-150x84.jpg") is under `LEAD_WIDTH` and another copy's is not.

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { DOMParser } from "linkedom";
 import { retryAfterMs } from "./images/failure.ts";
 import { flattenSvg } from "./images/flatten.ts";
-import { inFace } from "./images/rasterize.ts";
+import { bundledLetters, inFace } from "./images/rasterize.ts";
 import type { DecodeImage, FetchImage, FetchPage, PictureFailure, RenderSvg } from "./types.ts";
 
 export interface FetchCaps {
@@ -194,17 +194,21 @@ interface NapiCanvas {
 
 /** The face SVG text is set in (Arimo, SIL OFL 1.1, in fonts/), registered under this name. */
 export const SVG_FACE = "H2E Arimo";
+const SVG_BOLD_FACE = "H2E Arimo Bold";
+/** W-2571: midpoint between the two bundled weights (400 and 700). */
+const SVG_BOLD_WEIGHT = 550;
 let canvas: NapiCanvas | null | undefined;
 
 function loadCanvas(): NapiCanvas | null {
   if (canvas !== undefined) return canvas;
   try {
     const napi = createRequire(import.meta.url)("@napi-rs/canvas") as NapiCanvas;
-    for (const file of ["Arimo-Regular.woff2", "Arimo-Bold.woff2"])
-      napi.GlobalFonts.register(
-        readFileSync(new URL(`../fonts/${file}`, import.meta.url)),
-        SVG_FACE,
-      );
+    // Canvas 1.2 can use the last registered face for every weight in a namespaced SVG.
+    for (const [file, family] of [
+      ["Arimo-Regular.woff2", SVG_FACE],
+      ["Arimo-Bold.woff2", SVG_BOLD_FACE],
+    ] as const)
+      napi.GlobalFonts.register(readFileSync(new URL(`../fonts/${file}`, import.meta.url)), family);
     canvas = napi;
   } catch {
     canvas = null;
@@ -217,12 +221,22 @@ function loadCanvas(): NapiCanvas | null {
  * Skia's SVG module needs: it reads few CSS lengths and draws no markers. As it was when it
  * does not parse as XML.
  */
-export function plainSvg(markup: string): string {
+export function plainSvg(markup: string, setFonts = false): string {
   try {
     const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
     const svg = doc.documentElement as unknown as Element | null;
     if (svg?.localName !== "svg") return markup;
     flattenSvg(svg);
+    const flat = svg.toString();
+    if (!setFonts) return flat;
+    if (!flat.includes("font-weight=")) return inFace(flat, SVG_FACE);
+    if (!bundledLetters(flat)) return flat;
+    // A family on a child must respect the weight it inherits from the enclosing group.
+    for (const el of [svg, ...svg.querySelectorAll("[font-weight], [font-family]")]) {
+      const weight = el.closest("[font-weight]")?.getAttribute("font-weight")?.trim() ?? "";
+      const bold = /^bold(er)?$/i.test(weight) || Number(weight) >= SVG_BOLD_WEIGHT;
+      el.setAttribute("font-family", bold ? SVG_BOLD_FACE : SVG_FACE);
+    }
     return svg.toString();
   } catch {
     return markup;
@@ -263,7 +277,7 @@ export function nodeSvgRenderer(): RenderSvg | undefined {
     const img = new napi.Image();
     img.width = width;
     img.height = height;
-    img.src = Buffer.from(inFace(plainSvg(markup), SVG_FACE));
+    img.src = Buffer.from(plainSvg(markup, true));
     const c = napi.createCanvas(width, height).getContext("2d");
     c.fillStyle = "#fff";
     c.fillRect(0, 0, width, height);

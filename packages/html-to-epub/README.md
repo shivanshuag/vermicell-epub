@@ -582,7 +582,10 @@ every reader shows the same picture. `src/svg.ts` cleans each SVG first (the rul
   (Skia; an optional dependency, see NOTICE for the licences in its binaries) and sets the
   SVG's text in the bundled Arimo (SIL OFL 1.1, `fonts/`) whenever Arimo holds every letter
   it draws (Latin, Greek, Cyrillic, Hebrew), so text draws the same on any machine, even one
-  with no fonts; other text (CJK) is left to the machine's fonts. Skia's SVG module reads
+  with no fonts. Other text (CJK) is left to the machine's fonts. Node registers the regular
+  and bold faces under separate names. With a shared name, some versions of Skia used bold
+  for both and a label could cover the words beside it. Group weights carry down to the
+  labels unless the label supplies its own weight. Skia's SVG module reads
   little CSS (a unitless `stroke-width: 2` in a style sheet is ignored) and draws no markers,
   so before drawing, `plainSvg` (`src/images/flatten.ts`) writes the SVG's own style sheet and
   style attributes as presentation attributes in cascade order (specificity, then order; the

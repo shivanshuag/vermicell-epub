@@ -148,6 +148,9 @@ function drawnText(markup: string): string {
     .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, " ");
 }
 
+/** Whether the bundled faces cover all the letters in a picture. */
+export const bundledLetters = (markup: string) => BUNDLED_TEXT.test(drawnText(markup));
+
 /**
  * The SVG with all its text set in `face`, when the face holds every letter it draws, so text
  * draws the same on any machine, with or without fonts of its own; else unchanged (a renderer's
@@ -156,7 +159,7 @@ function drawnText(markup: string): string {
  * that names none.
  */
 export function inFace(markup: string, face: string): string {
-  if (!BUNDLED_TEXT.test(drawnText(markup))) return markup;
+  if (!bundledLetters(markup)) return markup;
   // A CSS value runs to the next ; or }, past quoted family names.
   const css = (text: string) => {
     const value = `(?:"[^"<>]*"|'[^'<>]*'|[^;"'}<>])+`;
