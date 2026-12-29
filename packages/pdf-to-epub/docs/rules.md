@@ -746,6 +746,13 @@ own (a fraction's lower row on the number's baseline, a hat set apart left of th
 numbers lost from their displays. *Could go wrong:* a second display left of the first on the
 same row would give the first its number; a number between them is still the nearer one's.
 
+*(Changed in the bracketed letters round.)* Recheck a single letter
+in brackets after assembling the whole display. Keep it in the formula
+when it lies inside the other rows, clear of the left edge and short of
+the right. A unique number at the column edge may stand beside the
+display or alone beneath its last line. A genuine letter at either
+margin keeps its role as a label.
+
 **W-2302 A prime belongs to the letter it touches.** *(New in WP-IG; S3 `primeOwner`, before W-11's
 overlap test.)* A small run of nothing but primes goes to the row of the larger letter, digit or closing
 bracket that ends where it starts (`SCRIPT_TOUCH_EM`) and that it is raised over by less than the

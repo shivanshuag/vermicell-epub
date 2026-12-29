@@ -456,3 +456,4 @@ out.
 | Keep degree signs with their temperatures | 2026-12-29 | PDF. Use the size and baseline of the number and unit to keep a raised ring in its sentence even when a chart sets the usual type size (W-1769). |
 | Hanging paragraph numbers | 2026-12-29 | PDF. A sentence continuing over a page break could appear in a quotation box. Measure its indent from the text following a hanging number (W-1776). |
 | Repeated years | 2026-12-29 | PDF. Keep dates in table rows when the year in a repeated running head happens to count up from them (W-18). |
+| Keep a bracketed letter in its formula | 2026-12-29 | PDF. Once a display is complete, check whether the supposed letter label is inside it. Keep the letter in place and use the unique printed number at the margin (W-1866). |

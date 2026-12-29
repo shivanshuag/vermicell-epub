@@ -6939,6 +6939,44 @@ export function detectPageFloats(
   for (const e of eqs) {
     // A box narrower than two em holds a stray mark, not a display: its lines stay text.
     if (e.box.width < 2 * m.bodySize) continue;
+    // W-1866: only the whole display establishes its margins. A single
+    // letter in brackets inside its other rows is part of the formula.
+    if (
+      e.numberLine &&
+      e.number &&
+      /^[A-Zivx]$/.test(e.number) &&
+      e.numberLine.box.x > e.box.x + B &&
+      right(e.numberLine.box) < right(e.box) &&
+      holdsBox(e.box, e.numberLine.box)
+    ) {
+      const column = frameAt(e.box.x + e.box.width / 2, eqFrames, lines);
+      const labels = eqLines.filter(
+        (l) =>
+          /\d/.test(l.text) &&
+          EQ_NUMBER.test(l.text.trim()) &&
+          Math.abs(right(l.box) - column.right) <= NUMBER_EDGE_EM * B &&
+          !eqs.some((other) => other !== e && other.lines.includes(l)) &&
+          (e.lines.includes(l)
+            ? // A long formula can push its number onto the following row.
+              e.lines.every((o) => o === l || bottom(o.box) <= l.box.y)
+            : l.box.x > right(e.box) + B &&
+              centreIn(l.box, { ...e.box, width: column.right - e.box.x }) &&
+              !eqLines.some(
+                (o) =>
+                  o !== l &&
+                  o.row === l.row &&
+                  !e.lines.includes(o) &&
+                  right(o.box) > column.left &&
+                  o.box.x < column.right,
+              )),
+      );
+      const label = labels.length === 1 ? labels[0] : undefined;
+      if (label && e.lines.includes(label))
+        e.box = union(e.lines.filter((l) => l !== label).map((l) => l.box));
+      else if (label) e.lines.push(label);
+      e.numberLine = label;
+      e.number = label && EQ_NUMBER.exec(label.text.trim())?.[1];
+    }
     const tail = splitCitation(page, e);
     const body = e.lines.filter((l) => l !== e.numberLine);
     if (tail.length) e.box = union(body.map((l) => l.box));

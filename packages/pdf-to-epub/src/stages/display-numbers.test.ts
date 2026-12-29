@@ -205,3 +205,64 @@ describe("W-2300 a display known by the bar of a drawn root", () => {
     expect(kinds("office")).toEqual([]);
   });
 });
+
+describe("W-1866 a bracketed letter inside a display", () => {
+  const example = (trailing: string, detached?: string) => {
+    const p = page(0, [
+      ...text(42, 14),
+      line("ρ(s) = F", 150, 252, { width: 60 }),
+      line(trailing, 215, 252),
+      line("= g(s) + α + β + γ", 150, 266, { width: 135 }),
+      ...(detached ? [line(detached, 350, 259, { width: 20 })] : []),
+      ...text(290, 14),
+    ]);
+    return detectPageFloats(p, floatMetrics([p])).find((f) => f.kind === "equation");
+  };
+  it("keeps the argument and finds the number at the column edge", () => {
+    const f = example("(T)", "(A1)");
+    expect(f?.number).toBe("A1");
+    expect(f?.text).toContain("(T)");
+  });
+  it("does not label an unnumbered formula with its own argument", () => {
+    const f = example("(V)");
+    expect(f?.number).toBeUndefined();
+    expect(f?.text).toContain("(V)");
+  });
+  it("returns a number on its own line beneath a long expression to the margin", () => {
+    const p = page(0, [
+      ...text(42, 14),
+      line("α + β + γ + ρ(s) + G(s) = η + χ + F(s)", 138, 252, { width: 207, y: 235, height: 20 }),
+      line(",", 356, 252, { width: 3 }),
+      line("χ", 197, 259),
+      line("(x)", 332, 259, { y: 240, height: 20, width: 21 }),
+      line("0", 219, 260, { size: 6 }),
+      line("(14)", 352, 270, { width: 18, y: 262, height: 9 }),
+      ...text(290, 14),
+    ]);
+    const f = detectPageFloats(p, floatMetrics([p])).find((f) => f.kind === "equation");
+    expect(f?.number).toBe("14");
+    expect(f?.text).toContain("(x)");
+    expect((f?.box.y ?? 0) + (f?.box.height ?? 0)).toBeLessThan(262);
+  });
+  it("leaves an initial label above a wider formula line alone", () => {
+    const p = page(0, [
+      ...text(42, 14),
+      line("(I)", 150, 252),
+      line("ρ(s) = F(s)", 200, 252, { width: 60 }),
+      line("(II) ρ(s) = G(s) + β", 150, 266, { width: 135 }),
+      ...text(290, 14),
+    ]);
+    const f = detectPageFloats(p, floatMetrics([p])).find((f) => f.kind === "equation");
+    expect(f?.number).toBe("I");
+  });
+  it("leaves a real letter at the margin alone", () => {
+    const p = page(0, [
+      ...text(42, 14),
+      line("ρ(s) = F(s)", 150, 252, { width: 60 }),
+      line("(S)", 355, 252),
+      ...text(290, 14),
+    ]);
+    const f = detectPageFloats(p, floatMetrics([p])).find((f) => f.kind === "equation");
+    expect(f?.number).toBe("S");
+  });
+});
