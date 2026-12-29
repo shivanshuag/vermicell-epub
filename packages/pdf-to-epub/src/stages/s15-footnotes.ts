@@ -987,7 +987,7 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
 
   // W-103 → W-72: a link from a body marker to a note's first line pairs them first.
   // W-73: the notes whose mark the file links on their own page.
-  const markedHere = new Set<RawNote>();
+  const markedHere = new Map<RawNote, PdfLink[]>();
   const zoneLines = new Map<number, Line[]>();
   for (const z of input.zones) zoneLines.set(z.pageIndex, z.lines);
   for (const page of input.pages ?? []) {
@@ -1015,7 +1015,11 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
       const anchor = textInBox(page.lines, link.box).replace(/[\s.)]/g, "");
       if (anchor === note.marker || anchor === "") {
         note.linked = true;
-        if (page.index === note.pageIndex) markedHere.add(note);
+        if (page.index === note.pageIndex) {
+          const links = markedHere.get(note);
+          if (links) links.push(link);
+          else markedHere.set(note, [link]);
+        }
         usedLinks.add(link);
       }
     }
@@ -1027,9 +1031,23 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
   const authors = authorLines(blocks);
   const used = new Set<string>();
   for (const b of authors) used.add(`block:${b}`);
+  // W-72: names can straddle blocks. If separate PDF marks share a lettered
+  // address, turning only the first into a pop-up strands the others.
+  const shared = new Set<RawNote>();
+  const sharedPages = new Set<number>();
+  for (const [note, links] of markedHere) {
+    const first = links[0];
+    if (!first || note.pageIndex >= FRONT_MATTER_PAGES || !/^\p{L}$/u.test(note.marker)) continue;
+    if (!links.some((link) => !overlaps(first.box, link.box))) continue;
+    if (blocks.some((b) => b.pageIndex === note.pageIndex && authorMarks(b).has(note.marker))) {
+      shared.add(note);
+      sharedPages.add(note.pageIndex);
+    }
+  }
   // A note on that page whose marker is one of those marks is an affiliation, not a note: it
   // stays small text at the page's foot and is not counted (W-73).
   const affiliation = (n: RawNote) =>
+    shared.has(n) ||
     [...authors].some(
       (b) => blocks[b]?.pageIndex === n.pageIndex && authorMarks(blocks[b] as Block).has(n.marker),
     );
@@ -1273,6 +1291,11 @@ export function linkFootnotes(input: FootnoteInput): FootnoteResult {
       if (paragraphs.length > 1) block.more = paragraphs.slice(1);
       insertAfter(spot.block, block);
     } else {
+      // Leave links to shared addresses and unmatched correspondence marks
+      // for S18 when their text stays on the page.
+      if (sharedPages.has(note.pageIndex)) {
+        for (const link of markedHere.get(note) ?? []) usedLinks.delete(link);
+      }
       // W-73 (or an unmatched note): back in place as small text that never joins.
       note.paragraphs.forEach((lines, k) => {
         // W-1846: each paragraph on the page it is printed on.

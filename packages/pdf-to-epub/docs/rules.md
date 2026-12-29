@@ -5337,6 +5337,14 @@ Take the first unused match. When the PDF has a link annotation from a marker to
 (W-103), that pair is taken first and is trusted without the sequence check. *Origin:* new.
 *Why:* superscript markers are the common case; the sequence check stops "1984" from linking.
 
+*(Changed in shared affiliations.)* On a front-matter page, separate PDF links from
+nonoverlapping marks may lead to the same lettered address. When that letter also occurs
+raised in a paragraph, keep the ordinary links to the shared text and to any unmatched
+correspondence mark on that page. Leave the shared letter out of the W-73 count. A pop-up
+would replace only the first mark and leave the other authors without a destination.
+Author lines identified by W-1304 still use W-1455. A repeated lettered footnote near the
+front may therefore keep ordinary links in place of a pop-up.
+
 *(Changed in language round.)* Note numbers may be in any decimal digits (`\p{Nd}`):
 Devanagari "१", Arabic-Indic "١" and full-width "１" count, in W-72, W-73 and the S8 note-zone
 tests, and their values are used for the sequence check.
@@ -5558,7 +5566,9 @@ page (rendered, not extracted):
    drawn under each column in turn) are one rule first; each piece alone made a table one
    column wide. A stack next to a Table / Algorithm / Listing caption is a float; with no caption it
    needs 3 or more rules and must be at most 0.6 of the page tall. Rules beside a running head or
-   footer belong to the furniture.
+   footer belong to the furniture. A stroke at least as thick as a table label's type
+   and running behind it from edge to edge (within one type size) paints its background.
+   Leave it out of the stack so two labels do not frame a third table.
 3. **Graphics:** vector paths and images closer than `FLOAT_CLUSTER_GAP_EM` × B are clustered
    (overlapping clusters merge); a cluster is cut at running prose lines into bands. A cluster
    needs `FLOAT_MIN_PATHS` paths or an image, and `FLOAT_MIN_WIDTH_EM` × `FLOAT_MIN_HEIGHT_EM` B.
@@ -7087,6 +7097,13 @@ books.)* It joined a table's rule across pieces under 3 B wide where they touch.
 across two tables set one over the other and made one of them, some tables of cells became a
 picture, and a rule stopping short at each column left the table in loose lines. A new try should
 keep what the page gives without it wherever the joined rules do not end in a table of cells.
+
+*(Changed in the last column round.)* Once the tables are separate, a captioned table can
+take one narrow column on the right. The top, header and bottom rules must all continue by
+the same width (1 to under 3 B, ends within 1 pt). The new column has a heading and at least
+three numbers. Each must sit beside a cell on the same row (within 0.4 B). Keep a new reading
+only if it retains the existing grid, headings and notes, or gives each label of a single
+column its own row. Leave pictures in place.
 
 **W-868 A diagram of labelled shapes is no sidebar.** *(New in WP-AQ; S16, W-114 step 2,
 changes the uncaptioned-words test.)* An uncaptioned cluster with over 60 words inside, over four

@@ -29,6 +29,63 @@ function metrics(p: PageLines) {
 }
 
 describe("W-114 float regions (changed in paper round)", () => {
+  it("keeps the narrow last column of a ruled table in its rows (W-1854)", () => {
+    function read(values: string[], ends = [240, 254, 313], score = true) {
+      const cells = values.flatMap((value, i) => {
+        const y = 250 + 12 * i;
+        return [
+          line(i ? `Row ${i}` : "Variable", 80, y),
+          ...(score ? [line(i ? `${i}.25` : "Score", 200, y)] : []),
+          ...(value ? [line(value, 328, y)] : []),
+        ];
+      });
+      const caption = line("Table 1: Results on the test set.", 50, 230);
+      const p = page(0, [...prose(0, 0, 14, 60), caption, ...cells, ...prose(0, 20, 10, 340)], {
+        paths: [
+          ...[240, 254, 313].map((y) => rule(70, y, 255)),
+          ...ends.map((y) => rule(325, y, 25)),
+        ],
+      });
+      const f = detectPageFloats(p, metrics(p)).find((f) => f.kind === "table");
+      return f?.grid?.rows.map((row) => row.map((cell) => cell.lines.map((l) => l.text).join("")));
+    }
+    const values = ["P", ".21", "", ".31", ".42", ".61"];
+    expect(read(values)?.map((row) => row[2])).toEqual(values);
+    expect(read(values, [240, 254, 278, 313])?.[0]).toEqual(["Variable", "Score"]);
+    expect(read(values, [240])?.[0]).toEqual(["Variable", "Score"]);
+    expect(read(["A", "B", "C", "D", "E", "F"])?.[0]).toEqual(["Variable", "Score"]);
+    expect(read(values, undefined, false)?.map((row) => row[1])).toEqual(values);
+  });
+
+  it("keeps stacked tables separate when their labels have a painted background (W-114)", () => {
+    const labels = [210, 338].map((y, i) => line(`Table ${i + 1}`, 73, y));
+    const cells = labels.flatMap(({ baseline: y }, i) => [
+      line("Scores by treatment.", 70, y + 12),
+      ...[0, 1, 2, 3, 4].flatMap((r) => [
+        line(`Group ${r}`, 70, y + 34 + r * 12),
+        ...(i === 0 ? [line(`${r}.50`, 190, y + 34 + r * 12)] : []),
+        line(`.${r}2`, 328, y + 34 + r * 12),
+      ]),
+    ]);
+    const paths = labels.flatMap(({ baseline: y }, i) => [
+      rule(70, y - 10, 280),
+      { ...rule(70, y - 4, 41), strokeWidth: 12 },
+      ...[y + 23, y + 38, y + 90].flatMap((row) =>
+        i === 0 ? [rule(70, row, 280)] : [rule(70, row, 255), rule(325, row, 25)],
+      ),
+    ]);
+    const p = page(
+      0,
+      [...prose(0, 0, 12, 45), ...labels, ...cells, ...prose(0, 20, 10, 460)].sort(
+        (a, b) => a.baseline - b.baseline,
+      ),
+      { paths },
+    );
+    const tables = detectPageFloats(p, metrics(p)).filter((f) => f.kind === "table");
+    expect(tables.map((f) => f.caption?.[0]?.text)).toEqual(["Table 1", "Table 2"]);
+    expect(tables[1]?.grid?.rows.at(-1)?.at(-1)?.lines[0]?.text).toBe(".42");
+  });
+
   it("finds a ruled table under its caption and keeps the caption as text", () => {
     const cells = [0, 1, 2, 3].map((r) => [
       line(`Row ${r}`, 80, 262 + 12 * r),

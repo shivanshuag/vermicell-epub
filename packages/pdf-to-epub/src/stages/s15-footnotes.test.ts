@@ -833,6 +833,62 @@ describe("S15 footnotes (W-71…W-76)", () => {
     expect(refs(p)).toHaveLength(1);
   });
 
+  it("keeps shared letter destinations for all their PDF links, even beside a real note", () => {
+    const shared = noteLine(0, 500, "a", " Department of History");
+    const contact = noteLine(0, 530, "*", " Write to the editor.");
+    const first = line("a", 80, 100);
+    const second = line("a", 150, 100);
+    const star = line("*", 160, 100);
+    const to = (from: Line, dest: Line) => ({
+      box: from.box,
+      target: { pageIndex: 0, y: dest.box.y + 1 },
+    });
+    const links = [to(first, shared), to(second, shared), to(star, contact)];
+    const out = linkFootnotes({
+      blocks: [
+        para("a", 0, "A. Lane", "^a"),
+        para("b", 0, ", J. Post", "^a", "*"),
+        para("p", 0, "Text", "^1"),
+      ],
+      zones: [{ pageIndex: 0, lines: [shared, contact, noteLine(0, 560, "1", " A citation.")] }],
+      pages: [{ index: 0, links, lines: [first, second, star] }],
+    });
+    expect(notes(out.blocks).map((b) => b.marker)).toEqual(["1"]);
+    expect(out.usedLinks.size).toBe(0);
+    expect(out.blocks.filter((b) => b.kind === "paragraph" && b.small)).toHaveLength(2);
+  });
+
+  it("keeps a single linked letter as a note, including duplicate annotations", () => {
+    const body = line("a", 80, 100);
+    const foot = noteLine(0, 500, "a", " A clarification.");
+    const link = { box: body.box, target: { pageIndex: 0, y: foot.box.y + 1 } };
+    const out = linkFootnotes({
+      blocks: [para("p", 0, "Text", "^a")],
+      zones: [{ pageIndex: 0, lines: [foot] }],
+      pages: [{ index: 0, links: [link, { ...link }], lines: [body] }],
+    });
+    expect(notes(out.blocks).map((b) => b.marker)).toEqual(["a"]);
+    expect(out.usedLinks.size).toBe(2);
+  });
+
+  it.each([
+    ["1", 0],
+    ["a", 20],
+  ] as const)(
+    "leaves repeated footnote %s on page %i under the usual matching rules",
+    (mark, pageIndex) => {
+      const lines = [line(mark, 80, 100, { pageIndex }), line(mark, 120, 100, { pageIndex })];
+      const foot = noteLine(pageIndex, 500, mark, " A clarification.");
+      const links = lines.map(({ box }) => ({ box, target: { pageIndex, y: foot.box.y + 1 } }));
+      const out = linkFootnotes({
+        blocks: [para("p", pageIndex, "See", `^${mark}`, " again", `^${mark}`)],
+        zones: [{ pageIndex, lines: [foot] }],
+        pages: [{ index: pageIndex, links, lines }],
+      });
+      expect(notes(out.blocks).map((b) => b.marker)).toEqual([mark]);
+    },
+  );
+
   it("prefers the PDF's own marker → note link (W-72, W-103)", () => {
     const body = line("A claim1 here.", 61, 100);
     const blocks = [para("p1", 0, "A claim1 here.")];

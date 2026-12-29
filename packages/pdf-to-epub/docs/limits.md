@@ -2818,3 +2818,8 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `COPY_RISE_EM` (WP-IG) | 0.6 | src/extract/pdfjs.ts | how far off its cluster's baseline a copy of its text may be drawn | em | W-2307 | a mark is moved at most 0.3; signs taken for copies stood 1 or more away |
 | `GROUP_RULE_THICK` (mixed rule weights) | 2 × RULE_THICK | src/stages/s16-tables.ts | widest heavier column divider supported by row joints | pt | W-130 | double-weight table line |
 | `GROUP_RULE_COVER` (mixed rule weights) | 0.9 | src/stages/s16-tables.ts | least height share of a heavier column divider | share | W-130 | nearly continuous, allowing gaps at row joints |
+| `RULE_MIN_LENGTH_EM` (Last column) | 3 | src/stages/s16-floats.ts | shortest standalone horizontal rule | body em | W-1854 | existing length cutoff, now also the upper bound on a missing rule end |
+| `TAIL_JOIN_PT` (Last column) | 1 | src/stages/s16-floats.ts | tolerance at rule joins and the edges of the missing column | pt | W-1854 | per-cell rules can meet a point apart from rounding |
+| `TAIL_MIN_EM` (Last column) | 1 | src/stages/s16-floats.ts | minimum column width and spacing between rules | body em | W-1854 | room for one character |
+| `TAIL_MIN_LINES` (Last column) | 4 | src/stages/s16-floats.ts | fewest lines in a missing column | lines | W-1854 | one heading and three values to confirm row alignment |
+| `TAIL_ROW_EM` (Last column) | 0.4 | src/stages/s16-floats.ts | maximum offset between a value and its row | body em | W-1854 | allow small baseline shifts while staying below half a line |

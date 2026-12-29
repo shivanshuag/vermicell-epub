@@ -141,6 +141,16 @@ export interface FloatsResult {
   rules: Record<string, number>;
 }
 
+/** W-1854: the minimum width of a standalone horizontal rule, in body em. */
+const RULE_MIN_LENGTH_EM = 3;
+/** W-1854: allowance for rounding at the joins and the edge of a final column. */
+const TAIL_JOIN_PT = 1;
+/** W-1854: space for a single character between the edges and between rules. */
+const TAIL_MIN_EM = 1;
+/** W-1854: a header and at least three values. */
+const TAIL_MIN_LINES = 4;
+/** W-1854: rows must agree to less than half a body em. */
+const TAIL_ROW_EM = 0.4;
 /** W-1337: two panels side by side this close (× B) may be one figure. */
 const FIGURE_PAIR_GAP_EM = 5;
 /** W-1337: sideways text this close (× B) beside a figure is its labels. */
@@ -1138,7 +1148,7 @@ function findCaptions(
 // Rules and graphics
 
 const isHRule = (p: PathBox, m: FloatMetrics) =>
-  p.box.height <= RULE_MAX_THICK_PT && p.box.width >= 3 * m.bodySize;
+  p.box.height <= RULE_MAX_THICK_PT && p.box.width >= RULE_MIN_LENGTH_EM * m.bodySize;
 const isVRule = (p: PathBox, m: FloatMetrics) =>
   p.box.width <= RULE_MAX_THICK_PT && p.box.height >= m.bodySize;
 
@@ -1632,6 +1642,21 @@ function ruleStacks(
   const furniture = page.lines.filter((l) => l.furniture && l.furniture !== "float");
   const rules = (page.paths ?? [])
     .filter((p) => isHRule(p, m))
+    // W-114. A thick stroke painted behind a table label is its background.
+    // Two labels one above the other used to make a spurious narrow table.
+    .filter(
+      (p) =>
+        !captions.some(({ kind, lines }) => {
+          const label = lines[0];
+          if (kind !== "table" || !label || (p.strokeWidth ?? 0) < label.size) return false;
+          return (
+            p.box.y >= label.box.y &&
+            p.box.y <= bottom(label.box) &&
+            Math.abs(p.box.x - label.box.x) <= label.size &&
+            Math.abs(right(p.box) - right(label.box)) <= label.size
+          );
+        }),
+    )
     .filter((p) => !furniture.some((f) => near(f.box, p.box, m.bodySize, 0.8 * m.linePitch)))
     .map((p) => p.box);
   // WP-E: a rule drawn in pieces, one under each column, end to end on one height, is one rule
@@ -6499,13 +6524,7 @@ export function detectPageFloats(
       l.float = id;
       taken.add(l);
     }
-    const text = inside
-      .slice()
-      .sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x)
-      .map((l) => l.text)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
+    const text = regionText(inside);
     const fsAll = frames(lines, m);
     const spanning =
       fsAll.length > 1 &&
@@ -6861,7 +6880,14 @@ export function detectPageFloats(
   for (const f of [...regions]) {
     // W-130: a table of real text keeps its cells.
     if (f.kind === "table") {
-      const read = f.grid ?? seriesGrid(page, f, B) ?? tableGrid(page, f.id, f.box, B);
+      let read = f.grid ?? seriesGrid(page, f, B) ?? tableGrid(page, f.id, f.box, B);
+      if (
+        !f.grid &&
+        f !== divided &&
+        f.caption?.[0] &&
+        KIND_OF_CAPTION(f.caption[0].text) === "table"
+      )
+        read = lastColumn(page, f, read, B) ?? read;
       // W-2108: columns read across the divider would name the wrong side's figures.
       const grid = f === divided && read?.head ? undefined : read;
       const pictures = grid ? contentPictures(page, f.box, repeated, B) : [];
@@ -6966,6 +6992,140 @@ export function detectPageFloats(
   }
   page.floats = regions;
   return regions;
+}
+
+function regionText(lines: Line[]) {
+  return lines
+    .slice()
+    .sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x)
+    .map((l) => l.text)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * W-1854. A narrow final column can have all its rules below the length cutoff.
+ * Only extend an already identified table across matching ends of three rules.
+ * Joining these pieces before separating tables used to merge stacked tables.
+ */
+function lastColumn(page: PageLines, f: FloatRegion, old: TableGrid | undefined, B: number) {
+  const edge = right(f.box);
+  const ends = (page.paths ?? [])
+    .map((p) => p.box)
+    .filter(
+      (b) =>
+        b.height <= RULE_MAX_THICK_PT &&
+        b.width < RULE_MIN_LENGTH_EM * B &&
+        b.width >= TAIL_MIN_EM * B &&
+        Math.abs(b.x - edge) <= TAIL_JOIN_PT &&
+        b.y >= f.box.y - TAIL_JOIN_PT &&
+        b.y <= bottom(f.box) + TAIL_JOIN_PT,
+    )
+    .sort((a, b) => a.y - b.y);
+  const [top, middle, foot] = ends;
+  if (
+    !top ||
+    !middle ||
+    !foot ||
+    ends.length !== 3 ||
+    Math.abs(top.y - f.box.y) > TAIL_JOIN_PT ||
+    middle.y < top.y + TAIL_MIN_EM * B ||
+    foot.y < middle.y + TAIL_MIN_EM * B
+  )
+    return;
+  for (const end of ends) {
+    if (
+      Math.abs(right(end) - right(top)) > TAIL_JOIN_PT ||
+      !page.paths?.some(
+        ({ box }) =>
+          box.height <= RULE_MAX_THICK_PT &&
+          Math.abs(box.y - end.y) <= TAIL_JOIN_PT &&
+          Math.abs(right(box) - edge) <= TAIL_JOIN_PT,
+      )
+    )
+      return;
+  }
+  const strip = union(ends);
+  const extra = page.lines
+    .filter((l) => centreIn(l.box, strip, 0))
+    .sort((a, b) => a.baseline - b.baseline);
+  if (
+    extra.length < TAIL_MIN_LINES ||
+    extra.some(
+      (l, i) =>
+        l.float ||
+        l.furniture ||
+        l.caption ||
+        l.box.x < edge - TAIL_JOIN_PT ||
+        right(l.box) > right(strip) + TAIL_JOIN_PT ||
+        (i > 0 && !NUMERIC_CELL.test(l.text.trim())),
+    )
+  )
+    return;
+  const box = union([f.box, strip]);
+  if (page.images.some((img) => centreIn(img.box, box, 0))) return;
+  const own = page.lines.filter((l) => l.float === f.id);
+  const trial = tableGrid(
+    { ...page, lines: [...own, ...extra.map((l) => ({ ...l, float: f.id }))] },
+    f.id,
+    box,
+    B,
+  );
+  if (!trial) return;
+  const text = (ls: Line[]) =>
+    ls
+      .map((l) => l.text)
+      .join("")
+      .replace(/\s/g, "");
+  // A single column of labels used to be a picture. Keep each full label in order.
+  if (!old) {
+    const labels = own.sort((a, b) => a.baseline - b.baseline);
+    if (
+      trial.rows.length + (trial.notes?.length ?? 0) !== labels.length ||
+      text(labels.slice(trial.rows.length)) !== text(trial.notes ?? []) ||
+      trial.rows.some(
+        (row, i) => row.length !== 2 || text(row[0]?.lines ?? []) !== text(labels.slice(i, i + 1)),
+      )
+    )
+      return;
+  }
+  // Keep all existing cells, and require each new entry in a row with a matching baseline.
+  if (
+    old &&
+    (trial.rows.length !== old.rows.length ||
+      trial.head !== old.head ||
+      text(old.lead ?? []) !== text(trial.lead ?? []) ||
+      text(old.notes ?? []) !== text(trial.notes ?? []) ||
+      old.rows.some(
+        (r, i) =>
+          trial.rows[i]?.length !== r.length + 1 ||
+          r.some((c, j) => text(c.lines) !== text(trial.rows[i]?.[j]?.lines ?? [])),
+      ))
+  )
+    return;
+  let i = 0;
+  for (const row of trial.rows) {
+    const cell = row.at(-1);
+    if (!cell?.lines.length) continue;
+    const value = extra[i++];
+    if (
+      !value ||
+      text(cell.lines) !== text([value]) ||
+      !row
+        .slice(0, -1)
+        .some((c) => c.lines.some((l) => Math.abs(l.baseline - value.baseline) < TAIL_ROW_EM * B))
+    )
+      return;
+  }
+  if (i !== extra.length) return;
+  for (const l of extra) {
+    l.float = f.id;
+    l.furniture = "float";
+  }
+  f.box = box;
+  f.text = regionText([...own, ...extra]);
+  return trial;
 }
 
 /** W-2108: the least height of a page's divider, in lines of body text. */
