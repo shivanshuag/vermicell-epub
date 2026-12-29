@@ -13538,6 +13538,11 @@ can also signal a continuation. Join the next overlapping row within a
 line pitch if it ends the numbered display or itself ends in a plus just
 above an aligned numbered row. Leave a new equality and rows of prose apart.
 
+*(Changed in Continued sums.)* A row ending in a plus can belong to the prose
+beside it. Check its neighbours before adding it to a sum. An aligned numbered
+row that starts a new equality or already belongs to another display cannot
+supply the missing end of the sum.
+
 **W-1352 A display sum with wide limits under it.** *(New in WP-DR; S3 W-213's `withLimits`,
 W-11.)* A hanging sign's reach includes the limits set under it: the small runs whose top lies
 under the sign's box and within `UNDER_LIMIT_EM` of its top, starting with those centred under

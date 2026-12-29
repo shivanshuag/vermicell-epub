@@ -460,3 +460,4 @@ out.
 | Captions under wide pictures | 2026-12-29 | PDF. A short caption could interrupt the last lines of an article below a photograph. Keep the text together and attach the caption to its picture (W-261, W-81). |
 | Table note links | 2026-12-29 | PDF. Link a marked table value to its printed note when the source annotation points there, even when several rows share the same value (W-103, W-1443). |
 | Rejoin a display split across rows | 2026-12-29 | PDF. Keep an addition together when a plus ends a row before the numbered finish. Restore a long denominator spanning its fraction bar (W-1351, W-1349). |
+| Continued sums | 2026-12-29 | PDF. Keep an inline addend with nearby prose and prevent a new equality from lending its number to the sum above it (W-1351). |

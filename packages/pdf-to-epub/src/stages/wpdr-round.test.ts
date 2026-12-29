@@ -685,12 +685,13 @@ describe("W-1349 a long denominator set in a text face", () => {
 });
 
 describe("W-1351 an addition continued over three rows", () => {
-  const display = (end: string, numbered = true) => {
+  const display = (end: string, numbered = true, finish = "x + y + z", beside?: Line) => {
     const p = linesPage(0, [
       ...prose(0, 12, 52),
       textLine(`α + β + γ ${end}`, 110, 236, { width: 178, style: maths }),
       textLine("f(t) + g(θ) +", 80, 255, { width: 225 }),
-      textLine("x + y + z", 80, 274, { width: 95, style: maths }),
+      ...(beside ? [beside] : []),
+      textLine(finish, 80, 274, { width: 95, style: maths }),
       ...(numbered ? [textLine("(3)", 355, 274)] : []),
       ...prose(12, 12, 300),
     ]);
@@ -701,6 +702,18 @@ describe("W-1351 an addition continued over three rows", () => {
     expect(displays).toHaveLength(1);
     expect(displays[0]?.number).toBe("3");
     expect(displays[0]?.text).toContain("f(t)");
+  });
+  it("does not borrow the number of a new equality to admit an intermediate row", () => {
+    const displays = display("+", true, "x = y + z");
+    expect(displays).toHaveLength(2);
+    expect(displays[0]?.text).not.toContain("f(t)");
+    expect(displays[1]?.number).toBe("3");
+  });
+  it("leaves an addend in the prose row it belongs to", () => {
+    const beside = textLine("the sum is", 308, 252, { width: 60 });
+    const displays = display("+", true, "x + y + z", beside);
+    expect(displays).toHaveLength(2);
+    expect(displays.some((f) => f.text.includes("f(t)"))).toBe(false);
   });
   it("keeps a complete expression apart from the next line", () => {
     expect(display(".")).toHaveLength(2);

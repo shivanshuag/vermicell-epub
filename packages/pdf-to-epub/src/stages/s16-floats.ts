@@ -4660,6 +4660,8 @@ function equations(
     };
     const groups: Segment[][] = [];
     const used = new Set<Segment>();
+    // W-1351: the row supplying the number must still be free to join the sum.
+    const newEquality = (s: Segment) => s.body.some((l) => l.text.includes("="));
     const sorted = [...cand].sort((a, b) => a.box.y - b.box.y);
     for (const s of sorted) {
       if (used.has(s)) continue;
@@ -4714,7 +4716,7 @@ function equations(
             gapV <= m.linePitch &&
             o.box.y >= bottom(box) &&
             !g.some((p) => p.number) &&
-            !o.body.some((l) => l.text.includes("=")) &&
+            !newEquality(o) &&
             g.some(
               (p) =>
                 endsWithPlus(p) &&
@@ -4724,9 +4726,12 @@ function equations(
             (o.number
               ? cand.includes(o)
               : endsWithPlus(o) &&
+                !o.pieces.some((p) => inProseRow(p, o.pieces)) &&
                 cand.some(
                   (n) =>
                     n.number &&
+                    !used.has(n) &&
+                    !newEquality(n) &&
                     n.box.y >= bottom(o.box) &&
                     n.box.y - bottom(o.box) <= m.linePitch &&
                     Math.abs(n.box.x - o.box.x) <= COLUMN_START_TOL,
