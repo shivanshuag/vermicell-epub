@@ -453,3 +453,4 @@ out.
 | Keep a column together beside a framed box | 2026-12-29 | PDF. Follow a sentence across a wide picture when the page draws the whole column first and the box fills the foot of the next column (W-170). |
 | Staggered table cells | 2026-12-29 | PDF. Keep a raised first line ending in a colon with its value in the same row (W-130). |
 | Centred row labels | 2026-12-29 | PDF. Keep a centred name with its entire description and values in bordered tables (W-2220). |
+| Keep degree signs with their temperatures | 2026-12-29 | PDF. Use the size and baseline of the number and unit to keep a raised ring in its sentence even when a chart sets the usual type size (W-1769). |

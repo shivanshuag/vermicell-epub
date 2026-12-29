@@ -2262,6 +2262,13 @@ it as it did. A mark set up to an em off its word is not taken, and nor is then 
 the hole it left would split the line. *Could go wrong:*
 the same run at the end of a word is a raised figure in any book; letters are never taken.
 
+*(Changed in the temperature round.)* A raised ring in a temperature
+can also be larger than the page's usual type when a chart has many small
+labels. Use the number and its C or F as the local measure. When they share
+a baseline, the smaller ring is raised from the number and touches the
+unit, keep it on their row. A bullet or a circle used in a formula could
+look similar, so require a digit and a separate unit in the source order.
+
 **W-1860 A long list of note numbers is a superscript.** *(New in WP-GN; S3 `bestOverlap`, W-11.)*
 A small run of twelve or more characters is a line of small type (W-11) unless it shares a row's
 baseline. A list of note numbers ("7,14,29,30,35") is that long too: raised over the end of a line, it

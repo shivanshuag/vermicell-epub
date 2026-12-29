@@ -628,6 +628,36 @@ describe("W-1769 note marks in type as large as the page's text", () => {
   const body = Array.from({ length: 30 }, (_, k) =>
     item(`${k} ${PROSE}`, 50, 200 + 9 * k, { size: 7 }),
   );
+  const temperature = (value = "12.3", unit = "C, as measured", mark = "◦", x = 86, y = 100) =>
+    buildLines(
+      cleanRuns(
+        itemsPage([
+          item("A reading of", 0, 100, { width: 46, size: 12 }),
+          item(value, 50, 100, { width: 30, size: 12 }),
+          item(mark, 82, 95.5, { width: 4, size: 8 }),
+          item(unit, x, y, { size: 12 }),
+          ...body,
+        ]),
+      ),
+      0,
+    );
+  it("keeps a raised degree ring with its number and unit over small print", () => {
+    const row = temperature()[0];
+    expect(row?.text.replace(/\s/gu, "")).toBe("Areadingof12.3◦C,asmeasured");
+    expect(row?.runs.find((r) => r.text === "◦")?.script).toBe("sup");
+    expect(temperature("38", "F.", "°")[0]?.text.replace(/\s/gu, "")).toBe("Areadingof38°F.");
+  });
+  it("does not take a bullet, a circle between variables or a distant label", () => {
+    for (const lines of [
+      temperature("x"),
+      temperature("28", "Chart"),
+      temperature("28", "C", "•"),
+      temperature("28", "C", "◦", 98),
+      temperature("28", "C", "◦", 86, 114),
+    ]) {
+      expect(lines[0]?.text).toMatch(/^[◦•]$/u);
+    }
+  });
   const names = (marks: string[], name = "Ann Smith"): RawItem[] => {
     let x = 50;
     const next = (t: string, y: number, size: number) => {

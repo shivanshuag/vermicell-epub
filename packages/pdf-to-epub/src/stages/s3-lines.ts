@@ -12,6 +12,7 @@ import {
   GUTTER_MIN_EM,
   HANG_MIN_BELOW,
   ROW_OVERLAP,
+  SAME_SIZE_TOL,
   SMALL_LINE_MIN_CHARS,
   SUP_RAISE_EM,
   SUPSUB_MIN_SHIFT_EM,
@@ -156,12 +157,32 @@ function raisedMarks(runs: Run[]): Set<Run> {
   const loose: Run[] = [];
   runs.forEach((r, i) => {
     const word = runs[i - 1];
-    if (!word || word.style?.math || !RAISED_MARK.test(r.text.trim())) return;
-    if (!WORD_END.test(word.text.trimEnd()) || RTL.test(word.text)) return;
+    if (!word || word.style?.math) return;
+    const ring = r.text === "◦" || r.text === "°";
+    if (!ring && !RAISED_MARK.test(r.text.trim())) return;
+    if (RTL.test(word.text)) return;
     if (r.angle !== word.angle || r.size >= SUPSUB_SIZE_RATIO * word.size) return;
     const up = word.baseline - r.baseline;
     if (up <= MARK_TOUCH_EM * word.size || up >= MARK_RISE_EM * word.size) return;
     const off = Math.abs(r.x - word.x - word.width);
+    // W-1769: a chart can also make a temperature's raised ring look full size.
+    // Allow a thin space after the number, but require the ring to touch the unit.
+    if (ring) {
+      const unit = runs[i + 1];
+      if (
+        unit &&
+        /\d$/u.test(word.text.trimEnd()) &&
+        /^[CF](?![\p{L}\p{N}])/u.test(unit.text) &&
+        unit.angle === word.angle &&
+        Math.abs(unit.size - word.size) <= SAME_SIZE_TOL * word.size &&
+        Math.abs(unit.baseline - word.baseline) <= MARK_TOUCH_EM * word.size &&
+        off <= NOTE_TOUCH_EM * word.size &&
+        Math.abs(unit.x - r.x - r.width) <= MARK_TOUCH_EM * unit.size
+      )
+        found.add(r);
+      return;
+    }
+    if (!WORD_END.test(word.text.trimEnd())) return;
     if (off <= MARK_TOUCH_EM * word.size) found.add(r);
     else if (off < word.size) loose.push(r);
   });
