@@ -43,6 +43,34 @@ describe("S5 page furniture", () => {
     expect(heads.map((l) => l?.furniture)).toEqual(Array(6).fill(undefined));
   });
 
+  it("uses a listed heading's real footer before counting page offsets (W-18)", () => {
+    const read = (offset = 0, bold = true) => {
+      const pages = Array.from({ length: 7 }, (_, i) => bookPage(i, undefined, String(i + 1)));
+      const toc = pages[0] as PageLines;
+      for (const [j, title] of ["1 Echoes", "2 Waves"].entries()) {
+        const y = 136 + j * 14;
+        toc.lines.splice(2 * j + 4, 1, line(title, 60, y), line(String(j + 3 + offset), 368, y));
+        const target = pages[j + 2] as PageLines;
+        target.lines.unshift(
+          line(title, 60, 40, {
+            size: 13,
+            pageIndex: j + 2,
+            style: { bold, italic: false, mono: false, math: false, smallCaps: false },
+          }),
+        );
+      }
+      // A chart tick at the same offset would complete a spurious sequence.
+      const chart = pages[4] as PageLines;
+      chart.lines.unshift(line("3", 60, 40, { size: 9, pageIndex: 4 }));
+      const result = detectFurniture(pages).pages.slice(2, 5);
+      expect(result.every((p) => p.lines.at(-1)?.furniture === "page-number")).toBe(true);
+      return result.map((p) => p.lines[0]?.furniture);
+    };
+    expect(read()).toEqual([undefined, undefined, undefined]);
+    expect(read(1)).toEqual(Array(3).fill("page-number"));
+    expect(read(0, false)).toEqual(Array(3).fill("page-number"));
+  });
+
   it("keeps the credit under an album's pictures once (W-2206)", () => {
     const album = (credit: string, body = 0) =>
       Array.from({ length: 5 }, (_, i) => {

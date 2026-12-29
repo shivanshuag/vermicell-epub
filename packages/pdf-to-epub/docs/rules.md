@@ -2910,6 +2910,13 @@ or an exact match with pdf.js page labels (`getPageLabels`). The candidate line 
 Requiring a constant offset means a
 numbered paragraph is never mistaken for a page number.
 
+*(Changed in Listed section titles.)* Keep an enlarged bold numbered heading at
+the top when an earlier row prints its exact title, including its section number,
+beside the page's separate footer number. The two numbers must differ. Exclude
+the heading before counting offsets so it cannot turn a chart tick into a page
+number. A title may lack the full stop after its number. Requiring both the
+earlier entry and the matching footer protects genuine numbered running heads.
+
 *(Changed in Repeated years.)* A line with several tokens that repeats verbatim, digits included,
 on `RUNNING_HEAD_MIN_REPEAT` pages within `RUNNING_HEAD_MIN_WINDOW` does not count towards the
 minimum pages for a constant offset. Exact PDF page labels still count. The year in a running

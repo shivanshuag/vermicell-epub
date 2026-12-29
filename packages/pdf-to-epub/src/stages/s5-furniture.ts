@@ -351,9 +351,10 @@ export function detectFurniture(
       return other !== undefined && other !== n;
     });
   };
+  const sections = listedSections(pages, candidates, shape.size);
   const numbers = pageNumbers(
     [...candidates, ...sideFolios(pages, shape.size), ...edgeFolios(pages, candidates)].filter(
-      (c) => !display(c.line) && !inventory(c),
+      (c) => !display(c.line) && !inventory(c) && !sections.has(c.line),
     ),
     pages.length,
     options.pageLabels,
@@ -2066,6 +2067,46 @@ interface Folio {
   roman: boolean;
   value: number;
   key: string;
+}
+
+/** W-18: a section number without a stop can count with the pages. The
+ * printed contents pairs the heading with the actual folio at the foot. */
+function listedSections(pages: PageLines[], candidates: Candidate[], body: number): Set<Line> {
+  const heads = new Map<string, Candidate[]>();
+  const foot = new Map<number, string>();
+  const keep = new Set<Line>();
+  if (!(body > 0)) return keep;
+  for (const c of candidates) {
+    const text = c.line.text.trim();
+    // More than one bare number at the foot leaves the folio uncertain.
+    if (c.edge === "bottom" && /^\d{1,5}$/u.test(text))
+      foot.set(c.page, foot.has(c.page) ? "" : text);
+    if (
+      c.edge !== "top" ||
+      c.line.size < HEADING_SIZE_RATIO * body ||
+      !/^\d{1,3}\s+\p{L}/u.test(text) ||
+      !c.line.runs.every((r) => r.style.bold || !r.text.trim())
+    )
+      continue;
+    const list = heads.get(text) ?? [];
+    list.push(c);
+    heads.set(text, list);
+  }
+  if (!heads.size || !foot.size) return keep;
+  for (const [i, p] of pages.entries())
+    for (const l of p.lines) {
+      const found = heads.get(l.text.trim());
+      if (!found) continue;
+      const n = p.lines
+        .find(
+          (o) =>
+            o.row === l.row && o.box.x >= l.box.x + l.box.width && /^\d{1,5}$/u.test(o.text.trim()),
+        )
+        ?.text.trim();
+      if (!n || n === l.text.trim().split(/\s+/u)[0]) continue;
+      for (const c of found) if (c.page > i && foot.get(c.page) === n) keep.add(c.line);
+    }
+  return keep;
 }
 
 function pageNumbers(
