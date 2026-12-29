@@ -6119,6 +6119,11 @@ between them, starts a row, whichever of its cells are empty; so does a line wit
 line above had none. A label in brackets does not. *Why:* a group's name with no values ("Sex", "ESR
 (mm/h)") was joined to the row above or below it, whose figures then stood under both names.
 
+*(Changed in Table group labels.)* A bold label can start in lower case. Keep it on its own
+row if it stands alone in the first column between two rows with plain names and values, its
+first word would have fitted above, and the usual spacing test passes. A plain continuation or a
+bold word close under the preceding line still belongs to that line.
+
 **W-2102 A line under text that had ended starts a row.** *(New in WP-HU; S16.)* A line that fills
 every column, none of whose cells goes on from above, and most of whose values stand under a line
 with room for their first word, starts a row though it is in lower case. So does a label under an

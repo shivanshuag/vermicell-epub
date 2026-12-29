@@ -1925,7 +1925,20 @@ function gridOf(
               how.every((h) => !h || h === "free")));
         if (ended) under.add(a);
         // W-2210: a line alone, a row's distance under text that had ended, is a group's label.
-        const label = phrases.has(a) && how[0] === "free" && !/^[([]/u.test(a.run.text.trim());
+        // W-2101: a bold label alone between two ordinary data rows can start in lower case.
+        // The first word must fit above, and the usual spacing test still applies.
+        const dataRow = (r: Atom[][]) =>
+          !!r[0]?.length &&
+          r[0].every((o) => !o.run.style?.bold) &&
+          r.slice(1).some((c) => c.length);
+        const label =
+          how[0] === "free" &&
+          !/^[([]/u.test(a.run.text.trim()) &&
+          (phrases.has(a) ||
+            (!others.length &&
+              cells[0]?.every((o) => o.run.style?.bold) &&
+              dataRow(above) &&
+              dataRow(inColumns.grid[li + 1] ?? [])));
         const fresh =
           ended ||
           (label && apart(step, a.run.size)) ||

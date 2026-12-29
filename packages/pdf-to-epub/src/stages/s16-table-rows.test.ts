@@ -121,6 +121,39 @@ describe("W-2101 rows as far apart as the table's rows are", () => {
       ["Others", "2.3", "2.2"],
     ]);
   });
+
+  const groupRows = (bold: boolean, step = 18) => {
+    const name = (text: string, y: number) => ({
+      ...line(text, 50, y, {
+        style: { bold, italic: false, mono: false, smallCaps: false, math: false },
+      }),
+      float: "t",
+    });
+    const rows = [
+      ...at(100, [50, "Condition"], [260, "Sample"]),
+      ...at(124, [50, "Average"], [260, "4"]),
+      name("age", 124 + step),
+      ...at(156, [50, "Minor"], [260, "19"]),
+      ...at(170, [50, "Adult"], [260, "8"]),
+      name("region", 188),
+      ...at(202, [50, "North"], [260, "29"]),
+      ...at(216, [50, "Southern region of the country"], [260, "35"]),
+    ];
+    return cells(shape(rows, [90, 109, 225]));
+  };
+  it("keeps a bold group label in lower case out of the preceding value row", () => {
+    expect(groupRows(true)?.slice(1, 6)).toEqual([
+      ["Average", "4"],
+      ["age", ""],
+      ["Minor", "19"],
+      ["Adult", "8"],
+      ["region", ""],
+    ]);
+  });
+  it("keeps a plain or closely spaced continuation in the cell", () => {
+    expect(groupRows(false)?.[1]).toEqual(["Average age", "4"]);
+    expect(groupRows(true, 12)?.[1]).toEqual(["Average age", "4"]);
+  });
 });
 
 describe("W-2102 a line under text that had ended", () => {
