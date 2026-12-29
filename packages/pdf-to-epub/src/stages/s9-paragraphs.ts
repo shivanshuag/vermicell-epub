@@ -2239,6 +2239,7 @@ function softBreak(seg: LineInfo[], k: number, region: Frame): string | undefine
     near(b.left, frame.left) &&
     !/^\p{Ll}/u.test(b.line.text.trimStart()) &&
     !wrapsAtMeasure(seg, k) &&
+    !repeatedAbbreviation(seg, k, frame) &&
     // W-810 (WP-AN): nor a list entry's first line, ending no sentence, over a line at the
     // text after its marker: the entry turns over to its hanging indent.
     !(a.item && !a.ends && near(b.left, a.item.hangingIndent, hangTol(b.line)))
@@ -2250,6 +2251,26 @@ function softBreak(seg: LineInfo[], k: number, region: Frame): string | undefine
   if (outdentAfterTurnover(seg, k, frame)) return "outdent";
   // A new left that is not the segment's: (h) shape.
   return undefined;
+}
+
+/** A repeated abbreviation inside a sentence can be the only capital-led wrap in ragged prose. */
+function repeatedAbbreviation(seg: LineInfo[], k: number, frame: Frame): boolean {
+  const before = seg[k - 2];
+  const a = seg[k - 1] as LineInfo;
+  const b = seg[k] as LineInfo;
+  const after = seg[k + 1];
+  if (!before || !after || frame.justified || !near(a.left, b.left)) return false;
+  const word = /^(\p{Lu}{2,})\s+\p{Ll}/u.exec(b.line.text.trimStart())?.[1];
+  if (!word || !/\p{Ll}$/u.test(a.line.text.trimEnd())) return false;
+  const width = frame.right - frame.left;
+  return (
+    a.right - a.left >= FULL_LINE_FRACTION * width &&
+    b.right - b.left >= FULL_LINE_FRACTION * width &&
+    wrapsOnto(before, a) &&
+    capitalOnto(a, b) &&
+    wrapsOnto(b, after) &&
+    a.line.text.split(/[^\p{L}\p{M}\p{N}]+/u).includes(word)
+  );
 }
 
 /**

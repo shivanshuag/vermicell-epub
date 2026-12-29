@@ -3845,6 +3845,10 @@ lines then keep their shape. Centred verse keeps its lines centred. A single suc
 margin is a paragraph end, unless that line starts in lowercase *(changed in integration: a
 lowercase start is a continuation; a superscript note marker can leave a prose line short)*. *Origin:* new. *Why:* poetry,
 letters, addresses and epigraphs keep their line breaks.
+In ragged prose an all-capital abbreviation repeated from the previous line can also
+continue the sentence. Both lines must fill at least `FULL_LINE_FRACTION` of the measure
+and start at the same left. The first ends in lowercase, the abbreviation leads into
+a lowercase word, and the lines wrap into and out of this pair in lowercase.
 *(Changed in paper round.)* A segment of 4 or more lines where at least max(3, 0.6 × n) lines end
 flush at the segment's own right edge is justified prose set to a narrower measure (an inset
 abstract), never verse.

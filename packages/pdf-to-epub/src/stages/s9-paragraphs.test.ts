@@ -480,3 +480,24 @@ describe("W-2364 a heading that S5 kept", () => {
     expect(sizes(plan)[0]).toBeGreaterThan(2);
   });
 });
+
+describe("S9 repeated abbreviation in ragged prose", () => {
+  const paragraph = (ending: string, start: string, right = 315) =>
+    paras([
+      first("The original study of several species looked at factors", { right: 342 }),
+      full(`that affect DNA synthesis. The samples yielded ${ending}`, { right }),
+      full(`${start} fragments which were examined to determine whether`, { right: 334 }),
+      full("the species shared a common ancestor in the recent past"),
+      short("or further back."),
+    ]);
+
+  it("continues through a repeated abbreviation surrounded by lower-case wraps", () => {
+    expect(paragraph("the", "DNA")).toHaveLength(1);
+  });
+
+  it("keeps the break after a stop, on a short line or before a new abbreviation", () => {
+    expect(paragraph("results.", "DNA")).toHaveLength(2);
+    expect(paragraph("the", "DNA", 180)).toHaveLength(2);
+    expect(paragraph("the", "RNA")).toHaveLength(2);
+  });
+});
