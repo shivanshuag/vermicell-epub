@@ -225,4 +225,40 @@ describe("W-2217 raised stars on a line of their own", () => {
       ["Without the rest", "0.053∗∗", "0.008", "247"],
     ]);
   });
+
+  // A count row has no measurements. The smaller powers belong to the units below it.
+  const measurements = (unit: string, shift = 0, size = 7) => {
+    const rows = [118, 148].flatMap((y) => [
+      ...at(y, [54, "Samples"], [150, "421"]),
+      ...at(y + 15, [54, "Measurements"], [150, "36"], [210, unit], [300, "22mm"]),
+      { ...line("2", 210 + 5 * unit.length + shift, y + 9, { size }), float: "t" },
+      mark("3", 320, y + 9),
+    ]);
+    const head = at(100, [54, "Sample"], [150, "Count"], [210, "Area"], [300, "Volume"]);
+    const g = tableGrid(
+      page(0, [...head, ...rows], { paths: [88, 106, 140, 170].map(edge) }),
+      "t",
+      { x: 50, y: 88, width: 300, height: 84 },
+      10,
+    );
+    return g?.rows.map((r) =>
+      r.map((c) =>
+        c.lines
+          .flatMap((l) => l.runs.map((x) => (x.script === "sup" ? `^${x.text}` : x.text)))
+          .join(""),
+      ),
+    );
+  };
+  it("keeps powers on the units they touch instead of filling blanks above", () => {
+    const data = [
+      ["Samples", "421", "", ""],
+      ["Measurements", "36", "13cm^2", "22mm^3"],
+    ];
+    expect(measurements("13cm")?.slice(1)).toEqual([...data, ...data]);
+  });
+  it("leaves detached, full-size and unitless numbers alone", () => {
+    for (const g of [measurements("13cm", 4), measurements("13cm", 0, 10), measurements("1245")]) {
+      expect(g?.map((r) => r[2])).toContain("2");
+    }
+  });
 });

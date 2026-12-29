@@ -6362,6 +6362,12 @@ that starts at the end of a figure (`MARK_GAP_EM`) and stands over its baseline,
 at most, is a raised term on the figure's line. *Could go wrong:* a star that touches no figure keeps
 its line.
 
+*(Changed in Powers in tables.)* A lone 2 or 3 raised at the end of a quantity and its unit
+can land in an empty cell of the preceding row. Use the same contact and height checks as for
+stars, requiring the smaller type and rise of a superscript (`SUPSUB_SIZE_RATIO`, `SUP_RAISE_EM`).
+The host run must contain both a number and unit letters. A detached count or a full-size number
+keeps its place.
+
 **W-2220 A bordered row whose cells run on from its top is one row.** *(New in WP-IF; S16
 `gridOf`, `ownRow`.)* Rows were read by the steps between their lines, so a tall row with a wrapped
 name, an address and opening hours came out as three. Where at least three bands lie between the

@@ -5,7 +5,7 @@
 // apart reliably (a word across a column gap, stacked maths in a cell, a mostly empty grid),
 // there is no grid and the float stays a picture.
 
-import { TABLE_MIN_ROWS } from "../constants.ts";
+import { SUP_RAISE_EM, SUPSUB_SIZE_RATIO, TABLE_MIN_ROWS } from "../constants.ts";
 import type { Box, FloatRegion, Inline, Line, LineRun, PageLines, TableGrid } from "../types.ts";
 import { linesToInlines } from "./s18-inlines.ts";
 
@@ -3670,14 +3670,20 @@ const MARK_RAISE_EM = 0.7;
  */
 function raisedMarks(atoms: Atom[]): Atom[] {
   return atoms.map((a) => {
-    if (a.run.script || a.line.dir === "rtl" || !MARKS_ONLY.test(a.line.text.replace(/\s/gu, "")))
-      return a;
+    if (a.run.script || a.line.dir === "rtl") return a;
+    // W-2217: a square or cube on a separate line can fill a blank count in the row above.
+    const power = /^[23]$/u.test(a.line.text.trim());
+    if (!power && !MARKS_ONLY.test(a.line.text.replace(/\s/gu, ""))) return a;
     const host = atoms.find((o) => {
       const up = o.run.baseline - a.run.baseline;
       return (
         o.line !== a.line &&
         !o.run.script &&
-        /[\d%)\]]$/u.test(o.run.text.trim()) &&
+        (power
+          ? a.run.size < SUPSUB_SIZE_RATIO * o.run.size &&
+            up >= SUP_RAISE_EM * o.run.size &&
+            /^\d+(?:[.,]\d+)?\s*\p{L}+$/u.test(o.run.text.trim())
+          : /[\d%)\]]$/u.test(o.run.text.trim())) &&
         Math.abs(a.box.x - right(o.box)) <= MARK_GAP_EM * o.run.size &&
         up > 0.1 * o.run.size &&
         up <= MARK_RAISE_EM * o.run.size
