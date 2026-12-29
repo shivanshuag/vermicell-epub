@@ -44,6 +44,9 @@ import { isSmallType } from "./s7-statistics.ts";
 import { hangsUnder, speechOpening } from "./s9-speech.ts";
 import { isUnspaced, joinsWithoutSpace, UNSPACED_CHAR } from "./scripts.ts";
 
+// W-36: Chinese columns and headings.
+const HAN_PITCH_BIN_PT = 0.5;
+
 /** W-36 (a) (round A): a region pitch this many times the book's is paragraph spacing. */
 const REGION_PITCH_MAX_RATIO = 1.6;
 /** W-36 (a) (WP-J): share of a region's wraps at a wide in-sentence step for it to be its pitch. */
@@ -1768,7 +1771,7 @@ function boundarySignal(
   // S7 bins the line pitch to half points. A change of one bin may
   // otherwise hide the gap either side of a numbered section.
   if (
-    b.line.baseline - a.line.baseline + 0.5 >
+    b.line.baseline - a.line.baseline + HAN_PITCH_BIN_PT >
     (1 + LINE_STEP_TOL) * expectedStep(a.line, b.line, stats)
   ) {
     const body = (l: Line) => Math.abs(l.size - B) <= SAME_SIZE_TOL * B;

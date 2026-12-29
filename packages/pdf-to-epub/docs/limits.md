@@ -2823,3 +2823,9 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `TAIL_MIN_EM` (Last column) | 1 | src/stages/s16-floats.ts | minimum column width and spacing between rules | body em | W-1854 | room for one character |
 | `TAIL_MIN_LINES` (Last column) | 4 | src/stages/s16-floats.ts | fewest lines in a missing column | lines | W-1854 | one heading and three values to confirm row alignment |
 | `TAIL_ROW_EM` (Last column) | 0.4 | src/stages/s16-floats.ts | maximum offset between a value and its row | body em | W-1854 | allow small baseline shifts while staying below half a line |
+| `HAN_PITCH_BIN_PT` (Chinese columns and headings) | 0.5 | src/stages/s9-paragraphs.ts | spacing tolerance for numbered headings | pt | W-36 | one pitch bin in S7 |
+| `TABLE_PREFIX_LINES` (Chinese columns and headings) | 2 | src/stages/s16-floats.ts | maximum lines above the table | lines | W-140 | one title and an optional unit line |
+| `COLUMN_SIZE_TOL_PT` (Chinese columns and headings) | 1 | src/stages/s16-floats.ts | body type size tolerance | pt | W-140 | allow rounding but exclude smaller notes |
+| `COLUMN_END_TOL_EM` (Chinese columns and headings) | 2 | src/stages/s16-floats.ts | maximum distance from the column end | body em | W-140 | allow two full-width characters |
+| `TOTAL_MIN_COLUMNS` (Chinese columns and headings) | 2 | src/stages/s16-tables.ts | minimum span for a total label | columns | W-130 | a single cell needs no merge |
+| `TOTAL_MIN_CHARS` (Chinese columns and headings) | 2 | src/stages/s16-tables.ts | minimum length of spaced label | characters | W-130 | at least two distinct characters to join |

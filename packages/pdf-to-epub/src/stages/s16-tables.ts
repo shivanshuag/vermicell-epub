@@ -9,6 +9,10 @@ import { TABLE_MIN_ROWS } from "../constants.ts";
 import type { Box, FloatRegion, Inline, Line, LineRun, PageLines, TableGrid } from "../types.ts";
 import { linesToInlines } from "./s18-inlines.ts";
 
+// W-130: Chinese columns and headings.
+const TOTAL_MIN_COLUMNS = 2;
+const TOTAL_MIN_CHARS = 2;
+
 const right = (b: Box) => b.x + b.width;
 const bottom = (b: Box) => b.y + b.height;
 
@@ -3088,8 +3092,8 @@ function gridOf(
     const value = tail.findLastIndex((c) => c.length > 0);
     const label = tail.slice(0, value).flat();
     if (
-      value >= 2 &&
-      label.length >= 2 &&
+      value >= TOTAL_MIN_COLUMNS &&
+      label.length >= TOTAL_MIN_CHARS &&
       label.every(
         (a) =>
           /^\p{Script=Han}$/u.test(a.run.text.trim()) &&

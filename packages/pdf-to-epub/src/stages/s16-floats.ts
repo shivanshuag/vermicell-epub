@@ -142,6 +142,11 @@ export interface FloatsResult {
   rules: Record<string, number>;
 }
 
+// W-140: Chinese columns and headings.
+const TABLE_PREFIX_LINES = 2;
+const COLUMN_SIZE_TOL_PT = 1;
+const COLUMN_END_TOL_EM = 2;
+
 /** W-1854: the minimum width of a standalone horizontal rule, in body em. */
 const RULE_MIN_LENGTH_EM = 3;
 /** W-1854: allowance for rounding at the joins and the edge of a final column. */
@@ -8195,16 +8200,22 @@ function growTable(c: Candidate, lines: Line[], captionLines: Set<Line>, m: Floa
       // W-140: above a centred table title, two full lines in established text columns
       // can each be one whitespace-delimited "word". Keep the title and its small unit
       // line, but leave the two columns in reading order for S6.
-      if (dir < 0 && !cells && r.length === 2 && pending.length && pending.length <= 2) {
+      if (
+        dir < 0 &&
+        !cells &&
+        r.length === 2 &&
+        pending.length &&
+        pending.length <= TABLE_PREFIX_LINES
+      ) {
         const title = pending.at(-1)?.[0];
         const inColumn = (l: Line) =>
-          Math.abs(l.size - B) < 1 &&
+          Math.abs(l.size - B) < COLUMN_SIZE_TOL_PT &&
           [...l.text].filter((ch) => CJK_CHAR.test(ch)).length >= FLOAT_PROSE_MIN_WORDS &&
           fs.some(
             (f) =>
               f.y < l.box.y &&
               Math.abs(l.box.x - f.x) < B &&
-              Math.abs(right(l.box) - right(f)) < 2 * B,
+              Math.abs(right(l.box) - right(f)) < COLUMN_END_TOL_EM * B,
           );
         if (
           title &&
