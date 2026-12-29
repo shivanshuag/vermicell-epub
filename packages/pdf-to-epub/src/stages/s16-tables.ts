@@ -3338,13 +3338,34 @@ function ownRow(at: CellLines, top: boolean): [number?, number?] | undefined {
   if (columns.length < 3 || most < 3) return undefined;
   const size = at.levels[from]?.atoms[0]?.run.size ?? 0;
   const start = at.levels[from]?.y ?? 0;
-  if (columns.some((o) => (o.held[0]?.y ?? 0) - start > 0.5 * size)) return undefined;
+  // W-2220: a one-line name centred beside wrapped text is itself a short cell.
+  // Its neighbours still have to start at the top. Counts stacked beside a shared
+  // label can describe separate rows, so require text running on across a line break.
+  const stub = columns[0];
+  const name = stub?.held[0];
+  const endY = at.levels[to - 1]?.y ?? start;
+  const centred =
+    stub?.c === 0 &&
+    stub.held.length === 1 &&
+    name &&
+    /\p{L}/u.test(name.text) &&
+    Math.abs(name.y - (start + endY) / 2) <= 0.5 * size &&
+    columns.slice(1).some(({ c, held }) =>
+      held.slice(1).some(({ i }) => {
+        const how = at.breaks(from + i, c);
+        return how === "on" || how === "hyphen";
+      }),
+    );
+  if (columns.some((o) => !(centred && o === stub) && (o.held[0]?.y ?? 0) - start > 0.5 * size))
+    return undefined;
   const steps = columns.flatMap((o) => o.held.slice(1).map((l, k) => l.y - (o.held[k]?.y ?? 0)));
   const step = Math.min(...steps);
   // One cell may leave a line blank.
   const wide = steps.filter((d) => d > ONE_LEADING * step);
   if (wide.length > 1 || wide.some((d) => d > 2 * ONE_LEADING * step)) return undefined;
-  const short = columns.filter((o) => (o.c > 0 || o.held.length > 2) && o.held.length <= most - 2);
+  const short = columns.filter(
+    (o) => (o.c > 0 || o.held.length > 2 || centred) && o.held.length <= most - 2,
+  );
   const last = Math.max(...short.map((o) => o.held.at(-1)?.i ?? 0));
   const figure = columns.some((o) => o.held.some((l) => l.i > last && FIGURE_ONLY.test(l.text)));
   if (short.length < 2 || figure) return undefined;

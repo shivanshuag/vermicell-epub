@@ -193,6 +193,27 @@ describe("W-2220 a bordered row whose cells all run on from its top", () => {
     expect(cells(g)?.[1]?.[1]).toBe("Old mall floor 3 Mill road Leeds");
   });
 
+  const centred = (numeric: boolean) => {
+    const row = (y: number, town: string) => [
+      ...at(y, [152, "Sales in"], [202, "Store"], [252, "Normal"], [302, "Office"]),
+      ...at(y + 12, [54, town], [152, "the north"], [252, "Report"], [302, "Center"]),
+      ...at(y + 24, [152, "of town"], [252, numeric ? "14" : "Base"]),
+    ];
+    return cells(table([...row(113, "Leeds"), ...row(166, "York"), ...row(219, "Hull")]));
+  };
+  it("counts a single centred name beside a wrapped description as a short cell", () => {
+    expect(centred(false)?.[1]).toEqual([
+      "Leeds",
+      "Sales in the north of town",
+      "Store",
+      "Normal Report Base",
+      "Office Center",
+    ]);
+  });
+  it("keeps separate rows when counts run to the bottom of a band", () => {
+    expect(centred(true)?.length).toBeGreaterThan(4);
+  });
+
   it("is still several rows where figures go on to its end", () => {
     const group = (y: number) =>
       ["One", "Two", "Three", "Four"].flatMap((n, i) =>

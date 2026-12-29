@@ -452,3 +452,4 @@ out.
 | Unread inline fractions | 2026-12-29 | PDF. A fraction printed with glyphs labelled as spaces went missing. Keep its ink inline before the punctuation (W-2306, W-1782). |
 | Keep a column together beside a framed box | 2026-12-29 | PDF. Follow a sentence across a wide picture when the page draws the whole column first and the box fills the foot of the next column (W-170). |
 | Staggered table cells | 2026-12-29 | PDF. Keep a raised first line ending in a colon with its value in the same row (W-130). |
+| Centred row labels | 2026-12-29 | PDF. Keep a centred name with its entire description and values in bordered tables (W-2220). |

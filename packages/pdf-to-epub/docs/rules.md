@@ -6410,6 +6410,12 @@ first row with no border under them, and a group's label under the last, stay ro
 W-2216's guard applies: a table that only this rule makes one stays a picture where a name or a
 value would stand wrong.
 
+*(Changed in Centred row labels.)* The name in the first column may stand beside the middle
+of a wrapped description. Count a single such line containing a letter as a short cell when it is
+within half a text size of the middle and a neighbouring cell continues across a line break.
+All other cells must start at the top. The usual spacing, short-cell and trailing figure checks
+still apply because one centred name may also cover a group of separate data rows.
+
 **W-2221 A table with no names of columns, and a sentence over its frame.** *(New in WP-IF; S16
 `gridOf`.)* A first row whose name starts with the same line as two later rows' names, and which has
 another cell that starts as a later one of its column does, is a row and not the names of the
