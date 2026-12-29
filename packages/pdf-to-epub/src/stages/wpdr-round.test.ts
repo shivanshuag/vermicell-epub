@@ -657,3 +657,53 @@ describe("W-1352 (changed) a piece two displays hold", () => {
     expect(a.lines).toContain(sign);
   });
 });
+
+describe("W-1349 a long denominator set in a text face", () => {
+  const fraction = (width: number, last: string) => {
+    const p = linesPage(
+      0,
+      [
+        ...prose(0, 12, 52),
+        textLine("α + β", 195, 240, { width: 30, style: maths }),
+        textLine("Q =", 130, 248, { width: 22 }),
+        textLine("(4)", 355, 248),
+        textLine(last, 160, 260, { width: 100 }),
+        ...prose(12, 12, 290),
+      ],
+      { paths: [bar(160, 245, width)] },
+    );
+    return equations(p).find((f) => f.number === "4");
+  };
+  const denominator = "1 + (pqr) (abc) + (x) (y) (θ)";
+  it("takes in a denominator aligned with both ends of its bar", () => {
+    expect(fraction(100, denominator)?.text).toContain("pqr");
+  });
+  it("leaves a nearby rule and prose alone", () => {
+    expect(fraction(130, denominator)?.text).not.toContain("pqr");
+    expect(fraction(100, "the first + the second value in table θ")?.text).not.toContain("value");
+  });
+});
+
+describe("W-1351 an addition continued over three rows", () => {
+  const display = (end: string, numbered = true) => {
+    const p = linesPage(0, [
+      ...prose(0, 12, 52),
+      textLine(`α + β + γ ${end}`, 110, 236, { width: 178, style: maths }),
+      textLine("f(t) + g(θ) +", 80, 255, { width: 225 }),
+      textLine("x + y + z", 80, 274, { width: 95, style: maths }),
+      ...(numbered ? [textLine("(3)", 355, 274)] : []),
+      ...prose(12, 12, 300),
+    ]);
+    return equations(p);
+  };
+  it("includes the middle row when both rows end with a plus", () => {
+    const displays = display("+");
+    expect(displays).toHaveLength(1);
+    expect(displays[0]?.number).toBe("3");
+    expect(displays[0]?.text).toContain("f(t)");
+  });
+  it("keeps a complete expression apart from the next line", () => {
+    expect(display(".")).toHaveLength(2);
+    expect(display("+", false)).toHaveLength(2);
+  });
+});

@@ -13503,6 +13503,12 @@ the fraction cut through. *How it could go wrong:* a rule under a display that b
 text under it (a table's top rule) pulls the display's group down by its gap; the rule must lie
 at least half inside the display's width.
 
+*(Changed in the long fractions round.)* A denominator in a text face
+can have too few signs to count as a row of maths. In a numbered display,
+keep it with its numerator if it spans both ends of the fraction bar,
+lies below it within one body size, has a maths sign and contains no prose.
+The number alone is insufficient evidence for taking in a nearby line.
+
 **W-1350 A run of big brackets hangs whatever its length.** *(New in WP-DR; S3 W-11's `hangs`.)*
 A run made only of brackets and bars that passes the hanging test (its box under its baseline)
 hangs however many characters it has: TeX closes nested big brackets one after another
@@ -13526,6 +13532,11 @@ more than the join gap between the rows' boxes); a bracket's top pieces made a p
 own. *How it could go wrong:* two displays one under the other, the second opening with "=" and
 less than a line pitch away with no text between, become one picture; they are read together
 either way.
+
+*(Changed in the long fractions round.)* A plus at the end of a row
+can also signal a continuation. Join the next overlapping row within a
+line pitch if it ends the numbered display or itself ends in a plus just
+above an aligned numbered row. Leave a new equality and rows of prose apart.
 
 **W-1352 A display sum with wide limits under it.** *(New in WP-DR; S3 W-213's `withLimits`,
 W-11.)* A hanging sign's reach includes the limits set under it: the small runs whose top lies

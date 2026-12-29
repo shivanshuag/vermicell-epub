@@ -4626,6 +4626,11 @@ function equations(
     };
     const leadIn = (o: Segment) =>
       !o.number && o.body.length === 1 && leadInLine(o.body[0] as Line);
+    const endsWithPlus = (a: Segment) =>
+      !a.number &&
+      a.math > 0 &&
+      a.body.at(-1)?.text.trimEnd().endsWith("+") &&
+      a.body.every((l) => !proseWords(l));
     const RELATION_START = /^[=<>≤≥≈∼≡≲≳≪≫≺≻⪯⪰]/u;
     const BRACKET_PIECES = /^[⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭\s]+$/u;
     // W-92 (changed in WP-IG): a line of prose at its column's left edge ("with" alone too),
@@ -4703,7 +4708,55 @@ function equations(
               (piecesOnly(g) &&
                 within(box, o.box) &&
                 !(o.pieces.length === 1 && /^https?:\/\/\S+$/iu.test(first(o).text.trim()))));
-          if (gapV > joinGap && !continues && !pieces) continue;
+          // W-1351: a plus at the end of a row also signals a continuation.
+          // Require a numbered finish, aligned with any intervening addend.
+          const addition =
+            gapV <= m.linePitch &&
+            o.box.y >= bottom(box) &&
+            !g.some((p) => p.number) &&
+            !o.body.some((l) => l.text.includes("=")) &&
+            g.some(
+              (p) =>
+                endsWithPlus(p) &&
+                o.box.y - bottom(p.box) <= m.linePitch &&
+                xOverlap(p.box, o.box) > 0,
+            ) &&
+            (o.number
+              ? cand.includes(o)
+              : endsWithPlus(o) &&
+                cand.some(
+                  (n) =>
+                    n.number &&
+                    n.box.y >= bottom(o.box) &&
+                    n.box.y - bottom(o.box) <= m.linePitch &&
+                    Math.abs(n.box.x - o.box.x) <= COLUMN_START_TOL,
+                ));
+          // W-1349: a long denominator in a text font spans its bar even
+          // when too few of its letters count as mathematical symbols.
+          const denominator =
+            gapV <= joinGap &&
+            o.box.y >= box.y &&
+            o.body.length === 1 &&
+            !o.number &&
+            o.math > 0 &&
+            g.some((p) => p.number) &&
+            rules.some(
+              ({ box: b }) =>
+                b.width >= B &&
+                b.height <= RULE_MAX_THICK_PT &&
+                Math.abs(b.x - o.box.x) <= RULE_ON_TOL_PT &&
+                Math.abs(right(b) - right(o.box)) <= RULE_ON_TOL_PT &&
+                o.box.y > bottom(b) &&
+                o.box.y - bottom(b) <= B &&
+                g.some(
+                  (p) =>
+                    !p.number &&
+                    xOverlap(p.box, b) > 0 &&
+                    Math.abs(bottom(p.box) - b.y) <= BAR_REACH_EM * B,
+                ),
+            ) &&
+            !o.pieces.some((p) => proseWords(p) || inProseRow(p, o.pieces));
+          if (gapV > joinGap && !continues && !addition && !pieces) continue;
           if (leadIn(o)) continue;
           if (proseBetween(o, g)) continue;
           if (o.pieces.some((p) => acrossGutter(p, columnOf(s.box)))) continue;
@@ -4712,6 +4765,8 @@ function equations(
               cand.includes(o) ||
               small(o) ||
               tucked ||
+              addition ||
+              denominator ||
               pieces ||
               bridge(o, g) ||
               mathRow(o, box, g)
