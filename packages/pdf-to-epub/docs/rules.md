@@ -5568,6 +5568,20 @@ after the photo. Preserve their block and link identities. Keep a photo
 beside it ahead of a nearby inset illustration. Avoid text-heavy backgrounds
 and do not infer credits from unrelated text.
 
+**W-2560 Match each framed algorithm to its own steps.** A stack of equal-width
+rules may contain multiple algorithms. Accept a sequence of complete three-rule
+frames only if each first gap holds just one recognised numbered algorithm title
+at the left, within two line pitches, and each second gap has at least two lines
+of steps over at least two pitches without a competing caption. Pair each title
+with the picture from the middle rule to the bottom rule of its own frame. Steps
+can read like prose, so the path-before-prose test in W-875 alone can split them
+off, or group several frames into one table. Leave mixed stacks to the usual rules.
+Start each description with the algorithm number so W-1330 can distinguish a
+link to the steps from a nearby paragraph mentioning them. Keep the steps in row
+order and leave the full title in its caption. Mark the start and end of each index or exponent, so
+a multi-character exponent remains a power in plain text. If the steps contain
+unreadable glyphs, use the ordinary caption fallback.
+
 **W-114 Float regions.** *(New in paper round.)* After S5 and before S6, find on each page the
 rectangles whose text does not read as prose, and output each as a picture of that part of the
 page (rendered, not extracted):

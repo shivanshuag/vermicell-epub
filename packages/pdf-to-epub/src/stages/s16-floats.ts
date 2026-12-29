@@ -157,6 +157,16 @@ const TAIL_MIN_EM = 1;
 const TAIL_MIN_LINES = 4;
 /** W-1854: rows must agree to less than half a body em. */
 const TAIL_ROW_EM = 0.4;
+
+// W-2560: complete frames, each with one title above its own steps.
+const ALGORITHM_FRAME_RULES = 3;
+const ALGORITHM_MIN_FRAMES = 2;
+const ALGORITHM_TITLE_LINES = 1;
+const ALGORITHM_TITLE_MAX_LP = 2;
+const ALGORITHM_TITLE_INSET_EM = 1;
+const ALGORITHM_BODY_MIN_LP = 2;
+const ALGORITHM_BODY_MIN_LINES = 2;
+
 /** W-1337: two panels side by side this close (× B) may be one figure. */
 const FIGURE_PAIR_GAP_EM = 5;
 /** W-1337: sideways text this close (× B) beside a figure is its labels. */
@@ -1373,6 +1383,8 @@ function captionedGraphics(
 }
 
 interface Candidate {
+  /** W-2560: steps in their own ruled frame, below the title. */
+  steps?: true;
   kind: FloatRegion["kind"];
   box: Box;
   caption?: Caption;
@@ -1617,6 +1629,22 @@ function tableType(l: Line, between: Line[]): boolean {
 /** W-2080: this many small fills among rules are a plot's, not a table's. */
 const PLOT_MIN_FILLS = 200;
 
+// W-2560: keep consecutive characters of a power or index together. In
+// plain line text 2 raised to k−1 would read as a product minus one.
+function algorithmReading(l: Line) {
+  return plainScripts(
+    lineText(
+      l.runs.map((r, i, rs) => {
+        const script = r.script;
+        const start =
+          script && rs[i - 1]?.script !== script ? (script === "sup" ? "^(" : "_(") : "";
+        const end = script && rs[i + 1]?.script !== script ? ")" : "";
+        return { ...r, text: start + mathReading(r) + end };
+      }),
+    ),
+  );
+}
+
 /** W-114 step 1: stacks of rules with the same extent (booktabs tables, algorithm boxes). */
 function ruleStacks(
   page: PageLines,
@@ -1685,6 +1713,49 @@ function ruleStacks(
     const stack = rules.filter(
       (o) => !used.has(o) && Math.abs(o.x - r.x) <= tol && Math.abs(right(o) - right(r)) <= tol,
     );
+    // W-2560: each ruled algorithm starts with a short title strip. Its steps can resemble
+    // prose and contain no paths at all, so W-875 alone can split off the wrong body.
+    if (
+      stack.length >= ALGORITHM_MIN_FRAMES * ALGORITHM_FRAME_RULES &&
+      stack.length % ALGORITHM_FRAME_RULES === 0 &&
+      captions.some((c) => c.kind === "algorithm")
+    ) {
+      const algorithms: Candidate[] = [];
+      for (let i = 0; i < stack.length; i += ALGORITHM_FRAME_RULES) {
+        const top = stack[i] as Box;
+        const middle = stack[i + 1] as Box;
+        const end = stack[i + 2] as Box;
+        if (
+          middle.y - top.y > ALGORITHM_TITLE_MAX_LP * m.linePitch ||
+          end.y - middle.y < ALGORITHM_BODY_MIN_LP * m.linePitch
+        )
+          break;
+        const title = union([top, middle]);
+        const cap = captions.find(
+          (c) =>
+            !c.used &&
+            c.kind === "algorithm" &&
+            c.lines.length === ALGORITHM_TITLE_LINES &&
+            /^Algorithm\s+\d+\b/i.test(c.lines[0]?.text ?? "") &&
+            Math.abs(c.box.x - top.x) <= ALGORITHM_TITLE_INSET_EM * m.bodySize &&
+            centreIn(c.box, title, 0),
+        );
+        if (!cap || lines.some((l) => !cap.lines.includes(l) && centreIn(l.box, title, 0))) break;
+        const box = union([middle, end]);
+        if (
+          lines.filter((l) => centreIn(l.box, box, 0)).length < ALGORITHM_BODY_MIN_LINES ||
+          captions.some((c) => centreIn(c.box, box, 0))
+        )
+          break;
+        algorithms.push({ kind: "algorithm", drawn: true, box, caption: cap, steps: true });
+      }
+      if (algorithms.length * ALGORITHM_FRAME_RULES === stack.length) {
+        for (const a of algorithms) if (a.caption) a.caption.used = true;
+        for (const g of stack) used.add(g);
+        out.push(...algorithms);
+        continue;
+      }
+    }
     // W-1761: rules that each close a figure (its picture, its caption, a rule) are no frame.
     const closed = figureGaps(page, stack, captions, m, repeated);
     // Split the stack where prose runs between two rules.
@@ -6515,6 +6586,7 @@ export function detectPageFloats(
   // W-821: what each taken line was before (an Artifact label keeps its kind if let go).
   const was = new Map<Line, Line["furniture"]>();
   const regions: FloatRegion[] = [];
+  const stepIds = new Set<string>();
   const geometricIds = new Set<string>();
   const sideIds = new Set<string>();
   const make = (
@@ -6745,6 +6817,7 @@ export function detectPageFloats(
       ...(c.compactGrid ? { grid: c.compactGrid } : {}),
     });
     if (c.geometric && !c.caption) geometricIds.add(regions.at(-1)?.id as string);
+    if (c.steps && c.kind === "algorithm") stepIds.add(regions.at(-1)?.id as string);
     if (c.side) sideIds.add(regions.at(-1)?.id as string);
   }
 
@@ -6974,6 +7047,19 @@ export function detectPageFloats(
         l.float = undefined;
       }
     if (labelled.has(f)) f.labels = labelWords(page, f);
+    if (stepIds.has(f.id)) {
+      const steps = page.lines
+        .filter((l) => l.float === f.id)
+        .sort((a, b) => a.baseline - b.baseline || a.box.x - b.box.x)
+        .map(algorithmReading)
+        .join(" ")
+        .trim();
+      // W-1330 scores the start of the description. Keep the identifying
+      // number before the steps, or a paragraph discussing this procedure
+      // can take its links. The full title remains in the caption.
+      const label = /^Algorithm\s+\d+\b/i.exec(f.caption?.[0]?.text ?? "")?.[0];
+      if (label && steps && !/[\uFFFD\p{Co}]/u.test(steps)) f.labels = `${label}: ${steps}`;
+    }
     floatHints(f, page);
     const mask = proseInside(f, f.crop, page);
     // W-1422: the neighbours' strays over and under an equation's own rows.

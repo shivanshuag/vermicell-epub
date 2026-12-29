@@ -2829,3 +2829,10 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `COLUMN_END_TOL_EM` (Chinese columns and headings) | 2 | src/stages/s16-floats.ts | maximum distance from the column end | body em | W-140 | allow two full-width characters |
 | `TOTAL_MIN_COLUMNS` (Chinese columns and headings) | 2 | src/stages/s16-tables.ts | minimum span for a total label | columns | W-130 | a single cell needs no merge |
 | `TOTAL_MIN_CHARS` (Chinese columns and headings) | 2 | src/stages/s16-tables.ts | minimum length of spaced label | characters | W-130 | at least two distinct characters to join |
+| `ALGORITHM_FRAME_RULES` (Framed algorithms) | 3 | src/stages/s16-floats.ts | rules per frame | rules | W-2560 | top edge, title separator and bottom edge |
+| `ALGORITHM_MIN_FRAMES` (Framed algorithms) | 2 | src/stages/s16-floats.ts | fewest repeated frames | frames | W-2560 | a single frame has no neighbour to steal its steps |
+| `ALGORITHM_TITLE_LINES` (Framed algorithms) | 1 | src/stages/s16-floats.ts | number of title lines | lines | W-2560 | one unambiguous title in the first gap |
+| `ALGORITHM_TITLE_MAX_LP` (Framed algorithms) | 2 | src/stages/s16-floats.ts | tallest title gap | line pitches | W-2560 | one title with space above and below |
+| `ALGORITHM_TITLE_INSET_EM` (Framed algorithms) | 1 | src/stages/s16-floats.ts | largest title offset from the left rule end | body em | W-2560 | allow one character of padding |
+| `ALGORITHM_BODY_MIN_LP` (Framed algorithms) | 2 | src/stages/s16-floats.ts | shortest gap for steps | line pitches | W-2560 | room for two rows |
+| `ALGORITHM_BODY_MIN_LINES` (Framed algorithms) | 2 | src/stages/s16-floats.ts | fewest lines of steps | lines | W-2560 | reject a divider or lone label |

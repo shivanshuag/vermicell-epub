@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bodyText, line, page, run } from "../../test/lines.ts";
-import type { Line, PageLines, PathBox } from "../types.ts";
+import type { Block, Line, PageLines, PathBox } from "../types.ts";
 import {
   chartLines,
   cropBox,
@@ -11,6 +11,7 @@ import {
   outsideFloats,
   strayMathChars,
 } from "./s16-floats.ts";
+import { destinationHref } from "./s18-links.ts";
 
 /** Prose lines of 64 characters (320pt wide at 10pt) from baseline y, 12pt apart. */
 const prose = (pageIndex: number, from: number, n: number, y: number): Line[] =>
@@ -1063,4 +1064,95 @@ describe("W-2076 a sentence that opens with a float's number", () => {
     ])
       expect(under(text, true).caption).toEqual([text]);
   });
+});
+
+describe("W-2560 separately framed algorithms", () => {
+  function pair(second: string) {
+    const rows = (start: number, n: number) =>
+      Array.from({ length: n }, (_, k) =>
+        line(
+          k % 2 ? "for each item in the list" : "Initialize variables to zero",
+          60,
+          start + 12 * k,
+        ),
+      );
+    const p = page(
+      0,
+      [
+        line("Algorithm 1. First procedure", 50, 112),
+        line("Require: a full set of inputs for the first procedure in the list", 50, 128, {
+          width: 315,
+        }),
+        line("", 60, 140, {
+          runs: [
+            run("Compute x", 60, 140),
+            run("i", 105, 142, { script: "sub", size: 8 }),
+            run(" = 2", 109, 140),
+            run("k", 129, 138, { script: "sup", size: 8 }),
+            run("−1", 133, 138, { script: "sup", size: 8 }),
+          ],
+        }),
+        ...rows(152, 3),
+        line(second, 50, 232),
+        line("Require: a set of arguments used here", 50, 248),
+        ...rows(260, 6),
+        ...prose(0, 0, 10, 400),
+      ],
+      { paths: [100, 115, 185, 220, 235, 334].map((y) => rule(50, y, 320)) },
+    );
+    return detectPageFloats(p, metrics(p)).filter((f) => f.kind === "algorithm");
+  }
+  it("pairs each title with all and only its steps even with a prose-length requirement", () => {
+    const fs = pair("Algorithm 2. Second procedure");
+    expect(fs.map((f) => f.caption?.[0]?.text)).toEqual([
+      "Algorithm 1. First procedure",
+      "Algorithm 2. Second procedure",
+    ]);
+    expect(fs[0]?.labels).toContain("Compute x_(i) = 2^(k−1)");
+    expect(fs[0]?.labels).not.toContain("First procedure");
+    expect(fs[1]?.labels).toContain("arguments");
+    expect(fs[1]?.labels).not.toContain("Compute");
+    expect(fs[0]?.text).toContain("full set");
+    expect(fs[0]?.text).not.toContain("arguments");
+    expect(fs[1]?.text).toContain("arguments");
+    expect(fs[1]?.text).not.toContain("full set");
+    expect(fs.map((f) => [f.box.y, f.box.height])).toEqual([
+      [115, 70.5],
+      [235, 99.5],
+    ]);
+  });
+  it("keeps a link to the end of a procedure off the next paragraph bearing its number", () => {
+    const first = pair("Algorithm 2. Second procedure")[0];
+    if (!first) throw new Error("missing procedure");
+    const blocks: Block[] = [
+      {
+        kind: "figure",
+        id: "a",
+        imageId: "a",
+        float: "algorithm",
+        pageIndex: 0,
+        width: 1,
+        box: first.box,
+        alt: first.labels ?? "",
+        caption: [{ kind: "text", text: "Algorithm 1. First procedure" }],
+      },
+      {
+        kind: "paragraph",
+        id: "b",
+        pageIndex: 0,
+        box: { x: 50, y: 190, width: 320, height: 10 },
+        content: [{ kind: "text", text: "Algorithm 1 is also used below." }],
+      },
+    ];
+    expect(destinationHref(blocks, { pageIndex: 0, x: 60, y: 184 }, 12, undefined, ["1"])).toBe(
+      "#a",
+    );
+  });
+  it.each(["Table 2. Second procedure", "Review the steps here"])(
+    "does not promote %s to an algorithm",
+    (text) => {
+      expect(pair(text).every((f) => !f.labels)).toBe(true);
+      expect(pair(text).flatMap((f) => f.caption?.map((l) => l.text))).not.toContain(text);
+    },
+  );
 });
