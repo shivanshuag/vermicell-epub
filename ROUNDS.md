@@ -449,3 +449,4 @@ out.
 | Powers in tables | 2026-12-29 | PDF. Keep square and cube powers with their measurements when a blank cell above would take them as counts (W-2217). |
 | Keep stencil illustrations and their labels | 2026-12-29 | PDF. Draw an isolated stencil from the painted page between lines of text. Keep labels on a stencil diagram with the drawing even in larger type (W-79, W-2342). |
 | Table group labels | 2026-12-29 | PDF. Keep bold group labels in lower case separate from values in the preceding row (W-2101). |
+| Unread inline fractions | 2026-12-29 | PDF. A fraction printed with glyphs labelled as spaces went missing. Keep its ink inline before the punctuation (W-2306, W-1782). |

@@ -2103,6 +2103,15 @@ without a trace, and a chart is cropped without its axis and colour scale, whose
 of. *Could go wrong:* a font whose glyphs are numbered almost as ASCII is; a letter hidden under a
 shape is read too, and is left out with other hidden text (W-2062).
 
+*(Changed in Unread inline fractions.)* A whole unread run can be a fraction
+whose font gives a space for every letter and sign. Keep the original ink as
+one inline picture (W-1782) when two centred rows from the same math font sit
+on opposite sides of a thin bar, right before punctuation on the line's math
+axis. Require an empty place in the extracted text, so that an ActualText
+replacement or another reading of the formula stays in charge. A single row,
+an underline and ordinary spaces give no such evidence. Do not guess any
+characters from a partial reading.
+
 **W-2307 A copy of a cluster's text stands on the cluster's line.** *(New in WP-IG; extractor
 `applyActualText`; narrows W-119.)* A glyph whose ActualText is that of the one before it, in the
 same place across the page, is a copy only if its baseline is within `COPY_RISE_EM` (0.6) × size of

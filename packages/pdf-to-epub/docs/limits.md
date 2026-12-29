@@ -2836,3 +2836,5 @@ checker's own (letter spacing, run-together words, broken text layers).
 | `ALGORITHM_TITLE_INSET_EM` (Framed algorithms) | 1 | src/stages/s16-floats.ts | largest title offset from the left rule end | body em | W-2560 | allow one character of padding |
 | `ALGORITHM_BODY_MIN_LP` (Framed algorithms) | 2 | src/stages/s16-floats.ts | shortest gap for steps | line pitches | W-2560 | room for two rows |
 | `ALGORITHM_BODY_MIN_LINES` (Framed algorithms) | 2 | src/stages/s16-floats.ts | fewest lines of steps | lines | W-2560 | reject a divider or lone label |
+| `FRACTION_ROW_GLYPHS` (Unread inline fractions) | 2 | src/extract/unread-fractions.ts | minimum outlined glyphs in each unread row | count | W-2306 | require more than a solitary dot or sign |
+| `FRACTION_REACH_EM` (Unread inline fractions) | 1 | src/extract/unread-fractions.ts | maximum reach above and below a fraction bar | body em | W-2306 | both rows must fit within the ordinary two-em inline picture height |

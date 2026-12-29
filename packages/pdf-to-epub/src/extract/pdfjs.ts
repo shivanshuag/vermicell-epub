@@ -114,6 +114,7 @@ import {
   movedApart,
   TRACKING_MIN_EM,
 } from "./tracked.ts";
+import { keepUnreadFractions, type UnreadInk } from "./unread-fractions.ts";
 import { endWideBlanks } from "./wide-blanks.ts";
 import {
   isSmall,
@@ -962,7 +963,35 @@ async function readPage(
   // W-1740: and glyphs their fonts' own tables read as other than their ToUnicode maps say.
   if (withText) await lookAhead?.(index, page, ops);
   const shown = withText ? shapes : undefined;
-  const drawn = pageGlyphs(pdfjs, page, ops, text.items, words, letters, shown);
+  // W-2306: unread glyphs labelled as spaces may be the entire content of
+  // an inline fraction. Preserve their bounds, never a partial reading.
+  const unreadInk: UnreadInk[] = [];
+  const drawn = pageGlyphs(
+    pdfjs,
+    page,
+    ops,
+    text.items,
+    words,
+    letters,
+    shown,
+    (font, char, spot) => {
+      if (!page.commonObjs.has(font) || !isMathFont(page.commonObjs.get(font)?.name ?? "")) return;
+      const [a, b, c, d, x, y] = multiply(vt, spot.transform);
+      if (b || c || a <= 0 || d >= 0 || spot.width <= 0) return;
+      const cs = contours(glyphPath(page, font, char));
+      if (!cs?.length) return;
+      const top = y + d * Math.max(...cs.map((s) => s.y1));
+      const bottom = y + d * Math.min(...cs.map((s) => s.y0));
+      unreadInk.push({
+        font,
+        marks: spot.marks,
+        x,
+        y: top,
+        width: spot.width,
+        height: bottom - top,
+      });
+    },
+  );
   // The spans' own text (W-119) is asked for by the items pdf.js gave, whatever the tables read.
   const given = text.items;
   const reread =
@@ -1077,6 +1106,7 @@ async function readPage(
   // W-1791 and W-1790: a wide accent's size selector goes; a negation slash drawn over its
   // sign becomes the negated sign.
   const items = composeNegations(dropSizeVariants(spaced));
+  if (unreadInk.length) keepUnreadFractions(items, paths, unreadInk);
 
   // The structure tree is not read: no stage uses it, and pdf.js's getStructTree cost up to a
   // fifth of a tagged book's conversion (speed round).
@@ -2405,6 +2435,7 @@ export function pageGlyphs(
   words?: WordMemory,
   accented?: ReturnType<typeof accentReader>,
   shapes?: GlyphShapes,
+  missing?: (font: string, char: string | undefined, spot: GlyphSpot) => void,
 ): PageGlyphs {
   const OPS = pdfjs.OPS;
   const glyphs: NamedGlyph[] = [];
@@ -2643,7 +2674,17 @@ export function pageGlyphs(
       glyphs[i] = { ...g, named: text, ...(spot ? { inked: true } : {}) };
       names.set(drawnAs[i] as object, text);
     });
-  keepWholeRuns(glyphs, inked, (i) => seen?.unread.has(drawnAs[i] as object) === true);
+  keepWholeRuns(
+    glyphs,
+    inked,
+    (i) => seen?.unread.has(drawnAs[i] as object) === true,
+    (i, spot) =>
+      missing?.(
+        (glyphs[i] as NamedGlyph).font,
+        (drawnAs[i] as { fontChar?: string }).fontChar,
+        spot,
+      ),
+  );
   if (inked.size) dropDrawnTwice(pdfjs, ops, glyphs, inked);
   closeUnread(glyphs, inked);
   const bars = seen?.settled.size ? minusBars(page, factsOf, seen.settled) : undefined;
@@ -2681,6 +2722,7 @@ function keepWholeRuns(
   glyphs: NamedGlyph[],
   inked: Map<number, GlyphSpot>,
   unread: (i: number) => boolean,
+  missing: (i: number, spot: GlyphSpot) => void,
 ) {
   let run: number[] = [];
   const close = () => {
@@ -2688,6 +2730,7 @@ function keepWholeRuns(
     for (const i of run) {
       const { named, inked: read, ...rest } = glyphs[i] as NamedGlyph;
       if (whole && read) continue;
+      if (!whole) missing(i, inked.get(i) as GlyphSpot);
       if (read) glyphs[i] = rest;
       inked.delete(i);
     }
