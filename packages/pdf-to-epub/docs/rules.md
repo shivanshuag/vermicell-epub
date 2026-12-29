@@ -12379,6 +12379,9 @@ block lacks; the shorter contexts W-103 tries next are as before.
 *(Changed in WP-DW, W-1458.)* Before no context at all, the words of the link's own line are tried.
 
 **W-1332 A figure or table number goes to the float.** *(New in WP-DQ; S18 `captionedFloat`.)*
+*(Changed in Numeric ranges.)* For a plural label followed by a range such as “Figures 2–4”, the second linked
+number also uses that label. Require an en dash so that a hyphenated chapter number
+will not be read as a range. Only a number covered by a PDF link qualifies.
 A link whose text is a number (with an optional letter, in brackets or not) after "Figure",
 "Fig." or "Table" goes to the float whose caption opens with that kind and number on the
 destination's page. An attached caption takes precedence over a paragraph starting with

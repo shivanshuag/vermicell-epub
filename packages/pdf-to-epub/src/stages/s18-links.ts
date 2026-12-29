@@ -495,7 +495,7 @@ export function anchorInBox(lines: Line[], box: Box): Anchor | undefined {
   // is"): a rectangle a little wider than its number reaches the next word's first letters.
   let text = pieces.map((p) => p.text).join(" ");
   const tail = REF_NUMBER_TAIL.exec(text);
-  if (tail && (OTHER_KIND_WORD.test(before) || FLOAT_WORD.test(before))) text = tail[1] as string;
+  if (tail && (OTHER_KIND_WORD.test(before) || floatWord(before))) text = tail[1] as string;
   const line = lines[first.line] as Line;
   const x = Math.max(line.box.x, box.x);
   const at = {
@@ -693,7 +693,7 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       href = destinationHref(input.blocks, link.target, input.linePitch, destinations, texts);
       // (A number after "Eq." or "Fig." names no entry: the rules below know those.)
       const kind = anchors.get(link)?.before ?? "";
-      if (!EQUATION_WORD.test(kind) && !FLOAT_WORD.test(kind)) {
+      if (!EQUATION_WORD.test(kind) && !floatWord(kind)) {
         entries ??= entryIndex(input.blocks);
         landed = landedEntry(entries, link.target, input.linePitch ?? 14, texts, byId, href);
       }
@@ -711,7 +711,7 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
     // W-1332 (WP-DQ): a number after "Figure" or "Table" names a float, never an equation: it
     // goes to the float whose caption carries that number on the destination's page (a sub-figure
     // "Figure (2b)" to the whole figure, not to the "(a)" label under it).
-    const kind = anchor ? FLOAT_WORD.exec(anchor.before)?.[1] : undefined;
+    const kind = anchor ? floatWord(anchor.before) : undefined;
     if (eq && kind && link.target) {
       // W-1332. An attached caption can contradict the kind or the number.
       // Keep a panel target when the evidence for another picture is ambiguous.
@@ -936,6 +936,11 @@ const EQUATION_WORD = /\b(?:eqn?s?|equations?|formulae?|formulas)\.?\s*$/iu;
 
 /** W-1332: a float's kind word just before a link ("Figure ", "Fig. ", "Table "). */
 const FLOAT_WORD = /\b(fig(?:ure)?s?|tab(?:le)?s?)\.?\s*$/i;
+
+// A second linked number in "Figures 2–4" has the same kind as the
+// first. A singular label or a hyphen may indicate a chapter number.
+const FLOAT_RANGE = /\b(fig(?:ure)?s|tab(?:le)?s)\.?\s*\d+\s*–\s*$/iu;
+const floatWord = (before: string) => (FLOAT_WORD.exec(before) ?? FLOAT_RANGE.exec(before))?.[1];
 
 /** W-1332. Only compare simple numbers. "Figure 3a" and "Figure 3.1" can name panels. */
 function numberedAlternative(

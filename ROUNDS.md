@@ -443,3 +443,4 @@ out.
 | Chinese columns and headings | 2026-12-29 | PDF. Keep columns above a table in reading order. Preserve a total across merged cells and separate numbered sections from the preceding source note (W-47). |
 | Match framed algorithms to their steps | 2026-12-29 | PDF. Give each numbered algorithm in a stack of ruled frames its own caption, crop and link target (W-2560). |
 | Keep equations with wrapped list items | 2026-12-29 | PDF. When an item's last word wrapped onto a short line, its equation could appear under the next item. Check the preceding line for the item's column too (W-1390). |
+| Numeric ranges | 2026-12-29 | PDF links. The last linked number in a range could open the following section. Use the plural figure or table label to find its caption (W-1332). |

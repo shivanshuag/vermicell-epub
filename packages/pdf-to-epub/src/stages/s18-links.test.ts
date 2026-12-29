@@ -835,3 +835,86 @@ describe("W-1908 a figure named with its panels", () => {
     expect(go("Figure 3. Two networks.")).toEqual(["#r"]);
   });
 });
+
+describe("W-1332 second endpoint of a figure range", () => {
+  it.each([
+    ["Figures 1–", "Figure 3. Result.", "#pic"],
+    ["Tabs. 1 – ", "Table 3. Result.", "#pic"],
+    ["Eq. 1–", "Figure 3. Result.", "#other"],
+    ["Figure 1–", "Figure 3. Result.", "#other"],
+    ["Figures 1–", "Table 3. Result.", "#other"],
+    ["Figures 1–", "Figure 30. Result.", "#other"],
+    ["Figures 1–", "Figure 3.1. Result.", "#other"],
+    ["Tables 1-", "Table 3. Result.", "#other"],
+  ])("checks %s against %s", (before, title, href) => {
+    const text = `${before}3`;
+    const picture: Block = {
+      kind: "figure",
+      id: "pic",
+      pageIndex: 1,
+      imageId: "img",
+      width: 1,
+      alt: "",
+      float: title.startsWith("Table") ? "table" : "figure",
+      caption: [{ kind: "text", text: title }],
+      box: { x: 45, y: 50, width: 200, height: 100 },
+    };
+    const other = {
+      ...para("Next section"),
+      id: "other",
+      pageIndex: 1,
+      box: { x: 45, y: 205, width: 230, height: 18 },
+    };
+    const l = line(text, 60, 150, {
+      runs: [run(before, 60, 150, { width: 65 }), run("3", 125, 150)],
+    });
+    const out = placeLinks({
+      blocks: [para(text), picture, other],
+      pages: [
+        {
+          index: 0,
+          lines: [l],
+          links: [
+            { box: { x: 125, y: 140, width: 5, height: 12 }, target: { pageIndex: 1, y: 212 } },
+          ],
+        },
+      ],
+    });
+    expect((out.blocks[0] as ParagraphBlock).content.at(-1)).toMatchObject({
+      text: before.endsWith("-") ? "1-3" : "3",
+      href,
+    });
+  });
+  it("does not invent a link on an unannotated endpoint beside a different numbered figure", () => {
+    const text = "Figures 1–3";
+    const l = line(text, 60, 150, {
+      runs: [run("Figures ", 60, 150, { width: 40 }), run("1", 100, 150), run("–3", 105, 150)],
+    });
+    const picture: Block = {
+      kind: "figure",
+      id: "pic",
+      pageIndex: 1,
+      imageId: "img",
+      width: 1,
+      alt: "",
+      float: "figure",
+      caption: [{ kind: "text", text: "Figure 1. Start." }],
+      box: { x: 45, y: 50, width: 200, height: 100 },
+    };
+    const out = placeLinks({
+      blocks: [para(text), picture],
+      pages: [
+        {
+          index: 0,
+          lines: [l],
+          links: [
+            { box: { x: 100, y: 140, width: 5, height: 12 }, target: { pageIndex: 1, y: 55 } },
+          ],
+        },
+      ],
+    });
+    const inline = (out.blocks[0] as ParagraphBlock).content;
+    expect(linked(inline)).toEqual(["1"]);
+    expect(inline.at(-1)).toMatchObject({ text: "–3" });
+  });
+});
