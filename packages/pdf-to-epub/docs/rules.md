@@ -3511,6 +3511,16 @@ left the columns between them short of lines, the gutters moved, and two columns
 text beside it on the box's rows, where that column runs past it above or below the box, needs
 no match without the boxes (W-1244).
 
+*(Changed in the side box continuation round.)* A picture across two
+columns can split the first column where the second ends in a framed
+box. Keep the first column together if its sentence runs on under the
+picture (W-1268), the type and measure agree, and all the prose was drawn
+in that order. Put the box after the completed first column, before the
+second column's prose. This keeps the box out of both sentences. Retain
+the usual bands when the first column is unfinished or the evidence
+disagrees. A separate passage beginning in lower case could look like a
+continuation if the source also drew it before the second column.
+
 **W-180 A TeX extension font's wide accents, and maths pieces in a sentence's row.** *(New in
 WP-P; S3 `wideAccent` in `s3-lines.ts`, S16 `pageStrayMath` in `s16-floats.ts`.)* A TeX
 extension font with no Unicode map gives its wide hats as "b" "c" "d" and its wide tildes as

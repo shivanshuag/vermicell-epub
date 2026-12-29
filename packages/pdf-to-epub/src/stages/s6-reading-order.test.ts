@@ -1139,3 +1139,80 @@ it("keeps a display line ending inside a single gutter as a band boundary", () =
   const text = textOf(orderPage(page(0, lines)));
   expect(text.indexOf("New section")).toBe(10);
 });
+
+describe("W-170 a column continuing past a picture beside a framed box", () => {
+  function fixture() {
+    const lines: Line[] = [];
+    for (let i = 0; i < 5; i++) {
+      lines.push(
+        line(i === 4 ? "The new approach reduces" : bodyText(0, i, 40), 50, 60 + 12 * i, {
+          width: 220,
+          order: i,
+        }),
+      );
+      lines.push(line(bodyText(1, i, 40), 300, 60 + 12 * i, { width: 220, order: 35 + i }));
+    }
+    for (let i = 0; i < 30; i++)
+      lines.push(
+        line(
+          i === 0 ? "the total cost of the project." : `${bodyText(2, i, 40)}.`,
+          50,
+          280 + 12 * i,
+          { width: i === 0 ? 170 : 220, order: 5 + i },
+        ),
+      );
+    for (let i = 0; i < 6; i++)
+      lines.push(
+        line("details of the side story", 300, 288 + 12 * i, { width: 190, order: 40 + i }),
+      );
+    const box = { x: 50, y: 130, width: 470, height: 120 };
+    return page(8, lines, {
+      width: 560,
+      height: 720,
+      paths: [{ box: { x: 290, y: 260, width: 238, height: 380 }, stroke: true, fill: false }],
+      floats: [{ kind: "figure", id: "chart", pageIndex: 8, box, crop: box, text: "" }],
+    });
+  }
+  const ordered = (p: PageLines) =>
+    orderPage(p).regions.flatMap((r) => r.lines.map((l) => l.runs[0]?.order));
+  it("keeps both parts of the sentence together, then the side box and the second column", () => {
+    const p = fixture();
+    expect(ordered(p)).toEqual([
+      ...Array.from({ length: 35 }, (_, i) => i),
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      35,
+      36,
+      37,
+      38,
+      39,
+    ]);
+  });
+  it("retains the upper band with a complete sentence, conflicting source order or a table", () => {
+    for (const change of [
+      "sentence",
+      "order",
+      "table",
+      "narrow",
+      "caption",
+      "size",
+      "shortBox",
+      "unfinished",
+    ]) {
+      const p = fixture();
+      if (change === "sentence" && p.lines[8]) p.lines[8].text += ".";
+      if (change === "order" && p.lines[10]?.runs[0]) p.lines[10].runs[0].order = 60;
+      if (change === "table" && p.floats?.[0]) p.floats[0].kind = "table";
+      if (change === "narrow" && p.floats?.[0]) p.floats[0].box.width = 270;
+      if (change === "caption" && p.lines[10]) p.lines[10].caption = "chart";
+      if (change === "size" && p.lines[10]) p.lines[10].size = 16;
+      if (change === "shortBox" && p.paths?.[0]) p.paths[0].box.height = 180;
+      if (change === "unfinished" && p.lines[39]) p.lines[39].text = "a sentence that runs on";
+      expect(ordered(p)[5], change).toBe(35);
+    }
+  });
+});

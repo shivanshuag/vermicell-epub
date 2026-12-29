@@ -358,6 +358,73 @@ export function sideBySideHeads(layout: PageLayout): PageLayout {
 }
 
 /**
+ * W-170: a frame fills the foot of the right column under a spanning picture.
+ * The first column can read on across that picture even though W-114 split it
+ * into two bands. Require both a continuing sentence and unbroken source order.
+ */
+function pastPicture(
+  layout: PageLayout,
+  box: Box,
+  own: Region[],
+  floats: FloatRegion[],
+  em: number,
+): PageLayout | undefined {
+  const [left, right, below] = layout.regions;
+  if (
+    own.length !== 1 ||
+    !left ||
+    !right ||
+    !below ||
+    layout.regions.length !== 3 ||
+    layout.columns !== 2 ||
+    left.band !== right.band ||
+    below.band === left.band ||
+    left.column !== 0 ||
+    right.column !== 1
+  )
+    return undefined;
+  const last = left.lines.at(-1),
+    first = below.lines[0];
+  if (
+    !last ||
+    !first ||
+    !runsOn(last.text, first.text) ||
+    !SENTENCE_END_TEXT.test(below.lines.at(-1)?.text.trimEnd() ?? "") ||
+    last.caption ||
+    first.caption ||
+    Math.abs(first.size - last.size) > SAME_SIZE_TOL * last.size ||
+    Math.abs(left.box.x - below.box.x) > FLUSH_TOL_EM * em ||
+    Math.abs(left.box.width - below.box.width) > FLUSH_TOL_EM * em ||
+    below.box.x + below.box.width > box.x ||
+    box.x > right.box.x ||
+    box.y + box.height < below.box.y + below.box.height
+  )
+    return undefined;
+  const top = Math.max(left.box.y + left.box.height, right.box.y + right.box.height);
+  if (
+    !floats.some(
+      (f) =>
+        f.kind === "figure" &&
+        f.box.y >= top &&
+        f.box.y + f.box.height <= Math.min(box.y, below.box.y) &&
+        f.box.x <= left.box.x + em &&
+        f.box.x + f.box.width >= right.box.x + right.box.width - em,
+    )
+  )
+    return undefined;
+  let previous = -1;
+  for (const region of [left, below, right])
+    for (const l of region.lines) {
+      if (l.dir !== "ltr" || !l.runs.length) return undefined;
+      for (const run of l.runs) {
+        if (run.order <= previous) return undefined;
+        previous = run.order;
+      }
+    }
+  return { ...layout, regions: [left, below, ...own, right].map((r, band) => ({ ...r, band })) };
+}
+
+/**
  * W-170 (WP-M): a tinted or framed box of prose with page text beside it is read as a block of
  * its own. The page is ordered without the boxes' lines (so the columns beside a pull quote
  * keep their gutter and flow whole), each box is ordered on its own (a two-column box reads
@@ -405,6 +472,17 @@ function withSideBoxes(page: PageLines, options: ReadingOrderOptions): PageLayou
         layout.gutters.some((h) => Math.abs(h - g) <= tol),
     );
     if (!kept) return whole;
+  }
+  const [frame] = boxes;
+  if (frame && boxes.length === 1 && framed.includes(frame)) {
+    const continued = pastPicture(
+      layout,
+      frame.box,
+      ownOrder.get(frame)?.regions ?? [],
+      page.floats ?? [],
+      em,
+    );
+    if (continued) return continued;
   }
   const rtl = pageRtl(body);
   const regions = layout.regions;
