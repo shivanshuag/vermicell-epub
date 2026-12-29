@@ -501,3 +501,64 @@ describe("S9 repeated abbreviation in ragged prose", () => {
     expect(paragraph("the", "RNA")).toHaveLength(2);
   });
 });
+
+describe("S9 a larger numbered Chinese heading beside body text", () => {
+  const read = (size: number, pitch = 23.5, title = "（五）展覽介紹") => {
+    const lines = stack([
+      short("前文完。", { size: 11, y: 100 }),
+      short(title, { size, y: 132 }),
+      short("1.開幕日活動包括工作坊。", { size: 11, y: 164 }),
+    ]);
+    return buildParagraphs(
+      zonesOf(lines),
+      stats({ bodySize: 11, linePitch: pitch, paraPitch: 30.5 }),
+    ).map((p) => p.lines.length);
+  };
+
+  it("keeps a heading separate when a few extra body lines shift the book spacing", () => {
+    expect(read(12.5, 22.5)).toEqual([1, 1, 1]);
+    expect(read(12.5)).toEqual([1, 1, 1]);
+  });
+  it("does not treat an ordinary parenthesis as a heading", () => {
+    expect(read(12.5, 23.5, "（展覽）介紹")).toEqual([3]);
+  });
+  it("still wraps a heading before a smaller numbered paragraph", () => {
+    const lines = stack([
+      full("（四）日常使用的物品", { size: 12.5, y: 100 }),
+      short("與製作工藝", { x: 88, size: 12.5, y: 119 }),
+      short("1.展品包括不同年代的作品。", { size: 11, y: 151 }),
+    ]);
+    expect(
+      buildParagraphs(
+        zonesOf(lines),
+        stats({ bodySize: 11, linePitch: 23.5, paraPitch: 30.5 }),
+      ).map((p) => p.lines.length),
+    ).toEqual([2, 1]);
+  });
+  it("keeps a short numbered title over an indented Chinese paragraph", () => {
+    const lines = stack([
+      short("2.圖書館藏品", { size: 11, y: 100 }),
+      full("今年新增展品來自不同地區", { x: 72, size: 11, y: 128 }),
+      short("與不同年代。", { size: 11, y: 150 }),
+    ]);
+    expect(
+      buildParagraphs(
+        zonesOf(lines),
+        stats({ bodySize: 11, linePitch: 23.5, paraPitch: 30.5 }),
+      ).map((p) => p.lines.length),
+    ).toEqual([1, 2]);
+  });
+  it("leaves a numbered item together when the first line fills its column", () => {
+    const lines = stack([
+      full("2.這是一個跨行的完整句子", { size: 11, y: 100 }),
+      full("在下一行繼續", { x: 72, size: 11, y: 128 }),
+      short("直到句尾。", { size: 11, y: 150 }),
+    ]);
+    expect(
+      buildParagraphs(
+        zonesOf(lines),
+        stats({ bodySize: 11, linePitch: 23.5, paraPitch: 30.5 }),
+      ).map((p) => p.lines.length),
+    ).toEqual([3]);
+  });
+});

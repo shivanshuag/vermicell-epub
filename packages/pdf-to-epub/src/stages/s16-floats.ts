@@ -113,6 +113,7 @@ import {
 } from "./s16-table-pictures.ts";
 import { COLUMN_GAP_EM, cellInlines, joinedBorders, seriesGrid, tableGrid } from "./s16-tables.ts";
 import { inlineText, linesToInlines } from "./s18-inlines.ts";
+import { CJK_CHAR } from "./scripts.ts";
 
 export interface FloatMetrics {
   /** B: the most common text size (by characters). */
@@ -8191,6 +8192,31 @@ function growTable(c: Candidate, lines: Line[], captionLines: Set<Line>, m: Floa
         edges.some(([x0, x1]) => Math.abs(x0 - c.x0) <= tol || Math.abs(x1 - c.x1) <= tol);
       const n = cs.filter(lined).length;
       const cells = n >= 3 && 2 * n >= cs.length;
+      // W-140: above a centred table title, two full lines in established text columns
+      // can each be one whitespace-delimited "word". Keep the title and its small unit
+      // line, but leave the two columns in reading order for S6.
+      if (dir < 0 && !cells && r.length === 2 && pending.length && pending.length <= 2) {
+        const title = pending.at(-1)?.[0];
+        const inColumn = (l: Line) =>
+          Math.abs(l.size - B) < 1 &&
+          [...l.text].filter((ch) => CJK_CHAR.test(ch)).length >= FLOAT_PROSE_MIN_WORDS &&
+          fs.some(
+            (f) =>
+              f.y < l.box.y &&
+              Math.abs(l.box.x - f.x) < B &&
+              Math.abs(right(l.box) - right(f)) < 2 * B,
+          );
+        if (
+          title &&
+          Math.abs(title.box.x + title.box.width / 2 - (span.x + span.width / 2)) < B &&
+          pending.flat().every((l) => l === title || l.size < B) &&
+          right((r[0] as Line).box) < (r[1] as Line).box.x &&
+          r.every(inColumn)
+        ) {
+          box = union([box, ...pending.flat().map((l) => l.box)]);
+          break;
+        }
+      }
       const ok =
         r.every(within) &&
         (cells || !r.some((l) => proseInFrame(l, fs, lines, m))) &&

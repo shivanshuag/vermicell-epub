@@ -440,3 +440,4 @@ out.
 | Painted table labels | 2026-12-29 | PDF. Leave the fill behind each table label out of the rules so stacked tables keep their own captions and cells (changes W-114). |
 | Shared affiliations | 2026-12-29 | PDF. When several authors link to one lettered address, keep the PDF links even if restoring a table elsewhere changes the book's footnote count (W-72). |
 | Abstract labels | 2026-12-29 | PDF. A bold label over an abstract keeps its weight and alignment even when no other heading uses that style (W-56). |
+| Chinese columns and headings | 2026-12-29 | PDF. Keep columns above a table in reading order. Preserve a total across merged cells and separate numbered sections from the preceding source note (W-47). |

@@ -231,3 +231,34 @@ describe("W-139 rows of a page's running columns (changed in WP-T3)", () => {
     expect(detectPageFloats(p, floatMetrics([p]))).toHaveLength(0);
   });
 });
+
+describe("W-140 columns of unspaced text above a table", () => {
+  function example(rows: number) {
+    const columns = Array.from({ length: rows }, (_, i) => [
+      line("窗外的樹木隨著季節慢慢改變了顏色", 50, 209 - 17 * (rows - i - 1), { width: 150 }),
+      line("河邊聚集了許多新來的小鳥正在覓食", 220, 209 - 17 * (rows - i - 1), { width: 150 }),
+    ]).flat();
+    const title = line("各季觀察結果", 180, 228, { width: 60 });
+    const cells = [0, 1, 2, 3].flatMap((r) =>
+      [0, 1, 2, 3].map((c) => line(`${r}.${c}0`, 65 + 80 * c, 250 + 12 * r)),
+    );
+    const p = page(0, [...columns, title, ...cells], {
+      paths: [rule(50, 238, 320), rule(50, 254, 320), rule(50, 292, 320)],
+    });
+    const table = detectPageFloats(p, floatMetrics([p])).find((f) => f.kind === "table");
+    return { table, p, columns, title, cells };
+  }
+
+  it("keeps a two-cell heading when there are no columns above it", () => {
+    const { table, columns, title } = example(1);
+    expect(table?.grid?.lead?.map((l) => l.text)).toEqual([...columns, title].map((l) => l.text));
+  });
+
+  it("keeps both columns outside the table and the centred title with it", () => {
+    const { table, p, columns, title, cells } = example(8);
+    expect(table).toBeDefined();
+    expect(table?.grid?.lead?.map((l) => l.text)).toEqual([title.text]);
+    for (const l of columns) expect(floatOf(p, l)).toBeUndefined();
+    for (const l of cells) expect(floatOf(p, l)).toBe(table?.id);
+  });
+});

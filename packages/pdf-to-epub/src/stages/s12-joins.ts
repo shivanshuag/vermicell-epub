@@ -24,7 +24,7 @@ import type {
   ParagraphBlock,
   VerseBlock,
 } from "../types.ts";
-import { AUTHORED, isGlossary, TURNOVER_MAX_EM, YEAR } from "./s9-paragraphs.ts";
+import { AUTHORED, HAN_SECTION, isGlossary, TURNOVER_MAX_EM, YEAR } from "./s9-paragraphs.ts";
 import { urlContinues } from "./s11-inline-styles.ts";
 import { lineJoin } from "./s13-hyphenation.ts";
 import { joinsWithoutSpace } from "./scripts.ts";
@@ -1152,6 +1152,9 @@ function shouldJoin(
   const nm = margins(stats, nl.pageIndex);
   const pText = inlineText(p.content);
   const nText = inlineText(n.content).trimStart();
+  // W-47: a source note ending with an ideographic stop is complete. The
+  // next column or page can open with a numbered section in Chinese.
+  if (pText.trimEnd().endsWith("。") && HAN_SECTION.test(nText)) return undefined;
   const room = hadRoom(pl, nl, segmentRight(pSeg, pm), stats.bodySize);
   const small = /^\p{Ll}/u.test(nText);
   // W-1899: a shape after a full stop ends an article where the next text is set in another size

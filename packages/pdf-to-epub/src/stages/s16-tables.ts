@@ -3073,6 +3073,46 @@ function gridOf(
     for (const n of spans) n.splice(c, 1);
     seps.splice(c - 1, 1);
   }
+  // A spaced label in a total row can cross the former column dividers. Only join
+  // it where those rules stop above the row and the rule beside the amount continues.
+  const tail = cells.at(-1);
+  const widths = spans.at(-1);
+  if (
+    !rtl &&
+    !columnGutters &&
+    tail &&
+    widths &&
+    !widths.some((n) => n !== 1) &&
+    vRules.length === tail.length - 1
+  ) {
+    const value = tail.findLastIndex((c) => c.length > 0);
+    const label = tail.slice(0, value).flat();
+    if (
+      value >= 2 &&
+      label.length >= 2 &&
+      label.every(
+        (a) =>
+          /^\p{Script=Han}$/u.test(a.run.text.trim()) &&
+          onLevel(a, (label[0] as Atom).run.baseline),
+      ) &&
+      /^\d[\d,.]*$/u.test(cellText(tail[value] ?? []))
+    ) {
+      const y = midY(label[0] as Atom);
+      const border = vRules[value - 1] as number;
+      const middle = ((label[0] as Atom).box.x + right((label.at(-1) as Atom).box)) / 2;
+      const crosses = (x: number) =>
+        vertical.some((v) => Math.abs(v.x - x) < RULE_JOIN && v.y < y && bottom(v) > y);
+      if (
+        Math.abs(middle - (box.x + border) / 2) < B &&
+        crosses(border) &&
+        !vRules.slice(0, value - 1).some(crosses)
+      ) {
+        tail[0] = label;
+        widths[0] = value;
+        widths.fill(0, 1, value);
+      }
+    }
+  }
   if (head > 0 && !shareHeads(cells, spans, head)) return undefined;
   return {
     head,

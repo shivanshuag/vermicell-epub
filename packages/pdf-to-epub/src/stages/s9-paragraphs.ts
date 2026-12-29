@@ -1694,6 +1694,10 @@ export function runInHead(line: Line): boolean {
   );
 }
 
+// W-36(c): a numbered Chinese heading can be just below heading size.
+// Its larger type inflates the expected step, masking a real paragraph gap.
+export const HAN_SECTION = /^（[一二三四五六七八九十百]+）\s*\p{Script=Han}/u;
+
 /** The hard signal that starts a new segment at line k, or undefined to continue. */
 function boundarySignal(
   infos: LineInfo[],
@@ -1761,6 +1765,35 @@ function boundarySignal(
     Math.abs(b.line.size - B) <= SAME_SIZE_TOL * B
   )
     return "c";
+  // S7 bins the line pitch to half points. A change of one bin may
+  // otherwise hide the gap either side of a numbered section.
+  if (
+    b.line.baseline - a.line.baseline + 0.5 >
+    (1 + LINE_STEP_TOL) * expectedStep(a.line, b.line, stats)
+  ) {
+    const body = (l: Line) => Math.abs(l.size - B) <= SAME_SIZE_TOL * B;
+    const section = (l: Line) =>
+      l.size > (1 + SAME_SIZE_TOL) * B && HAN_SECTION.test(l.text.trimStart());
+    if (a.ends && body(a.line) && section(b.line)) return "c";
+    if (
+      body(b.line) &&
+      /^\d+[.、]\s*\p{Script=Han}/u.test(b.line.text.trimStart()) &&
+      a.line.size === first.line.size &&
+      section(first.line)
+    )
+      return "c";
+    // A short numbered subheading sits at the margin, the body indents.
+    if (
+      a === first &&
+      spareRoom(a.line, frameAt(frame, a)) >= B &&
+      body(a.line) &&
+      body(b.line) &&
+      b.left - a.left >= B &&
+      /^\d+[.、]\s*\p{Script=Han}+$/u.test(a.line.text.trim()) &&
+      /\p{Script=Han}/u.test(b.line.text)
+    )
+      return "a";
+  }
   // W-2266: the next entry of a list of references numbered with no stop.
   if (b.entry && !b.item) return "d";
   // (d) a new list item, scene-break symbol or contents entry.

@@ -3748,6 +3748,12 @@ any of these holds:
 - (h) **shape**: L2 starts neither at the region margin, nor at the paragraph's hanging indent,
   nor at the same left as L1 for a block that is centred or block-quoted (W-39).
 
+For numbered Chinese headings, allow half a point at the gap threshold, the
+size of one spacing bin in S7. A larger heading marked （一） or similar stands
+apart from a completed sentence above it or a body-sized numbered item below.
+A short body-sized title such as “2.圖書館藏品” also stands apart where it has
+at least one em to spare and the next line starts at least one em further in.
+
 *(Changed in X4 round.)* (c) also fires when the paragraph and L1 are in heading-size type (at
 least `HEADING_SIZE_RATIO` × B), L2 is body size (within 5 % of B) and L1's size is more than
 `HEADING_SIZE_RATIO` × L2's: a section title only a little larger than the body ("5.3 Context
@@ -4284,6 +4290,9 @@ page (or column) to the first body paragraph N of the next when all of these hol
   and neither side is centred;
 - N starts at the margin, within one LP of the usual body top;
 - there is no dialogue boundary (W-36(g)).
+
+A Chinese section opening with a parenthesized numeral starts separately after an
+ideographic full stop. This keeps the heading out of a table source note on the preceding page.
 
 *(Changed in WP-AU.)* N's first line may start up to 2 × SAME_LEFT_TOL right of the margin (W-921).
 
@@ -5901,6 +5910,9 @@ that extent ± 2 B (a header wider than its column's cells) and none is prose or
 caption. A row of one piece is taken only when a row of two or more follows it, or when it lies
 between the table and its own caption. It never grows past its own caption, nor across another
 caption (the next table's).
+Above a centred title and an optional smaller line of units, two full lines of Chinese
+or Japanese in separate body columns stop the table. The title and units stay with
+the table. Counting spaces alone would read both columns as short table cells.
 *Origin:* new. *Why:* a table whose drawn box (a tint, a partial frame, a mid rule) covered only
 some of its rows left the rest as paragraphs of numbers spliced into the text.
 
@@ -6665,6 +6677,10 @@ up to `GROUP_RULE_THICK` that cover at least `GROUP_RULE_COVER` of the height. R
 divider from both sides within `RULE_JOIN`. No word may cross it. Each adjacent column must have
 text on at least `TABLE_MIN_ROWS` baselines. Retry without these dividers if no grid survives.
 This keeps the values on opposite sides of a heavier rule with their own column names.
+
+In the last row, a centred label of spaced Han characters can span the columns
+before a single amount. Join those characters when the dividers above them stop
+before the row but the divider beside the amount continues through it.
 
 *(Changed in WP-FP.)* A single stub centred beside a multiline cell
 within a ruled band holds the lines together when only one column wraps.

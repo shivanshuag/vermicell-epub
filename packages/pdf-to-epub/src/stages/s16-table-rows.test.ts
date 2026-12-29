@@ -899,3 +899,28 @@ describe("W-130 mixed weights in the vertical rules of a table", () => {
     ]);
   });
 });
+
+describe("a centred label across the last row's undivided columns", () => {
+  function totals(divided: boolean) {
+    const rows = Array.from({ length: 10 }, (_, i) =>
+      at(110 + i * 20, [60, "1"], [120, "2"], [180, "3"], [235, "4"], [310, "5"]),
+    ).flat();
+    return shape(
+      [...rows, ...at(310, [155, "合"], [180, "計"], [310, "50"])],
+      [94, 300, 318],
+      [110, 170, 230, 290].map((x) => down(x, 94, divided || x === 290 ? 224 : 206)),
+    );
+  }
+  it("reads the spaced label as one cell when the dividers stop above it", () => {
+    const g = totals(false);
+    expect(g?.rows.at(-1)?.[0]?.span).toBe(4);
+    expect(
+      cells(g)
+        ?.at(-1)
+        ?.map((s) => s.replaceAll(" ", "")),
+    ).toEqual(["合計", "50"]);
+  });
+  it("respects borders drawn through the last row", () => {
+    expect(cells(totals(true))?.at(-1)).toEqual(["", "合", "計", "", "50"]);
+  });
+});

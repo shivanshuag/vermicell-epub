@@ -30,6 +30,17 @@ const run = (pages: Block[][], targets = []) =>
   });
 
 describe("S12 cross-page joins (W-47…W-49)", () => {
+  it("keeps a numbered Chinese section after a complete source line separate", () => {
+    const result = run([
+      [endingPage(0, "資料來源：年度統計。")],
+      [startingPage(1, "（三）年度報告")],
+    ]);
+    expect(result.joins.crossPage).toBe(0);
+  });
+  it("keeps a mid-sentence parenthesis with the preceding Chinese text", () => {
+    const result = run([[endingPage(0, "地方政府收到")], [startingPage(1, "（三）年度報告")]]);
+    expect(result.joins.crossPage).toBe(1);
+  });
   it.each([
     [true, 50, "Results for the second group", 0],
     [false, 50, "Results for the second group", 1],
