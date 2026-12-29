@@ -86,6 +86,8 @@ export interface RawImage {
   pixelHeight: number;
   /** An image mask (a stencil drawn in the fill colour) rather than a picture. */
   mask?: boolean;
+  /** W-1674: solid colour of a stencil painted opaquely, outside any optional layer. */
+  maskFill?: string;
   /** W-132: the page draws the image mirrored or turned by quarter turns: the placement
    * matrix's axes as signs [a, b, c, d] (each −1, 0 or 1; y down; upright is [1, 0, 0, −1], and
    * is left out). */
@@ -580,6 +582,8 @@ export interface FloatRegion {
   spanning?: boolean;
   /** Holds a raster picture (a photo, a scan): written as JPEG rather than PNG. */
   raster?: boolean;
+  /** W-1674: paired stencils form one picture, drawn separately as line art. */
+  stencil?: boolean;
   /**
    * W-92 (changed in X4 round): the rectangle actually drawn: `box` padded, the padding
    * clipped at the nearest prose line on each side so no prose bleeds into the picture.

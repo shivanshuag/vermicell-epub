@@ -1187,6 +1187,7 @@ function captionedGraphics(
   cands: Candidate[],
   m: FloatMetrics,
   captionLines: Set<Line>,
+  repeated: ReadonlySet<string>,
 ) {
   const B = m.bodySize;
   const sorted = [...lines].sort((a, b) => a.baseline - b.baseline);
@@ -1344,6 +1345,28 @@ function captionedGraphics(
     mark(header.lines);
     cands.push({ kind: "figure", drawn: true, box, caption: header });
   }
+  // W-1674: the page may draw a diagram in two passes over exactly the same area.
+  // Neither stencil alone is a picture. W-79 would otherwise discard both.
+  for (const [i, paper] of page.images.entries()) {
+    if (paper.maskFill !== "#ffffff" || repeated.has(paper.id)) continue;
+    const ink = page.images[i + 1];
+    const box = paper.box;
+    if (
+      !ink?.maskFill ||
+      ink.maskFill === paper.maskFill ||
+      repeated.has(ink.id) ||
+      ink.pixelWidth !== paper.pixelWidth ||
+      ink.pixelHeight !== paper.pixelHeight ||
+      !sameBox(ink.box, box) ||
+      Math.min(box.width, box.height) < FIGURE_MIN_EM * B ||
+      !lines.length ||
+      page.lines.some((l) => near(l.box, box, 0)) ||
+      cands.some((c) => near(c.box, box, 0)) ||
+      page.images.some((im) => im !== paper && im !== ink && near(im.box, box, 0))
+    )
+      continue;
+    cands.push({ kind: "figure", drawn: true, stencil: true, box });
+  }
   // W-1674: the inner layer and its border are one visible graphic.
   for (const { box, mask } of page.images) {
     if (mask || cands.some((c) => near(c.box, box, 0))) continue;
@@ -1391,6 +1414,7 @@ interface Candidate {
   /** Found from drawn rules or graphics (true), or only from text (false). */
   drawn: boolean;
   raster?: boolean;
+  stencil?: boolean;
   /** Its kind was guessed from its look (a ruled grid read as a table), not given by a caption. */
   guessed?: boolean;
   /** W-139: found by its geometry alone (no caption, no rules). */
@@ -6564,7 +6588,7 @@ export function detectPageFloats(
   ))
     cands.push({ kind: "table", box, drawn: false, compactGrid: grid });
 
-  captionedGraphics(page, lines, cands, m, captionLines);
+  captionedGraphics(page, lines, cands, m, captionLines, repeated);
   // W-1830: a figure stacked under or over a table is a region of its own.
   for (const c of [...cands]) {
     if (c.kind !== "table" || c.compactGrid) continue;
@@ -6814,6 +6838,7 @@ export function detectPageFloats(
     make(c.kind, box, inside, {
       ...(c.caption ? { caption: c.caption.lines } : {}),
       ...(c.raster ? { raster: true } : {}),
+      ...(c.stencil ? { stencil: true } : {}),
       ...(c.compactGrid ? { grid: c.compactGrid } : {}),
     });
     if (c.geometric && !c.caption) geometricIds.add(regions.at(-1)?.id as string);
@@ -8774,6 +8799,8 @@ export function insertAt(blocks: Block[], f: FloatRegion): number {
         // under a centred display, ending left of it): it was in no column, so the display
         // went after it and the next paragraph, out of the sentence it belongs to.
         (b.box.width < f.box.x - right(b.box) ||
+          // W-1674: a diagram already on this row comes before the stencil to its right.
+          (f.stencil && b.kind === "figure" && b.float === "figure" && b.box.y <= f.box.y) ||
           b.box.y >= bottom(f.box) ||
           bottom(b.box) <= f.box.y) &&
         // W-1868: a column that starts where the float starts, within COLUMN_START_TOL (a
@@ -8939,7 +8966,9 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
   const shared = new Map<number, { box: Box; scale: number; pixels?: RgbaPixels }>();
   const byPage = new Map<number, FloatRegion[]>();
   for (const f of ordered) {
-    if (f.raster) continue;
+    // W-1674: draw a stencil pair at its own scale. Enlarging the shared area for it
+    // would change the pixel grid of unrelated equations on the same page.
+    if (f.raster || f.stencil) continue;
     const g = byPage.get(f.pageIndex) ?? [];
     g.push(f);
     byPage.set(f.pageIndex, g);
@@ -9055,7 +9084,7 @@ export async function placeFloats(input: PlaceFloatsInput): Promise<PlaceFloatsR
     // Line art and text are PNG (sharp edges); a float holding a photo is JPEG (W-114).
     const format = f.raster && f.kind === "figure" ? "jpeg" : "png";
     let encoded: ReturnType<typeof encodeImage>;
-    const shared0 = f.raster ? undefined : shared.get(f.pageIndex);
+    const shared0 = f.raster || f.stencil ? undefined : shared.get(f.pageIndex);
     const area = !grid && shared0 && shared0.scale >= scale - 1e-6 ? shared0 : undefined;
     if (area) {
       if (!area.pixels) {

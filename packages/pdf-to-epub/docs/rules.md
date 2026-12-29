@@ -5562,6 +5562,17 @@ This keeps the visible border, rather than emitting two copies of the
 foreground. Leave sheets of thumbnails and text laid over pictures alone.
 
 
+*(Changed in the stencil round.)* A diagram can be painted by two stencils of the
+same resolution, one white and the next coloured, at the same place. W-79 discarded
+both as masks. Draw their shared box once as a figure when both are opaque, each
+side spans at least FIGURE_MIN_EM, and neither text nor other images touch it.
+The size and isolation checks keep icons and background layers out. A repeated
+header or a stencil on a transparent layer is still left alone. Draw each stencil
+pair separately so it cannot shift the pixel grid of other diagrams or equations.
+Under W-80, a second drawing to the right of one on the same row follows it when
+no column separates them. Otherwise both could attach to the preceding paragraph
+in reverse order.
+
 **W-1675 Overlaid photo credits.** *(New in WP-EZ, S16.)* When one explicitly
 credited photo holds one other paragraph, read those paragraphs directly
 after the photo. Preserve their block and link identities. Keep a photo

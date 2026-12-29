@@ -445,3 +445,4 @@ out.
 | Keep equations with wrapped list items | 2026-12-29 | PDF. When an item's last word wrapped onto a short line, its equation could appear under the next item. Check the preceding line for the item's column too (W-1390). |
 | Numeric ranges | 2026-12-29 | PDF links. The last linked number in a range could open the following section. Use the plural figure or table label to find its caption (W-1332). |
 | Open table rows | 2026-12-29 | PDF. Keep a full row under an open table header when the cell borders show where adjacent values touch (W-1041, W-2210). |
+| Keep diagrams painted in two stencil layers | 2026-12-29 | PDF. A white stencil followed by a coloured one could disappear entirely. Draw the pair once and keep neighbouring plots in reading order (W-1674, W-80). |

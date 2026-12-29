@@ -4739,6 +4739,8 @@ function readImages(
       pixelHeight,
       mask: mask || undefined,
     };
+    // W-1674: a white stencil underneath a coloured one can be a complete drawing.
+    if (mask && opaque() && fill.startsWith("#")) image.maskFill = fill;
     const axes = axesOnPage(d);
     if (axes === "slanted") image.slanted = true;
     else if (axes) image.orient = axes;
