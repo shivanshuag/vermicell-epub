@@ -23,7 +23,14 @@ import { cleanRuns } from "./s2-characters.ts";
 import { buildLines } from "./s3-lines.ts";
 import { plainScripts, scriptPieces, scriptText } from "./s3-scripts.ts";
 import { buildParagraphs } from "./s9-paragraphs.ts";
-import { detectPageFloats, floatMetrics, frames, rowMate, splitListAt } from "./s16-floats.ts";
+import {
+  detectPageFloats,
+  floatMetrics,
+  frames,
+  insertAt,
+  rowMate,
+  splitListAt,
+} from "./s16-floats.ts";
 import { linesToInlines } from "./s18-inlines.ts";
 
 const bar = (x: number, y: number, width: number): PathBox => ({
@@ -358,8 +365,10 @@ describe("W-1389 a mark drawn over a letter", () => {
 describe("W-1390 a display between two list items", () => {
   // Item 1 ends over a display; item 2 starts under it.
   const ln = (text: string, y: number) => textLine(text, 60, y);
-  const list = (gap: number): ListBlock => {
-    const one = [ln("• the first item ends in the sum", 100), ln("of two sets", 112)];
+  const list = (
+    gap: number,
+    one = [ln("• the first item ends in the sum", 100), ln("of two sets", 112)],
+  ): ListBlock => {
     const two = [ln("• for any t we have all of it", 160 + gap), ln("and so on.", 172 + gap)];
     return {
       kind: "list",
@@ -388,6 +397,44 @@ describe("W-1390 a display between two list items", () => {
     expect((got[0] as ListBlock).items).toHaveLength(1);
     expect((got[1] as ListBlock).items[0]?.content[0]).toMatchObject({ text: "for any t" });
     expect(got[1]?.id).not.toBe(got[0]?.id);
+  });
+
+  const wrapped = (lead: string) => list(0, [ln(lead, 100), ln("given by", 112)]);
+
+  it("keeps a centred equation after an item ending in a short wrap (should fire)", () => {
+    const f = float(118);
+    f.box.x = 130;
+    const got = splitListAt([wrapped("• the load at the terminals is")], f);
+    expect(got).toHaveLength(2);
+    expect(insertAt(got, f)).toBe(1);
+  });
+
+  it("keeps a short first item's equation ahead of the next one (should fire)", () => {
+    const f = float(118);
+    f.box = { ...f.box, x: 130, width: 60 };
+    const got = splitListAt([list(0, [ln("• we find", 100)])], f);
+    expect(got).toHaveLength(2);
+    expect(insertAt(got, f)).toBe(1);
+  });
+
+  it("does not borrow another column's start for a short item (should not fire)", () => {
+    const f = float(118);
+    f.box = { ...f.box, x: 130, width: 60 };
+    expect(splitListAt([list(0, [textLine("• we find", 10, 100)])], f)).toHaveLength(1);
+  });
+
+  it("leaves an equation to the right of the earlier item outside the list (should not fire)", () => {
+    const f = float(118);
+    f.box.x = 130;
+    expect(splitListAt([wrapped("• the sum is")], f)).toHaveLength(1);
+  });
+
+  it("does not split for a picture beside a short final line (should not fire)", () => {
+    const f = float(118);
+    f.box.x = 130;
+    expect(
+      splitListAt([wrapped("• the load at the terminals is")], { ...f, kind: "figure" }),
+    ).toHaveLength(1);
   });
 
   it("leaves a list whose display lies below it whole (should not fire)", () => {

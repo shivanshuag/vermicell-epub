@@ -442,3 +442,4 @@ out.
 | Abstract labels | 2026-12-29 | PDF. A bold label over an abstract keeps its weight and alignment even when no other heading uses that style (W-56). |
 | Chinese columns and headings | 2026-12-29 | PDF. Keep columns above a table in reading order. Preserve a total across merged cells and separate numbered sections from the preceding source note (W-47). |
 | Match framed algorithms to their steps | 2026-12-29 | PDF. Give each numbered algorithm in a stack of ruled frames its own caption, crop and link target (W-2560). |
+| Keep equations with wrapped list items | 2026-12-29 | PDF. When an item's last word wrapped onto a short line, its equation could appear under the next item. Check the preceding line for the item's column too (W-1390). |

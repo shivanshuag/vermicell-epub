@@ -13599,6 +13599,16 @@ bullet was placed after the whole list, after the second bullet's opening words.
 wrong:* a float beside a list, in another column, overlaps the items across; the split leaves
 the items in order.
 
+*(Changed in the wrapped list item round.)* An item's last word can wrap onto a line
+that ends to the left of a centred equation. If the preceding line on the same page spans
+that short line and overlaps the equation, it establishes the item's column. The last
+line still sets the vertical boundary, and the next item must still overlap the equation.
+For a single short line, the next item can establish the column if both items start at
+the same margin (within COLUMN_START_TOL) and the next line spans the equation. Otherwise,
+splitting at a later wrapped item can leave the first equation behind the second.
+A line in a neighbouring column could give false evidence, so the line before a short wrap
+must overlap it across and precede it down the page.
+
 **W-1391 A number whose row an earlier display took.** *(New in WP-DS; S16 `equations`, changes
 W-92's numbering.)* When every piece of a numbered row already belongs to a display made before
 it (W-1388 takes a last step "= δ." set on the baseline of the row above's subscript, the number

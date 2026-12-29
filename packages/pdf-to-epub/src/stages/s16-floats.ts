@@ -8849,7 +8849,27 @@ export function splitListAt(blocks: Block[], f: FloatRegion): Block[] {
       const first = after[0];
       if (!last || !first || after.length !== (b.items[k]?.lines ?? []).length) continue;
       if (bottom(last.box) > mid || first.box.y < mid) continue;
-      if (xOverlap(first.box, f.box) <= 0 || xOverlap(last.box, f.box) <= 0) continue;
+      if (xOverlap(first.box, f.box) <= 0) continue;
+      if (xOverlap(last.box, f.box) <= 0) {
+        // W-1390: a short ending ("We / write:") can fall left of a centred equation.
+        // Check the line it wrapped from. For a single line, require a shared list margin
+        // and a next line spanning the equation, or a later split can strand it.
+        if (f.kind !== "equation" || right(last.box) > f.box.x) continue;
+        const prev = before.at(-2);
+        if (prev) {
+          if (
+            prev.box.y >= last.box.y ||
+            xOverlap(prev.box, last.box) <= 0 ||
+            xOverlap(prev.box, f.box) <= 0
+          )
+            continue;
+        } else if (
+          b.items[k - 1]?.lines?.length !== 1 ||
+          Math.abs(last.box.x - first.box.x) > COLUMN_START_TOL ||
+          right(first.box) < right(f.box)
+        )
+          continue;
+      }
       const head = b.items.slice(0, k);
       const tail = b.items.slice(k);
       const linesOf = (its: typeof head) => its.flatMap((it) => it.lines ?? []);
