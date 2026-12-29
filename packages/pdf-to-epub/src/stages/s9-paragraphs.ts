@@ -522,6 +522,8 @@ interface LineInfo {
   entry?: boolean;
   /** W-2264: a piece of the line stands apart, at an edge it shares with other lines. */
   parted?: boolean;
+  /** W-36 (h): index after the last mark on this row. */
+  markedEnd?: number;
 }
 
 /**
@@ -802,6 +804,54 @@ function between(o: Box, a: Line | undefined, b: Line | undefined): boolean {
   return o.y >= middle(a) && o.y + o.height <= middle(b) && o.x < end && o.x + o.width > x;
 }
 
+/** W-36 (h): a form may set every cross as a line of its own. Keep
+ * widely spaced marks beside their label when two consecutive labels
+ * line up and at least one of the rows has several marks. */
+function markRows(infos: LineInfo[]) {
+  let previous: { start: LineInfo; end: number; mark: string; many: boolean } | undefined;
+  for (let i = 0; i + 1 < infos.length; i++) {
+    const first = (infos[i + 1] as LineInfo).line;
+    if (!/^[X✓✔✗✘]$/u.test(first.text)) continue;
+    const start = infos[i] as LineInfo;
+    const label = start.line;
+    if (
+      start.mono ||
+      start.item ||
+      label.caption ||
+      label.dir !== "ltr" ||
+      !/\p{L}{2}/u.test(label.text)
+    )
+      continue;
+    let end = i + 1;
+    while (end < infos.length) {
+      const { line, mono } = infos[end] as LineInfo;
+      if (
+        mono ||
+        line.text !== first.text ||
+        Math.abs(line.baseline - label.baseline) >= SAME_ROW_EM * label.size ||
+        line.box.x - (infos[end - 1] as LineInfo).right < line.size
+      )
+        break;
+      end++;
+    }
+    if (end === i + 1) continue;
+    if (
+      previous &&
+      previous.end === i &&
+      previous.mark === first.text &&
+      near(previous.start.left, start.left) &&
+      label.baseline - previous.start.line.baseline >= SAME_ROW_EM * label.size &&
+      label.baseline - previous.start.line.baseline <= 2 * label.size &&
+      (end > i + 2 || previous.many)
+    ) {
+      previous.start.markedEnd = i;
+      start.markedEnd = end;
+    }
+    previous = { start, end, mark: first.text, many: end > i + 2 };
+    i = end - 1;
+  }
+}
+
 function paragraphsOf(
   region: Region,
   index: number,
@@ -838,6 +888,7 @@ function paragraphsOf(
     obstacles.some((o) => between(o, infos[k]?.line, infos[k + 1]?.line));
   const codeAt = (k: number) =>
     !bodyMono && !!infos[k]?.mono && (!!infos[k + 1]?.mono || parted(k - 1));
+  markRows(infos);
   // W-2128: where each segment ends, and those of a poem.
   const ends = new Map<number, number>();
   for (let k = 0, end = 0; k < infos.length; k = end) {
@@ -847,6 +898,12 @@ function paragraphsOf(
   const poem = poemSegments(infos, ends, frame, !!stats.poems);
   let i = 0;
   while (i < infos.length) {
+    const rowEnd = infos[i]?.markedEnd;
+    if (rowEnd !== undefined) {
+      out.push(paragraph(infos.slice(i, rowEnd), "prose", "h", region, index, frame, stats));
+      i = rowEnd;
+      continue;
+    }
     // W-41: two or more mono lines in a book whose body is not mono are a code block.
     if (codeAt(i)) {
       let j = i;
@@ -2019,6 +2076,7 @@ function segmentEnd(
   bodyMono: boolean,
 ): number {
   const first = infos[i] as LineInfo;
+  if (first.markedEnd !== undefined) return first.markedEnd;
   const lefts: number[] = [first.left];
   const item = first.item && !numberedParagraph(infos, i, frame) ? first.item : undefined;
   if (item) lefts.push(item.hangingIndent);
@@ -2026,6 +2084,7 @@ function segmentEnd(
   for (; k < infos.length; k++) {
     const a = infos[k - 1] as LineInfo;
     const b = infos[k] as LineInfo;
+    if (b.markedEnd !== undefined) break;
     if (!bodyMono && b.mono && infos[k + 1]?.mono) break;
     if (boundarySignal(infos, k, frame, stats, i)) break;
     const tol = item ? hangTol(b.line) : SAME_LEFT_TOL;

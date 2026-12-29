@@ -3881,6 +3881,14 @@ bold words runs on into a bold line that is the end of the sentence: one stop, a
 read as a term of its own. *How it could go wrong:* a full line that ends in a bold term and a comma, over a
 short bold heading with a full stop at the same line step.
 
+W-36 (h) also keeps the repeated marks of a form with their row label.
+Some forms set each cross or tick as a separate piece of text. The last
+one can reach the right margin and appear to wrap onto the next label.
+Require two consecutive labels at the same left, at least two identical
+marks on one of the rows and the same mark on the other. Each mark must
+stand at least its own size from the preceding piece on that baseline.
+Keep the row together even when the table is also shown as a picture.
+
 **W-2035 Two pieces of one row are no line step.** *(New in WP-HI; W-36 (a).)* A step under
 `SAME_ROW_EM` of the region's main size is left out of the steps the region's pitch is measured
 from. *Origin:* new. *Why:* on a page of formulas, the pieces of cut formulas and lone subscripts

@@ -562,3 +562,43 @@ describe("S9 a larger numbered Chinese heading beside body text", () => {
     ).toEqual([3]);
   });
 });
+
+describe("W-36 rows of marks", () => {
+  const ticks = (mark: string, last = 345) => [
+    line("Team", { x: 50, y: 100 }),
+    line(mark, { x: 295, y: 100 }),
+    line(mark, { x: 320, y: 100 }),
+    line(mark, { x: last, y: 100 }),
+    line("Delivery date", { x: 50, y: 112 }),
+    line(mark, { x: 295, y: 112 }),
+    line(mark, { x: last, y: 112 }),
+    line("Annual cost", { x: 50, y: 124 }),
+    line(mark, { x: 320, y: 124 }),
+    line(mark, { x: last, y: 124 }),
+  ];
+  it("keeps repeated marks with the label at their left even at the right margin", () => {
+    const got = buildParagraphs(zonesOf(ticks("X")), stats());
+    expect(texts(got)).toEqual(["Team X X X", "Delivery date X X", "Annual cost X X"]);
+    expect(got.every((p) => p.kind === "prose")).toBe(true);
+  });
+
+  it("keeps a single tick with its label between two rows of several ticks", () => {
+    const rows = ticks("✓", 340);
+    rows.splice(6, 1);
+    const got = buildParagraphs(zonesOf(rows), stats());
+    expect(texts(got)).toEqual(["Team ✓ ✓ ✓", "Delivery date ✓", "Annual cost ✓ ✓"]);
+  });
+  it("leaves a single row, other literals, offset labels and marks on another line alone", () => {
+    const first = ticks("X").slice(0, 7);
+    const offset = [...first];
+    offset[4] = line("Delivery date", { x: 100, y: 112 });
+    const lower = first.map((l) => (l.text === "X" ? { ...l, baseline: l.baseline + 8 } : l));
+    const wide = first.map((l) => (l.baseline > 100 ? { ...l, baseline: l.baseline + 30 } : l));
+    for (const control of [first.slice(0, 4), ticks("A"), offset, lower, wide]) {
+      const got = buildParagraphs(zonesOf(control), stats());
+      expect(
+        got.some((p) => p.kind === "prose" && p.lines.length >= 3 && p.lines[0]?.text === "Team"),
+      ).toBe(false);
+    }
+  });
+});
