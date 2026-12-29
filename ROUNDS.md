@@ -433,3 +433,4 @@ out.
 | Separate repeated-author entries that start with a title | 2026-12-29 | PDF references. A double or triple em dash at the margin can stand for the preceding author even when the year follows the title (W-2182). |
 | Read a visible soft hyphen before a number as a minus sign | 2026-12-29 | PDF. A printed bar can disappear before a digit. Restore it only for that occurrence after a space, preserving word breaks elsewhere (W-1102). |
 | Recover missing letters in equation image descriptions | 2026-12-29 | PDF. Use matching outlines in established formula fonts for missing letters in the description. Keep the image and the text layout unchanged (W-2400). |
+| Keep outlined fractions with their results | 2026-12-29 | PDF. Keep a small drawing below an introductory colon when aligned rows of letter shapes flank a fraction bar (W-2343). |

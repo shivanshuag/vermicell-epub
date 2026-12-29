@@ -6573,6 +6573,12 @@ ornament stand alone, beside words or, on a cover, with other logos, and stay ou
 diagrams that are terms of equations, small plots in a grid of panels and the structures of a
 reaction scheme were missing. *Could go wrong:* two logos side by side on a page with a caption come back.
 
+A fraction drawn entirely as outlines may have no text sign. Keep the drawing where
+a line ending in a colon is directly over it, at most 1.5 body sizes away. A thin
+horizontal bar at least two body sizes wide must have an aligned row of two or
+more letter-sized fills on each side, each row covering at least half its width.
+The picture retains the result beside the fraction, without guessing the characters.
+
 **W-2347 The bars of a pictogram.** *(New in WP-GR; S16 `barBeside`, W-114 step 2; W-69.)* A small
 drawing as wide as a larger one beside it (`FIGURE_PAIR_GAP_EM`), on the same foot, is one of the
 bars of a pictogram, not an ornament, when the larger one is six lines tall or more. *Why:* the low

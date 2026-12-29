@@ -5931,6 +5931,54 @@ function barBeside(c: Cluster, drawings: Cluster[], B: number): boolean {
   );
 }
 
+/** W-2343: a displayed fraction drawn as outlines has no text sign or equation number.
+ * Require a line introducing the display and two rows of glyph-sized fills
+ * spanning the same thin fraction bar. The whole cluster includes any result.
+ */
+function drawnFraction(c: { box: Box; paths: PathBox[] }, lines: Line[], B: number): boolean {
+  if (c.paths.length < 5) return false; // the bar and at least two glyphs on each side
+  const bar = c.paths.find(
+    (p) =>
+      p.box.width >= 2 * B &&
+      p.box.height <= 0.15 * B &&
+      p.box.y - c.box.y >= 0.5 * B &&
+      bottom(c.box) - bottom(p.box) >= 0.5 * B,
+  )?.box;
+  if (!bar) return false;
+  const mid = c.box.x + c.box.width / 2;
+  if (
+    !lines.some(
+      (l) =>
+        /[:：]$/u.test(l.text.trimEnd()) &&
+        l.box.x <= mid &&
+        right(l.box) >= mid &&
+        bottom(l.box) <= c.box.y &&
+        c.box.y - bottom(l.box) <= 1.5 * B,
+    )
+  )
+    return false;
+  const letters = c.paths
+    .filter(
+      (p) =>
+        p.fill &&
+        p.box.width >= 0.2 * B &&
+        p.box.width <= B &&
+        p.box.height >= 0.5 * B &&
+        p.box.height <= 1.5 * B &&
+        p.box.x >= bar.x &&
+        right(p.box) <= right(bar),
+    )
+    .map((p) => p.box);
+  const row = (boxes: Box[]) =>
+    boxes.length >= 2 &&
+    union(boxes).width >= 0.5 * bar.width &&
+    Math.max(...boxes.map(bottom)) - Math.min(...boxes.map(bottom)) <= 0.3 * B;
+  return (
+    row(letters.filter((b) => bottom(b) <= bar.y && bar.y - bottom(b) <= 0.5 * B)) &&
+    row(letters.filter((b) => b.y >= bottom(bar) && b.y - bottom(bar) <= 0.5 * B))
+  );
+}
+
 /**
  * W-2343: a small drawing the text or a figure around it uses, so no ornament. Beside it stands
  * - a mark in the body's type or smaller: a letter, an index, a short name of an atom, a formula
@@ -5948,6 +5996,7 @@ function inContext(
   labels: Line[],
   B: number,
 ): boolean {
+  if (drawnFraction(c, lines, B)) return true;
   const middle = c.box.y + c.box.height / 2;
   const marks = [...lines, ...labels].filter(
     (l) =>

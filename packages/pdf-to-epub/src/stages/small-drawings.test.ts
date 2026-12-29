@@ -278,3 +278,37 @@ describe("W-2352 charts of one width under each other", () => {
     expect(detectPageFloats(p, floatMetrics([p])).filter((f) => f.kind === "table")).toEqual([]);
   });
 });
+
+describe("W-2343 a fraction drawn entirely as paths", () => {
+  const fraction = () => {
+    const digits = (y: number) => [104, 111, 118, 125].map((x) => path(x, y, 5, 8));
+    return [
+      ...digits(234),
+      path(102, 245, 31, 1),
+      ...digits(248),
+      path(140, 244, 10, 3),
+      path(157, 240, 6, 11),
+      path(165, 240, 6, 11),
+    ];
+  };
+  const drawing = (paths: PathBox[], lead = "This gives the following ratio:", y = 225) =>
+    figures(page(0, [...prose(0, 10, 60), line(lead, 50, y), ...prose(12, 6, 290)], { paths }));
+  it("keeps the whole drawing, including the result after the bar", () => {
+    const figs = drawing(fraction());
+    expect(figs).toHaveLength(1);
+    const b = figs[0]?.box;
+    if (!b) throw Error("missing figure");
+    expect(b.x).toBeLessThanOrEqual(102);
+    expect(b.x + b.width).toBeGreaterThanOrEqual(171);
+  });
+  it("leaves a standalone emblem, a distant drawing and an unruled decoration alone", () => {
+    expect(drawing(fraction(), "The ratio is given elsewhere.")).toHaveLength(0);
+    expect(drawing(fraction(), undefined, 195)).toHaveLength(0);
+    expect(drawing(fraction(), "Note:")).toHaveLength(0);
+    const staggered = fraction();
+    for (const p of staggered.slice(0, 2)) p.box.y -= 4;
+    expect(drawing(staggered)).toHaveLength(0);
+    expect(drawing(fraction().filter((p) => p.box.width < 30))).toHaveLength(0);
+    expect(drawing(fraction().filter((p) => p.box.y !== 248))).toHaveLength(0);
+  });
+});
