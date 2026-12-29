@@ -11,6 +11,8 @@ import {
   placeFigures,
 } from "./s16-images.ts";
 
+import { sharedCaptionId } from "./s16-side-captions.ts";
+
 const img = (id: string, x: number, y: number, w: number, h: number, px = 400): RawImage => ({
   id,
   box: { x, y, width: w, height: h },
@@ -99,6 +101,45 @@ describe("W-79 a stencil illustration in the text", () => {
 });
 
 describe("W-80/W-81 figures and captions", () => {
+  it("attaches a side caption across the paragraph sharing the picture width only to its own image", async () => {
+    const place = async (id: string) => {
+      const words = "The station entrance.";
+      const caption = [
+        line("The station", 270, 316, { size: 8 }),
+        line("entrance.", 270, 326, { size: 8 }),
+      ];
+      for (const l of caption) l.caption = sharedCaptionId(id);
+      const blocks: Block[] = [
+        {
+          kind: "paragraph",
+          id: "story",
+          pageIndex: 0,
+          box: { x: 50, y: 316, width: 180, height: 48 },
+          content: [{ kind: "text", text: "The rest of the story." }],
+        },
+        {
+          kind: "paragraph",
+          id: "caption",
+          pageIndex: 0,
+          box: { x: 270, y: 308, width: 78, height: 18 },
+          lines: caption,
+          content: [{ kind: "text", text: words }],
+        },
+      ];
+      const out = await placeFigures({
+        blocks,
+        pages: [page({ images: [img("photo", 50, 100, 300, 200)] })],
+        source: fakeSource(),
+        bodySize: 10,
+      });
+      return out.blocks;
+    };
+    const result = await place("photo");
+    expect(result.map((b) => b.id)).toEqual(["fig-p1-1", "story"]);
+    expect((result[0] as FigureBlock).alt).toBe("The station entrance.");
+    expect((await place("other")).map((b) => b.id)).toEqual(["fig-p1-1", "story", "caption"]);
+  });
+
   it("places a figure before the first block below it, sizes it and takes its caption", async () => {
     const blocks: Block[] = [
       {

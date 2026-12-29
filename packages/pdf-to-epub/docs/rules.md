@@ -5928,6 +5928,18 @@ S7 leaves them out of its statistics, S9 keeps them a paragraph of their own, an
 `captionsWhole` reads them whole. With no float behind it, a caption that finds no paragraph
 break among the lines beside it waits for the next break after them (else the region's end),
 so it never cuts a sentence of the text beside it. Geometry and type size only, never wording.
+
+*(Changed in Captions under wide pictures.)* Under a wide photograph, the end of
+a column can share the picture's width with
+its caption. When the smaller lines begin first at the right, look for a common
+left edge, a clear column gutter and larger lines aligned with the picture's
+left edge. Both groups need at least two lines (`SHARED_MIN_LINES`), and the larger text must
+start in lower case. Keep the caption together so it does not interrupt the
+column. W-81 may look past that one paragraph to attach the caption if every
+line carries the same picture's identifier. A single line or another inset
+inside the gutter leaves the old reading. A short note in smaller type at that
+same position could be mistaken for a caption.
+
 *Why:* two-line captions beside a column of text (printed encyclopedia articles) were woven
 into their paragraphs, breaking its joins; a caption in smaller type under a picture is the
 picture's, and the text beside it is its own column. *Origin:* new.

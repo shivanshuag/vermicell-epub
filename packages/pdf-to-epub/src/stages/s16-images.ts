@@ -47,6 +47,7 @@ import type {
 import { imageType } from "./metadata.ts";
 import { CAPTION_LABEL, CAPTION_OPENS, FIGURE_MIN_EM } from "./s16-floats.ts";
 import { shownLog } from "./s16-shown-log.ts";
+import { sharedCaptionId } from "./s16-side-captions.ts";
 import { blockText, inlineText } from "./s18-inlines.ts";
 import { UNSPACED_WORD_CHARS } from "./scripts.ts";
 
@@ -1111,7 +1112,8 @@ export async function placeFigures(input: FiguresInput): Promise<FiguresResult> 
       if (imageOnly && kept.length === 1) figure.fullPage = true;
       result.figures++;
       blocks = insertFigure(blocks, figure);
-      if (!imageOnly && attachCaption(blocks, figure, lp, input.bodySize)) result.captions++;
+      if (!imageOnly && attachCaption(blocks, figure, image.id, lp, input.bodySize))
+        result.captions++;
     }
   }
 
@@ -1241,12 +1243,31 @@ function labelWords(
 }
 
 /** W-81: a nearby paragraph that reads as the figure's caption moves into it. */
-function attachCaption(blocks: Block[], figure: FigureBlock, lp: number, bodySize?: number) {
+function attachCaption(
+  blocks: Block[],
+  figure: FigureBlock,
+  image: string,
+  lp: number,
+  bodySize?: number,
+) {
   const at = blocks.indexOf(figure);
   const box = figure.box;
   if (!box) return false;
   const candidates: Array<{ index: number; block: ParagraphBlock; gap: number }> = [];
   const below = blocks[at + 1];
+  // W-261: reading order puts the end of the column first, then the caption beside it.
+  // Look across that paragraph only for the lines tied to this exact picture.
+  const side = blocks[at + 2];
+  if (
+    below?.kind === "paragraph" &&
+    below.pageIndex === figure.pageIndex &&
+    side?.kind === "paragraph" &&
+    side.pageIndex === figure.pageIndex &&
+    side.box &&
+    side.lines?.length &&
+    side.lines.every((l) => l.caption === sharedCaptionId(image))
+  )
+    candidates.push({ index: at + 2, block: side, gap: side.box.y - (box.y + box.height) });
   if (below?.kind === "paragraph" && below.pageIndex === figure.pageIndex && below.box)
     candidates.push({ index: at + 1, block: below, gap: below.box.y - (box.y + box.height) });
   const above = blocks[at - 1];

@@ -39,6 +39,45 @@ describe("W-261 a short caption beside the text is tied to its picture (WP-I)", 
     expect(order.slice(0, i)).toHaveLength(14);
   });
 
+  it("separates small print starting above a column that continues under the same image", () => {
+    const parts = (size = 8, x = 270, opening = "of the group", n = 3) => {
+      const body = [opening, "can also be seen", "in the afternoon."].map((t, i) =>
+        line(t, 50, 326 + 12 * i, { size: 10, width: 180 }),
+      );
+      const cap = ["Visitors at", "the entrance", "in spring."]
+        .slice(0, n)
+        .map((t, i) => line(t, x, 316 + 10 * i, { size, width: 78 }));
+      return page(0, [...body, ...cap], {
+        images: [
+          {
+            id: "photo",
+            box: { x: 50, y: 100, width: 300, height: 200 },
+            pixelWidth: 600,
+            pixelHeight: 400,
+          },
+        ],
+      });
+    };
+    const p = parts();
+    expect(sideCaptions(p)).toBe(1);
+    expect(p.lines.filter((l) => l.caption).map((l) => l.text)).toEqual([
+      "Visitors at",
+      "the entrance",
+      "in spring.",
+    ]);
+    const ordered = orderPage(p).regions.flatMap((r) => r.lines.map((l) => l.text));
+    expect(
+      ordered.slice(ordered.indexOf("Visitors at"), ordered.indexOf("Visitors at") + 3),
+    ).toEqual(["Visitors at", "the entrance", "in spring."]);
+    const dense = parts();
+    dense.lines.push(line("in between", 232, 326, { size: 10, width: 27 }));
+    expect(sideCaptions(dense)).toBe(0);
+    expect(sideCaptions(parts(10))).toBe(0);
+    expect(sideCaptions(parts(8, 232))).toBe(0);
+    expect(sideCaptions(parts(8, 270, "Another story"))).toBe(0);
+    expect(sideCaptions(parts(8, 270, "of the group", 1))).toBe(0);
+  });
+
   it("leaves a block in the text's own size, and one with no text beside it", () => {
     const same = page(0, [...beside(14, 480), ...caption(12)], {
       width: 595,

@@ -1,5 +1,6 @@
 // W-261 A short caption beside the text is tied to its picture (WP-I). S16, before S6.
 
+import { COLUMN_MIN_GUTTER_EM, SAME_LEFT_TOL } from "../constants.ts";
 import type { Box, Line, PageLines } from "../types.ts";
 
 /** W-261: a picture (or its empty frame) is at least this many ems wide and tall. */
@@ -13,6 +14,50 @@ const SIDE_CAPTION_MAX_LINES = 4;
 /** W-261: a caption is set this many points smaller than the text beside it, at least
  * (W-81's test of a smaller caption). */
 const SIDE_CAPTION_SMALLER_PT = 0.5;
+
+/** W-261: a shared picture width needs repeated lines in both groups. */
+const SHARED_MIN_LINES = 2;
+
+/** W-261: let W-81 recognise the exact picture across one intervening paragraph. */
+export const sharedCaptionId = (image: string) => `side-caption-image-${image}`;
+
+/** A narrow caption starts first. The rest of a column continues under the same picture. */
+function sharedCaption(cands: Line[], first: Line, pic: Box, em: number): Line[] | undefined {
+  if (Math.abs(first.box.x + first.box.width - pic.x - pic.width) > em) return undefined;
+  const block = [first];
+  for (const l of cands.slice(cands.indexOf(first) + 1)) {
+    const last = block.at(-1) as Line;
+    if (l.baseline - last.baseline > SIDE_CAPTION_STEP * first.size) break;
+    if (Math.abs(l.box.x - first.box.x) > SAME_LEFT_TOL) continue;
+    if (Math.abs(l.size - first.size) > SIDE_CAPTION_SMALLER_PT || l.baseline <= last.baseline)
+      return undefined;
+    block.push(l);
+  }
+  if (block.length < SHARED_MIN_LINES || block.length > SIDE_CAPTION_MAX_LINES) return undefined;
+  const last = block.at(-1) as Line;
+  const beside = cands.filter(
+    (l) =>
+      !block.includes(l) &&
+      l.box.y < last.box.y + last.box.height &&
+      l.box.y + l.box.height > first.box.y,
+  );
+  const start = beside[0];
+  if (
+    !start ||
+    beside.length < SHARED_MIN_LINES ||
+    start.box.y <= first.box.y ||
+    !/^\p{Ll}/u.test(start.text.trim())
+  )
+    return undefined;
+  return beside.every(
+    (l) =>
+      Math.abs(l.box.x - pic.x) <= SAME_LEFT_TOL &&
+      l.size >= first.size + SIDE_CAPTION_SMALLER_PT &&
+      l.box.x + l.box.width + COLUMN_MIN_GUTTER_EM * em <= first.box.x,
+  )
+    ? block
+    : undefined;
+}
 
 const inside = (a: Box, b: Box) =>
   a.x >= b.x - 1 &&
@@ -30,7 +75,7 @@ const inside = (a: Box, b: Box) =>
  * it), each line inside the picture's width (an em of slack), at one size SIDE_CAPTION_SMALLER_PT
  * smaller than a line of text beside it on its rows, wholly to one side of the picture. Each
  * such block gets a caption id (`Line.caption`), so S6 reads it whole (captionsWhole) and S9
- * keeps it a paragraph of its own. Geometry and type size only, never wording.
+ * keeps it a paragraph of its own. A column can also end under the picture, beside a narrow caption (sharedCaption).
  */
 export function sideCaptions(page: PageLines): number {
   const free = page.lines.filter((l) => !l.furniture && !l.caption && l.text.trim());
@@ -44,14 +89,12 @@ export function sideCaptions(page: PageLines): number {
       p.box.height >= min &&
       !page.lines.some((l) => !l.furniture && inside(l.box, p.box)),
   );
-  const pictures: Box[] = [
-    ...page.images
-      .filter((i) => !i.mask && i.box.width >= min && i.box.height >= min)
-      .map((i) => i.box),
-    ...frames.map((p) => p.box),
+  const pictures: { box: Box; id?: string }[] = [
+    ...page.images.filter((i) => !i.mask && i.box.width >= min && i.box.height >= min),
+    ...frames.map(({ box }) => ({ box })),
   ];
   let tied = 0;
-  pictures.forEach((pic, k) => {
+  pictures.forEach(({ box: pic, id: image }, k) => {
     const within = (l: Line) =>
       l.box.x >= pic.x - em && l.box.x + l.box.width <= pic.x + pic.width + em;
     const rowsOf = (l: Line) => (o: Line) =>
@@ -76,6 +119,12 @@ export function sideCaptions(page: PageLines): number {
             pic.y - (l.box.y + l.box.height) <= SIDE_CAPTION_GAP * l.size,
       );
       if (!first) continue;
+      const shared = below && image && sharedCaption(cands, first, pic, em);
+      if (shared) {
+        for (const l of shared) l.caption = sharedCaptionId(image);
+        tied++;
+        break;
+      }
       const block = [first];
       for (const l of cands.slice(cands.indexOf(first) + 1)) {
         const last = block.at(-1) as Line;
