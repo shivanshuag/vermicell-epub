@@ -1511,30 +1511,43 @@ const ASIDE_TITLE_SIZE = 1.4;
 /** W-1776: a cut paragraph's lines, save its last, reach this share of the widest one. */
 const CUT_LINE_SHARE = 0.8;
 
+/** W-1776: only the paragraph number projects beyond the margin of the running text. */
+function hangingNumber(lines: Line[], other: Block): boolean {
+  const [first, ...more] = other.lines ?? [];
+  const [label, body] = first?.runs ?? [];
+  if (!label || !body?.text.trim() || !/^\d+(?:\.\d+)+$/u.test(label.text.trim())) return false;
+  return [...lines, ...more].every(
+    (line) =>
+      Math.abs(line.box.x - body.x) <= SAME_LEFT_TOL &&
+      line.runs[0]?.font === body.font &&
+      Math.abs(line.size - body.size) <= SAME_SIZE_TOL * body.size,
+  );
+}
+
 /**
  * W-1776: a page's last or first block, in filled lines, that the page's edge cuts in the middle
  * of a sentence. A caption that ends the page is not cut: it has no full stop of its own.
  */
-function cutByPage(b: Block, blocks: Block[]): boolean {
+function cutByPage(b: Block, blocks: Block[]): "running" | "numbered" | undefined {
   const lines = b.lines ?? [];
   const text = lines[0]?.text.trim() ?? "";
   const cut =
     (b.flow?.stepAfter === undefined && !b.flow?.endsSentence) ||
     (b.flow?.stepBefore === undefined && /^\P{L}*\p{Ll}/u.test(text));
   const width = Math.max(...lines.map((l) => l.box.width));
+  if (!cut || CAPTION_OPENS.test(text)) return undefined;
+  if (lines.slice(0, -1).some((l) => l.box.width < CUT_LINE_SHARE * width)) return undefined;
   // Set in from the text round it, it is an example or a definition that runs over the page.
-  const inset = () =>
-    blocks.some((o) => {
-      if (o === b || o.kind !== "paragraph" || !o.box || !b.box) return false;
-      const right = o.box.x + o.box.width - (b.box.x + b.box.width);
-      return b.box.x - o.box.x > SAME_LEFT_TOL && right > -SAME_LEFT_TOL;
-    });
-  return (
-    cut &&
-    !CAPTION_OPENS.test(text) &&
-    lines.slice(0, -1).every((l) => l.box.width >= CUT_LINE_SHARE * width) &&
-    !inset()
-  );
+  // A hanging number alone makes the following paragraph look wider than its preceding text.
+  let numbered = false;
+  for (const o of blocks) {
+    if (o === b || o.kind !== "paragraph" || !o.box || !b.box) continue;
+    const right = o.box.x + o.box.width - (b.box.x + b.box.width);
+    if (b.box.x - o.box.x <= SAME_LEFT_TOL || right <= -SAME_LEFT_TOL) continue;
+    if (blocks[0] !== b || !/^\p{Ll}/u.test(text) || !hangingNumber(lines, o)) return undefined;
+    numbered = true;
+  }
+  return numbered ? "numbered" : "running";
 }
 
 /** W-2333: a title in a few bold lines clearly larger than the text is no sidebar. */
@@ -1576,7 +1589,12 @@ function asides(blocks: Block[], stats: BookStats, ctx: BlockContext, id: () => 
     if (!bodyFamily || families.has(bodyFamily)) continue;
     if ((b.flow?.stepBefore ?? Infinity) < PP || (b.flow?.stepAfter ?? Infinity) < PP) continue;
     // W-1776: text that the page's edge cuts in the middle of a sentence is running text.
-    if (cutByPage(b, blocks)) continue;
+    const cut = cutByPage(b, blocks);
+    if (cut) {
+      // S9 saw the same apparent indent. A continuation at the text margin is plain prose.
+      if (cut === "numbered") b.blockquote = undefined;
+      continue;
+    }
     if (boldTitle(b.lines, stats.bodySize)) continue;
     const aside: Block = {
       kind: "aside",

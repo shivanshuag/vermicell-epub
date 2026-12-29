@@ -3472,6 +3472,14 @@ In S12, W-47 follows it: a paragraph that fills a whole column is held past that
 W-640 holds one, and it does not run on into a capital in type of another size (a chart's title over
 the next page's text).
 
+A hanging paragraph number can project to the left of the text. For a page opening
+in lower case, check every wider paragraph that would make it look inset. If each
+starts with a separate dotted number, its next run marks the text margin. The
+opening lines and all the wrapped lines of that paragraph must start there in
+the same face and size (`SAME_LEFT_TOL` and `SAME_SIZE_TOL`). Treat the opening
+as ordinary prose so W-47 can join it. A quotation set further in stays inset.
+A change of type within the paragraph can leave a real continuation in a box.
+
 **W-170 Side boxes are read on their own.** *(New in WP-M; S6, `sideBoxes` in
 `s6-boxes.ts`, `withSideBoxes` in `s6-reading-order.ts`.)* A filled or stroked rectangle
 (a tint or a frame, from the page's painted paths) is a **side box** when:

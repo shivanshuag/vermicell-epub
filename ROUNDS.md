@@ -454,3 +454,4 @@ out.
 | Staggered table cells | 2026-12-29 | PDF. Keep a raised first line ending in a colon with its value in the same row (W-130). |
 | Centred row labels | 2026-12-29 | PDF. Keep a centred name with its entire description and values in bordered tables (W-2220). |
 | Keep degree signs with their temperatures | 2026-12-29 | PDF. Use the size and baseline of the number and unit to keep a raised ring in its sentence even when a chart sets the usual type size (W-1769). |
+| Hanging paragraph numbers | 2026-12-29 | PDF. A sentence continuing over a page break could appear in a quotation box. Measure its indent from the text following a hanging number (W-1776). |

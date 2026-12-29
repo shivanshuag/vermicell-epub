@@ -103,6 +103,32 @@ describe("S10 block types", () => {
     expect(kinds(16, false)).toContain("aside");
   });
 
+  it("measures a page opening against the text after a hanging paragraph number (W-1776)", () => {
+    const fonts = { F1: { id: "F1", name: "Body" }, F2: { id: "F2", name: "Other" } };
+    const opening = (x: number, label: string, font: string, start = "and", extra: Item[] = []) =>
+      page(
+        [
+          { c: [{ text: `${start} ${words(36)}`, font: "F2" }], s: { x, right: 320 } },
+          { c: [{ text: "the rest of the group.", font: "F2" }], s: { x } },
+          { c: [{ text: label }, { text: words(49), font }], s: { x: 50, y: 144 } },
+          { c: [{ text: "the following day.", font }], s: { x: 77.5 } },
+          ...extra,
+        ],
+        {},
+        ctx({ fonts }),
+      ).blocks[0];
+    const continuation = opening(77.5, "10.22", "F2");
+    expect(continuation?.kind).toBe("paragraph");
+    expect(continuation?.kind === "paragraph" && continuation.blockquote).toBeFalsy();
+    expect(opening(90, "10.22", "F2")?.kind).toBe("aside");
+    expect(opening(77.5, "Notes", "F2")?.kind).toBe("aside");
+    expect(opening(77.5, "10.22", "F1")?.kind).toBe("aside");
+    expect(opening(77.5, "10.22", "F2", "And")?.kind).toBe("aside");
+    expect(opening(77.5, "10.22", "F2", "“and")?.kind).toBe("aside");
+    const wide = full(`${words(56)}.`, { y: 205 });
+    expect(opening(77.5, "10.22", "F2", "and", [wide])?.kind).toBe("aside");
+  });
+
   it("takes inset text the page's edge cuts in mid-sentence for running text, no aside (W-1776)", () => {
     const fonts = { F1: { id: "F1", name: "Body" }, F2: { id: "F2", name: "Other" } };
     const inset = (last: string): Item[] => [
