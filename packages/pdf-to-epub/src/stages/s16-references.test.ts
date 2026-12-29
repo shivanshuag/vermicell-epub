@@ -475,6 +475,36 @@ describe("W-2182 entries run together, by their indents", () => {
     ).toEqual(["Hill, An", "———. 201", "National"]);
   });
 
+  it("cuts at repeated author dashes followed by the title before the year", () => {
+    const rows: [number, string][] = [
+      [54, "Hill, Anna. A History of"],
+      [66, "Things. London, 2010."],
+      [54, "——The New History of Things."],
+      [66, "Oxford, 2012."],
+      [54, "———. “The Next History.” Journal of"],
+      [66, "Things 10 (2014)."],
+    ];
+    expect(cut(rows).map((s) => s.slice(0, 6))).toEqual(["Hill, ", "——The ", "———. “"]);
+    const blocks = rows.map((row) => at([row]));
+    expect(markReferences([heading("References"), ...blocks], 10).entries).toBe(3);
+  });
+
+  it("keeps a dash inside a hanging turnover or numbered item", () => {
+    expect(
+      cut([
+        [54, "Hill, Anna. A History."],
+        [66, "——The illustrated edition. London, 2010."],
+      ]),
+    ).toHaveLength(1);
+    expect(
+      cut([
+        [54, "[1] Hill, Anna. A History."],
+        [66, "London, 2010."],
+        [54, "——The illustrated edition."],
+      ]),
+    ).toHaveLength(1);
+  });
+
   it("joins an entry's link and lines set in sizes of their own", () => {
     const entry = at([
       [54, "Hill, A. (2001). A Study of Things, and"],

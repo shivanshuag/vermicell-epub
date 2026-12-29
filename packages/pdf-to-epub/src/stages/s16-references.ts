@@ -61,6 +61,8 @@ const BODY_ENTRY =
   /^\p{Lu}[^()]{2,120}\s\((?:(?:1[5-9]|20)\d\d[a-z]?|n\.\s?d\.|s\.\s?d\.)[^()]{0,16}\)[.,:]?\s+["“‘]?\p{Lu}[\p{L}'’-]+\s+[^\d\s]/u;
 /** W-2182: a long dash for the authors above, and the year. */
 const SAME_AUTHORS = /^[—–]{2,3}[.,]?\s\(?(?:1[5-9]|20)\d\d/u;
+/** W-2182: a dash for the authors above, then the title. The year can come last. */
+const SAME_AUTHORS_TITLE = /^—{2,3}[.,]?\s*["“‘']?\p{Lu}\p{L}/u;
 /** W-2182: how many lines of an entry its authors and year may take. */
 const DATED_LINES = 4;
 /** W-1061: how far into a line, in characters, a flush list's entry gives its year. */
@@ -331,6 +333,13 @@ function continues(prev: Para, next: Para, bodySize: number): boolean {
   const inward = under ? end.box.x - n0.box.x : 0;
   if (inward > 0.4 * bodySize && inward < TURNOVER_MAX_EM * bodySize && AUTHOR_START.test(text))
     return false;
+  if (
+    sameLeft &&
+    SAME_AUTHORS_TITLE.test(text) &&
+    ENTRY_END.test(before) &&
+    !ENTRY_MARKER.test(before)
+  )
+    return false;
   if (sameLeft && (AUTHOR_START.test(text) || SAME_AUTHORS.test(text))) return false;
   // W-115 (changed in WP-BI): on one page, a part at the entry's own left that opens with a
   // number ("9’71 Vormundschaftsprotokolle …", a shelf mark, a year in a chronology) after an
@@ -447,7 +456,7 @@ function entryStarts(p: Para, bodySize: number): number[] {
     const text = (lines[k] as Line).text.trim();
     if (ENTRY_MARKER.test(text)) return true;
     if (marked || JOURNAL_START.test(text)) return false;
-    if (AUTHOR_START.test(text)) return true;
+    if (AUTHOR_START.test(text) || SAME_AUTHORS_TITLE.test(text)) return true;
     const more = lines.slice(k, k + DATED_LINES).map((m) => m.text.trim());
     return DATED_START.test(more.join(" "));
   };

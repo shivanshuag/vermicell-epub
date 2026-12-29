@@ -7466,7 +7466,10 @@ indent to break on, and several entries ran on as one paragraph.
 W-1061.)* W-1061 knows an entry by a surname with initials or by a label. In a list with indents, a
 line also starts an entry where it opens with authors with full first names, or a body, and their
 year follows within four lines ("Hill, Anna, and Bea Lake. 2008.", "Agency (2023)."), or with a
-long dash for the authors above and a year ("———. 2018."). The indents may be the other way round,
+long dash for the authors above and a year ("———. 2018."). A double or triple em dash at the
+same margin can also lead straight into a title ("——The New History", "———. “The Next History.”")
+after a completed entry. This keeps works separate in styles that give the year at the end.
+The indents may be the other way round,
 first lines set in and the others at the margin: a line set in as far as the first one, after a
 line at the margin that ends an entry, or after an entry of one line, starts the next. A paragraph
 whose first line alone is set in, and opens an entry, is one entry whatever its other lines open
