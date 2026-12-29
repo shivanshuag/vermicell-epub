@@ -429,3 +429,4 @@ out.
 | Numbered destinations | 2026-12-29 | PDF links. A number after Figure or Table can lead to its neighbour on the page. When the caption at the destination gives a different number, use the unique attached caption of the requested kind and number (changes W-1332). |
 | Keep a source link above a brace outside the equation | 2026-12-29 | PDF displays. Leave a standalone web address in the text when a bracket below spans its width (W-1351). |
 | Keep repeated abbreviations in running prose | 2026-12-29 | PDF paragraphs. A repeated abbreviation inside a sentence can interrupt a passage mistaken for verse. Check the line lengths and the words on either side (W-38). |
+| Read overlaid mapping arrows and keep them in picture descriptions | 2026-12-29 | PDF symbols. Join the zero-width stem in TX and PX fonts to the arrow at the same position. Preserve an arrow even when the picture contains no readable letters or digits (W-1300, W-1788). |

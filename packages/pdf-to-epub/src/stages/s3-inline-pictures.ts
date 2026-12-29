@@ -67,7 +67,8 @@ export interface InlinePicture {
 }
 
 /** W-1788: a picture's alternative text: its readable part, each unread glyph a space; the
- * word "symbol" when nothing readable is left. No alt text holds U+FFFD: it cannot be searched
+ * word "symbol" when no letter, number or mapping arrow is left.
+ * No alt text holds U+FFFD: it cannot be searched
  * or read aloud. */
 export const pictureAlt = (text: string) => {
   const t = text
@@ -75,7 +76,7 @@ export const pictureAlt = (text: string) => {
     .replace(/[�￹-￻]/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
-  return /[\p{L}\p{N}]/u.test(t) ? t : "symbol";
+  return /[\p{L}\p{N}→↦]/u.test(t) ? t : "symbol";
 };
 
 /** W-1783: an unread glyph left in running text (no picture made): the font's own text when it

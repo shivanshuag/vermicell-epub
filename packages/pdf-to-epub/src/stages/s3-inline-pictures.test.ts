@@ -30,6 +30,9 @@ describe("W-1782 inline formula pictures", () => {
     expect(p.alt).toBe("x y");
     expect(pictureAlt("￼")).toBe("symbol");
     expect(pictureAlt("40\uFFFC")).toBe("40");
+    expect(pictureAlt("↦ /(")).toBe("↦ /(");
+    expect(pictureAlt("→")).toBe("→");
+    expect(pictureAlt("||||")).toBe("symbol");
     expect(pictureAlt("(\uFFF1)")).toBe("symbol");
     expect(p.box.x).toBeLessThan(90);
     expect(p.box.x + p.box.width).toBeGreaterThan(106);

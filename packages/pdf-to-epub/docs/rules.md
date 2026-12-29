@@ -910,7 +910,8 @@ cut from a render of the page at `INLINE_PICTURE_PX_PER_EM` pixels per em (a pag
 share renders of at most `INLINE_PICTURE_RENDER_PX` pixels), padded by `PICTURE_PAD_EM` left and
 right and `PICTURE_EDGE_EM` above and below, with other text masked out, and shown in its place as an image set on the
 line's baseline, with its width and depth in em and the best text as its alternative
-(W-1788). Where pictures are not drawn, or the stretch has a space, the
+(W-1788). Keep → and ↦ even if no letters or digits remain.
+Where pictures are not drawn, or the stretch has a space, the
 unread glyph keeps the text its font gave (a Latin-1 suspect such as "¼" is carried as one of
 U+FFF0 to U+FFF6 for this), or U+FFFD when the font gave none: without a picture the page reads
 as it did before. *Origin:* new. *Why:* a symbol must never be dropped
@@ -12077,7 +12078,10 @@ negation slash, the maps-to stem, ℜ and ℑ (the fonts have no glyph for those
 characters): they become U+0338 (which W-12 turns into "≠", "∉" and so on), "↦" (the arrow drawn
 after the stem is dropped), "ℜ" and "ℑ". In Computer Modern maths italic (CMMI, OML) "`" is ℓ.
 *Origin:* new. *Why:* those glyphs have names no Unicode list knows, so the text layer gave
-their codes: "for i 6= j", "x 7→ f(x)", "<[g(z)] ≥ 0", "lengthscale `". *How it could go wrong:*
+their codes: "for i 6= j", "x 7→ f(x)", "<[g(z)] ≥ 0", "lengthscale `".
+TX and PX symbol fonts also give the maps-to stem as "7". Read it only when the zero-width
+stem and the following arrow share the same font, start and baseline. Leave other codes alone.
+*How it could go wrong:*
 a font named like Computer Modern's symbol font that carries another encoding.
 
 **W-1301 Fractions set in a line.** *(New in WP-DN; S3 `scriptFractions`, `CleanRuns.bars`.)*

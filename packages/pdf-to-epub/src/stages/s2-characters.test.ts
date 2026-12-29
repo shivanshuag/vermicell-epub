@@ -199,6 +199,31 @@ describe("W-1300 TeX symbol codes (new in WP-DN)", () => {
     ).toEqual(["x", "↦", "ℜ", "ℓ"]);
   });
 
+  function mapsTo(name: string, width: number, arrow = "→", x = 58, y = 100) {
+    const page = itemsPage([
+      item("7", 58, 100, { font: "sy", width }),
+      item(" ", 55, 100, { font: "sy", width: 3 }),
+      item(arrow, x, y, { font: "sy" }),
+    ]);
+    page.fonts = { sy: { id: "sy", name } };
+    return cleanRuns(page).runs.map((r) => r.text);
+  }
+
+  it("reads an overprinted maps-to stem in TX and PX symbol fonts", () => {
+    expect(mapsTo("ABCDEF+txsys", 0)).toEqual(["↦"]);
+    expect(mapsTo("txsy", 0, "→ x")).toEqual(["↦ x"]);
+    expect(mapsTo("pxsy", 0)).toEqual(["↦"]);
+  });
+
+  it("keeps ordinary sevens, unrelated arrows and other symbol fonts", () => {
+    expect(mapsTo("txsys", 5)).toEqual(["7", "→"]);
+    expect(mapsTo("txsys", 0, "→", 62)).toEqual(["7", "→"]);
+    expect(mapsTo("txsys", 0, "→", 58, 120)).toEqual(["7", "→"]);
+    expect(mapsTo("txsys", 0, "=")).toEqual(["7", "="]);
+    expect(mapsTo("txsya", 0)).toEqual(["7", "→"]);
+    expect(mapsTo("Times", 0)).toEqual(["7", "→"]);
+  });
+
   it("leaves the same characters alone in text fonts", () => {
     expect(tex([item("7 < 8", 50, 100), item("`a", 90, 100)])).toEqual(["7 < 8", "`a"]);
   });

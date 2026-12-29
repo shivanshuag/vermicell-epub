@@ -274,6 +274,21 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
     const run = runs[i] as Run;
     run.text = run.text.replace(/↦\s*→/gu, "↦");
     const next = runs[i + 1];
+    // W-1300: TX and PX also encode the maps-to stem as 7. It occupies no space
+    // and is printed directly over an arrow. Keep any text trailing that arrow.
+    if (
+      run.text === "7" &&
+      run.width === 0 &&
+      next?.text.startsWith("→") &&
+      next.font === run.font &&
+      next.x === run.x &&
+      next.baseline === run.baseline &&
+      /(?:^|\+)[tp]xsys?$/i.test(page.fonts[run.font]?.name ?? "")
+    ) {
+      next.text = `↦${next.text.slice(1)}`;
+      runs.splice(i, 1);
+      continue;
+    }
     if (!run.text.endsWith("↦") || !next || !/^\s*→/u.test(next.text)) continue;
     next.text = next.text.replace(/^\s*→/u, "");
     if (next.text.trim() !== "") continue;
