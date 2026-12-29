@@ -100,6 +100,12 @@ const SIGN_GAP_EM = 0.25;
 /** W-2210: the least pieces of a border that show the columns. */
 const BORDER_PIECES = 3;
 
+const dividedColumn = (a: Atom, edges: number[]) =>
+  edges.filter((x) => x < a.box.x + a.box.width / 2).length;
+
+const crossesDivision = (a: Atom, edges: number[]) =>
+  edges.some((x) => a.box.x < x - 1 && right(a.box) > x + 1);
+
 /**
  * W-2210: the columns that a border drawn one cell at a time shows: its pieces meet where the
  * cells do. A name over a group of rows, or a wide cell, closes the white gaps the columns are
@@ -135,12 +141,10 @@ function drawnColumns(
     .sort((a, b) => b.length - a.length);
   const found = drawn.find((edges) => {
     const crossed = levels.filter(
-      (l) =>
-        !alone(l, edges) &&
-        l.some((a) => edges.some((x) => a.box.x < x - 1 && right(a.box) > x + 1)),
+      (l) => !alone(l, edges) && l.some((a) => crossesDivision(a, edges)),
     );
     if (crossed.some((l) => levels.indexOf(l) > 1)) return false;
-    const colOf = (a: Atom) => edges.filter((x) => x < a.box.x + a.box.width / 2).length;
+    const colOf = (a: Atom) => dividedColumn(a, edges);
     return [...edges, 0].every(
       (_, c) => levels.filter((l) => l.some((a) => colOf(a) === c)).length >= TABLE_MIN_ROWS,
     );
@@ -1291,14 +1295,27 @@ function gridOf(
     if (up.take && headLines >= 1 && headLines <= OPEN_FRAME_HEAD_LINES && below.length) {
       let body: Atom[] = [];
       let gaps = 0;
+      let divisions: number[] = [];
       let last = hi;
       for (const b of baselinesOf(below)) {
         const on = below.filter((a) => Math.abs(a.line.baseline - b) <= 0.5 * B);
         const top = Math.min(...on.map((a) => a.box.y));
         if (top - last > 2 * B) break;
         const next = [...body, ...on];
-        const n = gapSeparators(next, box, B).length;
-        if (n < 1 || (body.length && n < gaps)) break;
+        const seps = gapSeparators(next, box, B);
+        const n = seps.length;
+        if (n < 1) break;
+        if (n < gaps && !divisions.length) {
+          // W-1041: a full row may close a gap right at a cell boundary. Require W-2210's
+          // divided border to confirm every column, then check later lines against it too.
+          if (up.borders === false || columnGutters || vRules.length || on.length <= gaps) break;
+          const drawn = drawnColumns(horizontal, next, box, B, seps);
+          if (!drawn || drawn.seps.length !== gaps) break;
+          const filled = on.map((a) => dividedColumn(a, drawn.seps));
+          if (new Set(filled).size !== gaps + 1) break;
+          divisions = drawn.seps;
+        }
+        if (divisions.length && on.some((a) => crossesDivision(a, divisions))) break;
         body = next;
         gaps = n;
         last = Math.max(...on.map((a) => bottom(a.box)));

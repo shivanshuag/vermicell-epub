@@ -118,6 +118,46 @@ describe("W-1041 a frame open at the bottom", () => {
     expect(cellText(g)).toHaveLength(5);
     expect(g?.notes?.map((l) => l.text).join(" ")).toContain("Note:");
   });
+  // A long entry reaches the next column. The rule under the head still shows the boundary.
+  const tight = (pieces: boolean, label = "Full length descriptive name") =>
+    tableGrid(
+      page(
+        0,
+        [
+          head,
+          ...rows(124, 3),
+          tline(
+            [
+              [label, 60],
+              ["13", 200],
+              ["23", 280],
+            ],
+            172,
+          ),
+          tline([["Note: based on preliminary estimates only.", 60]], 188),
+        ],
+        {
+          paths: [
+            hrule(55, 88, 260),
+            ...(pieces
+              ? [hrule(55, 106, 145), hrule(200, 106, 70), hrule(270, 106, 45)]
+              : [hrule(55, 106, 260)]),
+          ],
+        },
+      ),
+      "t",
+      box,
+      10,
+    );
+  it("keeps a full row that abuts a drawn divider, then stops at a note", () => {
+    const g = tight(true);
+    expect(cellText(g)?.at(-1)).toEqual(["Full length descriptive name", "13", "23"]);
+    expect(g?.notes?.map((l) => l.text)).toEqual(["Note: based on preliminary estimates only."]);
+  });
+  it("needs a divided border and no entry crossing its division", () => {
+    expect(cellText(tight(false))).toHaveLength(4);
+    expect(cellText(tight(true, "Full length descriptive names"))).toHaveLength(4);
+  });
   it("leaves a closed frame's notes as notes (should not fire)", () => {
     const g = tableGrid(
       page(0, [head, ...rows(124, 4), ...rows(200, 4).map((l) => ({ ...l }))], {

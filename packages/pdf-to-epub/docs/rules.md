@@ -7416,6 +7416,11 @@ crosses those gaps (a note across the table) ends the body, and it and the lines
 notes. The body is taken only when it has more lines than the header. *Why:* a table that runs over
 a page break has no bottom rule on its first page; its whole body went under it as one note.
 
+*(Changed in Open table rows.)* Where a full row closes a gap, check the divisions of the
+border under W-2210 before ending the table. Keep the row only if those divisions confirm the
+same column count and the row fills every column without crossing a division. A long entry may
+touch the number beside it. A note across the columns must still stay outside the grid.
+
 **W-1042 A rule drawn a cell at a time is one rule.** *(New in WP-BA; S16, `tableGrid`; changes
 W-130.)* Level rule pieces that meet (the next starts within `RULE_JOIN` pt of the last one's end)
 make one rule. A rule across the table made of such pieces (0.6 of its width together) ends the
