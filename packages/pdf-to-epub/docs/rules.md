@@ -13289,7 +13289,9 @@ known: text brackets have most of their box over their baseline.
 `equations`, changes W-92.)* A display row under a group that opens with a relation ("=", "≤",
 "≈", …; its leftmost piece) and starts within the group's width joins it across up to a line
 pitch, not only the join gap; so does a row of nothing but a built-up bracket's pieces ("⎡ ⎤")
-within the width of the rows it joins (either above or below). A numbered row may so join a row
+within the width of the rows it joins (either above or below). A standalone web address spanning
+a bracket stays in the text. Otherwise a source link above a display can make the whole equation
+open the preceding figure's link. A numbered row may so join a row
 over it: the group keeps the number. *Origin:* new. *Why:* "E[|m_P − E m_P|^m] ≤ K_m … ≤ K_m
 γ^{−m/2}(…)^m P^{−m/2}", "E[(gᵢ − E gᵢ)⁴] = E[(…)⁴] ≤ 8E[…] + 8E[…]" and "E[(wᵀA⁽¹⁾w − Tr A⁽¹⁾)…]
 = ∑ … (13)" each came out in two pictures, cut between their rows (tall sums and brackets leave

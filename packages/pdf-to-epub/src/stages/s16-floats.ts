@@ -4570,7 +4570,11 @@ function equations(
           const pieces =
             gapV <= m.linePitch &&
             !o.pieces.some((p) => inProseRow(p, o.pieces)) &&
-            ((piecesOnly([o]) && within(o.box, box)) || (piecesOnly(g) && within(box, o.box)));
+            ((piecesOnly([o]) && within(o.box, box)) ||
+              // A source URL can span the brace too. Joining it links the equation to the source.
+              (piecesOnly(g) &&
+                within(box, o.box) &&
+                !(o.pieces.length === 1 && /^https?:\/\/\S+$/iu.test(first(o).text.trim()))));
           if (gapV > joinGap && !continues && !pieces) continue;
           if (leadIn(o)) continue;
           if (proseBetween(o, g)) continue;

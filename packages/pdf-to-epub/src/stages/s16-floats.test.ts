@@ -391,6 +391,14 @@ describe("W-2290 words of the maths alphabets and maths in a sentence", () => {
     expect(got.filter((t) => /𝑏/u.test(t))).toHaveLength(3);
   });
 
+  it("keeps a source URL over a brace out of the equation", () => {
+    const url = "https://example.org/10.1234/collection.001.g002";
+    const got = drawn(bracedPage(url, 50, 220));
+    expect(got).not.toContain(url);
+    expect(got.join(" ")).toMatch(/⎫/);
+    expect(got.filter((t) => /𝑏/u.test(t))).toHaveLength(3);
+  });
+
   it("keeps a sentence's last script and full stop out of the display over it", () => {
     const p = bracedPage("and so we have", 50, 80, ".");
     expect(drawn(p).join(" ")).not.toMatch(/ℝ/u);

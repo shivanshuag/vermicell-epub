@@ -427,3 +427,4 @@ out.
 | WP-HR, a publisher read as an author | 2026-12-27 | PDF, reference lists. A last line that names the publisher and the place, set with no hang, was cut from its entry; it now stays when the entry above has its year and stops at a comma (W-2382). |
 | WP-IG, gaps beside unread letters | 2026-12-27 | PDF. Words of a Devanagari book were broken at letters that the file calls spaces and nothing reads, and the book was refused. Gaps there no longer part words (W-2306). |
 | Numbered destinations | 2026-12-29 | PDF links. A number after Figure or Table can lead to its neighbour on the page. When the caption at the destination gives a different number, use the unique attached caption of the requested kind and number (changes W-1332). |
+| Keep a source link above a brace outside the equation | 2026-12-29 | PDF displays. Leave a standalone web address in the text when a bracket below spans its width (W-1351). |
