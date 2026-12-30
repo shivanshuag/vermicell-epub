@@ -244,6 +244,27 @@ describe("S8 note zones", () => {
     const apart = small("A. Editor, pp. 5-7.", 176);
     expect(read(first.map(wide), apart)).not.toContain("A.");
   });
+  it("keeps one final band with the open note it wraps (W-2178)", () => {
+    const small = (c: string, y: number) => note([{ c, s: { size: 8 } }], y);
+    const first = small(
+      "7 A long title that goes on to the end of the line, edited by",
+      160,
+    )[0] as Line;
+    const wide = { ...first, box: { ...first.box, width: 400 } };
+    const read = (above: Line, below: Line[]) =>
+      findNoteZone(0, [region([...body(), above]), { ...region(below), band: 1 }], s).notes.map(
+        (l) => l.text,
+      );
+
+    expect(read(wide, small("the editor, pp. 5-7.", 169))).toEqual([
+      first.text,
+      "the editor, pp. 5-7.",
+    ]);
+    expect(read(first, small("the editor, pp. 5-7.", 169))).toEqual([]);
+    expect(read(wide, small("the editor, pp. 5-7.", 181))).toEqual([]);
+    expect(read(wide, small("8 Another note.", 182))).toEqual(["8 Another note."]);
+  });
+
   it("reads a blank page, which has no bands (W-1840)", () => {
     expect(findNoteZone(0, [], s)).toMatchObject({ regions: [], notes: [], continuesNote: false });
   });

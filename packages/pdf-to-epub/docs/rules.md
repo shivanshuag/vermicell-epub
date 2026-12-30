@@ -13936,6 +13936,11 @@ the lines over it to within 2 em, and the band stands right under it in its size
 a page whose notes have wrapped lines of one or two words had each in a band of its own, and the foot
 stayed in the text. *Could go wrong:* a small line that is no note, right under an open one.
 
+*(Changed in one trailing note band.)* Apply the same wrap test when only the final line or lines
+of a note occupy a band below the body. The mixed band above contains the note's marker. The
+single-band case requires a continuation of that note, leaving separately marked notes to the
+ordinary zone check.
+
 **W-2179 Numbers of notes on a right-to-left page.** *(New in WP-GL; S8 `readFromMark`, S15
 `lineStarts`, `numbersOnRows`, `markerOn`; changes W-1840, W-1918 and W-72.)* (a) A small line read
 from the left on such a page starts with the number at its end also when that is not seen as raised,

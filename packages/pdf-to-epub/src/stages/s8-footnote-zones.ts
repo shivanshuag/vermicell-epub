@@ -287,8 +287,9 @@ function splitFoot(regions: Region[], stats: BookStats, ctx: NoteZoneContext) {
     regions[i]?.lines.length !== 0 && regions[i]?.lines.every((l) => isSmallType(l.size, stats));
   let band = last;
   while (band > 0 && inBand(band).every(smallOnly)) band--;
-  // One band under the text's own is looked at already (`footRegions`).
-  if (last - band < 2) return undefined;
+  if (last === band) return undefined;
+  // W-2178: a single trailing band can be the unmarked wrap of a note above it.
+  const oneTrailingBand = last - band === 1;
   const notes: Line[] = [];
   const cut = new Map<number, number>();
   let continues = false;
@@ -306,7 +307,8 @@ function splitFoot(regions: Region[], stats: BookStats, ctx: NoteZoneContext) {
   for (let b = band + 1; b <= last; b++)
     for (const ri of inBand(b)) {
       const lines = regions[ri]?.lines ?? [];
-      const next = number !== undefined && noteNumber(lines[0] as Line) === number + 1;
+      const next =
+        !oneTrailingBand && number !== undefined && noteNumber(lines[0] as Line) === number + 1;
       if (!next && !wraps(notes, lines[0] as Line, page)) return undefined;
       number = lines.map(noteNumber).findLast((n) => n !== undefined) ?? number;
       notes.push(...lines);
