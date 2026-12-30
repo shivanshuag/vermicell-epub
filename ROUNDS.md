@@ -464,3 +464,4 @@ out.
 | Keep form marks on their printed row | 2026-12-29 | PDF. In consecutive rows of a form, keep separate crosses and ticks with the label on their baseline even at the right margin (W-36). |
 | Listed section titles | 2026-12-29 | PDF. Keep bold section titles and their contents links when the section numbers happen to count with the pages (W-18). |
 | Explicit page labels | 2026-12-29 | PDF. Preserve a matching page label when a numbered running head resembles a listed section title (W-18). |
+| Keep repeated authors separate after page turns | 2026-12-29 | PDF references. When an entry ends on an indented line over the page, keep the next repeated author at the margin as a new entry (W-2320, W-2182). |

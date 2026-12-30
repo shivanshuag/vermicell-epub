@@ -14429,6 +14429,11 @@ with an author, to one that came over from the column before, when it opens to t
 stop, so the next one ran on in it, and the rest of an entry that opens with a capital after a stop ("Nat.
 Genet. 27, …") stood alone. *How it could go wrong:* text at the same indent after the last entry of a list.
 
+*(Changed in the repeated-author follow-up.)* After an entry continues
+at its hanging indent on a new page or column, a repeated author can
+return to the margin in just the same way as a printed name. Require
+the long dash and title of W-2182 after a completed, unnumbered entry.
+
 **W-2321 A comma at the foot of a column, and an amount with its unit.** *(New in WP-HR; S12 `shouldJoin`,
 S8 `startsWithNoteMarker`; changes W-2252, W-33.)* W-2252 asked for lower case at the top of the next column.
 After a comma, on the same page, a capital will do when both parts have one size and one width ("… SA:

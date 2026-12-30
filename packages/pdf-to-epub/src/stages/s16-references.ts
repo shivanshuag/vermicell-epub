@@ -331,10 +331,11 @@ function continues(prev: Para, next: Para, bodySize: number): boolean {
   const end = prev.lines?.at(-1);
   const under = !!end && !!n0 && end !== p0 && end.pageIndex === n0.pageIndex && !sameColumn;
   const inward = under ? end.box.x - n0.box.x : 0;
-  if (inward > 0.4 * bodySize && inward < TURNOVER_MAX_EM * bodySize && AUTHOR_START.test(text))
-    return false;
+  const backAtMargin = inward > 0.4 * bodySize && inward < TURNOVER_MAX_EM * bodySize;
+  if (backAtMargin && AUTHOR_START.test(text)) return false;
+  // W-2182: a repeated author can return to the margin after a page turn too.
   if (
-    sameLeft &&
+    (sameLeft || backAtMargin) &&
     SAME_AUTHORS_TITLE.test(text) &&
     ENTRY_END.test(before) &&
     !ENTRY_MARKER.test(before)

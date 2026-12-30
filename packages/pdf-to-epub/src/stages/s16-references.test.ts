@@ -96,6 +96,25 @@ describe("W-115 reference lists (new in paper round)", () => {
     expect(markReferences(blocks(50), 10).entries).toBe(1);
   });
 
+  it("W-2320: a repeated author returns to the margin after a page turn", () => {
+    const at = (text: string, pageIndex: number, x: number, y: number) =>
+      ({ pageIndex, text, size: 8, box: { x, y, width: 200, height: 8 } }) as Line;
+    const title = "——The Next Study. London, 2021.";
+    const entries = (x: number, end = "London, 2018.", start = "Banks, A. The Study.") =>
+      markReferences(
+        [
+          heading("References"),
+          para("r1", `${start} ${end}`, { lines: [at(start, 5, 54, 500), at(end, 6, 66, 50)] }),
+          para("r2", title, { lines: [at(title, 6, x, 62)] }),
+        ],
+        10,
+      ).entries;
+    expect(entries(50)).toBe(2);
+    expect(entries(66)).toBe(1);
+    expect(entries(50, "Reprinted in")).toBe(1);
+    expect(entries(50, "London, 2018.", "[1] Banks, A. The Study.")).toBe(1);
+  });
+
   it("keeps the rest of a numbered item whole at a line that opens like an author (W-1907)", () => {
     const line = (t: string, y: number) =>
       ({
