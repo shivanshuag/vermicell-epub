@@ -61,6 +61,57 @@ describe("S14 text helpers", () => {
 });
 
 describe("S14 headings from the outline (W-54, W-55, W-101)", () => {
+  const numberedTitle = () => {
+    const number = head("7", 3, 100, 24);
+    const title = head("CROSSING RIVERS:", 3, 130, 12);
+    return {
+      ...title,
+      label: number.content,
+      lines: [...(number.lines ?? []), ...(title.lines ?? [])],
+    };
+  };
+
+  it("keeps a numbered chapter and its subtitle together when the outline names both (W-706)", () => {
+    const title = numberedTitle();
+    const out = run(
+      [head("Part One", 1), body(1), title, head("Bridges in the North", 3, 146, 12), body(3)],
+      [entry("Part One", 1, 80, [entry("CROSSING RIVERS:Bridges in theNorth", 3, 90)])],
+    );
+    expect(out.rules["W-706"]).toBe(1);
+    expect(out.blocks.find((b) => b.id === title.id)).toMatchObject({ kind: "heading" });
+    expect(out.nav[0]?.children[0]?.target).toBe(title.id);
+    expect(headings(out.blocks).map((b) => inlinesText(b.content))).toContain(
+      "CROSSING RIVERS: Bridges in the North",
+    );
+  });
+
+  it.each([
+    ["CROSSING RIVERS:", 3, 146],
+    ["CROSSING RIVERS: Bridges in the North", 4, 146],
+    ["CROSSING RIVERS: Bridges in the North", 3, 200],
+    ["CROSSING RIVERS: Bridges in the South", 3, 146],
+  ] as const)(
+    "does not attach a heading on title words alone (W-706, %s p%i y%i)",
+    (name, page, y) => {
+      const out = run(
+        [numberedTitle(), head("Bridges in the North", 3, y, 12), body(3, 280)],
+        [entry(name, page, 90)],
+      );
+      expect(out.rules["W-706"]).toBeUndefined();
+    },
+  );
+
+  it("leaves a subtitle with its own bookmark as a separate heading (W-706)", () => {
+    const out = run(
+      [numberedTitle(), head("Bridges in the North", 3, 146, 12), body(3)],
+      [
+        entry("CROSSING RIVERS: Bridges in the North", 3, 90),
+        entry("Bridges in the North", 3, 146),
+      ],
+    );
+    expect(out.rules["W-706"]).toBeUndefined();
+  });
+
   it("points the nav at a heading in the middle of a page, not the page top", () => {
     const first = body(3, 60);
     const h = head("The Storm", 3, 300);

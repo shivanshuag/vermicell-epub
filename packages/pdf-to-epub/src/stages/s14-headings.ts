@@ -443,6 +443,7 @@ export function settleHeadings(input: HeadingsInput): HeadingsResult {
     fire,
     (label, title) => fullKeys.set(label, `${keys.get(label) ?? ""} + ${keys.get(title) ?? ""}`),
     pieces,
+    input.outlineUsable && !input.tagged ? input.outline : [],
   );
   bodyLabelKeys(blocks, stats, keys, fire);
 
@@ -1776,11 +1777,23 @@ const LABEL_TITLE_MAX_WORDS = 2 * HEADING_MAX_WORDS;
  * when S6 cut the title's lines into two regions: the title does not end a sentence, the next
  * heading's first line is in the size of the title's last line (within SAME_SIZE_TOL) and one
  * line pitch of it (its baseline at most 1.5 × that size below), and the label opens with a
- * chapter word ("Capítulo 6", "Chapter 3").
+ * chapter word ("Capítulo 6", "Chapter 3") or is a number over a title confirmed by the outline.
  */
-function titleRunsOn(a: HeadingBlock, b: HeadingBlock): boolean {
+function titleRunsOn(a: HeadingBlock, b: HeadingBlock, outline: OutlineEntry[]): boolean {
   if (b.pageIndex !== a.pageIndex) return false;
-  if (!CHAPTER_START.test(unspace(inlinesText(a.label ?? []).trim()))) return false;
+  const label = unspace(inlinesText(a.label ?? []).trim());
+  if (!CHAPTER_START.test(label)) {
+    // W-706: a bare number is enough only if the outline confirms the two halves of the title.
+    const first = inlinesText(a.content).trim();
+    if (!BARE_NUMBER_RE.test(label) || !first.endsWith(":")) return false;
+    const second = inlinesText(b.content);
+    const names = (text: string) => {
+      const match = (e: OutlineEntry): boolean =>
+        (e.target?.pageIndex === a.pageIndex && sameWords(e.title, text)) || e.children.some(match);
+      return outline.some(match);
+    };
+    if (!names(first + second) || names(second)) return false;
+  }
   if (/[.!?]$/.test(inlinesText(a.content).trim())) return false;
   const al = a.lines?.at(-1);
   const bl = b.lines?.[0];
@@ -1864,7 +1877,8 @@ function mergeLabels(
   stats: HeadingsInput["stats"],
   fire: Fire,
   merged: (label: string, title: string) => void,
-  pieces = new Map<string, number>(),
+  pieces: Map<string, number>,
+  outline: OutlineEntry[],
 ) {
   describedTerms(blocks, stats, fire);
   for (let i = 0; i < blocks.length - 1; i++) {
@@ -1886,7 +1900,7 @@ function mergeLabels(
       continue;
     }
     if (a.kind === "heading" && a.label && b.kind === "heading" && !b.label) {
-      if (titleRunsOn(a, b)) {
+      if (titleRunsOn(a, b, outline)) {
         blocks.splice(i + 1, 1);
         const content: Inline[] = [...a.content, { kind: "text", text: " " }, ...b.content];
         blocks[i] = {

@@ -9637,6 +9637,13 @@ title's other lines in another; S10 paired the label with the first line only, t
 two more h1 headings ("Contenidos para el Sector Hostelero en Cali:", "Caso Hostal Kasamador")
 and the chapter's own entry was lost from the contents.
 
+*(Changed in the numbered subtitle round.)* A bare number can also label a chapter title.
+Keep the same checks on page, size and pitch. Require the first part to end in a colon and
+an outline entry on that page to spell out both parts together, ignoring spaces and punctuation.
+Leave the second heading alone if it has its own bookmark on the page. A source that marks its chapter numbers
+as page furniture can regain those numbers under W-2340 and lose the title continuation under W-766,
+which only joins two unlabelled headings.
+
 **W-707 A compound's free half is written in lower case.** *(New in WP-AI; S13
 `buildLexicon`, `decideHyphen` step 5.)* W-52's no-evidence step keeps a line-end hyphen as a
 compound's when both halves are frequent words; the second half must also be a word the book
