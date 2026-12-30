@@ -4753,6 +4753,11 @@ without adding nav entries. *Origin:* new. *Why:* partial outlines are common.
 
 *(Changed in WP-AP.)* W-840: an early page with body text is past the front matter once a matched heading came before.
 
+*(Changed in chapter above subsection.)* A top-level candidate that opens with a chapter word
+and number may precede the outline's first heading on its page when all matched headings on
+that page are subsections. An outlined top-level heading or an outlined subsection before the
+candidate still blocks recovery on that page.
+
 **W-1580 Subheadings below numbered sections.** *(WP-EM, S14, changes W-55.)*
 An outline can name the sections and omit all unnumbered subsections. Under a numbered,
 bold outline heading, keep a repeated style of bold mixed-case heading candidates one level

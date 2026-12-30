@@ -278,6 +278,44 @@ describe("S14 headings from the outline (W-54, W-55, W-101)", () => {
     });
   });
 
+  it("recovers a chapter when the outline names only a subsection on its page (W-55)", () => {
+    const first = head("Chapter 1: The coast", 10, 100, 16, true);
+    const chart = head("Annual and cumulated number of launches", 13, 75, 16, true);
+    const second = head("Chapter 2: The harbour", 13, 100, 16, true);
+    const subsection = head("The quay", 13, 300, 12, true);
+    const afterSubsection = head("Chapter 4: After the subsection", 13, 500, 16, true);
+    const third = head("Chapter 3: The river", 16, 100, 16, true);
+    const duplicate = head("Chapter 3: The river", 16, 310, 16, true);
+    const r = run(
+      [
+        first,
+        body(10),
+        chart,
+        second,
+        body(13),
+        subsection,
+        body(13, 400),
+        afterSubsection,
+        third,
+        body(16),
+        duplicate,
+      ],
+      [
+        entry("Chapter 1: The coast", 10, 90, [entry("The quay", 13, 290)]),
+        entry("Chapter 3: The river", 16, 90),
+      ],
+    );
+    expect(navShape(r.nav)).toEqual([
+      ["Chapter 1: The coast"],
+      ["Chapter 2: The harbour", [["The quay"]]],
+      ["Chapter 3: The river"],
+    ]);
+    expect(r.blocks.find((b) => b.id === chart.id)).toMatchObject({ kind: "paragraph" });
+    expect(r.blocks.find((b) => b.id === second.id)).toMatchObject({ kind: "heading", level: 1 });
+    expect(r.blocks.find((b) => b.id === afterSubsection.id)).toMatchObject({ kind: "paragraph" });
+    expect(r.blocks.find((b) => b.id === duplicate.id)).toMatchObject({ kind: "paragraph" });
+  });
+
   it("moves an entry that points backwards, with a warning", () => {
     const a = head("Alpha", 5);
     const b = head("Beta", 9);

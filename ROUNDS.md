@@ -466,3 +466,4 @@ out.
 | Explicit page labels | 2026-12-29 | PDF. Preserve a matching page label when a numbered running head resembles a listed section title (W-18). |
 | Keep repeated authors separate after page turns | 2026-12-29 | PDF references. When an entry ends on an indented line over the page, keep the next repeated author at the margin as a new entry (W-2320, W-2182). |
 | Subtitles under numbered headings | 2026-12-29 | PDF. Keep a chapter number, title and subtitle together when the page bookmark confirms both halves of the title (W-706). |
+| Chapter above subsection | 2026-12-30 | PDF. Recover a chapter heading and its contents link where the outline names only the subsections below it on the same page (W-55). |

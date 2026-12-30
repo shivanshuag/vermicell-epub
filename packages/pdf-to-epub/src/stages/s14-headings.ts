@@ -3015,7 +3015,6 @@ function applyOutline(
       keyCounts.set(k, (keyCounts.get(k) ?? 0) + 1);
     }
   }
-  const outlinePages = new Set(blocks.filter((b) => used.has(b.id)).map((b) => b.pageIndex));
   // (Changed in WP-S) The top level is the shallowest with two or more matches: under one
   // matched paper title, its sections.
   const perLevel = new Map<number, number>();
@@ -3023,6 +3022,15 @@ function applyOutline(
     for (const [l, n] of m) perLevel.set(l, (perLevel.get(l) ?? 0) + n);
   const multi = [...perLevel].filter(([, n]) => n >= 2).map(([l]) => l);
   const topLevel = multi.length ? Math.min(...multi) : 1;
+  const outlinePages = new Map<number, { first: number; level: number }>();
+  blocks.forEach((b, i) => {
+    if (b.kind !== "heading" || !used.has(b.id)) return;
+    const previous = outlinePages.get(b.pageIndex);
+    outlinePages.set(b.pageIndex, {
+      first: previous?.first ?? i,
+      level: Math.min(previous?.level ?? b.level, b.level),
+    });
+  });
   const subheads = outlineSubheads(blocks, used, stats.bodySize);
   const unlisted = unlistedHeads(blocks, used, keys);
   for (let i = 0; i < blocks.length; i++) {
@@ -3042,13 +3050,21 @@ function applyOutline(
       b.pageIndex >= FRONT_MATTER_PAGES ||
       (textPages.has(b.pageIndex) &&
         blocks.slice(0, i).some((x) => x.kind === "heading" && used.has(x.id)));
+    // W-55: a numbered top-level chapter can precede outlined subsections on its page.
+    const outline = outlinePages.get(b.pageIndex);
+    const missingChapter =
+      !outline ||
+      (topLevel === 1 &&
+        outline.level > 1 &&
+        i < outline.first &&
+        CHAPTER_START.test(blockText(b)));
     const child = subheads.get(b.id);
     if (child !== undefined && !keyLevels.has(keys.get(b.id) ?? "")) {
       blocks[i] = promote(b, child, "style");
       fire("W-1580");
       const depth = (levelDepth.get(child - 1) ?? child - 1) + 1;
       nav.push({ label: b.navLabel || blockText(b), target: b.id, depth, order: order++ });
-    } else if (level !== undefined && pastFront && !outlinePages.has(b.pageIndex)) {
+    } else if (level !== undefined && pastFront && missingChapter) {
       blocks[i] = promote(b, level, "style");
       fire("W-55");
       const depth = levelDepth.get(level) ?? level;
