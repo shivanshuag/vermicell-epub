@@ -9349,6 +9349,12 @@ colour behind it, and S16 kept that flat box as the picture. A magazine whose ar
 are JPEG 2000 came out with every photo a grey rectangle (31 of 47 pictures), another with 21
 of 75. No new limit.
 
+*(Changed in the decoder fallback round.)* In Node, pdf.js imports its bundled JavaScript
+decoder from the installed pdfjs-dist package if WebAssembly loading or initialization fails.
+The configured directory is a local file URL resolved from the package. The data factory still
+reads the WebAssembly bytes on demand. The fallback needs the JavaScript files shipped alongside
+the WebAssembly decoders. No new limit.
+
 **W-581 A photo handed over as pixels is written as a JPEG.** *(New in WP-AC; S16
 `encodePicture`, changes W-80.)* A picture the extractor hands over as pixels (not as a JPEG
 file) was always written as a PNG. When its PNG takes over `PHOTO_PNG_BYTES_PER_PX` bytes a

@@ -9,7 +9,7 @@ import {
   pushGraphicsState,
   StandardFonts,
 } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { extractor } from "../../test/pdf.ts";
 import { encodePicture } from "./s16-images.ts";
 
@@ -51,6 +51,29 @@ async function jpxPdf(): Promise<Uint8Array> {
 }
 
 describe("W-580 JPEG 2000 pictures", () => {
+  it("renders with the bundled JavaScript decoder when WASM initialization fails", async () => {
+    const pdf = await jpxPdf();
+    const instantiate = vi
+      .spyOn(WebAssembly, "instantiate")
+      .mockRejectedValueOnce(new Error("Injected decoder initialization failure"));
+    try {
+      const session = await extractor.open(pdf);
+      try {
+        const out = await session.render?.(0, { scale: 1, raw: true });
+        expect(instantiate).toHaveBeenCalledTimes(1);
+        const pixels = out?.rgba?.data ?? new Uint8ClampedArray();
+        // Sample inside the picture. A missing picture leaves this pixel white.
+        const offset = (65 * 420 + 160) * 4;
+        expect(pixels[offset]).toBeGreaterThan(200);
+        expect(pixels[offset + 1]).toBeLessThan(80);
+      } finally {
+        await session.close();
+      }
+    } finally {
+      instantiate.mockRestore();
+    }
+  });
+
   it("decodes the picture's pixels (should fire)", async () => {
     const session = await extractor.open(await jpxPdf());
     try {

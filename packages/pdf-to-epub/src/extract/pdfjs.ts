@@ -181,6 +181,10 @@ export function pdfjsExtractor(options: PdfjsOptions = {}): Extractor {
         standardFontDataUrl: options.standardFontDataUrl,
         cMapUrl: options.cMapUrl,
         cMapPacked: true,
+        // W-580: pdf.js imports the JavaScript fallback from this directory if WASM fails.
+        wasmUrl: isNode()
+          ? new URL("wasm/", import.meta.resolve("pdfjs-dist/package.json")).href
+          : undefined,
         // W-120: CMaps and standard fonts load on demand, from the caller's URLs or ours.
         BinaryDataFactory: BundledDataFactory,
         useWorkerFetch: false,
@@ -240,9 +244,9 @@ class BundledDataFactory {
   constructor(urls: {
     cMapUrl?: string | null;
     standardFontDataUrl?: string | null;
-    wasmUrl?: string | null;
   }) {
-    this.urls = { ...urls };
+    // pdf.js also passes wasmUrl. Keep WASM reads on the validated bundled path below.
+    this.urls = { cMapUrl: urls.cMapUrl, standardFontDataUrl: urls.standardFontDataUrl };
   }
   async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
     const base = this.urls[kind];

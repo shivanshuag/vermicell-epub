@@ -470,3 +470,4 @@ out.
 | One trailing note band | 2026-12-30 | PDF. Keep the wrapped last line with its footnote when the line falls in a band of its own, and let the body sentence continue over the page (W-2178). |
 | SVG label widths | 2026-12-29 | Web. A diagram's labels could overlap when the renderer set all words in bold. Give the two bundled weights separate names and follow the label's own weight (W-2571). |
 | Printed DOI links | 2026-12-30 | PDF. Link a complete printed DOI to itself when the annotation names a different DOI. Count the retarget separately under W-2572. |
+| Decoder fallback | 2026-12-31 | PDF. Keep JPEG 2000 and JBIG2 pictures readable in Node when their WebAssembly decoders fail to initialize (W-580). |
