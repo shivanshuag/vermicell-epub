@@ -471,3 +471,4 @@ out.
 | SVG label widths | 2026-12-29 | Web. A diagram's labels could overlap when the renderer set all words in bold. Give the two bundled weights separate names and follow the label's own weight (W-2571). |
 | Printed DOI links | 2026-12-30 | PDF. Link a complete printed DOI to itself when the annotation names a different DOI. Count the retarget separately under W-2572. |
 | Decoder fallback | 2026-12-31 | PDF. Keep JPEG 2000 and JBIG2 pictures readable in Node when their WebAssembly decoders fail to initialize (W-580). |
+| figure caption truncation | 2026-12-31 | PDF figure alt text ends before a number or identifier that would be cut in half (changes W-124) |

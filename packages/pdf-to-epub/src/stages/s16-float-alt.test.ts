@@ -56,6 +56,50 @@ describe("W-124 float alt text (new in X4 round)", () => {
     );
   });
 
+  it.each([
+    ["1", "-D"],
+    ["2", "4"],
+    ["95", "%"],
+    ["13", "°"],
+    ["10", "⁵"],
+    ["12", ".7"],
+    ["1", ",000"],
+    ["B3LYP/6-31", "G*"],
+    ["doi:10.137", "1/example"],
+    ["−1", ".2"],
+    [".", "05"],
+  ])("omits a partial caption token (%s|%s)", (left, right) => {
+    const lead = `${"Measured against the reference. ".repeat(8)}😀`;
+    const prefix = lead + "x".repeat(298 - [...lead].length - left.length);
+    expect(floatAlt({ kind: "figure", caption: `${prefix} ${left}${right} in the plot` })).toBe(
+      `${prefix}…`,
+    );
+  });
+
+  it.each([
+    ["24", " hours"],
+    ["24", ", 26"],
+    ["24", ". The next series"],
+    ["words", "plit here"],
+  ])("keeps the existing cut for complete numbers and prose (%s|%s)", (left, right) => {
+    const prefix = "A".repeat(298 - left.length);
+    expect(floatAlt({ kind: "figure", caption: `${prefix} ${left}${right}` })).toBe(
+      `${prefix} ${left}…`,
+    );
+  });
+
+  it("retains a hard cut in a long unspaced caption with a digit", () => {
+    const prefix = `${"波".repeat(298)}1`;
+    expect(floatAlt({ kind: "figure", caption: `${prefix}2測定値` })).toBe(`${prefix}…`);
+  });
+
+  it("leaves captioned equations and tables on their existing cut", () => {
+    const prefix = "A".repeat(297);
+    for (const kind of ["equation", "table"]) {
+      expect(floatAlt({ kind, caption: `${prefix} 24 hours` })).toBe(`${prefix} 2…`);
+    }
+  });
+
   it("caps the length", () => {
     expect([...floatAlt({ kind: "equation", text: "x ".repeat(400) })].length).toBe(300);
   });

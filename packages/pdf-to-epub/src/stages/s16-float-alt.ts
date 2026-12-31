@@ -85,6 +85,10 @@ function cutAtWord(text: string, max: number): string {
   return `${space > max / 2 ? head.slice(0, space) : head}…`;
 }
 
+// W-124: a number can be part of an identifier, have internal punctuation, or carry a unit.
+const CAPTION_TOKEN =
+  /[+−-]?\.?[\p{L}\p{M}\p{N}_]+(?:(?:[.:/‐‑–-]|(?<=\p{N}),(?=\p{N}))[\p{L}\p{M}\p{N}_]+)*(?:%|°[\p{L}\p{M}]*)?/gu;
+
 /** W-2400: only complete terms with an unambiguous reading in the equation's font. */
 export function repairEquationAlt(
   text: string,
@@ -117,5 +121,19 @@ export function floatAlt(f: {
     const head = number ? `Equation (${number})` : "Equation";
     alt = body ? `${head}: ${body}` : head;
   }
-  return [...alt].length > MAX_ALT ? `${[...alt].slice(0, MAX_ALT - 1).join("")}…` : alt;
+  const chars = [...alt];
+  if (chars.length <= MAX_ALT) return alt;
+  const head = chars.slice(0, MAX_ALT - 1).join("");
+  if (f.kind === "figure" && f.caption) {
+    for (const token of alt.matchAll(CAPTION_TOKEN)) {
+      if (token.index >= head.length) break;
+      if (token.index + token[0].length > head.length && /\p{N}/u.test(token[0])) {
+        const prefix = head.slice(0, token.index).trimEnd();
+        // As with cutAtWord, retain the hard cut when there is no nearby safe boundary.
+        if ([...prefix].length > MAX_ALT / 2) return `${prefix}…`;
+        break;
+      }
+    }
+  }
+  return `${head}…`;
 }

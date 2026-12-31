@@ -6093,6 +6093,12 @@ alt is:
 At most 300 characters (cut with "…"). W-123 then maps the maths letters in it. A picture with words on it has W-1894's. *Why:* the raw
 text (") dρ(u) = Z−1 exp λ u4dx dμ(u)") read as noise to a screen reader.
 
+*(Changed in the figure caption truncation round.)* If the cut in a figure's caption alt
+falls inside a number or an attached token containing a number, end before that token
+when that leaves more than half the original character allowance.
+A partial number, percentage, or identifier can give the wrong value. Keep numbers
+that fit before the cut and leave the printed caption as it was.
+
 **W-126 Title and byline.** *(New in X4 round; after S16, before metadata.)* On the front-matter
 pages, the first paragraph or heading whose normalized text is the title found by W-89 is the
 title: a centred paragraph gets class `title` (1.2 em, bold, 0.8 em below). The next paragraph on
