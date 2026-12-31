@@ -308,7 +308,13 @@ export function openableUrl(url: string): string | undefined {
   const [, scheme, typed = "", rest = ""] = parts;
   // "https://github. com/": a space beside a dot is a slip, a space between words is a name.
   const host = typed.trim().replace(/\s*\.\s*/gu, ".");
-  if (!host || BLANK.test(host)) return undefined;
+  if (!host || BLANK.test(host) || host.includes("\\")) return undefined;
+  // W-1931: validate the authority without taking the parser's canonical spelling.
+  try {
+    new URL(`${scheme}//${host}/`);
+  } catch {
+    return undefined;
+  }
   const path = rest.replace(
     /[[\]<>"{}|\\^`\s]/gu,
     (c) => `%${(c.codePointAt(0) as number).toString(16).toUpperCase().padStart(2, "0")}`,

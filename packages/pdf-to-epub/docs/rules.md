@@ -10929,6 +10929,14 @@ also misread as three letters, is taken out. An address with no host, or with a 
 it ("http://Creative Commons"), gives no link; its words stay. A space beside a dot of the host
 ("https://github. com/") is a slip and goes.
 
+*(Changed in HTTP link authorities.)* After the existing whitespace cleanup, validate the
+HTTP(S) authority with the reader's URL syntax. Encoded spaces, disallowed host characters and
+invalid ports can survive the whitespace check but leave a link the reader cannot open. A
+backslash in the authority is invalid: a browser can treat it as a path separator and silently
+accept a different host. Keep the link label as text on rejection. Use the parser only to check
+the authority, so valid IPv6 brackets, host spelling and escapes stay as supplied and the path
+keeps the existing encoding rules.
+
 **W-1932 A destination lands on the entry at its height.** *(New in WP-GV; S18 `landedEntry`;
 changes W-1330 and W-1660.)* References cut from one paragraph all keep that paragraph's box, a list is
 one block, and a list begun on the page before has no box on this one: citations went to a

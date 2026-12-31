@@ -253,6 +253,27 @@ describe("W-1931 link targets a reader can open", () => {
     expect(openableUrl("https://code. example/a/b")).toBe("https://code.example/a/b");
     expect(openableUrl("http://Creative Commons. example/")).toBeUndefined();
   });
+  it.each([
+    "https://a%20b.example/x",
+    "https://a.example:10.12/x",
+    "https://a.example:65536/x",
+    "https://a.example>/x",
+    "https://a\u0080.example/x",
+    "https://a.example\\b.example/x",
+  ])("rejects the malformed authority in %s", (url) => {
+    expect(openableUrl(url)).toBeUndefined();
+  });
+  it.each([
+    "HTTPS://[2001:db8::1]:443/x",
+    "https://xn--bcher-kva.example/x",
+    "https://bücher.example/x",
+    "https://%65xample.test/x%20y?q=%2F#part",
+    "http://user:pass\x40EXAMPLE.test:8080/x",
+    "mailto:user\x40example.test",
+    "#entry",
+  ])("preserves the valid target %s", (url) => {
+    expect(openableUrl(url)).toBe(url);
+  });
   it("gives nothing for an address with no host or a space in it", () => {
     expect(openableUrl("http:a.example")).toBeUndefined();
     expect(openableUrl("https:///x")).toBeUndefined();
