@@ -1866,6 +1866,19 @@ moves between its glyphs, not glyphs ("whenthetransmural" for the item's "when t
 and an index "0" before a whole line of prose stayed a subscript holding the line, which S9 then
 set apart from its sentence.
 
+**W-2610 Lowered digits inside a line of text.** *(Extractor.)*
+A horizontal left-to-right item may include digits painted separately at a smaller size and a
+lower baseline in the same font. Use the script ranges in W-1710 and require a neighboring letter
+painted on the item's baseline just before the digit draw. The nearby decoded glyphs must match
+one position in the item and their positions must fit inside it. Require the next full-size draw
+to agree when the item continues, or the digit's measured end to agree when it ends the item.
+Split at the measured positions and keep the original text and right edge. S3 attaches the
+lowered run as an index. Only use explicitly positioned draws in the page's own paint scope.
+Leave ambiguous matches, ordinary baseline digits, raised scripts, invisible draws and text
+already split by the extractor alone. Keep the joined item when a thin rule across the
+item's vertical band has nearby text above and below it. A stacked fraction can depend on
+the joined item's character count to set the row baseline, even elsewhere on that row.
+
 **W-2181 A sign drawn larger than the words after it.** *(New in WP-ID, extractor
 `splitScriptHeads`, after W-1785.)* Some fonts draw "®", "™", "©" or "℠" small in their square, so a
 page sets the sign larger than its words ("®" at 13 pt before words at 7). pdf.js joins it with the

@@ -1042,9 +1042,20 @@ async function readPage(
   if (withText) text.items = edgeLetters(pdfjs, ops, text.items, page.view, drawn.names);
   const textOrigins: TextOrigin[] = [];
   const draws: ScriptPair[] = [];
+  const lowered: LoweredDigits[] = [];
   const { width, height } = viewport;
   const painting: Painting = { page: { width, height }, covers: [], shapes: [], pictures: [] };
-  const images = readImages(pdfjs, ops, vt, undefined, textOrigins, draws, painting, drawn.names);
+  const images = readImages(
+    pdfjs,
+    ops,
+    vt,
+    undefined,
+    textOrigins,
+    draws,
+    painting,
+    drawn.names,
+    lowered,
+  );
   const clipped: NonNullable<ItemsPage["dropped"]> = dropClippedText(text, vt, textOrigins);
   // W-2062: text under an opaque shape shows nothing.
   clipped.push(...dropCoveredText(text, vt, textOrigins, painting));
@@ -1070,9 +1081,13 @@ async function readPage(
     paths.map((p) => p.box),
   );
   const readText = seatDashes(
-    splitScriptHeads(
-      splitPaintedScripts(splitTrailingScripts(dropClusterCopies(readItems(text, vt))), draws),
-      draws,
+    splitLoweredDigits(
+      splitScriptHeads(
+        splitPaintedScripts(splitTrailingScripts(dropClusterCopies(readItems(text, vt))), draws),
+        draws,
+      ),
+      lowered,
+      paths,
     ),
   );
   const fonts: Record<string, FontInfo> = {};
@@ -1523,6 +1538,340 @@ interface ScriptDraw {
 }
 
 type ScriptPair = [ScriptDraw, ScriptDraw & { x: number }];
+
+interface DigitDraw extends ScriptDraw {
+  x: number;
+  end: number;
+  inkEnd: number;
+  order?: number;
+}
+
+interface LoweredDigits {
+  left: DigitDraw;
+  leftLength?: number;
+  digit: DigitDraw;
+  right?: DigitDraw;
+}
+
+const LOWERED_CONTEXT = 16;
+const LOWERED_MAX_DIGITS = 8;
+const LOWERED_JOIN = 0.12;
+const LOWERED_SAME = 0.01;
+const LOWERED_SPACE = 1;
+const LOWERED_RATIO = [0.4, 0.85] as const;
+const LOWERED_SHIFT = [0.08, 0.6] as const;
+
+interface PositionedDigitDraw {
+  m: Matrix;
+  font: string;
+  order: number;
+  clip: Clip | undefined;
+  glyphs: GlyphOrMove[];
+  metrics: { size: number; tc: number; tw: number; th: number; rise: number };
+}
+
+function glyphsAreLowered(left: PositionedDigitDraw, draw: PositionedDigitDraw): boolean {
+  if (left.font !== draw.font || draw.glyphs.length > LOWERED_CONTEXT) return false;
+  const em = -left.m[3] * left.metrics.size;
+  const ratio = (-draw.m[3] * draw.metrics.size) / em;
+  const shift =
+    (draw.m[5] + draw.m[3] * draw.metrics.rise - left.m[5] - left.m[3] * left.metrics.rise) / em;
+  return (
+    ratio > LOWERED_RATIO[0] &&
+    ratio < LOWERED_RATIO[1] &&
+    shift > LOWERED_SHIFT[0] &&
+    shift < LOWERED_SHIFT[1]
+  );
+}
+
+function measureDigitDraw(draw: PositionedDigitDraw, names?: ReadonlyMap<object, string>) {
+  const {
+    m,
+    font,
+    order,
+    clip,
+    glyphs,
+    metrics: { size, tc, tw, th, rise },
+  } = draw;
+  let advance = 0;
+  let start: number | undefined;
+  let trailing = 0;
+  let inkEnd = 0;
+  for (const glyph of glyphs) {
+    if (typeof glyph === "number") {
+      advance -= (glyph / 1000) * size;
+      continue;
+    }
+    if (!glyph) continue;
+    start ??= advance;
+    advance += glyphAdvance(glyph, size, tc, tw);
+    trailing = advance;
+    if (!("isSpace" in glyph && glyph.isSpace) && !/^\s*$/u.test(glyph.unicode ?? ""))
+      inkEnd = advance;
+  }
+  if (start === undefined || trailing <= start || !Number.isFinite(advance)) return;
+  const horizontal = m[0] * th;
+  const x = m[4] + start * horizontal;
+  const y = m[5] + m[3] * rise;
+  const em = -m[3] * size;
+  const end = m[4] + trailing * horizontal;
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(end) ||
+    !Number.isFinite(y) ||
+    end <= x ||
+    (clip && (x < clip.x0 || end > clip.x1 || outsideClip(clip, x, y, y - em)))
+  )
+    return;
+  return {
+    x,
+    y,
+    size: em,
+    end,
+    inkEnd: m[4] + inkEnd * horizontal,
+    font,
+    order,
+    text: drawnText(glyphs, names),
+  };
+}
+
+function isLoweredDigitDraw(left: DigitDraw, digit: DigitDraw): boolean {
+  const digits = digit.text.trimEnd();
+  const ratio = digit.size / left.size;
+  const shift = (digit.y - left.y) / left.size;
+  return (
+    left.font === digit.font &&
+    /\p{L}$/u.test(left.text) &&
+    /^\d+$/u.test(digits) &&
+    digits.length <= LOWERED_MAX_DIGITS &&
+    ratio > LOWERED_RATIO[0] &&
+    ratio < LOWERED_RATIO[1] &&
+    shift > LOWERED_SHIFT[0] &&
+    shift < LOWERED_SHIFT[1] &&
+    Math.abs(left.end - digit.x) < LOWERED_JOIN * left.size
+  );
+}
+
+function matchingDigits(it: RawItem, { left, leftLength, digit, right }: LoweredDigits) {
+  const end = it.x + it.width;
+  const tolerance = LOWERED_JOIN * it.size;
+  const same = LOWERED_SAME * it.size;
+  if (
+    Math.abs(left.y - it.baseline) >= same ||
+    Math.abs(left.size - it.size) >= same ||
+    left.x >= digit.x ||
+    digit.x <= it.x ||
+    digit.x >= end ||
+    digit.inkEnd <= digit.x ||
+    digit.inkEnd > digit.end ||
+    digit.end > end + tolerance
+  )
+    return;
+
+  const digits = digit.text.trimEnd();
+  const trailing = digit.text.slice(digits.length);
+  let match: { start: number; stop: number; resume: number } | undefined;
+  for (
+    let start = it.text.indexOf(digits, 1);
+    start !== -1;
+    start = it.text.indexOf(digits, start + 1)
+  ) {
+    const before = it.text.slice(0, start);
+    const count = Math.min(before.length, left.text.length, LOWERED_CONTEXT);
+    if (before.slice(-count) !== left.text.slice(-count)) continue;
+    if (Math.abs(left.x - it.x) < same && before.length !== (leftLength ?? left.text.length))
+      continue;
+    const stop = start + digits.length;
+    const after = it.text.slice(stop);
+    let resume = digit.inkEnd;
+    if (after) {
+      if (
+        !right ||
+        right.font !== left.font ||
+        Math.abs(left.y - right.y) >= same ||
+        Math.abs(left.size - right.size) >= same ||
+        right.x <= digit.x ||
+        right.x >= end ||
+        right.x < digit.end - tolerance
+      )
+        continue;
+      const gap = right.x - digit.end;
+      const paintedAfter = trailing + right.text;
+      let continuation = after;
+      if (!/^\s/u.test(paintedAfter) && /^\s/u.test(after) && gap > tolerance)
+        continuation = after.trimStart();
+      const chars = Math.min(continuation.length, paintedAfter.length, LOWERED_CONTEXT);
+      const maxGap = /^\s/u.test(after) ? LOWERED_SPACE * it.size : tolerance;
+      if (!chars || gap > maxGap || continuation.slice(0, chars) !== paintedAfter.slice(0, chars))
+        continue;
+      // Retain an advance gap for an unpainted word space so the next stage can read it.
+      resume = /^\s/u.test(after) ? digit.inkEnd : right.x;
+    } else if (Math.abs(digit.end - end) >= tolerance || digit.inkEnd > end + same) continue;
+
+    if (match) return;
+    match = { start, stop, resume };
+  }
+  return match;
+}
+
+/** A stacked fraction can share the candidate's row even when it is elsewhere on that row. */
+function onStackedRow(it: RawItem, items: RawItem[], paths: PathBox[]): boolean {
+  return paths.some(({ box, furniture, gathered, shading }) => {
+    const end = box.x + box.width;
+    const middle = box.y + box.height / 2;
+    if (
+      furniture ||
+      gathered ||
+      shading ||
+      box.height * 3 > box.width ||
+      middle <= it.y ||
+      middle >= it.baseline
+    )
+      return false;
+    let above = false;
+    let below = false;
+    for (const term of items) {
+      const centre = term.x + term.width / 2;
+      if (
+        term === it ||
+        term.angle !== 0 ||
+        term.artifact ||
+        centre <= box.x ||
+        centre >= end ||
+        term.width > box.width ||
+        Math.abs(term.baseline - it.baseline) >= it.size ||
+        !term.text.trim()
+      )
+        continue;
+      if (term.baseline < middle) above = true;
+      if (term.baseline > it.baseline && term.y >= middle) below = true;
+      if (above && below) return true;
+    }
+    return false;
+  });
+}
+
+/** W-2610: recover lowered digits from measured paint, keeping the decoded item text. */
+export function splitLoweredDigits(
+  items: RawItem[],
+  draws: LoweredDigits[],
+  paths: PathBox[] = [],
+): RawItem[] {
+  const byLine = new Map<string, LoweredDigits[]>();
+  const key = (font: string, y: number) => `${font}:${y}`;
+  for (const draw of draws) {
+    const { left, digit } = draw;
+    if (!isLoweredDigitDraw(left, digit)) continue;
+    const line = key(left.font, Math.floor(left.y));
+    const list = byLine.get(line);
+    if (list) list.push(draw);
+    else byLine.set(line, [draw]);
+  }
+  if (!byLine.size) return items;
+  for (const list of byLine.values()) list.sort((a, b) => a.digit.x - b.digit.x);
+  const claimed = new Map<LoweredDigits, RawItem>();
+  const ambiguous = new Set<RawItem>();
+  const cuts = new Map<
+    RawItem,
+    Array<{ draw: LoweredDigits; start: number; stop: number; resume: number }>
+  >();
+  for (const it of items) {
+    if (it.angle !== 0 || it.dir !== "ltr" || it.artifact) continue;
+    const line = Math.floor(it.baseline);
+    if (
+      !Number.isSafeInteger(line) ||
+      !Number.isFinite(it.size) ||
+      it.size <= 0 ||
+      !Number.isFinite(it.x + it.width) ||
+      it.width <= 0
+    )
+      continue;
+    // Adjacent buckets cover a baseline falling on a bucket boundary.
+    for (const offset of [-1, 0, 1]) {
+      const list = byLine.get(key(it.font, line + offset));
+      if (!list) continue;
+      let from = 0;
+      let to = list.length;
+      while (from < to) {
+        const mid = Math.floor((from + to) / 2);
+        if ((list[mid]?.digit.x ?? Infinity) <= it.x) from = mid + 1;
+        else to = mid;
+      }
+      for (let i = from; i < list.length; i++) {
+        const draw = list[i];
+        if (!draw || draw.digit.x >= it.x + it.width) break;
+        const match = matchingDigits(it, draw);
+        if (!match) continue;
+        const earlier = claimed.get(draw);
+        if (earlier) {
+          ambiguous.add(earlier);
+          ambiguous.add(it);
+          continue;
+        }
+        claimed.set(draw, it);
+        const cut = { draw, ...match };
+        const existing = cuts.get(it);
+        if (existing) existing.push(cut);
+        else cuts.set(it, [cut]);
+      }
+    }
+  }
+  return items.flatMap((it) => {
+    const list = cuts.get(it);
+    if (!list || ambiguous.has(it) || onStackedRow(it, items, paths)) return it;
+    list.sort((a, b) => a.start - b.start);
+    const out: RawItem[] = [];
+    let offset = 0;
+    let x = it.x;
+    for (const {
+      draw: { digit },
+      start,
+      stop,
+      resume,
+    } of list) {
+      if (start <= offset || digit.x <= x) return it;
+      const scale = digit.size / it.size;
+      const boundary = stop === it.text.length ? it.x + it.width : Math.min(resume, digit.inkEnd);
+      const width = boundary - digit.x;
+      const y = digit.y - (it.baseline - it.y) * scale;
+      const height = it.height * scale;
+      if (
+        !Number.isFinite(width) ||
+        width <= 0 ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(height) ||
+        height <= 0
+      )
+        return it;
+      out.push(
+        {
+          ...it,
+          text: it.text.slice(offset, start),
+          x,
+          width: digit.x - x,
+        },
+        {
+          ...it,
+          text: it.text.slice(start, stop),
+          x: digit.x,
+          y,
+          baseline: digit.y,
+          width,
+          size: digit.size,
+          height,
+        },
+      );
+      x = resume;
+      offset = stop;
+    }
+    if (offset < it.text.length) {
+      const width = it.x + it.width - x;
+      if (width <= 0) return it;
+      out.push({ ...it, text: it.text.slice(offset), x, width });
+    }
+    return out;
+  });
+}
 
 /** W-1710: pdf.js can return one item at the first matrix's size when adjacent
  * text draws change size and baseline without changing font. Keep both measured
@@ -3061,16 +3410,17 @@ function textPen(OPS: Pdfjs["OPS"]) {
     show(piece: unknown): (before: string) => boolean {
       if (typeof piece === "number") advance((-piece / 1000) * st.size);
       if (!piece || typeof piece !== "object") return () => false;
-      const { width = 0, isSpace } = piece as { width?: number; isSpace?: boolean };
       const from = end;
       const at = { ctm: st.ctm, tm };
-      advance((width / 1000) * st.size + st.tc + (isSpace ? st.tw : 0));
+      advance(glyphAdvance(piece as { width?: number; isSpace?: boolean }, st.size, st.tc, st.tw));
       end = { ctm: st.ctm, tm };
       step = { from, to: at };
       before = origin;
       origin = at;
       return (before) => near(from, at, before);
     },
+    // W-2610: use the same rise, spacing and glyph advances for a positioned draw.
+    metrics: () => ({ size: st.size, tc: st.tc, tw: st.tw, th: st.th, rise: st.rise }),
     /** W-2077: how the last glyph shown stands from the end of the one before it. */
     offset: () => (step ? offset(step.from, step.to) : undefined),
     /** W-2306: where the last glyph shown stands, as a text item says it. */
@@ -3090,6 +3440,15 @@ function textPen(OPS: Pdfjs["OPS"]) {
       return at && ([at[0] / (st.th || 1), at[1]] as const);
     },
   };
+}
+
+function glyphAdvance(
+  glyph: { width?: number; isSpace?: boolean },
+  size: number,
+  tc: number,
+  tw: number,
+): number {
+  return ((glyph.width ?? 0) / 1000) * size + tc + (glyph.isSpace ? tw : 0);
 }
 
 /** W-1740: the name of a composite (two-byte) TrueType font, or undefined for any other. */
@@ -4660,6 +5019,7 @@ function readImages(
   painting?: Painting,
   /** W-2290: the glyphs read as another text, which the text items now hold. */
   names?: Map<object, string>,
+  lowered?: LoweredDigits[],
 ): RawImage[] {
   const OPS = pdfjs.OPS;
   const images: RawImage[] = [];
@@ -4691,6 +5051,56 @@ function readImages(
   const marked: boolean[] = [];
   let order = 0;
   let previousDraw: ScriptDraw | undefined;
+  const pen = lowered && textPen(OPS);
+  let priorPaint: PositionedDigitDraw | undefined;
+  let pendingDigit: LoweredDigits | undefined;
+  let digitFormDepth = 0;
+  let digitScopeSafe = true;
+  let digitLeadingKnown = true;
+  let digitPositionKnown = true;
+  const digitState = () => ({ font, fontSize, fill, mode, alpha, veiled, blend, leading, tm, tlm });
+  const enterDigitScope = () => {
+    if (!lowered) return;
+    digitFormDepth++;
+    priorPaint = undefined;
+    pendingDigit = undefined;
+    return digitState();
+  };
+  const recordDigits = (glyphs: unknown, m: Matrix, eligible: boolean) => {
+    if (!lowered || !pen || digitFormDepth || !digitScopeSafe) return;
+    const draw =
+      eligible &&
+      digitPositionKnown &&
+      mode === 0 &&
+      opaque() &&
+      Array.isArray(glyphs) &&
+      m[1] === 0 &&
+      m[2] === 0 &&
+      m[0] > 0 &&
+      m[3] < 0
+        ? { m, font, order, clip, glyphs, metrics: pen.metrics() }
+        : undefined;
+    if (pendingDigit) {
+      const right = draw && measureDigitDraw(draw, names);
+      if (right) right.text = right.text.slice(0, LOWERED_CONTEXT);
+      lowered.push({ ...pendingDigit, right });
+      pendingDigit = undefined;
+    }
+    if (priorPaint && draw && glyphsAreLowered(priorPaint, draw)) {
+      const digit = measureDigitDraw(draw, names);
+      if (digit && /^\d+\s*$/u.test(digit.text)) {
+        const left = measureDigitDraw(priorPaint, names);
+        if (left && isLoweredDigitDraw(left, digit)) {
+          const leftLength = left.text.length;
+          left.text = left.text.slice(-LOWERED_CONTEXT);
+          digit.text = digit.text.slice(0, LOWERED_CONTEXT);
+          pendingDigit = { left, leftLength, digit };
+        }
+      }
+    }
+    priorPaint = draw;
+  };
+
   const spellRun = (glyphs: unknown) => {
     let text = "";
     if (Array.isArray(glyphs))
@@ -4711,6 +5121,7 @@ function readImages(
       const top = apply(m, 0, fontSize)[1];
       const out = clip !== undefined && outsideClip(clip, x, y, top);
       const paper = mode === 0 && !blended() && PAPER_FILL.test(fill);
+      recordDigits(glyphs, m, placed && !out && !paper);
       if (placed)
         textOrigins.push({
           x,
@@ -4772,6 +5183,10 @@ function readImages(
     fontSize?: number;
     alpha?: number;
     veiled?: boolean;
+    digitScopeSafe?: boolean;
+    digitLeadingKnown?: boolean;
+    digitLeading?: number;
+    digitState?: ReturnType<typeof digitState>;
   }> = [];
   let inline = 0;
   // W-2062: whether what is painted now hides what lies under it.
@@ -4844,6 +5259,7 @@ function readImages(
     const fn = ops.fnArray[i];
     const args = ops.argsArray[i] as unknown[] | null;
     order = i;
+    pen?.follow(fn as number, args ?? []);
     switch (fn) {
       case OPS.beginMarkedContent:
       case OPS.beginMarkedContentProps:
@@ -4853,7 +5269,20 @@ function readImages(
         marked.pop();
         break;
       case OPS.save:
-        stack.push({ ctm, clip, fill, mode, blend, font, fontSize, alpha, veiled });
+        stack.push({
+          ctm,
+          clip,
+          fill,
+          mode,
+          blend,
+          font,
+          fontSize,
+          alpha,
+          veiled,
+          digitScopeSafe,
+          digitLeadingKnown,
+          digitLeading: leading,
+        });
         break;
       case OPS.restore: {
         const top = stack.pop();
@@ -4865,6 +5294,9 @@ function readImages(
         if (top?.font !== undefined) font = top.font;
         if (top?.fontSize !== undefined) fontSize = top.fontSize;
         if (top?.alpha !== undefined) alpha = top.alpha;
+        if (top?.digitScopeSafe !== undefined) digitScopeSafe = top.digitScopeSafe;
+        if (top?.digitLeadingKnown !== undefined)
+          digitLeadingKnown = top.digitLeadingKnown && leading === top.digitLeading;
         clipNext = false;
         break;
       }
@@ -4903,7 +5335,7 @@ function readImages(
         break;
       }
       case OPS.paintFormXObjectBegin: {
-        stack.push({ ctm, clip });
+        stack.push({ ctm, clip, digitState: enterDigitScope() });
         const matrix = args?.[0] as ArrayLike<number> | null;
         if (matrix) ctm = multiply(ctm, Array.from(matrix) as Matrix);
         // The form's bounding box clips what it draws.
@@ -4914,7 +5346,7 @@ function readImages(
         // W-280: a form that is a transparency group comes as beginGroup, which carries the
         // form's bounding box (its paintFormXObjectBegin then has none). The box clips the
         // group as it does any form.
-        stack.push({ ctm, clip, alpha, veiled });
+        stack.push({ ctm, clip, alpha, veiled, digitState: enterDigitScope() });
         // W-2062: what is drawn in the group is seen through as the group is.
         veiled ||= alpha !== 1 || blended();
         alpha = 1;
@@ -4931,13 +5363,30 @@ function readImages(
         if (top) ({ ctm, clip } = top);
         if (top?.alpha !== undefined) alpha = top.alpha;
         if (top?.veiled !== undefined) veiled = top.veiled;
+        // The image pass does not restore all text and fill state at a form boundary.
+        if (top?.digitState) {
+          const saved = top.digitState;
+          digitFormDepth--;
+          digitLeadingKnown &&= leading === saved.leading;
+          digitPositionKnown &&= tm === saved.tm && tlm === saved.tlm;
+          digitScopeSafe &&=
+            font === saved.font &&
+            fontSize === saved.fontSize &&
+            fill === saved.fill &&
+            mode === saved.mode &&
+            alpha === saved.alpha &&
+            veiled === saved.veiled &&
+            blend === saved.blend;
+        }
         break;
       }
       case OPS.beginText:
+        if (!digitFormDepth) digitPositionKnown = true;
         tm = tlm = [1, 0, 0, 1, 0, 0];
         placed = true;
         break;
       case OPS.setTextMatrix: {
+        if (!digitFormDepth) digitPositionKnown = true;
         const m = (args?.[0] && typeof args[0] === "object" ? args[0] : args) as ArrayLike<number>;
         tm = tlm = Array.from(m).slice(0, 6) as Matrix;
         placed = true;
@@ -4947,10 +5396,12 @@ function readImages(
         moveTo(Number(args?.[0]) || 0, Number(args?.[1]) || 0);
         break;
       case OPS.setLeadingMoveText:
+        if (!digitFormDepth) digitLeadingKnown = true;
         leading = -(Number(args?.[1]) || 0);
         moveTo(Number(args?.[0]) || 0, Number(args?.[1]) || 0);
         break;
       case OPS.setLeading:
+        if (!digitFormDepth) digitLeadingKnown = true;
         leading = Number(args?.[0]) || 0;
         break;
       case OPS.setFont:
@@ -4958,10 +5409,12 @@ function readImages(
         fontSize = Number(args?.[1]) || 0;
         break;
       case OPS.nextLine:
+        digitPositionKnown &&= digitLeadingKnown;
         moveTo(0, -leading);
         break;
       case OPS.nextLineShowText:
       case OPS.nextLineSetSpacingShowText:
+        digitPositionKnown &&= digitLeadingKnown;
         moveTo(0, -leading);
         shown();
         break;
@@ -5007,6 +5460,22 @@ function readImages(
         }
         break;
       }
+    }
+  }
+  if (pendingDigit) lowered?.push(pendingDigit);
+  if (lowered && painting?.covers.length) {
+    for (let i = lowered.length - 1; i >= 0; i--) {
+      const digit = lowered[i]?.digit;
+      if (!digit || digit.order === undefined) continue;
+      const order = digit.order;
+      const box = {
+        x: digit.x,
+        y: digit.y - digit.size,
+        width: digit.inkEnd - digit.x,
+        height: digit.size,
+      };
+      if (painting.covers.some((cover) => cover.order > order && boxesMeet(cover.box, box)))
+        lowered.splice(i, 1);
     }
   }
   return images;
