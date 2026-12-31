@@ -371,7 +371,8 @@ feeds W-59.
   letters.
 - Fold tabs and exotic spaces (including NBSP) into a plain space.
 - Delete control characters.
-- Attach combining marks to the preceding letter, then normalise to NFC.
+- Attach combining marks to the preceding letter, then normalise to NFC. W-2590 handles detached
+  math hats and dots whose geometry places them over the next letter.
 - Keep a **soft hyphen** (U+00AD) only when it is the last character of a run that ends a line,
   and delete it everywhere else.
 - *(Changed after KOReader review.)* When closing up a letter-spaced word (W-09) yields a chapter
@@ -14961,3 +14962,14 @@ The central directory points into the complete archive, including the stored
 mimetype first, even though only headers and filenames share a buffer. This avoids
 a second full copy of an illustrated book. Return pieces only for the chosen pass
 so that retrying with pictured pages cannot append a second ZIP.
+
+**W-2590 Attach detached math hats and dots across a prose boundary.** *(S2; extends W-07.)*
+A standalone combining circumflex or dot above from a math font can precede its base in
+item order, with one whitespace item on either side. When the preceding run ends in a
+prose word and the next item is a single letter in a different math or italic font,
+compare their baselines and the mark's horizontal position. The mark origin must clear
+the prose and the mark's center (or origin at zero advance) must be over the letter,
+allowing the ordinary overprint tolerance. Require horizontal left-to-right items and
+a shared prose and base baseline. Append the mark to the selected letter and retain
+the recorded spaces. Otherwise keep W-07 ownership. A matching font alone could move
+a genuine word-final accent or mistake a mark on a nearby line for the letter's accent.

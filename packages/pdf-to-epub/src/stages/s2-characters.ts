@@ -32,6 +32,7 @@ import type {
   LineRun,
   LinesPage,
   PathBox,
+  RawItem,
   Run,
   SpaceBox,
 } from "../types.ts";
@@ -42,6 +43,49 @@ import { CASED, CJK_CHAR, CJK_PUNCT, FOLLOWING_SIGN, isCjk, UNSPACED_CHAR } from
 
 const THAI = /\p{Script=Thai}/u;
 
+// W-2590: a math accent recorded before its base may be drawn over the
+// following letter, across a prose space and font transition.
+function followingMathAccentOwner(
+  page: ItemsPage,
+  order: number,
+  mark: RawItem,
+  previous: Run,
+): number | undefined {
+  const nextOrder = order + (page.items[order + 1]?.text.trim() === "" ? 2 : 1);
+  const next = page.items[nextOrder];
+  if (
+    !next ||
+    mark.dir !== "ltr" ||
+    previous.dir !== "ltr" ||
+    next.dir !== "ltr" ||
+    Math.abs(normaliseAngle(mark.angle)) > ROTATION_TOL ||
+    Math.abs(normaliseAngle(next.angle)) > ROTATION_TOL ||
+    !/math/i.test(page.fonts[mark.font]?.name ?? "") ||
+    /math/i.test(page.fonts[previous.font]?.name ?? "") ||
+    !/(?:\p{L}\p{M}*){2}$/u.test(previous.text.trimEnd()) ||
+    previous.font === next.font ||
+    !/math|italic|oblique|It$/i.test(page.fonts[next.font]?.name ?? "") ||
+    !/^\p{L}$/u.test(next.text.trim()) ||
+    next.width <= 0 ||
+    (nextOrder === order + 1 && page.items[order - 1]?.text.trim() !== "")
+  ) {
+    return;
+  }
+
+  const tolerance = OVERPRINT_TOL * next.size;
+  const markCenter = mark.x + mark.width / 2;
+  if (
+    Math.abs(previous.baseline - next.baseline) <= tolerance &&
+    mark.baseline <= next.baseline + tolerance &&
+    next.baseline - mark.baseline < next.size / 2 &&
+    mark.x > previous.x + previous.width &&
+    markCenter >= next.x - tolerance &&
+    markCenter <= next.x + next.width + tolerance
+  ) {
+    return nextOrder;
+  }
+}
+
 export function cleanRuns(page: ItemsPage): CleanRuns {
   const delimiters = inlineDelimiters(page);
   const runs: Run[] = [];
@@ -50,6 +94,7 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
   const styles = new Map<string, Run["style"]>();
   let previous: Run | undefined;
   let pendingAccent: string | undefined;
+  let mathAccent: { order: number; mark: string } | undefined;
   // W-157 (changed in WP-BK): whether this page's fonts map every Thai mark twice, and a sara am
   // split over two items (the ring as U+FFFD at the end of one, sara aa starting the next).
   const thaiPage = THAI.test(page.items.map((i) => i.text).join(""));
@@ -205,6 +250,14 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
 
     // W-07: combining marks drawn as their own item belong to the letter before them.
     if (/^\p{M}+$/u.test(text.trim())) {
+      const mark = text.trim();
+      if (previous && /^[\u0302\u0307]$/u.test(mark)) {
+        const owner = followingMathAccentOwner(page, order, item, previous);
+        if (owner !== undefined) {
+          mathAccent = { order: owner, mark };
+          return;
+        }
+      }
       if (previous && Math.abs(previous.baseline - item.baseline) < previous.size) {
         // W-157 (WP-L3): the profile's cleanup again over the joined text ("वा" + "ा"); a
         // sign it drops still drew ink, so the run keeps its width.
@@ -224,6 +277,11 @@ export function cleanRuns(page: ItemsPage): CleanRuns {
         widenOver(previous, item);
         return;
       }
+    }
+
+    if (mathAccent?.order === order) {
+      text = text.replace(/\S(?=\s*$)/u, `$&${mathAccent.mark}`).normalize("NFC");
+      mathAccent = undefined;
     }
 
     let style = styles.get(item.font);

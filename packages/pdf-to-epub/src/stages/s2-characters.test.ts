@@ -24,6 +24,52 @@ describe("W-07 character cleanup", () => {
   });
 });
 
+describe("W-2590 detached math accents", () => {
+  const prose = item("word", 50, 100);
+  const gap = item(" ", 70, 100, { width: 2 });
+  const base = item("u", 72, 100, { font: "italic" });
+  const mark = item("\u0307", 74, 99, { font: "math", width: 0 });
+
+  function cleaned(items: ItemsPage["items"]) {
+    const page = itemsPage(items);
+    page.fonts.math = { id: "math", name: "ExampleMath-Regular" };
+    page.fonts.italic = { id: "italic", name: "Example-Italic" };
+    return cleanRuns(page).runs.map((run) => run.text);
+  }
+
+  it("attaches a zero-advance dot through a space to the following italic letter", () => {
+    expect(cleaned([prose, mark, gap, base])).toEqual(["word", "u̇"]);
+    expect(cleaned([prose, mark, gap, { ...base, text: "u " }])).toEqual(["word", "u̇ "]);
+  });
+
+  it("handles a wide hat preceding the letter's origin and an earlier space", () => {
+    expect(cleaned([prose, gap, { ...mark, text: "̂", x: 71.8, width: 5 }, base])).toEqual([
+      "word",
+      "û",
+    ]);
+  });
+
+  it("allows a zero-advance hat just beyond the base advance", () => {
+    expect(cleaned([prose, { ...mark, text: " ̂", x: 77.3 }, gap, base])).toEqual(["word", "û"]);
+  });
+
+  it("keeps W-07 ownership if the mark still overlaps the preceding run", () => {
+    expect(cleaned([prose, { ...mark, text: "̂", x: 69, width: 9 }, gap, base])).toEqual([
+      "word̂",
+      "u",
+    ]);
+  });
+
+  it("keeps W-07 ownership if the next letter is on another baseline", () => {
+    expect(cleaned([prose, mark, gap, { ...base, baseline: 110 }])).toEqual(["worḋ", "u"]);
+  });
+
+  it("keeps W-07 ownership for a following ordinary word or distant letter", () => {
+    expect(cleaned([prose, mark, gap, { ...base, text: "term" }])).toEqual(["worḋ", "term"]);
+    expect(cleaned([prose, mark, gap, { ...base, x: 105 }])).toEqual(["worḋ", "u"]);
+  });
+});
+
 describe("W-04 rotated text", () => {
   it("sets rotated text aside", async () => {
     const pdf = await makePdf([

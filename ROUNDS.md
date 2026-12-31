@@ -473,3 +473,4 @@ out.
 | Decoder fallback | 2026-12-31 | PDF. Keep JPEG 2000 and JBIG2 pictures readable in Node when their WebAssembly decoders fail to initialize (W-580). |
 | figure caption truncation | 2026-12-31 | PDF figure alt text ends before a number or identifier that would be cut in half (changes W-124) |
 | Inline function spacing | 2026-12-31 | PDF. Small gaps split indexed function calls at the parentheses. Keep the variable and its parentheses together (W-2581). |
+| Detached math accents | 2026-12-31 | PDF. Attach isolated math hats and dots to the following letter when its geometry identifies the base across a prose space (W-2590). |
