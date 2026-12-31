@@ -1712,6 +1712,7 @@ async function convertOnce<T>(
     const usePanelHeadings = panels !== blocks && !nav.length;
     blocks = panels;
     const doi = ownDoi(info.metadata, pages[0], cited);
+    const metadataTitle = poster ? pageTitle : printedTitle(pages, stats.bodySize);
     const { metadata, sources } = resolveMetadata(
       options.metadata ?? {},
       info.metadata,
@@ -1721,9 +1722,11 @@ async function convertOnce<T>(
         isbn: isbn.identifier,
         source: isbn.source,
         // W-1990 to W-1992: the title whole, and the details checked against the first pages.
-        title: poster ? pageTitle : printedTitle(pages, stats.bodySize),
+        title: metadataTitle,
         printed: printedOn(pages, doi),
-        doi: doiIdentifier(doi),
+        doi: doiIdentifier(
+          ownDoi(info.metadata, pages[0], cited, { forMetadata: true, title: metadataTitle }),
+        ),
         // W-1236: a screenplay's title is the first lines of its title page.
         scriptTitle: script?.title,
         screenplay: script !== undefined,

@@ -10307,6 +10307,18 @@ document's own DOI becomes an identifier: the one in its XMP (`prism:doi`, `cros
 references, on a line with at most `DOI_LINE_CHARS` other characters. A number still to be filled
 in ("xxxx", "nnnnnnn"), or cut after the journal's ISSN, is none. Two different ones on the page: none is taken.
 
+*(Changed in R153.)* For the identifier alone, when the first page gives no short DOI
+candidate, accept a terminal DOI on a formal publication-history line or in a labelled citation
+with a complete match to the printed title. A resolver URL that wraps within the citation
+column also counts when the first page repeats the joined DOI intact. A citation label or a first-page footer by itself
+can introduce someone else's work. Require a single distinct DOI in the supporting text and
+abstain when the supported lines disagree.
+
+*(Changed in R165.)* A publication-history line must consist of dated status fields. A citation
+spread across rows must stay in the same column and within the line spacing of the citation.
+Require the journal and locator to end the bibliographic entry. These checks keep reprint notices
+and adjacent credits from supplying another work's identifier. Bound the scan for adjacent rows.
+
 **W-1993 A narrowed table keeps every link target.** *(New in WP-HA; `packages/epub-narrow`,
 `src/tables.ts` `keepIds`, `src/index.ts`.)* When a table becomes row blocks or is unwrapped, the id
 of a row, of a section of rows or of an empty cell moves to the block of its row, or to a mark at

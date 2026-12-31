@@ -429,6 +429,10 @@ const DOI = /\b10\.\d{4,9}\/[^\s"<>]+/g;
 const DOI_FIELDS = ["prism:doi", "crossmark:doi", "pdfx:doi", "pdfx:wps-articledoi"];
 /** The most a line may say beside a DOI to be a line about this document. */
 const DOI_LINE_CHARS = 80;
+/** Bound the search for a labelled bibliographic entry on the first page. */
+const DOI_CITATION_CHARS = 1024;
+/** Bound the number of nearby rows a wrapped resolver can inspect in either direction. */
+const DOI_CITATION_ROWS = 32;
 
 /** A number still to be filled in ("10.1234/abc.xxxx"), or one cut after the journal's ISSN. */
 const DOI_BLANK = /([xn])\1{3}|\/\d{4}-\d{3}[\dx]$/i;
@@ -440,27 +444,195 @@ const tidyDoi = (raw: string) => {
   return d;
 };
 
+const DOI_LABEL = /\bdoi(?:\s*:\s*|\s+)(?:https?:\/\/(?:dx\.)?doi\.org\/)?$/i;
+const SELF_CITATION = /^\W*(?:citation\s*:|how to cite(?: this (?:article|paper)\b\s*:?|\s*:))\s*/i;
+const CITATION_TITLE_START = /(?:\((?:19|20)\d{2}\)|\.)\s+/g;
+const CITATION_TAIL =
+  /^\p{L}[\p{L}\p{M}\d .,&()'’–-]*?(?:\b(?:19|20)\d{2}\s*;\s*)?\b\d+(?:\(\d+\))?\s*[:,]\s*[\p{L}\p{N}]+(?:\s*[-–]\s*\d+)?\.?$/u;
+const PUBLICATION_DATE = String.raw`\p{L}+\s+\d{1,2},?\s+(?:19|20)\d{2}`;
+const PUBLICATION_HISTORY = new RegExp(
+  String.raw`^received for publication,?\s+${PUBLICATION_DATE}(?:[.,;]?\s+(?:and\s+)?(?:revised|in revised form|accepted),?\s+${PUBLICATION_DATE})*[.,;]?\s+published,?\s+(?:JBC Papers in Press,\s+)?${PUBLICATION_DATE}[.,;]?$`,
+  "iu",
+);
+
+const citationAligned = (row: Line, line: Line) =>
+  Math.abs(line.box.x - row.box.x) <= 0.75 * row.size &&
+  Math.abs(line.size - row.size) <= SAME_SIZE_TOL * row.size;
+
+const citationFollows = (a: Line, b: Line, size: number) =>
+  b.baseline - a.baseline >= 0.5 * size && b.baseline - a.baseline <= 1.6 * size;
+
+const citationWords = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.join(" ");
+
+// W-1992: a citation must identify the printed title as a whole bibliographic field.
+function hasCitationTitle(text: string, title: string | undefined) {
+  const key = citationWords(title ?? "");
+  if (!key || !SELF_CITATION.test(text)) return false;
+  const citation = text.replace(SELF_CITATION, "");
+  for (const start of citation.matchAll(CITATION_TITLE_START)) {
+    const remainder = citation.slice(start.index + start[0].length);
+    for (const end of remainder.matchAll(/\.\s+/g)) {
+      const details = remainder.slice(end.index + end[0].length);
+      if (
+        citationWords(remainder.slice(0, end.index)) === key &&
+        CITATION_TAIL.test(details.trimEnd())
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
+function bibliographicDoi(
+  lines: Line[],
+  index: number,
+  references: Set<Line>,
+  prefix: string,
+  title: string | undefined,
+) {
+  if (prefix.length > DOI_CITATION_CHARS || !DOI_LABEL.test(prefix)) return false;
+  let citation = prefix.replace(DOI_LABEL, "").trimEnd();
+  if (PUBLICATION_HISTORY.test(citation)) return true;
+  let row = lines[index];
+  for (let i = index; i >= 0; i--) {
+    if (SELF_CITATION.test(citation)) return hasCitationTitle(citation, title);
+    const prior = lines[i - 1];
+    if (
+      !prior?.box ||
+      !row?.box ||
+      !citationAligned(row, prior) ||
+      !citationFollows(prior, row, row.size) ||
+      references.has(prior) ||
+      prior.text.length + citation.length + 1 > DOI_CITATION_CHARS ||
+      !prior.text.trim()
+    )
+      break;
+    if ([...prior.text.matchAll(DOI)].length) break;
+    citation = `${prior.text} ${citation}`;
+    row = prior;
+  }
+  return false;
+}
+
+// W-1992: a wrapped resolver URL is evidence only when the identical intact DOI is
+// also printed. Follow the citation's column rather than the interleaved body rows.
+function wrappedCitationDoi(
+  lines: Line[],
+  index: number,
+  references: Set<Line>,
+  match: RegExpMatchArray,
+  title: string,
+) {
+  const row = lines[index];
+  if (!row?.box) return undefined;
+  const prefix = row.text.slice(0, match.index);
+  const fragment = match[0];
+  if (!/https?:\/\/(?:dx\.)?doi\.org\/$/i.test(prefix) || !/[./_-]$/.test(fragment))
+    return undefined;
+  if (prefix.length > DOI_CITATION_CHARS || row.text.slice(prefix.length + fragment.length).trim())
+    return undefined;
+
+  // First-page rows are ordered by baseline.
+  let next: Line | undefined;
+  for (let i = index + 1; i < lines.length && i <= index + DOI_CITATION_ROWS; i++) {
+    const candidate = lines[i];
+    if (!candidate || candidate.baseline - row.baseline > 1.6 * row.size) break;
+    if (citationAligned(row, candidate)) {
+      next = candidate;
+      break;
+    }
+  }
+  const continuation = next?.text.trim();
+  if (
+    !next ||
+    references.has(next) ||
+    !citationFollows(row, next, row.size) ||
+    !continuation ||
+    !/^[\p{L}\p{N}._/-]+$/u.test(continuation)
+  )
+    return undefined;
+
+  let text = prefix.replace(/https?:\/\/(?:dx\.)?doi\.org\/$/i, "");
+  let edge = row;
+  for (let i = index - 1; i >= 0 && i >= index - DOI_CITATION_ROWS; i--) {
+    const line = lines[i];
+    if (!line || edge.baseline - line.baseline > 1.6 * row.size) break;
+    if (!citationAligned(row, line)) continue;
+    if (
+      references.has(line) ||
+      !citationFollows(line, edge, row.size) ||
+      line.text.length + text.length + 1 > DOI_CITATION_CHARS ||
+      [...line.text.matchAll(DOI)].length
+    )
+      break;
+    text = `${line.text} ${text}`;
+    if (SELF_CITATION.test(text)) {
+      const doi = tidyDoi(fragment + continuation);
+      return !DOI_BLANK.test(doi) && hasCitationTitle(text, title) ? doi : undefined;
+    }
+    edge = line;
+  }
+  return undefined;
+}
+
 /**
  * W-1992: the document's own DOI: the one its details give, else the only one its first page
  * prints outside the references, running lines included.
  */
-export function ownDoi(pdf: PdfMetadata, first: LinePage | undefined, references: Set<Line>) {
+export function ownDoi(
+  pdf: PdfMetadata,
+  first: LinePage | undefined,
+  references: Set<Line>,
+  options: { forMetadata?: boolean; title?: string } = {},
+) {
   for (const key of DOI_FIELDS) {
     const m = pdf.xmp[key]?.match(DOI);
     if (m && !DOI_BLANK.test(tidyDoi(m[0]))) return tidyDoi(m[0]);
   }
   const found = new Map<string, string>();
-  for (const l of first?.lines ?? []) {
+  const long = new Map<string, string>();
+  const intact = new Set<string>();
+  const wrapped = new Map<string, string>();
+  const lines = first?.lines ?? [];
+  for (const [index, l] of lines.entries()) {
     if (references.has(l)) continue;
-    for (const m of l.text.matchAll(DOI)) {
+    const matches = [...l.text.matchAll(DOI)];
+    const [only] = matches;
+    if (options.forMetadata && options.title && only && matches.length === 1) {
+      const joined = wrappedCitationDoi(lines, index, references, only, options.title);
+      if (joined) wrapped.set(joined.toLowerCase(), joined);
+    }
+    for (const m of matches) {
       const rest = l.text.length - m[0].length;
       const doi = tidyDoi(m[0]);
       // Cut at the line's end, or a mention inside the text.
-      if (rest > DOI_LINE_CHARS || DOI_BLANK.test(doi) || /[-/_]$/.test(m[0])) continue;
-      found.set(doi.toLowerCase(), doi);
+      if (DOI_BLANK.test(doi) || /[-/_]$/.test(m[0])) continue;
+      // A split fragment is not an independent intact occurrence.
+      if (options.forMetadata && matches.length === 1 && !/[./_-]$/.test(m[0]))
+        intact.add(doi.toLowerCase());
+      if (rest <= DOI_LINE_CHARS) {
+        found.set(doi.toLowerCase(), doi);
+      } else if (
+        options.forMetadata &&
+        matches.length === 1 &&
+        !l.text.slice(m.index + m[0].length).trim() &&
+        bibliographicDoi(lines, index, references, l.text.slice(0, m.index), options.title)
+      ) {
+        long.set(doi.toLowerCase(), doi);
+      }
     }
   }
-  return found.size === 1 ? [...found.values()][0] : undefined;
+  for (const [key, doi] of wrapped) {
+    if (intact.has(key)) long.set(key, doi);
+  }
+  const candidates = found.size ? found : long;
+  return candidates.size === 1 ? [...candidates.values()][0] : undefined;
 }
 
 export const doiIdentifier = (doi: string | undefined): Identifier | undefined =>

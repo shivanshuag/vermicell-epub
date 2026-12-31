@@ -2572,6 +2572,8 @@ checker's own (letter spacing, run-together words, broken text layers).
 | title pitch (WP-HA, inline) | 1.6, 1.25 | src/stages/book-details.ts `wholeTitle` | how far the next line of a title may be: the first, and each later one | × the title's size, × the last pitch | W-1990 | set lines are 1.0 to 1.4 apart; a subtitle or second title is set further off |
 | `MAX_NAME_WORDS` (WP-HA) | 8 | src/stages/book-details.ts | longest name of a person in the author field | words | W-1991 | longer ones are sentences |
 | `DOI_LINE_CHARS` (WP-HA) | 80 | src/stages/book-details.ts | other text on a line that prints the document's own DOI | characters | W-1992 | a journal's name, volume and pages; a sentence is longer |
+| `DOI_CITATION_CHARS` (R153) | 1024 | src/stages/book-details.ts | maximum search span for a labelled citation or publication history | characters | W-1992 | allow a full citation while bounding the search |
+| `DOI_CITATION_ROWS` (R165) | 32 | src/stages/book-details.ts | maximum nearby rows examined in each direction for a wrapped resolver URL | rows | W-1992 | allow for interleaved columns without scanning the page per URL |
 | `NEXT_TITLE_RATIO` (WP-HA) | 1.4 | src/stages/book-details.ts | least size of a title found after larger text was passed over | × B | W-1990 | below it stand section heads and series lists |
 | `SURE_TITLE_RATIO` (WP-HA) | 1.5 | src/stages/book-details.ts | from this size on, lines of one title may differ in weight | × B | W-1990 | nothing but a title is set so large on a first page |
 | side gap (WP-HA, inline) | 0.75 | src/stages/book-details.ts `wholeTitle` | from this gap on, two pieces of one row are two titles | × the title's size | W-1990 | a wide word space is half the size |

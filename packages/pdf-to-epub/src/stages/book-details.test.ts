@@ -274,6 +274,115 @@ describe("language and identifiers (W-1992)", () => {
       expect(ownDoi(pdf({ "prism:doi": d }), page(line(d)), new Set()), d).toBeUndefined();
   });
 
+  it("recognizes a complete self-citation or formal publication history for metadata", () => {
+    const title = "Coastal birds and their migratory routes in the northern islands";
+    const options = { forMetadata: true, title };
+    const doi = "10.1234/own";
+    const citation = line(
+      `Citation: Jones P (2026) ${title}. Journal of Birds 47(1): 12. DOI: ${doi}`,
+    );
+    const history = line(
+      `Received for publication, March 4, 2026, and revised May 1, 2026. Published June 16, 2026. DOI: ${doi}`,
+    );
+    for (const row of [citation, history]) {
+      expect(ownDoi(pdf(), page(row), new Set(), options)).toBe(doi);
+      expect(ownDoi(pdf(), page(row), new Set())).toBeUndefined();
+    }
+    expect(ownDoi(pdf(), page(citation), new Set([citation]), options)).toBeUndefined();
+  });
+
+  it("abstains on incomplete title matches, unrelated notices and ambiguous DOI rows", () => {
+    const related =
+      "Jones P. Coastal Birds of the Southern Hemisphere: seasonal variation in foraging habits. DOI: 10.1234/foreign";
+    const title = "Coastal Birds";
+    const options = { forMetadata: true, title };
+    for (const texts of [
+      [`Citation: ${related}`],
+      [`Citation: ${related.replace("Birds", "Birdsong")}`],
+      ["How to cite this paper", "Data availability", related],
+      [
+        "Received questions about the reuse of protected data originally published by Jones and collaborators in 2024. DOI: 10.1234/foreign",
+      ],
+      [
+        "Jones et al. 2024. Reproduced by permission from the Journal of Historical Studies of Coastal Birds, 22, e122. DOI: 10.1234/foreign",
+        "1 of 8",
+      ],
+      [
+        "How to cite this paper",
+        "A revised investigation of seabird populations in coastal environments. Corrected version DOI: 10.1234/correction Original DOI: 10.1234/foreign",
+      ],
+      [
+        `Citation: Jones P (2026) ${". ".repeat(600)}Coastal Birds. Journal of Birds 47: 12. DOI: 10.1234/foreign`,
+      ],
+    ]) {
+      expect(
+        ownDoi(pdf(), page(...texts.map((text) => line(text))), new Set(), options),
+      ).toBeUndefined();
+    }
+
+    const foreign = line(`Citation: ${related}`);
+    const own = line("DOI: 10.1234/own");
+    const other = line("DOI: 10.1234/other");
+    expect(ownDoi(pdf(), page(own, foreign), new Set(), options)).toBe("10.1234/own");
+    expect(ownDoi(pdf(), page(own, other, foreign), new Set(), options)).toBeUndefined();
+  });
+
+  it("rejects reprint prose after a valid received date", () => {
+    const history = line(
+      "Received for publication, March 4, 2026. Reprinted from the original article published June 16, 2026. DOI: 10.1234/foreign",
+    );
+    expect(ownDoi(pdf(), page(history), new Set(), { forMetadata: true })).toBeUndefined();
+  });
+
+  it("rejects a credit beside or below a partial self-citation", () => {
+    const citation = line("How to cite this paper: Jones P. (2026). Coastal Birds.", 10, {
+      baseline: 100,
+      box: { x: 40, y: 90, width: 240, height: 10 },
+    });
+    const foreign =
+      "Source of the illustration in the right column, adapted and reproduced with the publisher's permission: Journal of Birds 47: 12. DOI: 10.1234/foreign";
+    const options = { forMetadata: true, title: "Coastal Birds" };
+    const beside = line(foreign, 10, {
+      baseline: 100,
+      box: { x: 500, y: 90, width: 240, height: 10 },
+    });
+    const adjacent = line(foreign, 10, {
+      baseline: 112,
+      box: { x: 40, y: 102, width: 240, height: 10 },
+    });
+    expect(ownDoi(pdf(), page(citation, beside), new Set(), options)).toBeUndefined();
+    expect(ownDoi(pdf(), page(citation, adjacent), new Set(), options)).toBeUndefined();
+  });
+
+  it("requires an intact repeat of a wrapped self-citation DOI in its citation column", () => {
+    const title = "Coastal birds and their routes";
+    const options = { forMetadata: true, title };
+    y = 100;
+    const cite = line(`How to cite: Jones P. (2026). ${title}.`);
+    const body = line("Body text from the adjacent column.", 10, {
+      baseline: 118,
+      box: { x: 500, y: 108, width: 150, height: 10 },
+    });
+    const url = line(
+      "Journal of Maritime Ecology, 47, e123. https://doi.org/10.1234/1234-5678.",
+      10,
+      {
+        baseline: 124,
+      },
+    );
+    const suffix = line("e123");
+    const footer = line(
+      "Jones et al. 2026. The International Journal of the Ecology of the Sea, 47, e123. DOI: 10.1234/1234-5678.e123",
+    );
+    const rows = [cite, body, url, suffix];
+    expect(ownDoi(pdf(), page(...rows, footer), new Set(), options)).toBe("10.1234/1234-5678.e123");
+    expect(ownDoi(pdf(), page(...rows), new Set(), options)).toBeUndefined();
+    expect(ownDoi(pdf(), page(...rows, footer), new Set([cite]), options)).toBeUndefined();
+    expect(
+      ownDoi(pdf(), page(...rows, footer), new Set(), { ...options, title: "Coastal birds" }),
+    ).toBeUndefined();
+  });
+
   it("knows the lines of the reference list, up to the next heading of its level", () => {
     const entry = line("Writer A. Boats. ISBN 978-0-00-000000-2");
     const after = line("ISBN 978-0-00-000001-9");
