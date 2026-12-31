@@ -5223,6 +5223,12 @@ script's size, reads as a word space. A reader could then wrap the power or inde
 the next line. *How it could go wrong:* a separate raised symbol close to a variable,
 such as a note marker, can appear to be its exponent.
 
+**W-2581 Keep short inline function calls together.** A single-letter function
+with an attached lower index, or with a differential argument, can be split by
+font spacing at its parentheses. Join narrow geometric gaps before balanced
+parentheses around a single variable with an optional lower index. Keep tabs,
+larger gaps, code, and parentheticals without mathematical evidence.
+
 **W-1530 Overlapping operator scripts share one place beside their base.** *(New in WP-EG,
 S3, S11 and S18.)* When W-1520 confirms the two compact levels of an operator stack in
 left-to-right text and the runs touch a base letter, retain that information through the

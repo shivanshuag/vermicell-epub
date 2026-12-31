@@ -32,6 +32,69 @@ describe("S11 inline styles", () => {
     });
   });
 
+  describe("W-2581 inline function parentheses", () => {
+    function indexedCall() {
+      return line([
+        { text: "Q" },
+        { text: "j", script: "sub", size: 7, gap: "none" },
+        { text: "(" },
+        { text: "P", gap: "none" },
+        { text: ") is the result" },
+      ]);
+    }
+
+    it("keeps both parentheses against an indexed function and its argument", () => {
+      expect(inlineContent([indexedCall()], s)).toEqual([
+        { kind: "text", text: "Q" },
+        { kind: "text", text: "j", style: { sub: true } },
+        { kind: "text", text: "(P) is the result" },
+      ]);
+    });
+
+    it("attaches a short parenthesized differential argument to its function", () => {
+      const l = line([
+        { text: "g" },
+        { text: "(" },
+        { text: "∂", gap: "none" },
+        { text: "A", gap: "none" },
+        { text: "k", script: "sub", size: 7, gap: "none" },
+        { text: ")", gap: "none" },
+      ]);
+      expect(inlineText(inlineContent([l], s))).toBe("g(∂Ak)");
+    });
+
+    it("preserves prose, separate columns, wide gaps and unbalanced notation", () => {
+      for (const change of [
+        (l: ReturnType<typeof indexedCall>) => {
+          delete l.runs[1]?.script;
+        },
+        (l: ReturnType<typeof indexedCall>) => {
+          const run = l.runs[2];
+          if (run) run.gapBefore = "tab";
+        },
+        (l: ReturnType<typeof indexedCall>) => {
+          const run = l.runs[2];
+          if (run) run.x += l.size;
+        },
+        (l: ReturnType<typeof indexedCall>) => {
+          const run = l.runs[4];
+          if (run) run.text = " is the result";
+        },
+        (l: ReturnType<typeof indexedCall>) => {
+          const run = l.runs[3];
+          if (run) run.text = "see above";
+        },
+        (l: ReturnType<typeof indexedCall>) => {
+          l.dir = "rtl";
+        },
+      ]) {
+        const l = indexedCall();
+        change(l);
+        expect(inlineText(inlineContent([l], s))).toMatch(/^Qj\s+\(/);
+      }
+    });
+  });
+
   it("marks an italic phrase and merges across spaces", () => {
     const l = line([
       { text: "She was" },

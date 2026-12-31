@@ -12,6 +12,10 @@ import { joinsWithoutSpace } from "./scripts.ts";
 /** W-1470: a quarter-em word space measured at the base letter's size. */
 const MATH_SCRIPT_GAP_EM = 0.25;
 
+/** W-2581: gaps narrower than a typical third-em space can be glyph spacing. */
+const FUNCTION_PAREN_GAP_EM = 1 / 3;
+const VARIABLE = /^\p{L}$/u;
+
 type Text = Extract<Inline, { kind: "text" }>;
 
 /** A piece of text with the raw style of the run it came from. */
@@ -63,15 +67,64 @@ function policy(lines: Line[], stats: BookStats): Policy {
   };
 }
 
+function nearParenthesis(left: LineRun, right: LineRun, paren: LineRun): boolean {
+  return (
+    right.gapBefore !== "tab" &&
+    right.x - (left.x + left.width) < FUNCTION_PAREN_GAP_EM * paren.size
+  );
+}
+
+/** W-2581: a balanced call with a lower index on its name or a differential argument. */
+function functionClose(runs: LineRun[], openAt: number): number | undefined {
+  const open = runs[openAt];
+  const preceding = runs[openAt - 1];
+  if (!open || !preceding || open.script || !nearParenthesis(preceding, open, open)) return;
+
+  const indexed = preceding.script === "sub" && preceding.gapBefore === "none";
+  const name = indexed ? runs[openAt - 2] : preceding;
+  if (!name || name.script || !VARIABLE.test(name.text)) return;
+  if (indexed && !VARIABLE.test(preceding.text)) return;
+
+  let cursor = openAt + 1;
+  const first = runs[cursor];
+  if (!first || first.script || first.gapBefore !== "none") return;
+  const differential = /^[∇∂]/u.test(first.text);
+  if (!indexed && !differential) return;
+  let variable = differential ? first.text.slice(1) : first.text;
+  if (differential && variable === "") {
+    const next = runs[++cursor];
+    if (!next || next.script || next.gapBefore !== "none") return;
+    variable = next.text;
+  }
+  if (!VARIABLE.test(variable)) return;
+
+  const index = runs[cursor + 1];
+  if (index?.script === "sub" && index.gapBefore === "none" && VARIABLE.test(index.text)) cursor++;
+  const close = runs[cursor + 1];
+  const last = runs[cursor];
+  if (!close?.text.startsWith(")") || close.script || !last || !nearParenthesis(last, close, close))
+    return;
+
+  for (let i = openAt - (indexed ? 2 : 1); i <= cursor + 1; i++) {
+    const run = runs[i];
+    if (run?.style.mono || run?.movedBracket || run?.openBracket || run?.closeBracket) return;
+  }
+  return cursor + 1;
+}
+
 function piecesOf(line: Line, keep: Policy): Piece[] {
   const out: Piece[] = [];
+  let closeAt: number | undefined;
   for (const [i, run] of line.runs.entries()) {
     if (run.movedBracket) continue;
     const style = runStyle(run);
     if (!keep.italic) delete style.italic;
     if (!keep.bold) delete style.bold;
     if (!keep.mono) delete style.mono;
-    if (out.length && run.gapBefore !== "none" && !run.tightBracket) {
+    const closesCall = i === closeAt;
+    if (line.dir === "ltr" && run.text === "(") closeAt = functionClose(line.runs, i);
+    const opensCall = run.text === "(" && closeAt !== undefined;
+    if (out.length && run.gapBefore !== "none" && !run.tightBracket && !opensCall && !closesCall) {
       // W-1470: italic correction can look like a word space at the script's smaller size.
       const base = line.runs[i - 1];
       const attached =

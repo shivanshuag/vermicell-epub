@@ -472,3 +472,4 @@ out.
 | Printed DOI links | 2026-12-30 | PDF. Link a complete printed DOI to itself when the annotation names a different DOI. Count the retarget separately under W-2572. |
 | Decoder fallback | 2026-12-31 | PDF. Keep JPEG 2000 and JBIG2 pictures readable in Node when their WebAssembly decoders fail to initialize (W-580). |
 | figure caption truncation | 2026-12-31 | PDF figure alt text ends before a number or identifier that would be cut in half (changes W-124) |
+| Inline function spacing | 2026-12-31 | PDF. Small gaps split indexed function calls at the parentheses. Keep the variable and its parentheses together (W-2581). |
