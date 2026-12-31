@@ -4039,16 +4039,18 @@ export function figuresFromCaptions(doc: Document): number {
       const pic = headed
         ? all(slot, "img").reduce((a, b) => (width(b) > width(a) ? b : a), img)
         : img;
+      // A bare image can itself be the slot. Replace the slot while it is
+      // still in the document, or replaceWith would insert figure into itself.
+      const target = headed ? slot : box;
+      if (target !== pic && !target.contains(pic)) break;
+      target.replaceWith(figure);
       figure.appendChild(pic);
       if (texts.length) {
         const fc = doc.createElement("figcaption");
         fc.textContent = texts.join(" ");
         figure.appendChild(fc);
       }
-      if (headed) {
-        slot.replaceWith(figure);
-        capSlot.remove();
-      } else box.replaceWith(figure);
+      if (headed) capSlot.remove();
       made++;
       figures.push(figure);
       break;

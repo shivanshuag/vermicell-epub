@@ -84,3 +84,18 @@ describe("captions", () => {
     expect(x).toContain("(Pool Photo)");
   });
 });
+
+// A sibling heading stops the slot walk at img.
+it("wraps a bare preview below a heading without moving its new figure inside itself", async () => {
+  const html = page(
+    `<section><div><div hidden><img alt="Selected painting preview" id="preview"><div><h2></h2></div></div></div>
+    <div class="caption"><span>Painting credit</span></div></section>
+    <article><h1>A report</h1>${paras(1, 6)}</article>`,
+  );
+  const doc = await parseHtml(html);
+  expect(figuresFromCaptions(doc)).toBe(1);
+  expect(doc.querySelector("figure > img#preview")?.isConnected).toBe(true);
+  expect(doc.querySelector("figcaption")?.textContent).toBe("Painting credit");
+  expect(doc.querySelector("h2")).toBeTruthy();
+  expect((await convert(html)).epub).toBeDefined();
+});
