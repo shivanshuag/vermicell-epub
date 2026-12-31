@@ -1696,6 +1696,7 @@ async function convertOnce<T>(
     );
     blocks = unlinkReferenceNumbers(links.blocks).blocks;
     if (links.addresses) addRules({ "W-1933": links.addresses });
+    if (links.doiTargets) addRules({ "W-2572": links.doiTargets });
     // W-2361: icons with no text of their own that are links go. Only now are the links known.
     const icons = dropLinkIcons(blocks);
     if (icons) addRules({ "W-2361": icons });

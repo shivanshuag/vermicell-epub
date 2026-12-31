@@ -57,6 +57,50 @@ function place(text: string, spans: Array<[number, number]>) {
   return linked((out.blocks[0] as ParagraphBlock).content);
 }
 
+describe("W-2572 printed DOI on a later page of a paragraph", () => {
+  const printed = "https://doi.org/10.5678/New.Work";
+  const wrong = "https://doi.org/10.1234/old-work";
+  const text = `See ${printed}`;
+  const width = [...text].reduce(
+    (sum, c) => sum + (/\d/.test(c) ? 5 : /[[\](),. ]/.test(c) ? 3 : 5.5),
+    0,
+  );
+
+  it.each([true, false])("checks later-page ambiguity (duplicate %s)", (duplicate) => {
+    const first = line("First page.", 60, 150, { pageIndex: 0 });
+    const second = line(text, 60, 150, {
+      pageIndex: 1,
+      runs: [{ ...run(text, 60, 150), width }],
+    });
+    const block: ParagraphBlock = {
+      ...para("First page."),
+      content: [
+        { kind: "text", text: "First page. " },
+        { kind: "page", pageIndex: 1, label: "2" },
+        { kind: "text", text },
+      ],
+      lines: [first, second],
+    };
+    const result = placeLinks({
+      blocks: [block],
+      pages: [
+        { index: 0, lines: [first], links: [] },
+        {
+          index: 1,
+          lines: duplicate ? [second, line(printed, 60, 210, { pageIndex: 1 })] : [second],
+          links: [{ box: boxOver(second, 4, text.length), url: wrong }],
+        },
+      ],
+    });
+    expect(result).toMatchObject({ addresses: 0, doiTargets: duplicate ? 0 : 1 });
+    const content = (result.blocks[0] as ParagraphBlock).content;
+    expect(content.find((part) => part.kind === "text" && part.href)).toMatchObject({
+      text: printed,
+      href: duplicate ? wrong : printed,
+    });
+  });
+});
+
 describe("W-103 citation links (link round)", () => {
   it("links the whole number in [29] and (13), not a character to the right", () => {
     const t = "as in dynamic networks [2, 29, 35]. Also (13) and [6, 22].";

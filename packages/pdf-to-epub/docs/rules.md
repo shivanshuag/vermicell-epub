@@ -10936,6 +10936,21 @@ links are joined: an address made whole is one long word, for which W-135 could 
 as row blocks. *Could go wrong:* a link to another
 edition of the same address, differing only in hyphens, gives the printed one its hyphens.
 
+**W-2572 A complete printed DOI takes precedence over a conflicting DOI target.** In S18, an
+entire linked address on a DOI resolver, or a `DOI:` label followed by its identifier, can name
+a different DOI than the PDF annotation does. Use the printed identifier on doi.org when it is
+a single complete token, all of its pieces share one resolver target, and it is bounded by
+separators. Check all plausible source pages of the block for repeated printed identifiers.
+Preserve the annotation if any of those pages is unavailable or the DOI occurs more than once.
+Leave ambiguous breaks, punctuation inside or beside an uncertain address, partially linked
+identifiers, path prefixes, punctuation differences, single-character edits, transpositions,
+and links on ordinary words alone. Check adjoining text runs for a continuation such as a
+parenthesized suffix, another path segment, successive punctuation within the suffix, or a
+query or fragment. Check those continuations regardless of which run owns the boundary
+spaces. Report each retargeted DOI under W-2572 and keep the printed-address repair
+count under W-1933. *Why:* a PDF's annotation can point to a different publication. *Could go wrong:* if the producer printed a different but
+well-formed DOI by mistake, the linked text and target will agree but will name that publication.
+
 **W-1934 An address goes on over a line end.** *(New in WP-GV; S11 `urlContinues`, S12, S13
 `endsInAddress`; changes W-40, W-1445 and W-52.)* A DOI printed with no "https://" is an address
 too. No space comes in where the next line opens with a mark no sentence opens with, right before a

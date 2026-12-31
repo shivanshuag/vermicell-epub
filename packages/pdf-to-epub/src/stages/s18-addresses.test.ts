@@ -51,7 +51,7 @@ describe("W-1933 a printed address set right from its link", () => {
       { kind: "text", text: "1002/wcms.1493", href },
       { kind: "text", text: "." },
     ];
-    expect(repairAddresses(list)).toBe(1);
+    expect(repairAddresses(list)).toEqual({ addresses: 1, doiTargets: 0 });
     expect(list).toEqual([
       { kind: "text", text: "Rev 11. " },
       { kind: "text", text: href, href },
@@ -89,7 +89,7 @@ describe("W-1933 an address in a table's cell", () => {
       { kind: "text", text: " " },
       { kind: "text", text: "faces/codes.xhtml?s ection=675.1", href: url },
     ];
-    expect(repairAddresses(list, true)).toBe(0);
+    expect(repairAddresses(list, true)).toEqual({ addresses: 0, doiTargets: 0 });
     expect(list).toEqual([
       {
         kind: "text",
@@ -97,6 +97,133 @@ describe("W-1933 an address in a table's cell", () => {
         href: url,
       },
     ]);
+  });
+});
+
+describe("W-2572 a complete DOI with a conflicting resolver link", () => {
+  const wrong = "https://doi.org/10.1234/old-work";
+  const right = "https://doi.org/10.5678/New.Work";
+
+  it("counts retargeting separately from spelling repairs within the same list", () => {
+    const website = "https://www.openlibrary.org/";
+    const list: Inline[] = [
+      { kind: "text", text: right, href: wrong },
+      { kind: "text", text: " and " },
+      { kind: "text", text: "www.open library.org", href: website },
+    ];
+    expect(repairAddresses(list)).toEqual({ addresses: 1, doiTargets: 1 });
+    expect(list).toEqual([
+      { kind: "text", text: right, href: right },
+      { kind: "text", text: " and " },
+      { kind: "text", text: "www.openlibrary.org", href: website },
+    ]);
+  });
+  const linked = (text: string, href = wrong): Inline => ({ kind: "text", text, href });
+
+  it("uses the complete printed DOI and keeps its text", () => {
+    const list = [linked(right)];
+    repairAddresses(list);
+    expect(list).toEqual([linked(right, right)]);
+  });
+
+  it("uses the identifier after an explicit DOI label", () => {
+    const label = "DOI: 10.5678/New.Work";
+    const list = [linked(label)];
+    repairAddresses(list);
+    expect(list).toEqual([linked(label, right)]);
+  });
+
+  it("accepts adjoining pieces with the same href", () => {
+    const split = [linked("https://doi."), linked("org/10.5678/New.Work")];
+    repairAddresses(split);
+    expect(split).toEqual([linked(right, right)]);
+  });
+
+  it.each(["(2024)04", "#ref", "[appendix]", "%2Fpart"])(
+    "preserves a possible suffix %s across whitespace in either run",
+    (tail) => {
+      for (const [end, start] of [
+        [" ", ""],
+        ["", " "],
+      ]) {
+        const list: Inline[] = [linked(right + end), { kind: "text", text: start + tail }];
+        repairAddresses(list);
+        expect(list[0]).toEqual(linked(right + end));
+      }
+    },
+  );
+
+  it.each(["..extra", "(2024)04", ":supplement", ";2-H", "?x=1", "#ref", "[appendix]", "/extra"])(
+    "keeps the link when the next inline continues the DOI with %s",
+    (tail) => {
+      const list: Inline[] = [linked(right), { kind: "text", text: tail }];
+      repairAddresses(list);
+      expect(list[0]).toEqual(linked(right));
+    },
+  );
+
+  it.each(["/extra", ".Work"])("checks a continuation after a linked space: %s", (tail) => {
+    const list: Inline[] = [linked(`${right} `), { kind: "text", text: tail }];
+    repairAddresses(list);
+    expect(list[0]).toEqual(linked(`${right} `));
+  });
+
+  it.each([
+    ["?", "x=1"],
+    ["..", "extra"],
+  ])("checks split continuation %s%s", (mark, suffix) => {
+    const list: Inline[] = [
+      linked(right),
+      { kind: "text", text: mark },
+      { kind: "text", text: suffix, style: { italic: true } },
+    ];
+    repairAddresses(list);
+    expect(list[0]).toEqual(linked(right));
+  });
+
+  it.each([".", ", Next", "; next", ")", "? ", "!"])(
+    "corrects the DOI before sentence punctuation %s",
+    (tail) => {
+      const list: Inline[] = [linked(right), { kind: "text", text: tail }];
+      repairAddresses(list);
+      expect(list[0]).toEqual(linked(right, right));
+    },
+  );
+
+  it("corrects the DOI before ordinary prose after a linked space", () => {
+    const list: Inline[] = [linked(`${right} `), { kind: "text", text: "See also." }];
+    repairAddresses(list);
+    expect(list[0]).toEqual(linked(`${right} `, right));
+  });
+
+  it("keeps a conflicting DOI when source page evidence is unavailable", () => {
+    const list = [linked(right)];
+    repairAddresses(list, false, null);
+    expect(list).toEqual([linked(right)]);
+  });
+
+  it.each([
+    [linked("Article title")],
+    [linked(right, "https://example.org/reference")],
+    [linked(right, "http://dx.doi.org/10.5678/new.work")],
+    [linked("https://doi.org/10.1234/old")],
+    [linked("https://doi.org/10.1234/old-work.s1")],
+    [linked("https://doi.org/10.1234/old.work")],
+    [linked("https://doi.org/10.1234/oldd-work")],
+    [linked("https://doi.org/10.1234/old-wrk")],
+    [linked("https://doi.org/10.1234/old-wark")],
+    [linked("https://doi.org/10.1234/odl-work")],
+    [linked("https://doi.org/10.1234/rld-wook")],
+    [linked("https://doi.org/10.5678/"), { kind: "text", text: "New.Work" } satisfies Inline],
+    [linked("https://doi.org/10.5678/New"), { kind: "text", text: ".Work" } satisfies Inline],
+    [linked("https://doi.org/10.5678/New"), linked(".Work", right)],
+    [linked("https://doi.org/10.5678/New - Work")],
+    [linked(`${right}.`)],
+  ])("keeps ambiguous or equivalent links", (...runs) => {
+    const list = runs as Inline[];
+    const hrefs = list.map((part) => (part.kind === "text" ? part.href : undefined));
+    repairAddresses(list);
+    expect(list.map((part) => (part.kind === "text" ? part.href : undefined))).toEqual(hrefs);
   });
 });
 

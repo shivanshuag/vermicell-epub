@@ -2,7 +2,7 @@
 // added at a line end (or by a font's spacing) are repaired where the text under a link is the
 // link's own address. W-1931 Link targets written so that a reader can open them.
 
-import type { Inline } from "../types.ts";
+import type { Inline, Line } from "../types.ts";
 
 /** Spaces, soft hyphens and invisible break marks: never part of a printed address. */
 const BLANK = /[\s­​-‏⁠﻿]/u;
@@ -16,6 +16,15 @@ const RESOLVER = /(?:(?:https?:\/\/)?(?:(?:www|dx)\.)?doi\.org\/|doi:)$/i;
 const SCHEME = /^(?:https?:\/\/)?(?:www\.)?/i;
 /** What the DOI links of one list have in common: the resolver and the publisher's number. */
 const SHARED_START = /^(?:https?:\/\/)?(?:(?:www|dx)\.)?(?:doi\.org\/?)?(?:10\.?)?(?:\d{4,9}\/)?/;
+/** W-2572: unambiguous, plain DOI resolver paths without a query or fragment. */
+const DOI_URL =
+  /^https?:\/\/(?:(?:www|dx)\.)?doi\.org\/(10\.\d{4,9}\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)$/i;
+const DOI_LABEL = /^doi:\s*/i;
+const DOI_RESOLVER = "https://doi.org/";
+const BEFORE_DOI = /[\s([{“"']$/u;
+const AFTER_DOI_CONTINUATION =
+  /^(?:[\p{L}\p{N}]|\s*[-_/\p{Ps}#%&=+@\\]|\s*[\p{Pe}.:;?,]+[\p{L}\p{N}\p{Ps}#%_/+=-])/u;
+
 /** Fewest characters of an address (spaces and hyphens apart) that count as one. */
 const ADDRESS_MIN_CHARS = 6;
 
@@ -120,36 +129,106 @@ export function repairAddress(text: string, url: string): string[] | undefined {
 type TextInline = Extract<Inline, { kind: "text" }>;
 const isText = (i: Inline | undefined): i is TextInline => i?.kind === "text";
 
+/** W-2572: punctuation and small spelling discrepancies may be defects in the printed label. */
+function conflictingDoi(printed: string, target: string): boolean {
+  const withoutPunctuation = (doi: string) => doi.toLowerCase().replace(/[._-]/g, "");
+  const a = withoutPunctuation(printed);
+  const b = withoutPunctuation(target);
+  if (a.startsWith(b) || b.startsWith(a)) return false;
+  if (a.length === b.length) {
+    const differences = [...a].flatMap((char, i) => (char === b[i] ? [] : [i]));
+    const [first, second] = differences;
+    if (first === undefined || second === undefined) return false;
+    return differences.length > 2 || a[first] !== b[second] || a[second] !== b[first];
+  }
+  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a];
+  if (longer.length - shorter.length > 1) return true;
+  const mismatch = [...shorter].findIndex((char, i) => char !== longer[i]);
+  return longer.slice(mismatch + 1) !== shorter.slice(mismatch);
+}
+
+/** W-2572: keep the printed DOI text and replace only an unambiguously conflicting target. */
+function printedDoiTarget(
+  text: string,
+  href: string,
+  list: readonly Inline[],
+  start: number,
+  end: number,
+  pageLines: readonly Line[],
+): string | undefined {
+  const target = DOI_URL.exec(href)?.[1];
+  if (!target) return undefined;
+  const label = text.trim();
+  const address = label.replace(DOI_LABEL, DOI_RESOLVER);
+  const printed = DOI_URL.exec(address)?.[1];
+  if (!printed) return undefined;
+  if (!conflictingDoi(printed, target)) return undefined;
+  const folded = printed.toLowerCase();
+  const before = list[start - 1];
+  if (before?.kind === "page") return undefined;
+  if (isText(before) && before.text && !/^\s/u.test(text) && !BEFORE_DOI.test(before.text))
+    return undefined;
+  // Punctuation and its following character may be in separate styled runs.
+  let following = text.slice(text.trimEnd().length);
+  for (let i = end + 1; i < list.length; i++) {
+    const next = list[i];
+    if (!isText(next)) {
+      if (next?.kind === "page") return undefined;
+      break;
+    }
+    following += next.text;
+    if (/\S\s/u.test(following)) break;
+  }
+  if (AFTER_DOI_CONTINUATION.test(following)) return undefined;
+  let occurrences = 0;
+  for (const line of pageLines) {
+    occurrences += line.text.toLowerCase().split(folded).length - 1;
+    if (occurrences > 1) return undefined;
+  }
+  return DOI_RESOLVER + printed;
+}
+
 /**
  * W-1933: repairs each linked address of an inline list in place, and links the marks between
- * the pieces of one address (a PDF often has one link per piece). Returns how many it repaired.
+ * the pieces of one address (a PDF often has one link per piece). Counts spelling repairs
+ * and W-2572 DOI retargets separately.
  * With `asPrinted` the words stay as they are, and only the links are joined.
  */
-export function repairAddresses(list: Inline[], asPrinted = false): number {
-  let repaired = 0;
+export function repairAddresses(
+  list: Inline[],
+  asPrinted = false,
+  pageLines: readonly Line[] | null = [],
+): { addresses: number; doiTargets: number } {
+  let addresses = 0;
+  let doiTargets = 0;
   let seen = false;
   for (let i = 0; i < list.length; i++) {
     const first = list[i];
     if (!isText(first) || !first.href || !/^https?:/i.test(first.href)) continue;
-    const href = first.href;
+    const originalHref = first.href;
     // The run of pieces with this target; between them only marks, spaces and a page turn.
     let end = i;
     for (let j = i + 1; j < list.length; j++) {
       const x = list[j] as Inline;
       if (x.kind === "page") continue;
       if (!isText(x)) break;
-      if (x.href === href) end = j;
+      if (x.href === originalHref) end = j;
       else if (x.href || !PUNCTUATION.test(x.text)) break;
     }
     const pieces = list.slice(i, end + 1).filter(isText);
     const whole = pieces.map((p) => p.text).join("");
-    const repairable = repairAddress(whole, href);
+    const corrected =
+      pageLines &&
+      pieces.length === end - i + 1 &&
+      pieces.every((piece) => piece.href === originalHref)
+        ? printedDoiTarget(whole, originalHref, list, i, end, pageLines)
+        : undefined;
+    const href = corrected ?? originalHref;
+    const repairable = corrected ? undefined : repairAddress(whole, href);
     const fixed = asPrinted ? undefined : repairable;
-    const joined =
-      repairable ?? (matchesAddress(whole, href) ? [...Array(whole.length).keys()] : undefined);
-    if (joined) {
+    if (corrected || repairable || matchesAddress(whole, href)) {
       seen = true;
-      end += linkStart(list, i, whole, href);
+      if (!corrected) end += linkStart(list, i, whole, href);
       let pos = 0;
       for (const p of pieces) {
         const n = p.text.length;
@@ -157,11 +236,12 @@ export function repairAddresses(list: Inline[], asPrinted = false): number {
         p.href = href;
         pos += n;
       }
-      if (fixed) repaired++;
+      if (fixed) addresses++;
+      if (corrected) doiTargets++;
     }
     i = end;
   }
-  if (!seen) return 0;
+  if (!seen) return { addresses, doiTargets };
   // One address is one link: neighbours of one target and one style become one text.
   for (let i = list.length - 1; i >= 0; i--) {
     const x = list[i];
@@ -176,7 +256,7 @@ export function repairAddresses(list: Inline[], asPrinted = false): number {
     prev.text += x.text;
     list.splice(i, 1);
   }
-  return repaired;
+  return { addresses, doiTargets };
 }
 
 /**

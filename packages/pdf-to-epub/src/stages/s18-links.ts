@@ -38,8 +38,10 @@ export interface PlaceLinksResult {
   internal: number;
   external: number;
   dropped: number;
-  /** W-1933: printed addresses set right from their link. */
+  /** W-1933: repaired printed address spelling. */
   addresses: number;
+  /** W-2572: retargeted printed DOIs. */
+  doiTargets: number;
   warnings: string[];
 }
 
@@ -977,7 +979,9 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
   if (dropped) warnings.push(`link-dropped: ${dropped} PDF links were not kept`);
   // W-1933: only blocks that took a link here, which are copies.
   let addresses = 0;
-  if (external)
+  let doiTargets = 0;
+  if (external) {
+    const pagesByIndex = new Map(input.pages.map((page) => [page.index, page]));
     for (const b of cloned) {
       const block = blocks[b] as Block;
       // A table's cells keep their words: an address made whole is one long word, and the
@@ -985,9 +989,27 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       const cells = new Set(
         block.kind === "figure" ? block.grid?.rows.flatMap((r) => r.map((c) => c.content)) : [],
       );
-      for (const list of linkLists(block)) addresses += repairAddresses(list, cells.has(list));
+      const lists = linkLists(block);
+      // A link can belong to a later source page even when its list has no page marker.
+      // Check all plausible pages for another occurrence and abstain if any is unavailable.
+      const pageIndices = new Set([
+        block.pageIndex,
+        ...(block.lines ?? []).map((l) => l.pageIndex),
+      ]);
+      for (const list of lists)
+        for (const inline of list) if (inline.kind === "page") pageIndices.add(inline.pageIndex);
+      const sourcePages = [...pageIndices].map((index) => pagesByIndex.get(index));
+      const sourceLines = sourcePages.every((page) => page !== undefined)
+        ? sourcePages.flatMap(lineLists)
+        : null;
+      for (const list of lists) {
+        const counts = repairAddresses(list, cells.has(list), sourceLines);
+        addresses += counts.addresses;
+        doiTargets += counts.doiTargets;
+      }
     }
-  return { blocks, internal, external, dropped, addresses, warnings };
+  }
+  return { blocks, internal, external, dropped, addresses, doiTargets, warnings };
 }
 
 /**
