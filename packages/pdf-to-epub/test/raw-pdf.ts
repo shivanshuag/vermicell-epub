@@ -6,6 +6,8 @@
 export interface RawPage {
   /** The page's content stream. */
   content: string;
+  /** Replacement font dictionary for /F1. */
+  font?: string;
   /** More entries for the page's /Resources dictionary (after /Font). */
   resources?: string;
   /** Objects 7, 8, …: a dictionary, or a dictionary and its stream data. */
@@ -24,7 +26,7 @@ export function rawPdf(page: RawPage): Uint8Array {
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 6 0 R` +
       ` /Resources << /Font << /F1 4 0 R /F2 5 0 R >> ${page.resources ?? ""} >>` +
       `${page.annots ? ` /Annots [${page.annots}]` : ""} >>`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    page.font ?? "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>",
     stream("", page.content),
     ...(page.objects ?? []).map((o) => (typeof o === "string" ? o : stream(o.dict, o.stream))),

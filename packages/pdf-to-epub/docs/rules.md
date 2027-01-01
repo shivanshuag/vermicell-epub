@@ -1879,6 +1879,21 @@ already split by the extractor alone. Keep the joined item when a thin rule acro
 item's vertical band has nearby text above and below it. A stacked fraction can depend on
 the joined item's character count to set the row baseline, even elsewhere on that row.
 
+*(Changed in the paint-position replay.)* A left anchor may also follow another show from a
+known position without a new text move. Use finite horizontal glyph advances and spacing in
+an ordinary font to compute its origin. Keep the digit and following draw explicitly
+positioned. Graphics restore requires a new absolute text origin before replay resumes.
+ExtGState font changes and invalid fonts whose advances pdf.js renders differently
+leave the left anchor unknown.
+
+*(Changed in R220.)* Include an inferred space between painted glyphs when their net
+forward gap, including character spacing and horizontal scaling, agrees with the
+extractor’s in-flow spacing. When the continuation paint reaches the end of the decoded
+item, match its full remaining text so a repeated formula earlier in the item cannot
+take the lowered position. Measure that edge before the last glyph’s character spacing.
+Also allow the suffix produced by W-760 tracking cleanup, which removes inferred
+spaces using the painted character spacing and TJ moves.
+
 **W-2181 A sign drawn larger than the words after it.** *(New in WP-ID, extractor
 `splitScriptHeads`, after W-1785.)* Some fonts draw "®", "™", "©" or "℠" small in their square, so a
 page sets the sign larger than its words ("®" at 13 pt before words at 7). pdf.js joins it with the
@@ -9713,6 +9728,16 @@ read "archeo- logia", "Mana- gement", "o pe- ríodo" wherever the line broke the
 could go wrong:* a true dash set without a space after a word in another style, at a line's end;
 it then follows W-52 like a hyphen after that word.
 
+*(Changed in R279.)* When a hyphenated suffix immediately follows a numeric subscript,
+look for the entire contiguous compound mid-line. Stop at whitespace, link changes,
+superscripts, nonnumeric subscripts, or code. Keep a hard line-end hyphen if the exact
+full compound occurs more often than its full joined spelling. This evidence applies
+only at that break. The ordinary suffix still determines the document's hyphenation
+vote and decides breaks without positive full-compound evidence.
+
+*(Changed in R293.)* The local comparison counts only contiguous spellings. Images, note references and
+link changes are boundaries, and consecutive hyphens retain their count.
+
 **W-1210 Notes set close under the text are found by their references.** *(New in WP-BT; S8
 `bookNoteSize`, `referencedFoot`, `closeZone`, S15's W-74 join; changes W-33 and W-74.)* Many
 typeset books put their notes right under the text: no gap of a line pitch, no rule, and a
@@ -15006,3 +15031,5 @@ allowing the ordinary overprint tolerance. Require horizontal left-to-right item
 a shared prose and base baseline. Append the mark to the selected letter and retain
 the recorded spaces. Otherwise keep W-07 ownership. A matching font alone could move
 a genuine word-final accent or mistake a mark on a nearby line for the letter's accent.
+
+*(Changed in R261, W-2610.)* When the right draw covers only the beginning of the remaining item, compare its complete available prefix both with and without verified tracking cleanup. This preserves the measured script when inferred tracking spaces are absent from the extracted item.

@@ -1055,6 +1055,7 @@ async function readPage(
     painting,
     drawn.names,
     lowered,
+    page.commonObjs,
   );
   const clipped: NonNullable<ItemsPage["dropped"]> = dropClippedText(text, vt, textOrigins);
   // W-2062: text under an opaque shape shows nothing.
@@ -1550,7 +1551,7 @@ interface LoweredDigits {
   left: DigitDraw;
   leftLength?: number;
   digit: DigitDraw;
-  right?: DigitDraw;
+  right?: DigitDraw & { fullText?: string; trackedText?: string };
 }
 
 const LOWERED_CONTEXT = 16;
@@ -1558,6 +1559,8 @@ const LOWERED_MAX_DIGITS = 8;
 const LOWERED_JOIN = 0.12;
 const LOWERED_SAME = 0.01;
 const LOWERED_SPACE = 1;
+// Match pdf.js's in-flow word space range, in em, for advances within a TJ draw.
+const LOWERED_WORD_GAP = [0.102, 0.6] as const;
 const LOWERED_RATIO = [0.4, 0.85] as const;
 const LOWERED_SHIFT = [0.08, 0.6] as const;
 
@@ -1567,7 +1570,37 @@ interface PositionedDigitDraw {
   order: number;
   clip: Clip | undefined;
   glyphs: GlyphOrMove[];
-  metrics: { size: number; tc: number; tw: number; th: number; rise: number };
+  metrics: { size: number; tc: number; tw: number; th: number; rise: number; advanceScale: number };
+}
+
+// W-2610: recover the origin of a show following a measurable horizontal show.
+function digitDrawAdvance(draw: PositionedDigitDraw, fonts?: PDFPageProxy["commonObjs"]) {
+  if (!fonts?.has(draw.font)) return;
+  const font = fonts.get(draw.font) as {
+    vertical?: boolean;
+    isType3Font?: boolean;
+    isInvalidPDFjsFont?: boolean;
+    fontMatrix?: number[];
+  };
+  if (
+    font.vertical ||
+    font.isType3Font ||
+    font.isInvalidPDFjsFont ||
+    (font.fontMatrix?.[0] ?? 0.001) !== 0.001
+  )
+    return;
+  const { size, tc, tw, advanceScale } = draw.metrics;
+  if (!(size > 0 && advanceScale > 0)) return;
+  let advance = 0;
+  for (const glyph of draw.glyphs) {
+    if (typeof glyph === "number") advance -= (glyph / 1000) * size;
+    else {
+      if (!glyph || !("width" in glyph) || typeof glyph.width !== "number") return;
+      advance += glyphAdvance({ width: glyph.width, isSpace: glyph.isSpace }, size, tc, tw);
+    }
+  }
+  const distance = draw.m[0] * advanceScale * advance;
+  if (Number.isFinite(distance)) return distance;
 }
 
 function glyphsAreLowered(left: PositionedDigitDraw, draw: PositionedDigitDraw): boolean {
@@ -1597,12 +1630,28 @@ function measureDigitDraw(draw: PositionedDigitDraw, names?: ReadonlyMap<object,
   let start: number | undefined;
   let trailing = 0;
   let inkEnd = 0;
+  let text = "";
   for (const glyph of glyphs) {
     if (typeof glyph === "number") {
       advance -= (glyph / 1000) * size;
       continue;
     }
-    if (!glyph) continue;
+    if (!glyph) {
+      text += " ";
+      continue;
+    }
+    const decoded = names?.get(glyph) ?? glyph.unicode ?? " ";
+    // The extractor measures from the previous glyph's width, before character spacing.
+    const gap = ((advance - trailing + tc) * th) / size;
+    if (
+      text &&
+      !/\s$/u.test(text) &&
+      /^\S/u.test(decoded) &&
+      gap > LOWERED_WORD_GAP[0] &&
+      gap <= LOWERED_WORD_GAP[1]
+    )
+      text += " ";
+    text += decoded;
     start ??= advance;
     advance += glyphAdvance(glyph, size, tc, tw);
     trailing = advance;
@@ -1631,7 +1680,7 @@ function measureDigitDraw(draw: PositionedDigitDraw, names?: ReadonlyMap<object,
     inkEnd: m[4] + inkEnd * horizontal,
     font,
     order,
-    text: drawnText(glyphs, names),
+    text,
   };
 }
 
@@ -1702,8 +1751,25 @@ function matchingDigits(it: RawItem, { left, leftLength, digit, right }: Lowered
         continuation = after.trimStart();
       const chars = Math.min(continuation.length, paintedAfter.length, LOWERED_CONTEXT);
       const maxGap = /^\s/u.test(after) ? LOWERED_SPACE * it.size : tolerance;
-      if (!chars || gap > maxGap || continuation.slice(0, chars) !== paintedAfter.slice(0, chars))
-        continue;
+      if (!chars || gap > maxGap) continue;
+      if (right.fullText !== undefined && Math.abs(right.inkEnd - end) < tolerance) {
+        const suffix = continuation.trimEnd();
+        if (
+          suffix !== (trailing + right.fullText).trimEnd() &&
+          (right.trackedText === undefined || suffix !== (trailing + right.trackedText).trimEnd())
+        )
+          continue;
+      } else if (continuation.slice(0, chars) !== paintedAfter.slice(0, chars)) {
+        // W-2610: the right draw can end before the item and still have tracking removed.
+        if (right.trackedText === undefined) continue;
+        const trackedAfter = trailing + right.trackedText.slice(0, LOWERED_CONTEXT);
+        const trackedChars = Math.min(continuation.length, trackedAfter.length, LOWERED_CONTEXT);
+        if (
+          !trackedChars ||
+          continuation.slice(0, trackedChars) !== trackedAfter.slice(0, trackedChars)
+        )
+          continue;
+      }
       // Retain an advance gap for an unpainted word space so the next stage can read it.
       resume = /^\s/u.test(after) ? digit.inkEnd : right.x;
     } else if (Math.abs(digit.end - end) >= tolerance || digit.inkEnd > end + same) continue;
@@ -3331,11 +3397,12 @@ function textPen(OPS: Pdfjs["OPS"]) {
     tc: number;
     tw: number;
     th: number;
+    advanceScale: number;
     mode: number;
     rise: number;
   };
   const start: Matrix = [1, 0, 0, 1, 0, 0];
-  let st: State = { ctm: start, size: 0, tc: 0, tw: 0, th: 1, mode: 0, rise: 0 };
+  let st: State = { ctm: start, size: 0, tc: 0, tw: 0, th: 1, advanceScale: 1, mode: 0, rise: 0 };
   const stack: State[] = [];
   let marks = 0;
   let tm = start;
@@ -3397,8 +3464,10 @@ function textPen(OPS: Pdfjs["OPS"]) {
       else if (fn === OPS.setFont) st.size = n(1);
       else if (fn === OPS.setCharSpacing) st.tc = n(0);
       else if (fn === OPS.setWordSpacing) st.tw = n(0);
-      else if (fn === OPS.setHScale) st.th = (n(0) || 100) / 100;
-      else if (fn === OPS.setTextRenderingMode) st.mode = n(0);
+      else if (fn === OPS.setHScale) {
+        st.advanceScale = Number(args[0]) / 100;
+        st.th = (n(0) || 100) / 100;
+      } else if (fn === OPS.setTextRenderingMode) st.mode = n(0);
       else if (fn === OPS.setTextRise) st.rise = n(0);
       else if (
         fn === OPS.beginMarkedContent ||
@@ -3420,7 +3489,14 @@ function textPen(OPS: Pdfjs["OPS"]) {
       return (before) => near(from, at, before);
     },
     // W-2610: use the same rise, spacing and glyph advances for a positioned draw.
-    metrics: () => ({ size: st.size, tc: st.tc, tw: st.tw, th: st.th, rise: st.rise }),
+    metrics: () => ({
+      size: st.size,
+      tc: st.tc,
+      tw: st.tw,
+      th: st.th,
+      rise: st.rise,
+      advanceScale: st.advanceScale,
+    }),
     /** W-2077: how the last glyph shown stands from the end of the one before it. */
     offset: () => (step ? offset(step.from, step.to) : undefined),
     /** W-2306: where the last glyph shown stands, as a text item says it. */
@@ -4274,19 +4350,27 @@ function trackedItems(
   const spaced = words.some((e) => letterSpaced(e.str));
   const set = shown.some((s) => s.spacing >= TRACKING_MIN_EM || movedApart(s.glyphs));
   if (!spaced && !set) return items;
-  const drawn: Drawn[] = shown.map(({ glyphs, spacing, font }) => {
-    // W-1181: glyphs read from their names count as the items have them.
-    const list = glyphs.map((g) => {
-      const name = g && typeof g === "object" ? names?.get(g) : undefined;
-      return name === undefined ? g : { ...(g as object), unicode: name };
-    });
-    return Object.assign(drawnOp(list, spacing), { font });
-  });
+  const drawn = shown.map(({ glyphs, spacing, font }) =>
+    Object.assign(trackingDraw(glyphs, spacing, names), { font }),
+  );
   if (!spaced && !drawn.some((d) => d.tracked)) return items;
   const fixed = closeTracking(words, drawn);
   if (fixed === words) return items;
   let k = 0;
   return items.map((e) => (isMarker(e) ? e : (fixed[k++] as GlyphEntry)));
+}
+
+/** W-1181: glyphs read from their names count as the items have them. */
+function trackingDraw(
+  glyphs: readonly GlyphOrMove[],
+  spacing: number,
+  names?: ReadonlyMap<object, string>,
+): Drawn {
+  const list = glyphs.map((g) => {
+    const name = g && typeof g === "object" ? names?.get(g) : undefined;
+    return name === undefined ? g : { ...(g as object), unicode: name };
+  });
+  return drawnOp(list, spacing);
 }
 
 /** W-2145: glyphs of one advance width that make a font one of a single width without its flag. */
@@ -5020,6 +5104,7 @@ function readImages(
   /** W-2290: the glyphs read as another text, which the text items now hold. */
   names?: Map<object, string>,
   lowered?: LoweredDigits[],
+  fonts?: PDFPageProxy["commonObjs"],
 ): RawImage[] {
   const OPS = pdfjs.OPS;
   const images: RawImage[] = [];
@@ -5030,7 +5115,7 @@ function readImages(
   let leading = 0;
   // W-133 (changed in WP-D): the font size, so a run is tested by the height of its glyphs.
   let fontSize = 0;
-  // After a run is shown the text position has moved by its advance, which is not followed.
+  // Track explicit placement separately from a left anchor recovered after a previous show.
   let placed = false;
   const moveTo = (tx: number, ty: number) => {
     tlm = multiply(tlm, [1, 0, 0, 1, tx, ty]);
@@ -5054,6 +5139,10 @@ function readImages(
   const pen = lowered && textPen(OPS);
   let priorPaint: PositionedDigitDraw | undefined;
   let pendingDigit: LoweredDigits | undefined;
+  let priorPaintCtm: Matrix | undefined;
+  let priorPaintDerived = false;
+  let advanceFontKnown = true;
+  let advancePositionKnown = true;
   let digitFormDepth = 0;
   let digitScopeSafe = true;
   let digitLeadingKnown = true;
@@ -5068,8 +5157,19 @@ function readImages(
   };
   const recordDigits = (glyphs: unknown, m: Matrix, eligible: boolean) => {
     if (!lowered || !pen || digitFormDepth || !digitScopeSafe) return;
+    const advance =
+      !placed &&
+      advancePositionKnown &&
+      advanceFontKnown &&
+      priorPaint?.font === font &&
+      priorPaintCtm === ctm
+        ? digitDrawAdvance(priorPaint, fonts)
+        : undefined;
+    const x = placed ? m[4] : (priorPaint?.m[4] ?? NaN) + (advance ?? NaN);
     const draw =
       eligible &&
+      Number.isFinite(x) &&
+      (placed || pen.metrics().advanceScale > 0) &&
       digitPositionKnown &&
       mode === 0 &&
       opaque() &&
@@ -5078,15 +5178,40 @@ function readImages(
       m[2] === 0 &&
       m[0] > 0 &&
       m[3] < 0
-        ? { m, font, order, clip, glyphs, metrics: pen.metrics() }
+        ? {
+            m: placed ? m : ([m[0], m[1], m[2], m[3], x, m[5]] as Matrix),
+            font,
+            order,
+            clip,
+            glyphs,
+            metrics: pen.metrics(),
+          }
         : undefined;
     if (pendingDigit) {
-      const right = draw && measureDigitDraw(draw, names);
-      if (right) right.text = right.text.slice(0, LOWERED_CONTEXT);
-      lowered.push({ ...pendingDigit, right });
+      const right = placed && draw ? measureDigitDraw(draw, names) : undefined;
+      // W-760 cleanup can remove inferred spaces within this draw. Its word gaps
+      // account for both character spacing and TJ moves.
+      const tracking =
+        right && draw
+          ? trackingDraw(draw.glyphs, draw.metrics.tc / draw.metrics.size, names)
+          : undefined;
+      const trackedText =
+        right && tracking ? closeTracking([{ str: right.text }], [tracking])[0]?.str : undefined;
+      lowered.push({
+        ...pendingDigit,
+        right: right &&
+          draw && {
+            ...right,
+            // pdf.js stops at the last glyph width, before its character spacing.
+            inkEnd: right.inkEnd - draw.metrics.tc * draw.metrics.th * draw.m[0],
+            text: right.text.slice(0, LOWERED_CONTEXT),
+            fullText: right.text,
+            trackedText,
+          },
+      });
       pendingDigit = undefined;
     }
-    if (priorPaint && draw && glyphsAreLowered(priorPaint, draw)) {
+    if (placed && priorPaint && draw && glyphsAreLowered(priorPaint, draw)) {
       const digit = measureDigitDraw(draw, names);
       if (digit && /^\d+\s*$/u.test(digit.text)) {
         const left = measureDigitDraw(priorPaint, names);
@@ -5099,6 +5224,8 @@ function readImages(
       }
     }
     priorPaint = draw;
+    priorPaintCtm = ctm;
+    priorPaintDerived = !placed;
   };
 
   const spellRun = (glyphs: unknown) => {
@@ -5121,7 +5248,7 @@ function readImages(
       const top = apply(m, 0, fontSize)[1];
       const out = clip !== undefined && outsideClip(clip, x, y, top);
       const paper = mode === 0 && !blended() && PAPER_FILL.test(fill);
-      recordDigits(glyphs, m, placed && !out && !paper);
+      recordDigits(glyphs, m, !out && !paper);
       if (placed)
         textOrigins.push({
           x,
@@ -5285,6 +5412,9 @@ function readImages(
         });
         break;
       case OPS.restore: {
+        // Graphics restore can rewind the text pen. Wait for a new absolute origin.
+        advancePositionKnown = false;
+        if (priorPaintDerived) priorPaint = undefined;
         const top = stack.pop();
         if (top) ({ ctm, clip } = top);
         if (top?.fill !== undefined) fill = top.fill;
@@ -5316,6 +5446,11 @@ function readImages(
           else if (key === "SMask") blend = { ...blend, mask: value !== false };
           else if (key === "TR") blend = { ...blend, transfer: value != null };
           else if (key === "ca") alpha = Number(value);
+          // The text pen does not track fonts set through graphics state.
+          else if (key === "Font" && lowered) {
+            advanceFontKnown = false;
+            if (priorPaintDerived) priorPaint = undefined;
+          }
         }
         break;
       case OPS.transform:
@@ -5380,12 +5515,17 @@ function readImages(
         }
         break;
       }
+      case OPS.endText:
+        priorPaintCtm = undefined;
+        break;
       case OPS.beginText:
+        advancePositionKnown = true;
         if (!digitFormDepth) digitPositionKnown = true;
         tm = tlm = [1, 0, 0, 1, 0, 0];
         placed = true;
         break;
       case OPS.setTextMatrix: {
+        advancePositionKnown = true;
         if (!digitFormDepth) digitPositionKnown = true;
         const m = (args?.[0] && typeof args[0] === "object" ? args[0] : args) as ArrayLike<number>;
         tm = tlm = Array.from(m).slice(0, 6) as Matrix;

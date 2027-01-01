@@ -60,6 +60,8 @@ export interface Lexicon {
   words: Map<string, number>;
   /** Hyphenated compounds that occur mid-line. */
   compounds: Map<string, number>;
+  /** Whole digit-bearing compounds for the local W-1200 comparison. */
+  exactCompounds?: Map<string, number>;
   /** Mid-line dashes with a space on both sides, and with none (W-53). */
   dashes: { spaced: number; unspaced: number };
   /** W-707: words seen starting in lower case (folded), when counted. */
@@ -129,15 +131,40 @@ function flatText(inlines: Inline[]): string {
 
 const TOKEN = /[\p{L}\p{M}\p{N}'’\-‐\uFFFF]+/gu;
 
+/** Count real spellings separately from W-51's spelling and dash heuristics. */
+function countExactCompounds(inlines: Inline[], out: Map<string, number>): void {
+  let text = "";
+  let previous: TextInline | undefined;
+  for (const inline of inlines) {
+    if (inline.kind === "text") {
+      if (previous && previous.href !== inline.href) text += " ";
+      text += inline.text;
+      previous = inline;
+    } else if (inline.kind === "join") {
+      text += JOIN;
+    } else if (inline.kind !== "page") {
+      text += " ";
+      previous = undefined;
+    }
+  }
+  for (const [match] of text.matchAll(TOKEN)) {
+    if (match.includes(JOIN) || !/\p{Nd}/u.test(match)) continue;
+    const token = match.replace(/^['\-‐]+|['\-‐]+$/g, "");
+    if (/[-‐]/u.test(token)) bump(out, fold(token.replaceAll("‐", "-")));
+  }
+}
+
 /** W-51: count whole tokens and mid-line compounds once per book, after S12. */
 export function buildLexicon(blocks: Block[]): Lexicon {
   const words = new Map<string, number>();
   const compounds = new Map<string, number>();
+  const exactCompounds = new Map<string, number>();
   const lower = new Map<string, number>();
   const suspended = new Map<string, Set<string>>();
   const dashes = { spaced: 0, unspaced: 0 };
   forEachInlines(blocks, (inlines) => {
     const text = flatText(inlines);
+    if (/\p{Nd}/u.test(text) && /[-‐]/u.test(text)) countExactCompounds(inlines, exactCompounds);
     for (const m of text.matchAll(TOKEN)) {
       // The halves of a line-end-hyphenated word are not evidence for themselves (W-51).
       if (m[0].includes(JOIN)) continue;
@@ -162,7 +189,7 @@ export function buildLexicon(blocks: Block[]): Lexicon {
     // W-53: mid-line dash style. Em dashes (or "--") decide; en dashes only when there are none.
     countDashes(text, dashes);
   });
-  return { words, compounds, dashes, lower, suspended };
+  return { words, compounds, exactCompounds, dashes, lower, suspended };
 }
 
 function countDashes(text: string, out: { spaced: number; unspaced: number }) {
@@ -381,7 +408,7 @@ export function resolveHyphens(
       }
       const { before, after } = words;
       capitals ??= !/\p{Ll}/u.test(inlineText(inlines));
-      const decision = decideHyphen(
+      let decision = decideHyphen(
         before,
         after,
         lexicon,
@@ -389,6 +416,14 @@ export function resolveHyphens(
         unhyphenated,
         capitals,
       );
+      if (
+        decision.join &&
+        last !== SOFT_HYPHEN &&
+        next &&
+        hasSubscriptCompound(inlines, prev, next, prevText, after, lexicon)
+      ) {
+        decision = { join: false, step: "compound" };
+      }
       if (
         decision.join &&
         decision.step === "no-evidence" &&
@@ -504,9 +539,58 @@ function doesNotHyphenate(blocks: Block[], lexicon: Lexicon): boolean {
  * charge's minus, a note's marker) and code are never read this way.
  */
 function wordBefore(inlines: Inline[], prev: TextInline, prevText: string): string {
+  const index = inlines.indexOf(prev);
   if ([...prevText].length !== 1 || !HYPHENS.has(prevText) || raised(prev)) return "";
-  const before = textBefore(inlines, inlines.indexOf(prev));
+  const before = textBefore(inlines, index);
   return before && !raised(before) && !before.style?.mono ? before.text : "";
+}
+
+/** W-1200: exact compound evidence can keep this break without entering the book's vote. */
+function hasSubscriptCompound(
+  inlines: Inline[],
+  prev: TextInline,
+  next: TextInline,
+  prevText: string,
+  after: string,
+  lexicon: Lexicon,
+): boolean {
+  if (
+    !/^[-‐][\p{L}\p{M}\p{N}\-‐]+$/u.test(prevText) ||
+    raised(prev) ||
+    raised(next) ||
+    prev.style?.mono ||
+    next.style?.mono ||
+    prev.href !== next.href
+  )
+    return false;
+
+  // A style boundary inside the right half can leave W-50 with only part of the token.
+  const continuation =
+    next.text.slice(after.length) || textAfter(inlines, inlines.indexOf(next) + 1)?.text || "";
+  if (/^[\p{L}\p{M}\p{N}'’\-‐]/u.test(continuation)) return false;
+
+  const index = inlines.indexOf(prev);
+  const prior = inlines[index - 1];
+  if (prior?.kind !== "text" || !prior.style?.sub || !/^\p{Nd}+$/u.test(prior.text)) return false;
+
+  let prefix = "";
+  for (let k = index - 1; k >= 0; k--) {
+    const x = inlines[k];
+    if (x?.kind !== "text") break;
+    if (x.href !== prev.href || x.style?.mono || x.style?.sup) return false;
+    if (x.style?.sub && !/^\p{Nd}+$/u.test(x.text)) return false;
+    const suffix = /[\p{L}\p{M}\p{N}'’\-‐]+$/u.exec(x.text)?.[0] ?? "";
+    prefix = suffix + prefix;
+    if (suffix !== x.text) break;
+  }
+  if (!/^\p{L}/u.test(prefix)) return false;
+
+  const stem = fold((prefix + prevText.slice(0, -1)).replaceAll("‐", "-"));
+  const tail = fold(after.replaceAll("‐", "-"));
+  const apart = lexicon.exactCompounds?.get(`${stem}-${tail}`) ?? 0;
+  // The suffix starts with a hyphen, so both spellings still contain at least one hyphen.
+  const together = lexicon.exactCompounds?.get(stem + tail) ?? 0;
+  return apart > together;
 }
 
 const raised = (x: TextInline) => !!x.style?.sup || !!x.style?.sub;

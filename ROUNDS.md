@@ -477,3 +477,5 @@ out.
 | Article identifiers | 2026-12-31 | PDF. Recover missing DOIs from dated publication records and citations naming the full article title. Exclude reprint notices and credits in other columns (W-1992). |
 | HTTP link authorities | 2026-12-31 | PDF. Keep labels readable when an HTTP link has an invalid host or port (changes W-1931). |
 | Lowered digits in continuous text | 2026-12-31 | PDF. Open-set pages flattened lowered digits inside formulas. Recover their placement when adjacent glyphs and paint positions agree (W-2610). |
+| Adjacent text shows | 2026-12-31 | PDF. Recover a lowered digit's left anchor when the preceding horizontal show gives it a measurable origin (changes W-2610). |
+| Lowered digits before prose | 2026-12-31 | PDF. A formula’s last subscript could be flattened when the following words were spaced by text advances. Include measured word spaces when comparing the glyphs with the decoded item (W-2610). |

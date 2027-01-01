@@ -40,6 +40,116 @@ describe("S13 hyphenation (W-50…W-53)", () => {
     );
   });
 
+  it("uses compound evidence across a numeric subscript boundary (W-1200)", () => {
+    const run = (prefix: string, context: string, href?: string) => {
+      const p = textPara("");
+      p.content = [
+        { kind: "text", text: "from A" },
+        { kind: "text", text: "2", style: { sub: true } },
+        { kind: "text", text: prefix, href },
+        { kind: "join", mark: "hyphen" },
+        { kind: "text", text: "carrier", href },
+      ];
+      resolveHyphens([p, textPara(context)]);
+      return show(p.content);
+    };
+    expect(run("-AB-", "A2-AB-carrier")).toContain("-AB-carrier");
+    expect(run("-AB-", "A2-ABcarrier")).toContain("-ABcarrier");
+    expect(run(" AB-", "A2-AB-carrier")).toContain(" ABcarrier");
+    expect(run("-AB-", "ABcarrier A2-AB-carrier")).toContain("-AB-carrier");
+    expect(run("-AB-", "ABcarrier A2-ABcarrier A2-AB-carrier")).toContain("-ABcarrier");
+    expect(run("-AB-", "ABcarrier A2-AB-carrier", "https://example.org")).toContain("-ABcarrier");
+  });
+
+  it("requires contiguous compound evidence without repeated hyphens (W-1200)", () => {
+    const resolveWithEvidence = (evidence: ParagraphBlock) => {
+      const p: ParagraphBlock = {
+        ...textPara(""),
+        content: [
+          { kind: "text", text: "A" },
+          { kind: "text", text: "2", style: { sub: true } },
+          { kind: "text", text: "-AB-" },
+          { kind: "join", mark: "hyphen" },
+          { kind: "text", text: "carrier" },
+        ],
+      };
+      const result = resolveHyphens([p, textPara("ABcarrier"), evidence]);
+      expect(result.unhyphenated).toBe(false);
+      return show(p.content);
+    };
+    const split: ParagraphBlock = {
+      ...textPara(""),
+      content: [
+        { kind: "text", text: "A2-AB-" },
+        { kind: "image", imageId: "x", alt: "illustration" },
+        { kind: "text", text: "carrier" },
+      ],
+    };
+    const withNote: ParagraphBlock = {
+      ...textPara(""),
+      content: [
+        { kind: "text", text: "A2-AB-" },
+        { kind: "noteref", noteId: "n", marker: "1" },
+        { kind: "text", text: "carrier" },
+      ],
+    };
+    const linked: ParagraphBlock = {
+      ...textPara(""),
+      content: [
+        { kind: "text", text: "A2-AB-" },
+        { kind: "text", text: "carrier", href: "https://example.org" },
+      ],
+    };
+    expect([
+      resolveWithEvidence(textPara("A2-AB--carrier")),
+      resolveWithEvidence(split),
+      resolveWithEvidence(linked),
+      resolveWithEvidence(withNote),
+      resolveWithEvidence(textPara("A2-AB-carrier A2--ABcarrier")),
+      resolveWithEvidence(textPara("A2‐AB‐carrier A2‐ABcarrier")),
+    ]).toEqual([
+      "A2-ABcarrier",
+      "A2-ABcarrier",
+      "A2-ABcarrier",
+      "A2-ABcarrier",
+      "A2-AB-carrier",
+      "A2-ABcarrier",
+    ]);
+  });
+
+  it("preserves suffix evidence and document votes when recovering a full compound (W-1200)", () => {
+    const subscriptBreak = () => {
+      const p = textPara("");
+      p.content = [
+        { kind: "text", text: "from A" },
+        { kind: "text", text: "2", style: { sub: true } },
+        { kind: "text", text: "-AB-" },
+        { kind: "join", mark: "hyphen" },
+        { kind: "text", text: "carrier" },
+      ];
+      return p;
+    };
+    const suffix = subscriptBreak();
+    resolveHyphens([suffix, textPara("AB-carrier")]);
+    expect(show(suffix.content)).toContain("-AB-carrier");
+
+    const compound = subscriptBreak();
+    const lineBreak = (left: string, right: string) =>
+      para([line(left, 50, 60), line(right, 50, 72)]);
+    const unrelated = lineBreak("peri-", "pheral");
+    const result = resolveHyphens([
+      unrelated,
+      lineBreak("extra-", "ordinary"),
+      lineBreak("delib-", "erate"),
+      compound,
+      textPara("extraordinary deliberate ABcarrier A2-AB-carrier"),
+      ...Array.from({ length: 6 }, () => lineBreak("trans-", "criber")),
+    ]);
+    expect(result.unhyphenated).toBe(false);
+    expect(show(unrelated.content)).toBe("peripheral");
+    expect(show(compound.content)).toContain("-AB-carrier");
+  });
+
   it("keeps the hyphen before a capital or a digit", () => {
     expect(resolve(["the Anglo-", "Saxon kings"])).toBe("the Anglo-Saxon kings");
     expect(resolve(["in the non-", "Euclidean case"])).toBe("in the non-Euclidean case");
