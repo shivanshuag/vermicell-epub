@@ -7223,8 +7223,203 @@ export function detectPageFloats(
     const tables = ruledRtlTables(page, regions[0], B);
     if (tables) regions.splice(0, 1, ...tables);
   }
-  page.floats = regions;
-  return regions;
+  const plots = tag ? undefined : stackedPlots(page, regions, B);
+  page.floats = plots ?? regions;
+  return page.floats;
+}
+
+// W-2612: Two independently numbered plots can be closer to each other than to their captions.
+// Prefer the printed frames and scales to a graphics cluster spanning both plots.
+function stackedPlots(
+  page: PageLines,
+  regions: FloatRegion[],
+  em: number,
+): FloatRegion[] | undefined {
+  if (
+    !regions.length ||
+    regions.length > 2 ||
+    regions.some((f) => f.kind !== "figure") ||
+    page.rotated.length < 2
+  )
+    return;
+  const lines = page.lines.filter((l) => !l.furniture || l.furniture === "float");
+  const labels = lines.filter(
+    (l) => CAPTION_START.test(l.text.trim()) && KIND_OF_CAPTION(l.text) === "figure",
+  );
+  if (labels.length < 2) return;
+  const plots: { b: Box; axis: PageLines["rotated"]; caption: Line[]; first: Line }[] = [];
+  for (const path of page.paths ?? []) {
+    const b = path.box;
+    if (
+      !path.stroke ||
+      path.furniture ||
+      b.width < page.width / 2 ||
+      b.height < FLOAT_MIN_HEIGHT_EM * em
+    )
+      continue;
+    const axis = page.rotated.filter(
+      (r) => r.x < b.x && r.x >= b.x - 6 * em && r.y >= b.y && r.y <= bottom(b),
+    );
+    if (!axis.length) continue;
+    const ticks = lines.filter(
+      (l) =>
+        right(l.box) <= b.x + 1 &&
+        right(l.box) >= b.x - em &&
+        l.baseline >= b.y &&
+        l.baseline <= bottom(b) + em &&
+        /^[-−+]?\d+([.,]\d+)?%?$/.test(l.text.trim()),
+    );
+    if (ticks.length < 3) continue;
+    const side = labels.filter(
+      (l) =>
+        l.box.x > right(b) &&
+        l.box.x < right(b) + 3 * em &&
+        l.baseline >= b.y &&
+        l.baseline <= bottom(b),
+    );
+    const below = labels.filter(
+      (l) =>
+        l.box.x >= b.x - em &&
+        l.box.x < right(b) &&
+        l.box.y >= bottom(b) &&
+        l.box.y < bottom(b) + 6 * em,
+    );
+    if (side.length + below.length !== 1) continue;
+    const first = side[0] ?? below[0];
+    if (!first) continue;
+    const caption = lines
+      .filter(
+        (l) =>
+          l.row === first.row &&
+          l.box.x >= first.box.x &&
+          l.box.x <= right(first.box) + 2 * em &&
+          Math.abs(l.size - first.size) < 0.5,
+      )
+      .sort((a, b) => a.box.x - b.box.x);
+    for (const l of lines) {
+      const last = caption.at(-1);
+      if (
+        last &&
+        l.baseline > last.baseline + first.size / 2 &&
+        l.baseline - last.baseline < 1.6 * first.size &&
+        Math.abs(l.box.x - first.box.x) < first.size / 2 &&
+        Math.abs(l.size - first.size) < 0.5 &&
+        !labels.includes(l)
+      )
+        caption.push(l);
+    }
+    if (caption.length < 2 || caption[0] !== first) continue;
+    plots.push({ b, axis, caption, first });
+  }
+  plots.sort((a, b) => a.b.y - b.b.y);
+  const [upper, lower] = plots;
+  if (
+    plots.length !== 2 ||
+    !upper ||
+    !lower ||
+    bottom(upper.b) >= lower.b.y ||
+    upper.first.box.x < right(upper.b) ||
+    CAPTION_OPENS.exec(upper.first.text)?.[0] === CAPTION_OPENS.exec(lower.first.text)?.[0]
+  )
+    return;
+  // Never replace an unrelated region or treat a paragraph beneath an axis as ticks.
+  if (regions.some((f) => !plots.some(({ b }) => centreIn(b, f.box)))) return;
+  const result: FloatRegion[] = [];
+  const owners = new Map<Line, string>();
+  for (const { b, axis, caption, first } of plots) {
+    const left = Math.min(...axis.map((r) => r.x - r.height));
+    const limit = Math.min(
+      bottom(b) + 4 * em,
+      first.box.y > bottom(b) ? first.box.y : page.height,
+      b === upper.b ? lower.b.y - em : page.height,
+    );
+    const inside = lines.filter(
+      (l) =>
+        l.box.x >= left &&
+        l.baseline >= b.y &&
+        l.box.y < limit &&
+        right(l.box) <= right(b) + em &&
+        !caption.includes(l),
+    );
+    if (inside.some((l) => l.box.y >= bottom(b) && l.text.trim().split(/\s+/).length > 4)) return;
+    // A legend above a side caption has a stack of labels beside short line keys.
+    const column = lines.filter(
+      (l) =>
+        l.box.x >= first.box.x &&
+        l.box.y >= b.y &&
+        bottom(l.box) < first.box.y &&
+        first.box.x > right(b),
+    );
+    const keyed = column.filter((l) =>
+      page.paths?.some(
+        (p) =>
+          p.stroke &&
+          p.box.x > right(b) &&
+          p.box.width <= LEGEND_KEY_MAX_EM * em &&
+          p.box.width > em &&
+          p.box.height < 1 &&
+          right(p.box) <= l.box.x &&
+          l.box.x - right(p.box) < em &&
+          p.box.y >= l.box.y &&
+          p.box.y <= bottom(l.box),
+      ),
+    );
+    if (
+      keyed.length >= 2 &&
+      column.every((l) => keyed.includes(l) || (l === column[0] && l.text === l.text.toUpperCase()))
+    )
+      inside.push(...column);
+    const span = union([b, ...inside.map((l) => l.box)]);
+    const box = { ...span, x: left, width: right(span) - left };
+    const crop = padBox(box);
+    const mask =
+      right(crop) > first.box.x && first.box.x > right(b)
+        ? [padBox(union(caption.map((l) => l.box)))]
+        : undefined;
+    if (lines.some((l) => !inside.includes(l) && !caption.includes(l) && centreIn(l.box, crop)))
+      return;
+    const id = `float-p${page.index + 1}-${result.length + 1}`;
+    for (const l of inside) owners.set(l, id);
+    result.push({
+      kind: "figure",
+      pageIndex: page.index,
+      id,
+      box,
+      crop,
+      mask,
+      caption,
+      text: regionText(inside),
+      chart: true,
+      spanning: true,
+    });
+  }
+  const [top, base] = result;
+  if (!top?.crop || !base?.crop || bottom(top.crop) > base.crop.y) return;
+  // Commit ownership only after both crops pass. A caption painted over inside
+  // the plot stays in the rendered area, never in the reflowed text.
+  for (const l of lines) {
+    if (l.float) l.furniture = undefined;
+    l.float = owners.get(l);
+    if (l.float) l.furniture = "float";
+    l.caption = result.find((f) => f.caption?.includes(l))?.id;
+  }
+  for (const f of result) {
+    floatHints(f, page);
+    // A tab between the number and description is not a page gutter.
+    const [label, description] = f.caption ?? [];
+    if (label && description && label.row === description.row && description.runs[0]) {
+      label.runs = [
+        ...label.runs,
+        { ...description.runs[0], gapBefore: "space" },
+        ...description.runs.slice(1),
+      ];
+      label.text = `${label.text} ${description.text}`;
+      label.box = union([label.box, description.box]);
+      f.caption?.splice(1, 1);
+      page.lines = page.lines.filter((l) => l !== description);
+    }
+  }
+  return result;
 }
 
 function regionText(lines: Line[]) {

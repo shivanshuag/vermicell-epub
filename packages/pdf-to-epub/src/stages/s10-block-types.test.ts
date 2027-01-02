@@ -84,6 +84,28 @@ describe("S10 block types", () => {
     expect(heading([])).toBeDefined();
   });
 
+  it("keeps a complete inset caption available for attachment to its figure", () => {
+    const fonts = { F1: { id: "F1", name: "Body" }, F2: { id: "F2", name: "Other" } };
+    const lines = stack([
+      { c: [{ text: `${words(40)}.` }], s: { x: 80, right: 320 } },
+      { c: [{ text: "Measurements of the local", font: "F2" }], s: { x: 80, y: 300, right: 320 } },
+      { c: [{ text: "wind direction.", font: "F2" }], s: { x: 80, y: 312 } },
+    ]);
+    const zones = {
+      pageIndex: 0,
+      regions: [{ ...region(lines, 0), box: { x: 50, y: 90, width: 300, height: 610 } }],
+      notes: [],
+      continuesNote: false,
+    };
+    const kinds = () =>
+      classifyBlocks(zones, buildParagraphs(zones, stats()), stats(), ctx({ fonts })).blocks.map(
+        (b) => b.kind,
+      );
+    expect(kinds()).toContain("aside");
+    for (const l of lines.slice(1)) l.caption = "plot";
+    expect(kinds()).not.toContain("aside");
+  });
+
   it("takes a large bold title in another font for no aside (W-2333)", () => {
     const fonts = { F1: { id: "F1", name: "Body" }, F2: { id: "F2", name: "Other" } };
     const kinds = (size: number, bold: boolean) =>

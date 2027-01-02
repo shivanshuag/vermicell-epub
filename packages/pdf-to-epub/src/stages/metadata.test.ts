@@ -84,3 +84,24 @@ describe("metadata precedence (W-97) and PDF fallbacks (W-89)", () => {
     expect(a.identifiers).toEqual([{ scheme: "isbn", value: "978-0-00-000000-2" }]);
   });
 });
+
+it("unwraps complete XMP paragraphs before selecting a description (W-2614)", () => {
+  const text = "A journey across the river, the hills and the fields beyond.";
+  const read = (s: string, description?: string) =>
+    resolveMetadata({ description }, pdf({ xmp: { "dc:description": s } }), hash);
+  const wrapped = `<p class="lead">SUMMARY: ${text}</p>`;
+  expect(read(wrapped).metadata.description).toBe(text);
+  expect(read(wrapped).sources.description).toEqual({ value: text, source: "pdf" });
+  expect(read(`<p>${text}</p><p>A & B</p>`).metadata.description).toBe(`${text}\n\nA & B`);
+  expect(read(wrapped, wrapped).metadata.description).toBe(wrapped);
+  for (const s of [
+    `SUMMARY: ${text}`,
+    `<p>${text}`,
+    `<p>${text}</p> trailing`,
+    `<p>1 < 2. ${text}</p>`,
+  ])
+    expect(read(s).metadata.description).toBe(s);
+  expect(
+    read('<p class="description">SUMMARY: short synopsis</p>').metadata.description,
+  ).toBeUndefined();
+});

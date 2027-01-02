@@ -141,6 +141,7 @@ import {
   mapMathLetters,
   mathLetterRules,
 } from "./stages/s18-math-letters.ts";
+import { restoreNavLines } from "./stages/s18-nav-lines.ts";
 import {
   type Drop,
   furnitureDrops,
@@ -1695,6 +1696,8 @@ async function convertOnce<T>(
       }),
     );
     blocks = unlinkReferenceNumbers(links.blocks).blocks;
+    const breaks = restoreNavLines(blocks, headings.nav);
+    if (breaks) addRules({ "W-2613": breaks });
     if (links.addresses) addRules({ "W-1933": links.addresses });
     if (links.doiTargets) addRules({ "W-2572": links.doiTargets });
     // W-2361: icons with no text of their own that are links go. Only now are the links known.

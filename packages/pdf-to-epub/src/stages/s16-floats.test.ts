@@ -1156,3 +1156,74 @@ describe("W-2560 separately framed algorithms", () => {
     },
   );
 });
+
+describe("W-2612 stacked plots", () => {
+  function pair(second = "Figure 8.", axes = true) {
+    const paths: PathBox[] = [];
+    const lines = prose(0, 0, 4, 40);
+    for (const y of [110, 300]) {
+      paths.push({ box: { x: 60, y, width: 230, height: 145 }, stroke: true, fill: false });
+      for (let i = 0; i < 4; i++) lines.push(line(String(3 - i), 51, y + 4 + i * 47));
+      lines.push(line("May", 94, y + 157), line("June", 186, y + 157));
+    }
+    lines.push(
+      line("Figure 7.", 302, 207),
+      line("First", 352, 207),
+      line("series.", 302, 219),
+      line(second, 60, 477),
+      line("Second series.", 110, 477),
+      line("Another observation.", 60, 489),
+    );
+    return page(
+      0,
+      lines.sort((a, b) => a.baseline - b.baseline),
+      {
+        paths,
+        images: [
+          {
+            id: "series",
+            box: { x: 60, y: 300, width: 230, height: 145 },
+            pixelWidth: 920,
+            pixelHeight: 580,
+          },
+        ],
+        rotated: axes ? [run("Mass", 34, 190), run("Speed", 34, 380)] : [],
+      },
+    );
+  }
+  it("pairs a side and a bottom caption with separate axes, keeping ticks inside", () => {
+    const p = pair();
+    const fs = detectPageFloats(p, metrics(p));
+    expect(fs.map((f) => f.caption?.[0]?.text)).toEqual([
+      "Figure 7. First",
+      "Figure 8. Second series.",
+    ]);
+    const [top, bottom] = fs;
+    if (!top || !bottom) throw new Error("Missing plot");
+    expect(top.box.y + top.box.height).toBeLessThan(bottom.box.y);
+    expect(p.lines.filter((l) => l.text === "June").map((l) => l.float)).toEqual(
+      fs.map((f) => f.id),
+    );
+    expect(p.lines.slice(0, 4).every((l) => !l.float)).toBe(true);
+  });
+  it("keeps a duplicate label within the drawing and a keyed legend above its side caption", () => {
+    const p = pair();
+    const duplicate = line("Figure 7.", 82, 209);
+    const key = line("Observed", 333, 135);
+    p.lines.push(duplicate, key, line("Model", 333, 151));
+    p.lines.sort((a, b) => a.baseline - b.baseline);
+    p.paths?.push(rule(310, 131, 20), rule(310, 147, 20));
+    const [top] = detectPageFloats(p, metrics(p));
+    expect(top?.caption?.[0]?.text).toBe("Figure 7. First");
+    expect(duplicate.float).toBe(top?.id);
+    expect(key.float).toBe(top?.id);
+    expect(top?.mask).toHaveLength(1);
+  });
+
+  it("does not force a split without independent scales or captions", () => {
+    for (const p of [pair("Figure 7."), pair("Figure 8.", false)]) {
+      const fs = detectPageFloats(p, metrics(p));
+      expect(fs.some((f) => f.caption?.[0]?.text === "Figure 7. First")).toBe(false);
+    }
+  });
+});

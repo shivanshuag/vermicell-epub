@@ -63,6 +63,27 @@ export function loneNumbers<T extends { target: string }>(
     if (number) alone.set(i, digits(number));
     else if (b.source !== "tags" && (AMOUNT.test(text) || ROW.test(text))) gone.add(b.id);
   }
+  // W-2613. Consecutive chapter numbers on nonconsecutive pages cannot be ordinary folios.
+  const openers = [...alone].filter(([i]) => {
+    const h = blocks[i] as HeadingBlock;
+    return h.source === "outline" && blocks[i - 1]?.pageIndex !== h.pageIndex;
+  });
+  const chapters = new Set<number>();
+  for (const [j, [i, n]] of openers.entries()) {
+    const prior = openers[j - 1];
+    const page = blocks[i]?.pageIndex;
+    const prev = prior && blocks[prior[0]]?.pageIndex;
+    if (
+      prior &&
+      prior[1] + 1 === n &&
+      page !== undefined &&
+      prev !== undefined &&
+      page > prev + 1
+    ) {
+      chapters.add(prior[0]);
+      chapters.add(i);
+    }
+  }
   const series = (id: string, n: number) =>
     [...opens].some(([other, m]) => other !== id && m !== n && Math.abs(m - n) <= SERIES_GAP);
   for (const [i, n] of alone) {
@@ -88,7 +109,7 @@ export function loneNumbers<T extends { target: string }>(
       });
     const single =
       h.source !== "outline" && !isYear(n) && (!opensPage || n > 99) && !series(h.id, n);
-    if (small || row || folio || single) gone.add(h.id);
+    if ((small && !chapters.has(i)) || row || folio || single) gone.add(h.id);
   }
   if (gone.size) fire("W-2273", gone.size);
   return takeBack(blocks, nav, gone);

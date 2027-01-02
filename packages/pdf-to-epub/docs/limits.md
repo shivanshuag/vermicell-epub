@@ -2852,3 +2852,14 @@ checker's own (letter spacing, run-together words, broken text layers).
 | Limit | Value | File | Meaning | Rule | Origin |
 |---|---|---|---|---|---|
 | LOWERED_WORD_GAP | >0.102 to 0.6 font em | extract/pdfjs.ts | In-flow horizontal gap between consecutive glyphs after character spacing and scaling | W-2610 | pdf.js in-flow spacing bounds |
+
+### W-2612 Stacked plots
+
+| Measurement | Bound | Reason |
+|---|---|---|
+| Existing figures and frames | One or two figures, exactly two qualifying frames at least half a page wide | Avoid replacing other floats or a panel grid |
+| Vertical scale | Rotated text within six body em, three numeric tick labels within one em of the left edge and one point of overhang | Leave room for the axis title and its numbers |
+| Caption | Within three em beside or six em below, at least two pieces | Separate a nearby caption from another column |
+| Caption continuity | Same-row gap up to two em, subsequent steps between 0.5 and 1.6 caption em, left alignment within half an em and size difference under 0.5 point | Follow a hanging label and wrapped lines |
+| Axis labels | Four em below the frame, stopping one em before the next plot, at most four words per lower line | Keep short ticks and avoid taking prose |
+| Legend | Two horizontal keys wider than one em, under one point tall, each less than one em from its label | Distinguish keyed labels from body text |

@@ -5704,6 +5704,24 @@ order and leave the full title in its caption. Mark the start and end of each in
 a multi-character exponent remains a power in plain text. If the steps contain
 unreadable glyphs, use the ordinary caption fallback.
 
+**W-2612 Stacked plots with independent captions.** *(Stacked plots round, S16.)*
+A graphics cluster can span two nearby plots. An old caption painted over inside
+the first frame can then claim both, leaving the visible caption to become a heading.
+After ordinary figure detection, look for two vertically separate wide stroked frames,
+each with a rotated axis title, at least three numeric scale labels on the left and
+its own numbered caption. Require the upper caption on the right. Allow the lower
+caption beside or below its plot. Keep the existing reading on ambiguity, unrelated
+regions, overlapping crops or prose under the scale.
+
+Use the frames to bound the axis labels. Render the plot interior as printed, including
+any covering paint. The internal text remains accounted for as pictured text. Include
+a side legend when repeated line keys identify it, masking the external caption from
+the crop. Join the caption number to its same-row description before column detection.
+This does not handle unframed plots or replace the general covered-text rule.
+
+*(W-27, stacked plots round.)* An inset paragraph belonging entirely to one identified
+caption stays available to its figure even when it uses a different font.
+
 **W-114 Float regions.** *(New in paper round.)* After S5 and before S6, find on each page the
 rectangles whose text does not read as prose, and output each as a picture of that part of the
 page (rendered, not extracted):
@@ -12642,6 +12660,11 @@ sub-caption under the figure, and a "Figure 3" could have gone to
 equation (3) on that page. *How it could go wrong:* a caption that does not open with its kind
 and number is not found, and the destination is kept.
 
+*(W-1332, stacked plots round.)* When a whole anchor contains a plural figure or
+table label and a single number, use the same caption lookup as for a singular label.
+This includes the first link of a comma-separated list. Do not interpret several
+numbers in one anchor as a single destination.
+
 **W-1333 An elided particle opens a reference entry.** *(New in WP-DQ; S16 W-115's
 `AUTHOR_START`.)* An author-year entry may open with a surname after "d’" or "l’" ("d’Ascoli,
 S."). *Origin:* changes W-115. *Why:* the entry opened in lower case, so it was taken for the
@@ -15033,3 +15056,21 @@ the recorded spaces. Otherwise keep W-07 ownership. A matching font alone could 
 a genuine word-final accent or mistake a mark on a nearby line for the letter's accent.
 
 *(Changed in R261, W-2610.)* When the right draw covers only the beginning of the remaining item, compare its complete available prefix both with and without verified tracking cleanup. This preserves the measured script when inferred tracking spaces are absent from the extracted item.
+
+**W-2613 Numbered chapters and printed navigation.** *(S14, S18.)*
+When successive outline numbers open separate pages with at least one page between
+them, keep their headings even in small type. W-2273 still rejects rows and footers.
+For a paragraph made entirely of distinct internal navigation links, restore the
+printed line breaks when each line matches one link and its navigation label.
+Preserve page markers. Leave prose, inline lists and wrapped titles alone.
+
+**W-2614 Paragraph-wrapped PDF descriptions.** *(Metadata.)* When the complete XMP
+description consists of plain-text HTML paragraphs, unwrap them before evaluating
+the description fallback. Drop a leading SUMMARY label inside this wrapper only.
+Preserve plain text, unfamiliar markup and caller-supplied values. The EPUB writer
+continues to XML-escape the resulting text.
+
+*(W-1332, changed with W-2612.)* If moving a caption leaves a same-page figure
+or table reference pointing to its own paragraph, redirect a linked dotted number
+only to a unique attached caption of the matching kind and exact number. Do not
+infer a parent number, change a non-self destination or match a panel suffix.

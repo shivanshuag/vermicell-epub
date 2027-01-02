@@ -1026,3 +1026,69 @@ describe("W-1332 second endpoint of a figure range", () => {
     expect(inline.at(-1)).toMatchObject({ text: "–3" });
   });
 });
+
+it("routes a plural figure label and its first number together to the caption", () => {
+  const text = "Figs. 6, 7";
+  const picture: Block = {
+    kind: "figure",
+    id: "plot",
+    pageIndex: 0,
+    imageId: "img",
+    width: 1,
+    alt: "",
+    float: "figure",
+    caption: [{ kind: "text", text: "Figure 6. Data." }],
+  };
+  const out = placeLinks({
+    blocks: [para(text), picture],
+    pages: [
+      {
+        index: 0,
+        lines: [line(text, 60, 150)],
+        links: [
+          { box: { x: 60, y: 140, width: 35, height: 12 }, target: { pageIndex: 0, y: 150 } },
+        ],
+      },
+    ],
+  });
+  expect((out.blocks[0] as ParagraphBlock).content).toContainEqual({
+    kind: "text",
+    text: "Figs. 6",
+    href: "#plot",
+  });
+});
+
+it.each(["4.2", "4.20", "4.2a"])(
+  "resolves a dotted self-reference only to an exact caption %s",
+  (label) => {
+    const l = line("See Figure 4.2", 60, 150, {
+      runs: [run("See Figure ", 60, 150, { width: 50 }), run("4.2", 110, 150, { width: 15 })],
+    });
+    const pic: Block = {
+      kind: "figure",
+      id: "pic",
+      pageIndex: 0,
+      imageId: "img",
+      width: 1,
+      alt: "",
+      float: "figure",
+      caption: [{ kind: "text", text: `Figure ${label}. Diagram` }],
+      box: { x: 45, y: 15, width: 200, height: 75 },
+    };
+    const out = placeLinks({
+      blocks: [pic, para("See Figure 4.2")],
+      pages: [
+        {
+          index: 0,
+          lines: [l],
+          links: [
+            { box: { x: 110, y: 140, width: 15, height: 12 }, target: { pageIndex: 0, y: 172 } },
+          ],
+        },
+      ],
+    });
+    expect(
+      (out.blocks[1] as ParagraphBlock).content.some((i) => i.kind === "text" && i.href === "#pic"),
+    ).toBe(label === "4.2");
+  },
+);

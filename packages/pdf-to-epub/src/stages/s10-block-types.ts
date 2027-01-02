@@ -1576,6 +1576,7 @@ function asides(blocks: Block[], stats: BookStats, ctx: BlockContext, id: () => 
       !b.lines ||
       b.lines.length < 2 ||
       b.flow?.heading ||
+      (b.lines[0]?.caption && b.lines.every((l) => l.caption === b.lines?.[0]?.caption)) ||
       b.flow?.captionOf
     )
       continue;

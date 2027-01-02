@@ -56,6 +56,23 @@ export interface DetectedMetadata {
   scriptRunningTitle?: string;
 }
 
+// W-2614. Treat only complete, plain-text paragraph wrappers as markup.
+// Do not interpret arbitrary angle brackets or render HTML from the document.
+function descriptionText(value: string | undefined): string | undefined {
+  if (!value || !/^<p[\s>]/iu.test(value)) return value;
+  const paragraph = /<p(?:\s+[^<>]*)?>([^<]*)<\/p\s*>\s*/iuy;
+  const parts: string[] = [];
+  while (paragraph.lastIndex < value.length) {
+    const match = paragraph.exec(value);
+    if (!match) return value;
+    parts.push(match[1]?.trim() ?? "");
+  }
+  return parts
+    .join("\n\n")
+    .replace(/^SUMMARY:\s+/u, "")
+    .trim();
+}
+
 export function resolveMetadata(
   input: MetadataInput,
   pdf: PdfMetadata,
@@ -156,7 +173,7 @@ export function resolveMetadata(
     sources.doi = { value: detected.doi.value, source: "detected" };
   }
 
-  const xmpDescription = xmp("dc:description");
+  const xmpDescription = descriptionText(xmp("dc:description"));
   const metadata: BookMetadata = {
     title,
     titleSort: pick("titleSort", ["caller", caller(input.titleSort)]),

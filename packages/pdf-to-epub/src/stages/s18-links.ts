@@ -797,6 +797,36 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
     // goes to the float whose caption carries that number on the destination's page (a sub-figure
     // "Figure (2b)" to the whole figure, not to the "(a)" label under it).
     const kind = anchor ? floatWord(anchor.before) : undefined;
+    // W-1332. Once a caption moves into its figure, the nearest paragraph
+    // can be the reference itself. Require a unique, exact dotted caption.
+    if (
+      anchor &&
+      kind &&
+      link.target?.pageIndex === page.index &&
+      href.startsWith("#") &&
+      /^\d+(?:\.\d+)+$/u.test(anchor.text.trim())
+    ) {
+      const source = byId.get(href.slice(1));
+      if (
+        source?.kind === "paragraph" &&
+        source.pageIndex === page.index &&
+        source.box &&
+        overlaps(source.box, link.box)
+      ) {
+        const word = /^fig/i.test(kind) ? "fig(?:ure)?" : "tab(?:le)?";
+        const number = anchor.text.trim().replaceAll(".", "\\.");
+        const head = new RegExp(`^\\s*${word}\\.?\\s*${number}(?![a-z0-9]|\\.\\d)`, "i");
+        const hits = blocks.filter(
+          (b) =>
+            b.pageIndex === page.index &&
+            b.kind === "figure" &&
+            b.float !== "equation" &&
+            b.caption &&
+            head.test(inlineText(b.caption)),
+        );
+        if (hits.length === 1 && hits[0]) href = `#${hits[0].id}`;
+      }
+    }
     if (eq && kind && link.target) {
       // W-1332. An attached caption can contradict the kind or the number.
       // Keep a panel target when the evidence for another picture is ambiguous.
@@ -847,7 +877,7 @@ export function placeLinks(input: PlaceLinksInput): PlaceLinksResult {
       if (hits.length === 1 && hits[0]) href = `#${hits[0].id}`;
     }
     const whole =
-      anchor && /^(fig(?:ure)?|tab(?:le)?)\.?\s*(\d+[a-z]?)$/iu.exec(anchor.text.trim());
+      anchor && /^(fig(?:ure)?s?|tab(?:le)?s?)\.?\s*(\d+[a-z]?)$/iu.exec(anchor.text.trim());
     if (whole && link.target) {
       const hit = captionedFloat(
         blocks,

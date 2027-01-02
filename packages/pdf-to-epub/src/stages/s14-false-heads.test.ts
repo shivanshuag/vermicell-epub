@@ -73,6 +73,19 @@ describe("W-2273 numbers alone", () => {
     expect(numbers([prose(), head("36", { size: 20 }), prose()])).toEqual([]);
   });
 
+  it("keeps small outline chapters but rejects page counters and isolated small numbers", () => {
+    const chapter = (t: string, page: number) => [
+      head(t, { page, size: 7 }, "outline"),
+      prose(page),
+    ];
+    expect(numbers([...chapter("1", 2), ...chapter("2", 8), ...chapter("3", 9)])).toEqual([
+      "1",
+      "2",
+    ]);
+    expect(numbers([...chapter("1", 2), ...chapter("3", 8)])).toEqual([]);
+    expect(numbers([...chapter("1", 2), ...chapter("2", 3)])).toEqual([]);
+  });
+
   it("stay where chapters open with them", () => {
     const chapter = (t: string, page: number) => [head(t, { page, size: 20 }), prose(page)];
     expect(numbers([...chapter("1", 2), ...chapter("2", 9)])).toEqual(["1", "2"]);

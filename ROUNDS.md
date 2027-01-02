@@ -479,3 +479,6 @@ out.
 | Lowered digits in continuous text | 2026-12-31 | PDF. Open-set pages flattened lowered digits inside formulas. Recover their placement when adjacent glyphs and paint positions agree (W-2610). |
 | Adjacent text shows | 2026-12-31 | PDF. Recover a lowered digit's left anchor when the preceding horizontal show gives it a measurable origin (changes W-2610). |
 | Lowered digits before prose | 2026-12-31 | PDF. A formula’s last subscript could be flattened when the following words were spaced by text advances. Include measured word spaces when comparing the glyphs with the decoded item (W-2610). |
+| Stacked plots | 2027-01-02 | PDF. Separate two framed plots, attach inset captions and resolve plural figure references (W-2612, W-27, W-1332). |
+| Numbered chapters | 2027-01-02 | PDF. Keep small chapter numbers confirmed by the outline and restore one linked entry per printed line (W-2613). |
+| Description paragraphs | 2027-01-02 | PDF. Unwrap plain paragraphs in embedded descriptions before selecting book metadata (W-2614). |
