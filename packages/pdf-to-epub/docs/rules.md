@@ -15074,3 +15074,16 @@ continues to XML-escape the resulting text.
 or table reference pointing to its own paragraph, redirect a linked dotted number
 only to a unique attached caption of the matching kind and exact number. Do not
 infer a parent number, change a non-self destination or match a panel suffix.
+
+**W-2615 Reassigned Type 1 maths slots.** *(Extraction.)* A simple Computer Modern
+maths font may assign a different code to each glyph in each subset. For an explicit
+Differences entry with a known mathematical name, prefer that name to a null,
+placeholder, keyboard symbol or conflicting ASCII code when the slot disagrees
+with the nominal TeX encoding. Keep valid Greek, mathematical Unicode, compound
+text and unknown names. Do not guess the meaning of a mark from its code across
+subsets. Leave composite negation to the geometric rule.
+
+In TeX Roman and AMS symbol fonts, recover explicitly named Greek capitals
+and square markers mapped to unrelated pictographs. Leave extension-font
+delimiters unchanged during layout. Converting them into bracket characters
+before display detection can split or crop a multi-line equation.

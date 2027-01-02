@@ -75,7 +75,7 @@ import { type ActualTextReader, actualTextReader, type ShapedFont } from "./actu
 import { cellGlyphs, cellWidths, closeCells } from "./cells.ts";
 import { belowClip, settled } from "./clip-edge.ts";
 import { type Cover, paintedOver } from "./covered.ts";
-import { codedSigns, glyphNames, greekCapitals, lostSigns } from "./font-names.ts";
+import { codedSigns, glyphNames, greekCapitals, lostSigns, reassignedMath } from "./font-names.ts";
 import { type GlyphEvidence, GlyphShapes, type GlyphTally } from "./glyph-decision.ts";
 import { inkedSpace, isLoaded } from "./inked-spaces.ts";
 import { closeLetterGaps, letterGapsWanted } from "./letter-gaps.ts";
@@ -2867,6 +2867,7 @@ export function pageGlyphs(
   // W-2117: the fonts on the page with a published layout, by font id
   const layouts = new Map<string, readonly string[]>();
   const tables = new Map<string, Map<number, string> | undefined>();
+  const mathFaces = new Map<string, string>();
   // W-1793: per font, the glyphs whose text may be wrong (no text, or a letter for a sign)
   const suspects = new Map<
     string,
@@ -2927,6 +2928,8 @@ export function pageGlyphs(
           /(?:^|\+)(?:PI_chars_2|TeX_CM_Maths_Symbols)$/.test(face.name)
         )
           legacyFonts.set(font, face.name);
+        if (face?.type === "Type1" && !face.composite && face.name && tables.get(font))
+          mathFaces.set(font, face.name);
         const layout = face && !face.composite ? fontLayout(face.name ?? "") : undefined;
         if (layout) layouts.set(font, layout);
         if (hasLegacyName(face?.name ?? "")) maybeLegacy = true;
@@ -2952,7 +2955,8 @@ export function pageGlyphs(
           const name =
             table && originalCharCode !== undefined ? table.get(originalCharCode) : undefined;
           const text = name
-            ? glyphNameText(name, originalCharCode as number, unicode)
+            ? (glyphNameText(name, originalCharCode as number, unicode) ??
+              reassignedMath(mathFaces.get(font) ?? "", originalCharCode as number, name, unicode))
             : legacy &&
                 originalCharCode !== undefined &&
                 (unicode === "�" || unicode === "a" || unicode === "b")

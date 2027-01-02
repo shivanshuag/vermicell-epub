@@ -6,6 +6,7 @@ import {
   lostSigns,
   privateSigns,
   programNames,
+  reassignedMath,
 } from "./font-names.ts";
 
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
@@ -151,5 +152,34 @@ describe("W-2291: the name of one glyph", () => {
     expect(glyphNames(maths.subarray(0, 90), "\uE001")).toEqual([]);
     expect(glyphNames(new Uint8Array(cff("C0")), "\uE000")).toEqual([]);
     expect(glyphNames(new Uint8Array(), "\uE000")).toEqual([]);
+  });
+});
+
+describe("W-2615 re-encoded simple TeX maths fonts", () => {
+  it("reads per-subset names even for the same code and the same wrong Unicode", () => {
+    expect(reassignedMath("ABCDEF+CMMI10", 37, "alpha", "↵")).toBe("α");
+    expect(reassignedMath("UVWXYZ+CMMI7", 37, "gamma", "\0")).toBe("γ");
+    expect(reassignedMath("CMMI7", 40, "pi", "⇡")).toBe("π");
+    expect(reassignedMath("CMSY7", 40, "approxequal", "⇡")).toBe("≈");
+    expect(reassignedMath("CMSY10", 44, "element", "2")).toBe("∈");
+    expect(reassignedMath("CMMI10", 44, "epsilon", '"')).toBe("ε");
+    expect(reassignedMath("CMMI10", 41, "lambda", "\0")).toBe("λ");
+    expect(reassignedMath("CMSY10", 33, "asteriskmath", "⇤")).toBe("∗");
+  });
+  it("leaves display delimiters to layout and recovers markers and Greek capitals", () => {
+    expect(reassignedMath("MSAM10", 48, "square", "⇤")).toBe("□");
+    expect(reassignedMath("CMEX10", 48, "bracketrightbig", "⇤")).toBeUndefined();
+    expect(reassignedMath("CMEX10", 48, "braceleftBigg", "⇢")).toBeUndefined();
+    expect(reassignedMath("CMEX10", 48, "bracelefttp", "⇢")).toBeUndefined();
+    expect(reassignedMath("CMR10", 48, "Pi", "⇧")).toBe("Π");
+  });
+  it("preserves other families, true operators, valid mappings and composite marks", () => {
+    expect(reassignedMath("CMR10", 33, "alpha", "↵")).toBeUndefined();
+    expect(reassignedMath("CMMI10", 33, "a", "↵")).toBeUndefined();
+    expect(reassignedMath("CMMI10", 33, "phi", "ϕ")).toBeUndefined();
+    expect(reassignedMath("CMMI10", 33, "alpha", "alpha")).toBeUndefined();
+    expect(reassignedMath("CMSY10", 33, "negationslash", "6")).toBeUndefined();
+    expect(reassignedMath("CMSY10", 33, "element", "∉")).toBeUndefined();
+    expect(reassignedMath("CMSY10", 50, "element", "2")).toBeUndefined();
   });
 });

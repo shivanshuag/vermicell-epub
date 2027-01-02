@@ -308,3 +308,88 @@ export function texSigns(fontName: string, code: number | undefined, text: strin
   // the letters are what they are; their form is W-1424's
   return !sign || sign === text || /^\p{Script=Latin}$/u.test(sign.normalize("NFKC")) ? [] : [sign];
 }
+
+// W-2615. A Type 1 subset can renumber just the glyphs it uses. A code may
+// mean different things in two sizes of the same face, even on the same page.
+const italicNames = new Map(
+  Object.entries({
+    Gamma: "Γ",
+    Delta: "Δ",
+    Theta: "Θ",
+    Lambda: "Λ",
+    Xi: "Ξ",
+    Pi: "Π",
+    Sigma: "Σ",
+    Upsilon: "Υ",
+    Phi: "Φ",
+    Psi: "Ψ",
+    Omega: "Ω",
+    alpha: "α",
+    beta: "β",
+    gamma: "γ",
+    delta: "δ",
+    epsilon: "ε",
+    zeta: "ζ",
+    eta: "η",
+    theta: "θ",
+    iota: "ι",
+    kappa: "κ",
+    lambda: "λ",
+    mu: "μ",
+    nu: "ν",
+    xi: "ξ",
+    omicron: "ο",
+    pi: "π",
+    rho: "ρ",
+    sigma: "σ",
+    tau: "τ",
+    upsilon: "υ",
+    phi: "φ",
+    chi: "χ",
+    psi: "ψ",
+    omega: "ω",
+    partialdiff: "∂",
+  }),
+);
+const symbolNames = new Map(
+  Object.entries({
+    element: "∈",
+    approxequal: "≈",
+    asteriskmath: "∗",
+    prime: "′",
+    similar: "∼",
+    minus: "−",
+    multiply: "×",
+    proportional: "∝",
+    arrowright: "→",
+    arrowleft: "←",
+    arrowdblright: "⇒",
+    propersubset: "⊂",
+    universal: "∀",
+    infinity: "∞",
+    nabla: "∇",
+    latticetop: "⊤",
+  }),
+);
+
+export function reassignedMath(
+  fontName: string,
+  code: number,
+  name: string,
+  text: string,
+): string | undefined {
+  if (!/^[\p{Cc}\p{Co}\p{So}\p{P}\uFFFD0-9<>=+~]$/u.test(text)) return;
+  const family = TEX_MATHS.exec(fontName);
+  if (!family) {
+    // Other TeX encodings share the same bad keyboard symbols. Only
+    // substitute complete glyphs, never pieces of extensible delimiters.
+    if (!/^\p{So}$/u.test(text)) return;
+    if (/(?:^|\+)MSAM\d+$/i.test(fontName) && name === "square") return "□";
+    if (/(?:^|\+)CMR\d+$/i.test(fontName) && /^[A-Z]/.test(name)) return italicNames.get(name);
+    return;
+  }
+  const italic = family[1] || family[2];
+  const sign = (italic ? italicNames : symbolNames).get(name);
+  if (!sign || sign === text || (italic ? OML : OMS)[plainNumber(code)] === sign) return;
+  return sign;
+}

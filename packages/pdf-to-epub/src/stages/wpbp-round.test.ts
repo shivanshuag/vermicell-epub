@@ -163,6 +163,35 @@ describe("W-1181 the page's glyphs", () => {
     argsArray: [null, ["f1", 10], [shown.map((g) => ({ ...g, width: 500 }))]],
   });
 
+  it("keeps a reassigned code local to its Type 1 subset (W-2615)", () => {
+    const face = (name: string, glyph: string, type = "Type1") => ({
+      type,
+      name,
+      differences: new Map([[46, glyph]]),
+    });
+    const p = {
+      commonObjs: new Map([
+        ["a", face("ABCDEF+CMMI10", "pi")],
+        ["b", face("FEDCBA+CMSY7", "approxequal")],
+        ["c", face("GHIJKL+CMMI10", "pi", "TrueType")],
+      ]),
+    } as unknown as PDFPageProxy;
+    const glyph = () => ({ unicode: "⇡", originalCharCode: 46, width: 500 });
+    const result = pageGlyphs(pdfjs, p, {
+      fnArray: [
+        OPS.beginText,
+        OPS.setFont,
+        OPS.showText,
+        OPS.setFont,
+        OPS.showText,
+        OPS.setFont,
+        OPS.showText,
+      ],
+      argsArray: [null, ["a", 10], [[glyph()]], ["b", 7], [[glyph()]], ["c", 10], [[glyph()]]],
+    });
+    expect(result.glyphs.map((g) => g.named)).toEqual(["π", "≈", undefined]);
+  });
+
   it("reads a printed sign before digits without renaming the same soft break in words", () => {
     const p = {
       commonObjs: new Map<string, object>([
